@@ -204,6 +204,47 @@ describe('static AST analysis engine', () => {
     expect(dynamic?.confidence).toBe('INFERRED');
     expect(dynamic?.detail).toMatchObject({ expression: 'path', endpoint: null });
   });
+  it('follows Axios clients created in another module through named and default imports', async () => {
+    const result = await analyze({
+      'src/App.tsx':
+        'import {createOrder,loadReport} from "./services/orders";export function App(){return <><button onClick={()=>createOrder()}>Order</button><button onClick={loadReport}>Report</button></>}',
+      'src/services/orders.ts':
+        'import {http} from "../lib/http";import api from "../lib/api";export async function createOrder(){const {data}=await http.post<{id:number}>("/orders",{});return data;}export function loadReport(){return api.get("/reports")}',
+      'src/lib/http.ts':
+        'import axios from "axios";export const http=axios.create({baseURL:"/api",timeout:8000});http.interceptors.request.use((config)=>config);',
+      'src/lib/api.ts': 'import axios from "axios";export default axios.create({baseURL:"/v2"});',
+    });
+    expect(kinds(result, 'api').map((f) => [f.confidence, f.detail])).toEqual(
+      expect.arrayContaining([
+        [
+          'VERIFIED',
+          expect.objectContaining({
+            client: 'axios',
+            method: 'POST',
+            endpoint: '/orders',
+            baseURL: '/api',
+          }),
+        ],
+        [
+          'VERIFIED',
+          expect.objectContaining({
+            client: 'axios',
+            method: 'GET',
+            endpoint: '/reports',
+            baseURL: '/v2',
+          }),
+        ],
+      ]),
+    );
+  });
+  it('does not treat a non-Axios imported object as an Axios client', async () => {
+    const result = await analyze({
+      'src/services/orders.ts':
+        'import {http} from "../lib/http";export function save(){return http.post("/orders")}',
+      'src/lib/http.ts': 'export const http={post(path:string){return path}};',
+    });
+    expect(kinds(result, 'api')).toEqual([]);
+  });
   it('does not classify shadowed fetch/router/Axios/setter names as proven platform calls', async () => {
     const result = await analyze({
       'src/App.tsx':

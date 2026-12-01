@@ -269,16 +269,24 @@ function axiosClient(
   node = unwrap(node);
   const origin = model.external(node);
   if (origin?.module === 'axios') return { baseURL: null };
-  const symbol = model.symbol(node);
-  if (!symbol || seen.has(symbol) || seen.size > 8 || model.mutated.has(symbol)) return null;
-  seen.add(symbol);
+  const local = model.symbol(node);
+  if (!local || seen.has(local) || seen.size > 8 || model.mutated.has(local)) return null;
+  seen.add(local);
+  // Clients are usually created once in a shared module and imported elsewhere.
+  const symbol = model.canonical(local);
+  if (symbol !== local) {
+    if (seen.has(symbol) || model.mutated.has(symbol)) return null;
+    seen.add(symbol);
+  }
   for (const declaration of symbol.declarations ?? []) {
-    if (
-      ts.isVariableDeclaration(declaration) &&
-      model.constant(declaration) &&
-      declaration.initializer
-    ) {
-      const init = unwrap(declaration.initializer);
+    const initializer =
+      ts.isVariableDeclaration(declaration) && model.constant(declaration)
+        ? declaration.initializer
+        : ts.isExportAssignment(declaration) && !declaration.isExportEquals
+          ? declaration.expression
+          : undefined;
+    if (initializer) {
+      const init = unwrap(initializer);
       if (ts.isCallExpression(init)) {
         const factory = model.external(init.expression);
         if (factory?.module === 'axios' && factory.member === 'create')
