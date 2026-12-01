@@ -18,16 +18,37 @@ npm's first-publication processing also assigned `latest` to this same prereleas
 
 The eight React + Vite path packages (`core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `cli`) are prepared as `0.1.0-beta.2`. The CLI now uses the consumer's Vite through a peer dependency. Runtime Vite and shared libraries use ranges instead of exact pins, and the analyzer recognizes Axios clients imported from another module. See [ADR 0018](adr/0018-host-vite-deduplication.md). `next-plugin`, `vue-plugin` and `nuxt-module` remain at `0.1.0-beta.1` and are not part of this release.
 
-Before publication: a consumer with Vite 8.4.0 that installed the local beta.2 archives had a single Vite, and `devanalyst doctor` reported 8.4.0. With the published beta.1, the same consumer had two Vites (8.3.5 and 8.4.0), and doctor reported 8.3.5. Publish only these eight packages, from the clean, committed source:
+Before publication: a consumer with Vite 8.4.0 that installed the local beta.2 archives had a single Vite, and `devanalyst doctor` reported 8.4.0. With the published beta.1, the same consumer had two Vites (8.3.5 and 8.4.0), and doctor reported 8.3.5. A manual publish attempt stopped at npm's one-time password (`EOTP`), and nothing was uploaded. This release is published through the automated workflow below, by pushing the tag `v0.1.0-beta.2`. Then verify from the registry with [`examples/react-ja`](../examples/react-ja/README.md).
 
-```sh
-pnpm --filter @sonht113/core --filter @sonht113/inspector --filter @sonht113/analyzer \
-  --filter @sonht113/ai --filter @sonht113/cache --filter @sonht113/server \
-  --filter @sonht113/vite-plugin --filter @sonht113/cli \
-  -r publish --access public --tag beta --dry-run
-```
+## Automated publication (trusted publishing)
 
-Then verify from the registry with [`examples/react-ja`](../examples/react-ja/README.md).
+Releases are published by [`.github/workflows/release.yml`](../.github/workflows/release.yml) through npm trusted publishing (GitHub Actions OIDC). No npm token or one-time password is used. See [ADR 0019](adr/0019-trusted-publishing.md).
+
+**One-time setup per package** on npmjs.com (Package → Settings → Trusted publishing → GitHub Actions):
+
+| Field                | Value         |
+| -------------------- | ------------- |
+| Organization or user | `sonht113`    |
+| Repository           | `dev-analyst` |
+| Workflow filename    | `release.yml` |
+| Environment name     | `npm`         |
+
+Configure every package that a release will publish: currently `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin` and `cli`, plus `next-plugin`, `vue-plugin` and `nuxt-module` before their next version. Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
+
+**Releasing:**
+
+1. Bump the versions of the packages to release, commit, and get the change onto `master` with passing CI.
+2. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
+3. Tag that `master` commit and push the tag:
+
+   ```sh
+   git tag v0.1.0-beta.2
+   git push origin v0.1.0-beta.2
+   ```
+
+The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify the `beta` tags and install from the public registry in a separate consumer, as before.
+
+A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.2 --dry-run`.
 
 Install the integration you need:
 
@@ -56,7 +77,7 @@ pnpm test:e2e
 
 `test:packages` packs every package, verifies README/license/export targets, rejects test/build-state/local configuration/cache artifacts and checks that workspace dependencies were rewritten. Verify installation from the candidate archives in a separate consumer outside this workspace before publication. CLI `--version` reads installed package metadata, including prerelease suffixes.
 
-Only the eleven approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. From a clean `master` branch, first inspect the dry run, then publish:
+Only the eleven approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
 pnpm --filter '@sonht113/*' -r publish --access public --tag beta --dry-run
