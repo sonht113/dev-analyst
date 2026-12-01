@@ -14,6 +14,21 @@ Eight registry archive checksums exactly matched local candidates. For `server`,
 
 npm's first-publication processing also assigned `latest` to this same prerelease despite publication with `--tag beta`. A cleanup attempt using the authenticated dist-tag command returned HTTP 400 without removing it. The final verified state is **both `beta` and `latest` point to `0.1.0-beta.1`** for all eleven packages. No stable version was published. Use an explicit `@beta` or `@0.1.0-beta.1` in installation instructions; a future stable/latest release remains a separate owner decision.
 
+## 0.1.0-beta.2 (prepared, not published)
+
+The eight React + Vite path packages (`core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `cli`) are prepared as `0.1.0-beta.2`. The CLI now uses the consumer's Vite through a peer dependency. Runtime Vite and shared libraries use ranges instead of exact pins, and the analyzer recognizes Axios clients imported from another module. See [ADR 0018](adr/0018-host-vite-deduplication.md). `next-plugin`, `vue-plugin` and `nuxt-module` remain at `0.1.0-beta.1` and are not part of this release.
+
+Before publication: a consumer with Vite 8.4.0 that installed the local beta.2 archives had a single Vite, and `devanalyst doctor` reported 8.4.0. With the published beta.1, the same consumer had two Vites (8.3.5 and 8.4.0), and doctor reported 8.3.5. Publish only these eight packages, from the clean, committed source:
+
+```sh
+pnpm --filter @sonht113/core --filter @sonht113/inspector --filter @sonht113/analyzer \
+  --filter @sonht113/ai --filter @sonht113/cache --filter @sonht113/server \
+  --filter @sonht113/vite-plugin --filter @sonht113/cli \
+  -r publish --access public --tag beta --dry-run
+```
+
+Then verify from the registry with [`examples/react-ja`](../examples/react-ja/README.md).
+
 Install the integration you need:
 
 ```sh

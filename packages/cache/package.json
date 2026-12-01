@@ -1,6 +1,6 @@
 {
   "name": "@sonht113/cache",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "private": false,
   "description": "DevAnalyst cache package",
   "type": "module",
@@ -33,7 +33,7 @@
   "dependencies": {
     "@sonht113/core": "workspace:*",
     "@sonht113/analyzer": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "typescript": "6.0.3"

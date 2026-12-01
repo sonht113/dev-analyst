@@ -1,6 +1,5 @@
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { loadConfigFromFile } from 'vite';
 import {
   configSchema,
   DevAnalystError,
@@ -109,6 +108,8 @@ export async function loadConfiguration(
     if (info) {
       if (!info.isFile() || info.isSymbolicLink() || info.size > 65536)
         throw new Error('Invalid config file');
+      // Loaded lazily: importing the server entry does not load Vite until a config file exists.
+      const { loadConfigFromFile } = await import('vite');
       const loaded = await loadConfigFromFile({ command: 'serve', mode }, file, root, 'silent');
       data = loaded?.config;
     }

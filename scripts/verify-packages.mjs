@@ -110,6 +110,20 @@ for (const { directory, manifest } of workspaces) {
           `${manifest.name}: unresolved workspace dependency in published metadata`,
         );
     }
+    // Host tooling must deduplicate with the consumer's Vite instead of installing a pinned copy.
+    const runtime = published['dependencies'] ?? {};
+    const peers = published['peerDependencies'] ?? {};
+    assert.ok(record(runtime) && record(peers));
+    const bundled = runtime['vite'];
+    assert.ok(
+      bundled === undefined || (typeof bundled === 'string' && /^[\^~]/.test(bundled)),
+      `${manifest.name}: vite must be a range or a peer dependency, not an exact pin`,
+    );
+    if (manifest.name === '@sonht113/cli')
+      assert.ok(
+        bundled === undefined && typeof peers['vite'] === 'string',
+        `${manifest.name}: the CLI must start the consumer's Vite through a peer dependency`,
+      );
     assert.ok(record(published['exports']));
     for (const entry of Object.values(published['exports'])) {
       assert.ok(record(entry));
