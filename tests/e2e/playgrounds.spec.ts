@@ -3,8 +3,6 @@ import { expect, test } from '@playwright/test';
 const apps = [
   { title: 'React', port: 5173 },
   { title: 'Next.js', port: 3000 },
-  { title: 'Vue', port: 5174 },
-  { title: 'Nuxt', port: 3001 },
 ];
 
 for (const app of apps) {

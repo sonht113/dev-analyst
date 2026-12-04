@@ -30,10 +30,8 @@ export async function readWorkspaces(root) {
             'cli',
             'server',
             'next-plugin',
-            'vue-plugin',
-            'nuxt-module',
           ])
-        : new Set(['playground-react', 'playground-next', 'playground-vue', 'playground-nuxt']);
+        : new Set(['playground-react', 'playground-next']);
     for (const entry of entries.filter((value) => value.isDirectory() && allowed.has(value.name))) {
       const directory = resolve(root, group, entry.name);
       /** @type {Manifest} */
@@ -74,7 +72,7 @@ async function sourceFiles(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = resolve(directory, entry.name);
     if (entry.isDirectory()) files.push(...(await sourceFiles(path)));
-    else if (/\.(?:[cm]?[jt]sx?|vue)$/.test(entry.name) && !entry.name.includes('.test.')) {
+    else if (/\.[cm]?[jt]sx?$/.test(entry.name) && !entry.name.includes('.test.')) {
       files.push(path);
     }
   }
@@ -85,10 +83,7 @@ async function sourceFiles(directory) {
  * @param {string} text @param {string} file @returns {{imports: string[], dynamic: boolean}}
  */
 export function extractImports(text, file) {
-  const source = file.endsWith('.vue')
-    ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]).join('\n')
-    : text;
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   /** @type {string[]} */
   const imports = [];
   let dynamic = false;

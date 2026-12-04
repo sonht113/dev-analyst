@@ -1,24 +1,20 @@
 # Repository structure
 
-Phase 11 explicitly authorizes four framework targets. [ADR 0013](adr/0013-framework-adapters.md) supersedes the previous React-only layout for Next/React, Vue/Vite and Nuxt. The active workspace contains eleven libraries, four applications and the root (sixteen projects).
+The active workspace supports two framework targets: React + Vite and Next.js + React. [ADR 0013](adr/0013-framework-adapters.md) supersedes the previous React-only layout for Next/React; the Vue/Vite and Nuxt packages and playgrounds were removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). The active workspace contains nine libraries, two applications and the root (twelve projects).
 
 ```text
 apps/
 ├── playground-react/       # React + Vite
-├── playground-next/        # Next App Router, dev.mjs wrapper
-├── playground-vue/         # Vue SFC + Vite + Router
-└── playground-nuxt/        # Nuxt 4, default Vite builder
+└── playground-next/        # Next App Router, dev.mjs wrapper
 packages/
 ├── core/                   # Browser-safe contracts
 ├── inspector/              # Shared browser UI/runtime and origin registry
-├── analyzer/               # JSX/SFC mapping, guarded source/worker analysis
+├── analyzer/               # JSX mapping, guarded source/worker analysis
 ├── ai/                     # Enforced opt-in Claude Code CLI
 ├── cache/                  # Worker-owned SQLite
 ├── server/                 # Shared development Node services/config/editor
 ├── vite-plugin/            # React Vite host, compatibility exports
-├── vue-plugin/             # Vue strategy on the Vite host
 ├── next-plugin/            # Public Next dev server/loaders/client bootstrap
-├── nuxt-module/            # Public Nuxt lifecycle/module
 └── cli/                    # Operational commands
 scripts/
 ├── check-boundaries.mjs

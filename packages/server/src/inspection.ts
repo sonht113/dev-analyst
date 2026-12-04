@@ -45,14 +45,20 @@ export function createInspectionService(options: {
   let stopped = false;
   const jobs = new Set<Promise<void>>();
   const own = !options.orchestrator;
-  const engine =
-    options.orchestrator ??
-    createPageOrchestrator({
-      analyze: createWorkerAnalyzer({
+  const workers = own
+    ? createWorkerAnalyzer({
         ...options.analyzer,
         workspaceRoot: options.workspaceRoot,
         source: options.config.source,
-      }).analyzeDetailed,
+      })
+    : undefined;
+  const engine =
+    options.orchestrator ??
+    createPageOrchestrator({
+      analyze: (request) =>
+        workers
+          ? workers.analyzeDetailed(request)
+          : Promise.reject(new DevAnalystError('INTERNAL_ERROR', 'Analysis workers unavailable.')),
       validate: async (hashes, missing, aliases) => validate(hashes, missing, aliases),
       persistence: options.persistence.hooks,
       limits: { maxEntries: 32, maxPages: 32, concurrency: 1 },
@@ -598,7 +604,10 @@ export function createInspectionService(options: {
       stopped = true;
       for (const client of active.keys()) cancel(client);
       await Promise.allSettled([...jobs]);
-      if (own) await engine.stop();
+      if (own) {
+        await engine.stop();
+        await workers?.close();
+      }
     },
   };
 }

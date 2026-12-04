@@ -1,12 +1,12 @@
 # Commerce playgrounds and hover inspection
 
-Run an existing command from the repository root: `pnpm dev:react`, `pnpm dev:vue`, `pnpm dev:next` or `pnpm dev:nuxt`. Ports remain 5173, 5174, 3000 and 3001. No extra dependencies or database setup is required. See [README setup](../README.md).
+Run an existing command from the repository root: `pnpm dev:react` or `pnpm dev:next`. Ports remain 5173 and 3000. No extra dependencies or database setup is required. See [README setup](../README.md).
 
-All four playground applications display Japanese UI (`lang="ja"`), including navigation, order/status labels, forms, sample customer/product data, loading/error messages and detail routes. Text remains literal in JSX/Vue where possible so Japanese-to-Vietnamese inspection can match original source evidence. The inspector's own display language remains independently configurable; choose **Tiếng Việt** for Vietnamese analysis. Private fixture sentinel values and application/API identifiers remain stable.
+Both playground applications display Japanese UI (`lang="ja"`), including navigation, order/status labels, forms, sample customer/product data, loading/error messages and detail routes. Text remains literal in JSX where possible so Japanese-to-Vietnamese inspection can match original source evidence. The inspector's own display language remains independently configurable; choose **Tiếng Việt** for Vietnamese analysis. Private fixture sentinel values and application/API identifiers remain stable.
 
 ## A realistic source-analysis journey
 
-Each dashboard starts with 36 synthetic orders and derived KPI/pipeline counts. The same-origin API keeps data only in the server process; restarting the server or using **デモをリセット** resets the dataset. Vite provides the demo API in development and local preview. Next/Nuxt use their native application API routes. This is demo infrastructure, not a production commerce/authentication backend.
+Each dashboard starts with 36 synthetic orders and derived KPI/pipeline counts. The same-origin API keeps data only in the server process; restarting the server or using **デモをリセット** resets the dataset. Vite provides the demo API in development and local preview. Next uses its native application API routes. This is demo infrastructure, not a production commerce/authentication backend.
 
 1. Search by order/customer/product, select a status, sort by amount and move between six-row pages. Empty results offer a filter reset.
 2. Choose **閲覧者 · 閲覧のみ** (viewer) to see disabled approval/edit controls, then return to **承認担当者 · 承認可能** (reviewer). This is a UI role simulation, not server authorization.
@@ -15,7 +15,7 @@ Each dashboard starts with 36 synthetic orders and derived KPI/pipeline counts. 
 5. Enable **APIエラーを再現** and synchronize with **データを同期**. A real 503 response produces an error banner; **再試行** clears simulation and requests data again.
 6. Export the current filtered view to CSV, or resize to a mobile viewport. Notes/form values are not part of CSV exports.
 
-The smaller **Inspector Lab** preserves counter/保存 controls for HMR, source and API-chain comparisons. Vue retains keyed A/B reorder and an async component. Next/Nuxt retain `/orders/42` examples; Next's server-rendered heading remains UNKNOWN while its explicit client button can be mapped. The lab is only one part of the dashboard.
+The smaller **Inspector Lab** preserves counter/保存 controls for HMR, source and API-chain comparisons. Next retains `/orders/42` examples; Next's server-rendered heading remains UNKNOWN while its explicit client button can be mapped. The lab is only one part of the dashboard.
 
 All names, amounts and notes are synthetic. Input values remain subject to inspector privacy exclusions; sending a form to the application's own demo API is separate from DevAnalyst metadata/provider transmission. AI stays disabled unless explicitly configured.
 
@@ -39,4 +39,4 @@ pnpm exec playwright test tests/e2e/frameworks.spec.ts --headed
 
 Tests use owned temporary fixtures and real framework/API servers; they close their browsers afterwards. To keep a browser available for manual exploration, use the [Playwright MCP instructions](../README.md#10-kiểm-thử-trình-duyệt-và-playwright-mcp). Library runtime changes require restarting the app server and reloading the browser; host source/CSS edits use ordinary HMR.
 
-Japanese UI follow-up validation (2026-11-19): `pnpm lint`, `pnpm typecheck`, `pnpm test` (359 tests), `pnpm build` and `pnpm test:e2e tests/e2e/frameworks.spec.ts` (12 journeys) passed. Browser checks cover Japanese accessible names/document language/CSV headers, native navigation, HMR, order editing/approval, API failure/retry and mobile overflow across all four apps and both Next bundlers. React and Nuxt dashboard screenshots were visually inspected. These checks do not claim live authenticated AI translation.
+Japanese UI follow-up validation (2026-11-19): `pnpm lint`, `pnpm typecheck`, `pnpm test` (359 tests), `pnpm build` and `pnpm test:e2e tests/e2e/frameworks.spec.ts` (12 journeys) passed. Browser checks cover Japanese accessible names/document language/CSV headers, native navigation, HMR, order editing/approval, API failure/retry and mobile overflow across all four apps and both Next bundlers. React and Nuxt dashboard screenshots were visually inspected. These checks do not claim live authenticated AI translation. This validation predates the 2026-12-01 removal of the Vue and Nuxt playgrounds ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)).

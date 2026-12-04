@@ -2,7 +2,7 @@
 
 **AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm đúng vị trí trong source, xem điều kiện hiển thị, handler, quan hệ gọi hàm, API và navigation có bằng chứng nguồn. Inspector hỗ trợ giao diện tiếng Việt/Anh/Nhật, dịch nhãn tiếng Nhật sang tiếng Việt, mở VS Code/Cursor và phân tích Claude Code khi người dùng chủ động bật.
 
-DevAnalyst hiện có tích hợp **React + Vite, Vue 3 + Vite, Next.js + React và Nuxt 4** trong [phạm vi đã kiểm thử](docs/frameworks.md). Bản beta dùng scope npm **`@sonht113/*`**, license **MIT**; tên sản phẩm, binary `devanalyst` và file cấu hình vẫn giữ nguyên. Xem [trạng thái phát hành](docs/releasing.md) để xác nhận version/tag có trên registry.
+DevAnalyst hiện có tích hợp **React + Vite và Next.js + React** trong [phạm vi đã kiểm thử](docs/frameworks.md). Hỗ trợ Vue 3 + Vite và Nuxt 4 đã bị gỡ bỏ ngày 2026-12-01 theo [ADR 0020](docs/adr/0020-remove-vue-and-nuxt.md). Bản beta dùng scope npm **`@sonht113/*`**, license **MIT**; tên sản phẩm, binary `devanalyst` và file cấu hình vẫn giữ nguyên. Xem [trạng thái phát hành](docs/releasing.md) để xác nhận version/tag có trên registry.
 
 Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license MIT; đủ 11 package và tag `beta` đã được xác minh bằng cài đặt độc lập từ registry. Xem [quy trình và trạng thái phát hành](docs/releasing.md), bao gồm trạng thái tag `latest` của lần phát hành đầu.
 
@@ -83,7 +83,7 @@ pnpm install --frozen-lockfile
 pnpm build:packages
 ```
 
-Bước này cài 16 workspace projects gồm root, 11 package và 4 playground, rồi tạo JavaScript/declarations trong `packages/*/dist`. Không sửa `dist` hoặc lockfile bằng tay.
+Bước này cài 12 workspace projects gồm root, 9 package và 2 playground, rồi tạo JavaScript/declarations trong `packages/*/dist`. Không sửa `dist` hoặc lockfile bằng tay.
 
 Không cần database server, API key hay Claude để chạy thử inspector. SQLite cache được quản lý tự động qua worker của DevAnalyst.
 
@@ -101,12 +101,10 @@ Mở [http://127.0.0.1:5173](http://127.0.0.1:5173). Dùng **Alt+Click** trên p
 
 ### Chọn framework
 
-| Playground      | Lệnh từ root     | URL mặc định            | Phiên bản kiểm thử                                               |
-| --------------- | ---------------- | ----------------------- | ---------------------------------------------------------------- |
-| React + Vite    | `pnpm dev:react` | <http://127.0.0.1:5173> | React 19.3.1, Vite 8.3.5                                         |
-| Vue + Vite      | `pnpm dev:vue`   | <http://127.0.0.1:5174> | Vue/compiler 3.5.45, plugin-vue 6.0.11, Router 5.5.1, Vite 8.3.5 |
-| Next.js + React | `pnpm dev:next`  | <http://127.0.0.1:3000> | Next 16.4.6, React 19.3.1; mặc định Turbopack                    |
-| Nuxt            | `pnpm dev:nuxt`  | <http://127.0.0.1:3001> | Nuxt/Kit 4.6.4, Vue 3.5.45, Vite 8.3.5, Nitro 2.13.6             |
+| Playground      | Lệnh từ root     | URL mặc định            | Phiên bản kiểm thử                            |
+| --------------- | ---------------- | ----------------------- | --------------------------------------------- |
+| React + Vite    | `pnpm dev:react` | <http://127.0.0.1:5173> | React 19.3.1, Vite 8.3.5                      |
+| Next.js + React | `pnpm dev:next`  | <http://127.0.0.1:3000> | Next 16.4.6, React 19.3.1; mặc định Turbopack |
 
 Có thể mở nhiều app bằng các terminal riêng. Dừng từng app bằng **Ctrl+C** trong terminal đã khởi chạy nó. Không dùng chung một port cho hai server.
 
@@ -123,9 +121,7 @@ Kiểm tra từ một terminal khác:
 
 ```sh
 node packages/cli/dist/bin.js status apps/playground-react --url http://127.0.0.1:5173/
-node packages/cli/dist/bin.js status apps/playground-vue --url http://127.0.0.1:5174/
 node packages/cli/dist/bin.js status apps/playground-next --url http://127.0.0.1:3000/
-node packages/cli/dist/bin.js status apps/playground-nuxt --url http://127.0.0.1:3001/
 ```
 
 Chỉ chạy lệnh tương ứng với app đang mở. Khi bridge sẵn sàng và có một tab kết nối, kết quả có dạng:
@@ -173,7 +169,7 @@ Nhấn link source để mở excerpt trong panel. Nút **Open source in editor 
 
 Ý nghĩa confidence:
 
-- **VERIFIED**: có bằng chứng nguồn hiện tại, ví dụ vị trí template hoặc quan hệ handler → service → API. Không chứng minh lời gọi API thực sự đã chạy.
+- **VERIFIED**: có bằng chứng nguồn hiện tại, ví dụ vị trí JSX hoặc quan hệ handler → service → API. Không chứng minh lời gọi API thực sự đã chạy.
 - **INFERRED**: cách diễn giải/dịch hoặc suy luận có giới hạn; AI prose không vượt mức này.
 - **UNKNOWN**: thiếu bằng chứng, phần tử không được instrument, mapping mơ hồ/đã cũ hoặc cấu hình chưa hỗ trợ.
 
@@ -189,17 +185,11 @@ Chọn integration tương ứng từ bản beta đã xác minh trên registry:
 # React + Vite
 pnpm add -D @sonht113/vite-plugin@beta
 
-# Vue + Vite
-pnpm add -D @sonht113/vue-plugin@beta
-
 # Next.js
 pnpm add -D @sonht113/next-plugin@beta
-
-# Nuxt
-pnpm add -D @sonht113/nuxt-module@beta
 ```
 
-Chỉ cần cài integration tương ứng; registry sẽ resolve các dependency nội bộ. Đăng ký plugin/module theo hướng dẫn bên dưới. CLI tùy chọn được cài riêng bằng `pnpm add -D @sonht113/cli@beta`.
+Chỉ cần cài integration tương ứng; registry sẽ resolve các dependency nội bộ. Đăng ký plugin theo hướng dẫn bên dưới. CLI tùy chọn được cài riêng bằng `pnpm add -D @sonht113/cli@beta`.
 
 ### Cách đưa package vào app
 
@@ -209,7 +199,7 @@ Với app khác trong **cùng pnpm workspace**:
 
 1. Thêm đường dẫn app vào `pnpm-workspace.yaml` nếu chưa có. Repository hiện dùng danh sách app tường minh.
 2. Cài integration tương ứng vào app bằng `workspace:*`.
-3. Build thư viện từ root và đăng ký plugin/module theo framework bên dưới.
+3. Build thư viện từ root và đăng ký plugin theo framework bên dưới.
 
 Ví dụ app có `name: "my-web-app"` trong `package.json`; chọn **một** lệnh phù hợp:
 
@@ -217,14 +207,8 @@ Ví dụ app có `name: "my-web-app"` trong `package.json`; chọn **một** l�
 # React + Vite
 pnpm --filter my-web-app add -D '@sonht113/vite-plugin@workspace:*'
 
-# Vue + Vite
-pnpm --filter my-web-app add -D '@sonht113/vue-plugin@workspace:*'
-
 # Next.js
 pnpm --filter my-web-app add -D '@sonht113/next-plugin@workspace:*'
-
-# Nuxt
-pnpm --filter my-web-app add -D '@sonht113/nuxt-module@workspace:*'
 ```
 
 Giữ các dependencies framework của app tương thích với [bảng phiên bản](#3-chạy-playground-và-kiểm-tra-kết-nối), rồi chạy `pnpm build:packages` khi dùng workspace. Khi kiểm tra trước publication bằng archive, một `.tgz` integration vẫn cần đầy đủ các dependency nội bộ; xem [quy trình release](docs/releasing.md).
@@ -245,23 +229,6 @@ export default defineConfig({
 ```
 
 Chạy lệnh Vite dev bình thường. Mapping dùng public React refs cho intrinsic JSX/TSX; native refs/spreads và một số opaque patterns không được map. Không có Fiber/selector/ancestor fallback. Chi tiết tại [React mapping ADR](docs/adr/0006-react-source-mapping.md).
-
-### Vue 3 + Vite
-
-```ts
-// vite.config.ts
-import vue from '@vitejs/plugin-vue';
-import { defineConfig } from 'vite';
-import { devanalystVue } from '@sonht113/vue-plugin';
-
-export default defineConfig({
-  plugins: [devanalystVue(), vue()],
-});
-```
-
-Dùng **một** DevAnalyst Vite plugin: không đăng ký thêm `devanalyst()` cạnh `devanalystVue()`.
-
-Mapping Vue sử dụng compiler SFC và public directive lifecycle, độc lập với React refs. Phạm vi hiện tại là native elements trong HTML template và inline `<script setup>` JS/TS. Options-API-only SFC, render-function/JSX, external blocks, template preprocessor và TSX setup chưa được map. Composition API được xác minh qua explicit imports; không tự suy đoán macro/auto-import symbols.
 
 ### Next.js — App Router
 
@@ -332,32 +299,15 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 Chạy `pnpm dev` tại root app. Wrapper tự quản lý bridge và compiler IPC. Chạy `next dev` trực tiếp sẽ không kích hoạt instrumentation này. Với playground có sẵn trong repository, dùng `pnpm dev:next` từ root repository.
 
-Chỉ `.tsx`/`.jsx` có explicit **`'use client'`** được map. Không thêm directive vào mọi file chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và Nitro/server execution không được suy ra từ phần tử browser.
+Chỉ `.tsx`/`.jsx` có explicit **`'use client'`** được map. Không thêm directive vào mọi file chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
 Đã kiểm thử cả Webpack và Turbopack với Next 16.4.6. Pages Router, Edge runtime, Windows IPC, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và compiler pipelines khác chưa được xác minh. Turbopack rules `*.tsx`/`*.jsx` xung đột được giữ nguyên, kèm warning và mapping tắt. Xem [giới hạn Next](docs/frameworks.md#nextjs).
-
-### Nuxt 4
-
-Thêm module vào cấu hình hiện có:
-
-```ts
-// nuxt.config.ts
-import { defineNuxtConfig } from 'nuxt/config';
-
-export default defineNuxtConfig({
-  modules: ['@sonht113/nuxt-module'],
-});
-```
-
-Chạy `nuxt dev` qua dev script của app. Module tự gắn vào Nuxt/Vite/server lifecycle và thêm runtime phát triển cùng thông báo `page:finish` để pre-analysis theo trang đã commit. Không cần thêm bootstrap vào layout.
-
-Phạm vi kiểm thử: Nuxt 4.6.4, Vite builder mặc định, local HTTP, default app directory và Nitro 2.13.6. Nitro 3, builder khác, layers, customized source directories, SSR-disabled/static output, runtime preset khác và non-default base URL chưa được xác minh. Server routes/plugins/composables không tự trở thành browser evidence. Xem [giới hạn Nuxt](docs/frameworks.md#nuxt-4).
 
 ## 6. Cấu hình devanalyst.config.ts
 
 ### Đặt file ở đâu?
 
-Tạo `devanalyst.config.ts` tại **root ứng dụng** chứa `vite.config.ts`, `next.config.ts` hoặc `nuxt.config.ts` tương ứng. Ví dụ:
+Tạo `devanalyst.config.ts` tại **root ứng dụng** chứa `vite.config.ts` hoặc `next.config.ts` tương ứng. Ví dụ:
 
 ```text
 apps/playground-react/
@@ -374,7 +324,7 @@ Với React/Vite, có thể tạo file mặc định bằng lệnh sau từ root
 node packages/cli/dist/bin.js setup apps/playground-react
 ```
 
-Với Next/Nuxt, tạo file thủ công bằng helper của integration tương ứng; CLI `setup` hiện sinh import dành cho Vite.
+Với Next, tạo file thủ công bằng helper của `@sonht113/next-plugin`; CLI `setup` hiện sinh import dành cho Vite.
 
 ### Ví dụ đầy đủ cho React playground
 
@@ -418,12 +368,10 @@ export default defineConfig({
 
 Khi dùng ví dụ cho framework khác, đổi helper import và source includes theo app:
 
-| Target     | Import `defineConfig` từ | Include mặc định                                            |
-| ---------- | ------------------------ | ----------------------------------------------------------- |
-| React/Vite | `@sonht113/vite-plugin`  | `['src/**']`                                                |
-| Vue/Vite   | `@sonht113/vue-plugin`   | `['src/**']`                                                |
-| Next       | `@sonht113/next-plugin`  | `['app/**', 'src/**', 'pages/**']`                          |
-| Nuxt       | `@sonht113/nuxt-module`  | `['app/**', 'components/**', 'pages/**', 'composables/**']` |
+| Target     | Import `defineConfig` từ | Include mặc định                   |
+| ---------- | ------------------------ | ---------------------------------- |
+| React/Vite | `@sonht113/vite-plugin`  | `['src/**']`                       |
+| Next       | `@sonht113/next-plugin`  | `['app/**', 'src/**', 'pages/**']` |
 
 Đừng dùng nguyên `include: ['src/**']` cho app có source trong `app/`; các file ngoài allowlist sẽ không được map/đọc/mở editor. `.env`, Git internals, keys và các sensitive patterns bắt buộc vẫn bị loại trừ dù thay custom exclusions.
 
@@ -439,13 +387,13 @@ safe defaults → file base → environments[mode] → inline integration config
 
 Objects merge theo section, arrays replace. Inline `bridge` options ưu tiên hơn `config.bridge`. Low-level analyzer limits tường minh ưu tiên hơn depth profile.
 
-React/Vue dùng **Vite mode**. Ví dụ chạy playground React với environment `testing`:
+React/Vite dùng **Vite mode**. Ví dụ chạy playground React với environment `testing`:
 
 ```sh
 pnpm --filter playground-react dev --mode testing
 ```
 
-Next/Nuxt chọn environment `development`. Đây không phải cơ chế tự đọc `.env` để override DevAnalyst options. `NODE_ENV=production`/build không thể dùng environment override để bật runtime vào production.
+Next chọn environment `development`. Đây không phải cơ chế tự đọc `.env` để override DevAnalyst options. `NODE_ENV=production`/build không thể dùng environment override để bật runtime vào production.
 
 Sau khi sửa file config hoặc module cấu hình được import, **restart dev server**, rồi reload browser. Config được load như trusted executable project code; application source analysis vẫn parse-only.
 
@@ -518,7 +466,7 @@ Mở `claude` và hoàn tất luồng xác thực chính thức trước khi dù
 
 ### Cho phép đúng source paths
 
-Sửa phần `ai` trong config của app, ví dụ source của React/Vue nằm trong `src/`:
+Sửa phần `ai` trong config của app, ví dụ source của React/Vite nằm trong `src/`:
 
 ```ts
 ai: {
@@ -530,7 +478,7 @@ ai: {
 }
 ```
 
-Các paths tính từ `workspaceRoot` và được giao với source policy. Với Next/Nuxt dùng `app/**` hoặc những thư mục thực sự cần thiết; không mở toàn bộ workspace nếu chỉ cần một vùng source.
+Các paths tính từ `workspaceRoot` và được giao với source policy. Với Next dùng `app/**` hoặc những thư mục thực sự cần thiết; không mở toàn bộ workspace nếu chỉ cần một vùng source.
 
 Restart app. Với Vite, kiểm tra effective config và CLI bằng:
 
@@ -538,7 +486,7 @@ Restart app. Với Vite, kiểm tra effective config và CLI bằng:
 node packages/cli/dist/bin.js doctor apps/playground-react
 ```
 
-`doctor` không khởi chạy inference. Khi bật AI, compatibility/auth failure khiến doctor báo không sẵn sàng. Với Next/Nuxt, dùng provider readiness API trong [Claude guide](docs/claude-code.md); project/plugin doctor hiện là Vite-specific.
+`doctor` không khởi chạy inference. Khi bật AI, compatibility/auth failure khiến doctor báo không sẵn sàng. Với Next, dùng provider readiness API trong [Claude guide](docs/claude-code.md); project/plugin doctor hiện là Vite-specific.
 
 ### Khi nào AI chạy?
 
@@ -572,9 +520,9 @@ Trong repository, chạy từ root bằng `node packages/cli/dist/bin.js`. Khi `
 | Xem cache                                      | `node packages/cli/dist/bin.js cache inspect apps/playground-react`                         |
 | Clear cache                                    | `node packages/cli/dist/bin.js cache clear apps/playground-react`                           |
 
-`dev`/project `doctor` dùng Vite config; không dùng chúng để khởi chạy/chẩn đoán plugin registration của Next/Nuxt. Shared `status --url` hoạt động trên cả bốn integrations. Truyền **URL gốc ứng dụng**, gồm base path nếu integration hỗ trợ; không truyền route `/orders/42`, query, token hay URL remote.
+`dev`/project `doctor` dùng Vite config; không dùng chúng để khởi chạy/chẩn đoán plugin registration của Next. Shared `status --url` hoạt động trên cả hai integrations. Truyền **URL gốc ứng dụng**, gồm base path nếu integration hỗ trợ; không truyền route `/orders/42`, query, token hay URL remote.
 
-Offline CLI `analyze` hiện dùng React analyzer mặc định. Với Vue/Nuxt/Next, dùng public analyzer API với `framework: 'vue-vite' | 'nuxt' | 'next-react'`; xem [static analysis API](docs/static-analysis.md) và [framework guide](docs/frameworks.md).
+Offline CLI `analyze` hiện dùng React analyzer mặc định. Với Next, dùng public analyzer API với `framework: 'next-react'`; xem [static analysis API](docs/static-analysis.md) và [framework guide](docs/frameworks.md).
 
 ### Cache và recovery
 
@@ -603,7 +551,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-Các package cần được build trước khi chạy Playwright trực tiếp. Test tạo và dọn owned temporary app fixtures; không cần mở bốn playground thủ công cho E2E.
+Các package cần được build trước khi chạy Playwright trực tiếp. Test tạo và dọn owned temporary app fixtures; không cần mở hai playground thủ công cho E2E.
 
 Muốn quan sát cửa sổ browser trong bộ framework:
 
@@ -673,22 +621,18 @@ Từ root repository:
 pnpm build
 ```
 
-Lệnh build 11 thư viện và cả 4 playground. Hoặc build riêng app sau khi thư viện đã build:
+Lệnh build 9 thư viện và cả 2 playground. Hoặc build riêng app sau khi thư viện đã build:
 
 ```sh
 pnpm --filter playground-react build
-pnpm --filter playground-vue build
 pnpm --filter playground-next build
-pnpm --filter playground-nuxt build
 ```
 
 Preview/start tùy app, từ terminal không chạy dev server trùng port:
 
 ```sh
 pnpm --filter playground-react preview
-pnpm --filter playground-vue preview
 pnpm --filter playground-next start
-pnpm --filter playground-nuxt start
 ```
 
 Vite in URL preview trong terminal; Next start script dùng port 3000. Dừng app dev trước khi dùng port tương ứng cho production server.
@@ -697,70 +641,65 @@ Next production dùng native `next build`/`next start`; không dùng `dev.mjs`. 
 
 ## 12. Xử lý lỗi thường gặp
 
-| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                             |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                                     |
-| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                               |
-| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                              |
-| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                                |
-| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích            |
-| Vue/Nuxt mapping UNKNOWN                     | Kiểm tra `<script setup>`/template envelope, source include/exclude, source revision và lỗi compile; Options API/macros/auto-imports có giới hạn |
-| `INVALID_CONFIG`                             | Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa            |
-| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                          |
-| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                         |
-| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                                      |
-| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể         |
-| Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                        |
-| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                         |
-| Claude incompatible/auth unavailable         | Kiểm tra native version 2.1.323 và authentication/model entitlement. Không bỏ no-tools flags để ép một CLI khác version chạy                     |
-| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                    |
-| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                         |
-| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                         |
-| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                          |
+| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                     |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                             |
+| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                       |
+| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                      |
+| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                        |
+| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích    |
+| `INVALID_CONFIG`                             | Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa    |
+| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                  |
+| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                 |
+| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                              |
+| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể |
+| Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                |
+| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                 |
+| Claude incompatible/auth unavailable         | Kiểm tra native version 2.1.323 và authentication/model entitlement. Không bỏ no-tools flags để ép một CLI khác version chạy             |
+| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                            |
+| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                 |
+| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                 |
+| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                  |
 
-File config là trusted executable code như Vite/Next/Nuxt config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
+File config là trusted executable code như Vite/Next config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
 
 ## 13. Cấu trúc và tài liệu
 
 ```text
 apps/
 ├── playground-react/
-├── playground-vue/
-├── playground-next/
-└── playground-nuxt/
+└── playground-next/
 packages/
 ├── core/            # Browser-safe contracts/config/evidence
 ├── inspector/       # Shared browser UI/runtime và mapping registry
-├── analyzer/        # JSX/SFC mapping, guarded source/AST workers
+├── analyzer/        # JSX mapping, guarded source/AST workers
 ├── ai/              # Claude Code no-tools provider
 ├── cache/           # SQLite worker và invalidation
 ├── server/          # Shared bridge/config/editor/queue composition
 ├── vite-plugin/     # React/Vite host integration
-├── vue-plugin/      # Vue/Vite strategy
 ├── next-plugin/     # Next public dev server/loaders/client bootstrap
-├── nuxt-module/     # Nuxt public module/lifecycle hooks
 └── cli/             # Operational commands
 ```
 
-| Tài liệu                                               | Nội dung                                                                                      |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| [Framework integrations](docs/frameworks.md)           | Setup theo framework, versions và unsupported configurations                                  |
-| [Configuration reference](docs/configuration.md)       | Toàn bộ options, precedence, CLI và editor guards                                             |
-| [Commerce playgrounds](docs/playgrounds.md)            | Workflow, demo API, hover tương tác và giới hạn                                               |
-| [Inspector UI](docs/inspector-ui.md)                   | Translation, evidence, copy, confidence, themes và consent                                    |
-| [Static analysis](docs/static-analysis.md)             | Node analyzer API, evidence và resource limits                                                |
-| [Claude Code](docs/claude-code.md)                     | Provider API, compatibility, transmission và readiness                                        |
-| [Pre-analysis](docs/preanalysis.md)                    | Scheduling, route cancellation, priorities và background AI                                   |
-| [Persistent cache](docs/persistent-cache.md)           | SQLite layers, invalidation, administration và recovery                                       |
-| [Testing](docs/testing.md)                             | Active gates, fixture policy và giới hạn verification                                         |
-| [Phase 11 validation](docs/phase-11-validation.md)     | 355 unit/integration tests, full 49 E2E và final 7 framework cases đã qua ở thời điểm báo cáo |
-| [Phase 10 validation](docs/phase-10-validation.md)     | Typed config, CLI, editor và developer experience                                             |
-| [Architecture](docs/architecture.md)                   | Package/runtime boundaries và source evidence model                                           |
-| [ADRs](docs/adr/)                                      | Quyết định kiến trúc, gồm [framework adapters](docs/adr/0013-framework-adapters.md)           |
-| [Repository structure](docs/repository-structure.md)   | Active workspace và retained historical artifacts                                             |
-| [Progress](docs/progress.md)                           | Trạng thái tính năng và remaining gates                                                       |
-| [Implementation plan](docs/implementation-plan.md)     | Đủ 18 capability requirements và Definition of Done                                           |
-| [Project constitution](docs/project-constitution.md)   | Identity, engineering, privacy và phase discipline                                            |
-| [Conversation overview](docs/chat-session-overview.md) | Bàn giao các phase và quyết định đã chấp nhận                                                 |
+| Tài liệu                                               | Nội dung                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Framework integrations](docs/frameworks.md)           | Setup theo framework, versions và unsupported configurations                                                                               |
+| [Configuration reference](docs/configuration.md)       | Toàn bộ options, precedence, CLI và editor guards                                                                                          |
+| [Commerce playgrounds](docs/playgrounds.md)            | Workflow, demo API, hover tương tác và giới hạn                                                                                            |
+| [Inspector UI](docs/inspector-ui.md)                   | Translation, evidence, copy, confidence, themes và consent                                                                                 |
+| [Static analysis](docs/static-analysis.md)             | Node analyzer API, evidence và resource limits                                                                                             |
+| [Claude Code](docs/claude-code.md)                     | Provider API, compatibility, transmission và readiness                                                                                     |
+| [Pre-analysis](docs/preanalysis.md)                    | Scheduling, route cancellation, priorities và background AI                                                                                |
+| [Persistent cache](docs/persistent-cache.md)           | SQLite layers, invalidation, administration và recovery                                                                                    |
+| [Testing](docs/testing.md)                             | Active gates, fixture policy và giới hạn verification                                                                                      |
+| [Phase 11 validation](docs/phase-11-validation.md)     | 355 unit/integration tests, full 49 E2E và final 7 framework cases đã qua ở thời điểm báo cáo                                              |
+| [Phase 10 validation](docs/phase-10-validation.md)     | Typed config, CLI, editor và developer experience                                                                                          |
+| [Architecture](docs/architecture.md)                   | Package/runtime boundaries và source evidence model                                                                                        |
+| [ADRs](docs/adr/)                                      | Quyết định kiến trúc, gồm [framework adapters](docs/adr/0013-framework-adapters.md) và [gỡ Vue/Nuxt](docs/adr/0020-remove-vue-and-nuxt.md) |
+| [Repository structure](docs/repository-structure.md)   | Active workspace và retained historical artifacts                                                                                          |
+| [Progress](docs/progress.md)                           | Trạng thái tính năng và remaining gates                                                                                                    |
+| [Implementation plan](docs/implementation-plan.md)     | Đủ 18 capability requirements và Definition of Done                                                                                        |
+| [Project constitution](docs/project-constitution.md)   | Identity, engineering, privacy và phase discipline                                                                                         |
+| [Conversation overview](docs/chat-session-overview.md) | Bàn giao các phase và quyết định đã chấp nhận                                                                                              |
 
 Các kết quả validation là lịch sử thực chạy, không phải khẳng định test đã được chạy lại mỗi lần sửa README. Conversational follow-ups, live authenticated model quality và whole-project performance/accessibility hardening vẫn còn pending. Owner đã chọn MIT và scope `@sonht113/*` cho beta; việc phát hành beta không đồng nghĩa hoàn tất toàn bộ sản phẩm. Angular, Svelte và framework khác cần owner authorization riêng.

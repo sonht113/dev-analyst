@@ -6,32 +6,28 @@ The [floating analysis switch](adr/0016-floating-analysis-toggle.md) coordinates
 
 The owner-requested [element flow summary](adr/0015-element-flow-summary.md) keeps translation and selected rendering/value/event outcomes in the primary inspector view, with full evidence in collapsed details. Bounded lexical display-source findings share the existing analyzer/worker/cache contracts; handler guards remain separate from rendering guards. See [UI behavior and limits](inspector-ui.md).
 
-Phase 11 explicitly adds Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite. [ADR 0013](adr/0013-framework-adapters.md) supersedes the prior React-only rule for these targets. Support remains bounded by the [verified framework guide](frameworks.md).
+Phase 11 explicitly added Next.js + React alongside React + Vite. [ADR 0013](adr/0013-framework-adapters.md) supersedes the prior React-only rule for that target. Vue 3 + Vite and Nuxt 4 support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Support remains bounded by the [verified framework guide](frameworks.md).
 
 ## Active package boundaries
 
 | Package                 | Responsibility                                                                                                                                    |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@sonht113/core`        | Browser-safe contracts, validation, framework IDs/capabilities, evidence and logging                                                              |
-| `@sonht113/inspector`   | Shared native browser UI/route runtime, neutral origin registry, public Vue directive entry                                                       |
-| `@sonht113/analyzer`    | Guarded source reads, concrete FrameworkAdapter contract, independent JSX/SFC mapping and bounded source analysis                                 |
+| `@sonht113/inspector`   | Shared native browser UI/route runtime, neutral origin registry                                                                                   |
+| `@sonht113/analyzer`    | Guarded source reads, concrete FrameworkAdapter contract, independent JSX mapping and bounded source analysis                                     |
 | `@sonht113/server`      | Actual development host contract, authenticated bridge, mapping registry, queue, selected analysis, Claude/cache/editor/configuration composition |
 | `@sonht113/vite-plugin` | Real Vite lifecycle/HTML/transforms/watchers and compatibility reexports                                                                          |
-| `@sonht113/vue-plugin`  | Vue strategy selection on the Vite host                                                                                                           |
 | `@sonht113/next-plugin` | Public Next dev server and Webpack/Turbopack loader integration, client bootstrap                                                                 |
-| `@sonht113/nuxt-module` | Public Nuxt module/Vite/listen/page lifecycle integration                                                                                         |
 | `@sonht113/ai`          | Opt-in enforced read-only Claude CLI and guarded original evidence context                                                                        |
 | `@sonht113/cache`       | Worker-owned SQLite, framework/policy/hash identity, invalidation                                                                                 |
 | `@sonht113/cli`         | Setup/doctor/status/dev/cache/analyze/open; dev/project doctor remain Vite-specific                                                               |
 
-Active applications are `playground-react`, `playground-next`, `playground-vue` and `playground-nuxt`. Other historical tests remain excluded. All Node integrations supply real host middleware, bound HTTP server, source watchers and teardown through `DevelopmentHost`; no fake Vite object or private browser framework runtime is used.
+Active applications are `playground-react` and `playground-next`. Other historical tests remain excluded. All Node integrations supply real host middleware, bound HTTP server, source watchers and teardown through `DevelopmentHost`; no fake Vite object or private browser framework runtime is used.
 
 ```mermaid
 flowchart BT
-  Vue[vue-plugin] --> Vite[vite-plugin]
-  Vite --> Server[server: Node services]
+  Vite[vite-plugin] --> Server[server: Node services]
   Next[next-plugin] --> Server
-  Nuxt[nuxt-module] --> Server
   Server --> Inspector[inspector: browser assets]
   Server --> Analyzer[analyzer: guarded source/worker]
   Server --> AI[ai: no-tools Claude]
@@ -43,15 +39,15 @@ flowchart BT
   CLI[cli] --> Vite
 ```
 
-Source adapters are pure bounded compiler functions. React public-ref mapping stays separate from Vue compiler-template/public-directive mapping. Vue uses original SFC positions/hashes; a UTF-16-preserving script projection feeds only common TypeScript import/call analysis. Template identities merge by module/revision while each committed DOM instance retains its own runtime ID. HMR changes source manifests without changing Vue setup script code, preserving template-only state. Watcher notifications demote obsolete provenance through the shared authenticated protocol.
+Source adapters are pure bounded compiler functions. React + Vite and Next.js share the public-ref JSX mapping strategy. Watcher notifications demote obsolete provenance through the shared authenticated protocol.
 
-Next maps explicit client JSX only. Its compiler subprocesses ask an owner-only Unix socket for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Nuxt uses public Kit/Vite/server hooks and dev-only committed-page notification. Server Components, Server Actions and Nitro logic never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
+Next maps explicit client JSX only. Its compiler subprocesses ask an owner-only Unix socket for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Server Components and Server Actions never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
 
 ## Phase 02 local bridge
 
 The Vite plugin applies only to development serve, with final resolved production checks. It injects a small same-origin module, registers guarded bootstrap/module middleware, starts a separate loopback WebSocket server asynchronously after the host starts listening, and subscribes to allowed file changes. It does not return analysis work from startup or HMR hooks.
 
-Vite's client `resolveId`/`load` hooks also provide the two instrumented mapping runtime imports from explicit public inspector exports, including Vue's relative mapping import. This supplies real module code during Vite pre-transformation, which bypasses HTTP middleware; a local URL marked external alone is insufficient. Existing runtime URLs, base paths and guarded HTTP serving remain unchanged. SSR, disabled integrations and production do not use this loader.
+Vite's client `resolveId`/`load` hooks also provide the instrumented mapping runtime import from the explicit public inspector export. This supplies real module code during Vite pre-transformation, which bypasses HTTP middleware; a local URL marked external alone is insufficient. Existing runtime URLs, base paths and guarded HTTP serving remain unchanged. SSR, disabled integrations and production do not use this loader.
 
 A fresh 256-bit token is returned through a no-store bootstrap response and offered as a WebSocket subprotocol credential. Upgrade checks require a loopback network peer, allowed Vite Origin, exact bridge Host/path, and constant-time token verification. Only the public protocol is negotiated. No credentials appear in URLs, HTML, shipped module source, logs, public snapshots, or persistence. There is no browser file-read or shell RPC.
 
@@ -109,7 +105,7 @@ Phase 08 owns SQLite in a dedicated cache worker and injects persistence hooks i
 
 The server package composes runtime assets, analyzer, cache and AI; framework packages provide host lifecycle and mapping hooks. CLI ships with the matching Vite integration. Existing configuration, versioned events, error serialization, and structured logger are reusable foundation work. Syntactic path schemas alone are not filesystem isolation. Phase 02 adds internal Node workspace access with includes/excludes, canonical containment, symlink/identity/change checks, and bounded reads. This does not implement an AI subprocess sandbox or expose those reads over the bridge.
 
-Workspace globs, lockfile importers, scripts, TypeScript references, lint/test/package checks and CI select eleven packages and four applications. Unrelated historical tests remain preserved and excluded. Use [testing](testing.md) for current commands and [progress](progress.md) for retained inventory.
+Workspace globs, lockfile importers, scripts, TypeScript references, lint/test/package checks and CI select nine packages and two applications. Unrelated historical tests remain preserved and excluded. Use [testing](testing.md) for current commands and [progress](progress.md) for retained inventory.
 
 ## Production and release acceptance
 

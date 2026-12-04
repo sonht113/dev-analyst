@@ -1,24 +1,24 @@
 # DevAnalyst testing and acceptance
 
-Phase 11 extends active verification to React/Vite, Next/React (Webpack and Turbopack), Vue/Vite and Nuxt/Vite. Eleven library packages and four applications participate. Historical phase results below retain their original scope; [Phase 11 validation](phase-11-validation.md) and the [framework guide](frameworks.md) describe current support.
+Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vue/Vite and Nuxt/Vite verification was removed with their support on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Nine library packages and two applications participate. Historical phase results below, including [Phase 11 validation](phase-11-validation.md), retain their original scope; the [framework guide](frameworks.md) describes current support.
 
 ## Commands
 
 | Command                          | Purpose                                                                                             |
 | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile` | Install the sixteen active workspace projects, including the root                                   |
+| `pnpm install --frozen-lockfile` | Install the twelve active workspace projects, including the root                                    |
 | `pnpm lint`                      | ESLint on active code, dependency boundaries, and formatting                                        |
-| `pnpm typecheck`                 | Build declaration prerequisites and check active libraries, tooling/tests, and all four apps        |
+| `pnpm typecheck`                 | Build declaration prerequisites and check active libraries, tooling/tests, and both apps            |
 | `pnpm test`                      | Build packages and run all active Vitest unit/integration tests                                     |
 | `pnpm test:unit`                 | Unit tests, excluding active integration files                                                      |
 | `pnpm test:integration`          | Real Vite/bridge, CLI/consumer startup, and production builds                                       |
-| `pnpm build`                     | Build eleven libraries and all four playgrounds                                                     |
+| `pnpm build`                     | Build nine libraries and both playgrounds                                                           |
 | `pnpm test:independent`          | Build each active library with generated outputs removed first                                      |
 | `pnpm test:packages`             | Public exports, private path rejection, declarations/maps, local archives, CLI smoke checks         |
 | `pnpm test:e2e`                  | Chromium route/inspector/privacy/keyboard, React HMR, lifecycle, retry, restart, and teardown tests |
 | `pnpm test:smoke`                | All unit/integration tests followed by Chromium E2E                                                 |
 
-The root `tsconfig.json` extends `tsconfig.tools.json` and references the eleven active package projects directly. Editors can therefore discover the same strict tooling/test configuration checked by `pnpm typecheck`, including Node types and browser runtime globals. Files outside each package's production `include` (such as unit tests) join this root project rather than an inferred editor project. The separate `tsconfig.packages.json` still controls library-only builds.
+The root `tsconfig.json` extends `tsconfig.tools.json` and references the nine active package projects directly. Editors can therefore discover the same strict tooling/test configuration checked by `pnpm typecheck`, including Node types and browser runtime globals. Files outside each package's production `include` (such as unit tests) join this root project rather than an inferred editor project. The separate `tsconfig.packages.json` still controls library-only builds.
 
 Install Chromium with `pnpm exec playwright install chromium`. Integration/E2E need permission to bind local loopback ports and launch browser/subprocesses. Use the environment's authorized test runner; document unavailable checks rather than substituting mocks or weakening assertions. Do not run the independence checker concurrently with builds/watchers.
 
@@ -37,7 +37,7 @@ Network tracing is disabled to avoid persisting bootstrap credentials; failures 
 
 ## Phase 03 coverage
 
-`tests/active/integration/mapping.test.ts` also captures the Vite logger during real client import warmup at `/` and `/app/`, asserts no pre-transform errors for mapping/Vue runtimes, and verifies both warmed module code and guarded HTTP runtime responses. This catches middleware-only runtime serving that can pass browser tests while emitting missing-file errors in the dev terminal.
+`tests/active/integration/mapping.test.ts` also captures the Vite logger during real client import warmup at `/` and `/app/`, asserts no pre-transform errors for the mapping runtime, and verifies both warmed module code and guarded HTTP runtime responses. This catches middleware-only runtime serving that can pass browser tests while emitting missing-file errors in the dev terminal.
 
 The inspector also captures frame load in observed parent documents so a newly loaded same-origin document can receive its first inspection before debounced subtree discovery. A deterministic load-handler regression supplements native Playwright frame clicks; see [CI follow-up](ci-watcher-validation.md).
 
@@ -97,21 +97,21 @@ Configuration tests exercise actual trusted TypeScript loading, section/array/en
 
 ## Phase 11 coverage
 
-Vue compiler/source-map and script/template tests preserve original UTF-16 ranges, conditions, event links, explicit Composition API facts and source hashes. Public Vue directive tests cover distinct instances/sites, unmount and stale revisions. Next tests preserve ordinary/production config and conflicting user rules. Owner-only compiler IPC tests enforce permissions, request shape, traversal rejection and cleanup. Vue worker → enforced mock-Claude subprocess → reopened SQLite proves original evidence/hash compatibility and framework identity isolation; no live model success is claimed.
+Next tests preserve ordinary/production config and conflicting user rules. Owner-only compiler IPC tests enforce permissions, request shape, traversal rejection and cleanup; no live model success is claimed.
 
-`tests/e2e/frameworks.spec.ts` uses real Vue, Nuxt, Next/Webpack and Next/Turbopack servers, native navigation/HMR and shared workers. It checks exact files/lines, selected analysis and pre-analysis after dynamic navigation, preserved counter state, keyed rows, async Vue source, Next server UNKNOWN, clean teardown and host usability after invalid config. Timing attachments record local selected/navigation work, not an SLA. `production-frameworks.test.ts` builds and serves all four new configurations with native tools, scans application outputs and verifies development endpoint absence. The original React suites remain regression gates.
+`tests/e2e/frameworks.spec.ts` uses real Next/Webpack and Next/Turbopack servers, native navigation/HMR and shared workers. It checks exact files/lines, selected analysis and pre-analysis after dynamic navigation, preserved counter state, Next server UNKNOWN, clean teardown and host usability after invalid config. Timing attachments record local selected/navigation work, not an SLA. `production-frameworks.test.ts` builds and serves both Next bundler configurations with native tools, scans application outputs and verifies development endpoint absence. The original React suites remain regression gates.
 
-Nuxt Kit/Next/Vue Router upstream declarations currently require scoped `skipLibCheck` in the Nuxt module and relevant app boundary configs; project source remains strict, while core/shared packages keep declaration checks. Do not install unsupported framework builders to satisfy optional vendor declarations. Production checks and exact supported configurations remain required independently of typechecking.
+Next upstream declarations currently require scoped `skipLibCheck` in the Next playground config; project source remains strict, while core/shared packages keep declaration checks. Do not install unsupported framework builders to satisfy optional vendor declarations. Production checks and exact supported configurations remain required independently of typechecking.
 
 ## Interactive hover and commerce follow-up
 
 `inspector.spec.ts` verifies slow gap transfer with stable source/runtime identity, internal scrolling, native text selection, pointer/focus hold, pinning and Escape focus recovery. The AI-enabled mock fixture in `analysis-ui.spec.ts` proves panel entry/focus/scroll do not dispatch inference. Existing ordinary host click/unpin/privacy/HMR/teardown gates remain required.
 
-Five `frameworks.spec.ts` commerce journeys exercise the actual React/Vue Vite middleware, Next Webpack/Turbopack route handlers and Nuxt server API: filter/pagination, role guards, pending-only edits/approval, 400/409/413/503 responses, retry, CSV contents and mobile layout. The production suites copy the new host API files and retain injection/endpoint exclusion checks. See [follow-up validation](hover-playground-validation.md) for final counts, observations and limitations. Do not run the full E2E/native server suites concurrently with unit integration polling or lint fixture walking.
+Three `frameworks.spec.ts` commerce journeys exercise the actual React Vite middleware and Next Webpack/Turbopack route handlers: filter/pagination, role guards, pending-only edits/approval, 400/409/413/503 responses, retry, CSV contents and mobile layout. The production suites copy the new host API files and retain injection/endpoint exclusion checks. See [follow-up validation](hover-playground-validation.md) for final counts, observations and limitations. Do not run the full E2E/native server suites concurrently with unit integration polling or lint fixture walking.
 
 ## Element flow follow-up
 
-The owner-requested [element flow follow-up](element-flow-validation.md) adds real JSX/Vue display-expression/declaration tests, action-guard versus rendering-guard projection coverage, public-group/browser-decoder compatibility and a Chromium state-provenance journey. Existing analysis UI tests now assert collapsed technical details and primary flow outcomes before exercising full source/filter controls. Full framework, privacy, production, HMR and host-interaction regressions remain required.
+The owner-requested [element flow follow-up](element-flow-validation.md) adds real JSX display-expression/declaration tests, action-guard versus rendering-guard projection coverage, public-group/browser-decoder compatibility and a Chromium state-provenance journey. Existing analysis UI tests now assert collapsed technical details and primary flow outcomes before exercising full source/filter controls. Full framework, privacy, production, HMR and host-interaction regressions remain required.
 
 ## Complete product acceptance
 

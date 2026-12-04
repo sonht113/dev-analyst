@@ -1,0 +1,4 @@
+# Makes this example its own pnpm root. Without it, pnpm finds the repository's
+# pnpm-workspace.yaml above and installs nothing here. Packages come from npm.
+packages:
+  - .

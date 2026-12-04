@@ -2,7 +2,7 @@
 
 App quản lý bán hàng nhỏ, **toàn bộ UI bằng tiếng Nhật**, dùng để kiểm tra DevAnalyst như một người dùng thật: **cài package từ npm**, chạy với Vite của chính project, rồi Alt+Click để kiểm tra mapping và phân tích.
 
-Project này **không** thuộc pnpm workspace của repository: `.npmrc` bật `ignore-workspace=true`, nên mọi package `@sonht113/*` đều được tải từ registry công khai.
+Project này **không** thuộc pnpm workspace của repository. File `pnpm-workspace.yaml` riêng trong thư mục này khiến pnpm coi example là một project độc lập, nên mọi package `@sonht113/*` đều được tải từ registry công khai. Đừng xoá file đó: nếu thiếu, pnpm sẽ dùng workspace của repo và **không cài gì** vào example, khiến app báo lỗi import khi chạy.
 
 ## Chạy thử
 

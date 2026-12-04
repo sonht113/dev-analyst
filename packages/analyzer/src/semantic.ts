@@ -5,6 +5,7 @@ import type {
   AnalysisDiagnostic,
   AnalysisGraphEdge,
   AnalysisGraphNode,
+  Evidence,
   Finding,
   StaticAnalysisDetail,
   StaticAnalysisFinding,
@@ -208,12 +209,13 @@ export class SemanticModel {
     kind: AnalysisGraphEdge['kind'],
     node: ts.Node,
     confidence: AnalysisConfidence = 'VERIFIED',
+    evidence?: Evidence,
   ): void {
     const key = `${from}:${to}:${kind}:${node.getStart()}`;
     if (!this.edges.has(key)) {
       if (this.edges.size >= this.budget.limits.maxGraphEdges)
         throw new AnalysisStop('GRAPH_EDGE_LIMIT');
-      this.edges.set(key, { from, to, kind, confidence, evidence: evidenceOf(node) });
+      this.edges.set(key, { from, to, kind, confidence, evidence: evidence ?? evidenceOf(node) });
     }
   }
   fact(

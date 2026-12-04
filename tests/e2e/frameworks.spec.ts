@@ -18,20 +18,14 @@ async function freePort() {
   await new Promise<void>((done) => server.close(() => done()));
   return address.port;
 }
-async function fixture(
-  framework: 'react' | 'vue' | 'next' | 'nuxt',
-  bundler = 'turbopack',
-  configuration?: string,
-) {
+async function fixture(framework: 'react' | 'next', bundler = 'turbopack', configuration?: string) {
   const base = resolve('apps/playground-' + framework),
     root = await mkdtemp(join(base, '.devanalyst-framework-'));
   const port = await freePort();
   const files =
-    framework === 'vue' || framework === 'react'
+    framework === 'react'
       ? ['src', 'index.html', 'vite.config.ts', 'demo-api.ts', 'package.json']
-      : framework === 'next'
-        ? ['app', 'next.config.ts', 'dev.mjs', 'package.json']
-        : ['app', 'server', 'nuxt.config.ts', 'package.json'];
+      : ['app', 'next.config.ts', 'dev.mjs', 'package.json'];
   for (const file of files) await cp(join(base, file), join(root, file), { recursive: true });
   await writeFile(
     join(root, 'tsconfig.json'),
@@ -46,31 +40,22 @@ async function fixture(
         lib: ['ES2024', 'DOM'],
         types: ['node'],
       },
-      include: ['**/*.ts', '**/*.tsx', '**/*.vue'],
+      include: ['**/*.ts', '**/*.tsx'],
       exclude: ['node_modules'],
     }),
   );
   if (configuration) await writeFile(join(root, 'devanalyst.config.ts'), configuration);
   const command =
-    framework === 'next'
-      ? process.execPath
-      : resolve(
-          base,
-          'node_modules/.bin',
-          framework === 'vue' || framework === 'react' ? 'vite' : 'nuxt',
-        );
+    framework === 'next' ? process.execPath : resolve(base, 'node_modules/.bin', 'vite');
   const args =
     framework === 'next'
       ? ['dev.mjs']
-      : framework === 'vue' || framework === 'react'
-        ? ['--host', '127.0.0.1', '--port', String(port), '--strictPort']
-        : ['dev', '--host', '127.0.0.1', '--port', String(port)];
+      : ['--host', '127.0.0.1', '--port', String(port), '--strictPort'];
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: 'development',
     PORT: String(port),
     DEVANALYST_TEST_BUNDLER: bundler,
-    NUXT_TELEMETRY_DISABLED: '1',
     NEXT_TELEMETRY_DISABLED: '1',
   };
   delete env['FORCE_COLOR'];
@@ -163,8 +148,6 @@ async function select(page: Page, selector: string) {
   return page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping);
 }
 for (const entry of [
-  { framework: 'vue' as const },
-  { framework: 'nuxt' as const },
   { framework: 'next' as const, bundler: 'webpack' },
   { framework: 'next' as const, bundler: 'turbopack' },
 ]) {
@@ -184,17 +167,9 @@ for (const entry of [
       await expect(page.locator('#counter')).toContainText('1');
       const analysisStarted = performance.now();
       const mapping = await select(page, '#save');
-      expect(mapping?.source?.file).toContain(
-        entry.framework === 'next'
-          ? 'app/page.tsx'
-          : entry.framework === 'vue'
-            ? 'src/App.vue'
-            : 'app/pages/index.vue',
-      );
+      expect(mapping?.source?.file).toContain('app/page.tsx');
       if (mapping?.status !== 'VERIFIED') throw new Error('No mapping');
-      expect(mapping.strategy).toBe(
-        entry.framework === 'next' ? 'compile-time-ref-v1' : 'vue-directive-v1',
-      );
+      expect(mapping.strategy).toBe('compile-time-ref-v1');
       await expect
         .poll(
           () =>
@@ -213,14 +188,7 @@ for (const entry of [
           (item) =>
             item.group === 'api' &&
             item.confidence === 'VERIFIED' &&
-            item.evidence?.code.includes(
-              '/api/' +
-                (entry.framework === 'next'
-                  ? 'next-orders'
-                  : entry.framework === 'vue'
-                    ? 'vue-orders'
-                    : 'nuxt-orders'),
-            ),
+            item.evidence?.code.includes('/api/next-orders'),
         ),
       ).toBe(true);
       const source = await readFile(join(app.root, mapping.source.file), 'utf8');
@@ -239,21 +207,6 @@ for (const entry of [
       await expect(page.locator('#counter')).toContainText('1');
       await page.getByRole('button', { name: 'Turn on analysis', exact: true }).click();
       await connected(page);
-      if (entry.framework === 'vue') {
-        const first = await select(page, 'li:nth-child(1) .row');
-        await page.keyboard.press('Escape');
-        const second = await select(page, 'li:nth-child(2) .row');
-        await page.keyboard.press('Escape');
-        if (first?.status !== 'VERIFIED' || second?.status !== 'VERIFIED')
-          throw new Error('Missing keyed row origins');
-        expect(first.elementId).toBe(second.elementId);
-        expect(first.runtimeId).not.toBe(second.runtimeId);
-        await page.locator('#reorder').click();
-        await expect(page.locator('li').first()).toContainText('B');
-        const moved = await select(page, 'li:nth-child(1) .row');
-        expect(moved?.runtimeId).toBe(second.runtimeId);
-        await page.keyboard.press('Escape');
-      }
       await writeFile(
         join(app.root, mapping.source.file),
         source.replace(/(>\s*)保存(\s*<\/button\b)/, '$1更新$2'),
@@ -264,13 +217,6 @@ for (const entry of [
       if (updated?.status !== 'VERIFIED') throw new Error('Missing HMR source');
       expect(updated.revision).not.toBe(mapping.revision);
       await page.keyboard.press('Escape');
-      if (entry.framework === 'vue') {
-        await page.locator('#lazy').click();
-        await expect(page.locator('#lazy')).toContainText('1');
-        const lazy = await select(page, '#lazy');
-        expect(lazy?.source?.file).toBe('src/LazyCard.vue');
-        await page.keyboard.press('Escape');
-      }
       const navigationStarted = performance.now();
       await page.getByRole('link', { name: '注文42', exact: true }).click();
       await expect(page.locator('#route-action')).toBeVisible();
@@ -303,17 +249,15 @@ for (const entry of [
         )
         .toBeGreaterThan(0);
       const navigationAnalysisMs = performance.now() - navigationStarted;
-      if (entry.framework === 'next') {
-        await page.keyboard.press('Escape');
-        await page.locator('#server-heading').click({ modifiers: ['Alt'] });
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping.status,
-            ),
-          )
-          .toBe('UNKNOWN');
-      }
+      await page.keyboard.press('Escape');
+      await page.locator('#server-heading').click({ modifiers: ['Alt'] });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping.status,
+          ),
+        )
+        .toBe('UNKNOWN');
       expect(failures).toEqual([]);
       const timingPath = testInfo.outputPath('framework-timing.json');
       await writeFile(timingPath, JSON.stringify({ selectedAnalysisMs, navigationAnalysisMs }));
@@ -338,7 +282,7 @@ for (const entry of [
   });
 }
 
-for (const framework of ['vue', 'nuxt', 'next'] as const) {
+for (const framework of ['next'] as const) {
   test(`${framework}: invalid configuration disables inspection while the host remains usable`, async ({
     page,
   }) => {
@@ -364,8 +308,6 @@ for (const framework of ['vue', 'nuxt', 'next'] as const) {
 
 for (const entry of [
   { framework: 'react' as const },
-  { framework: 'vue' as const },
-  { framework: 'nuxt' as const },
   { framework: 'next' as const, bundler: 'webpack' },
   { framework: 'next' as const, bundler: 'turbopack' },
 ]) {

@@ -3,9 +3,15 @@ import { createStaticAnalyzer } from './engine.js';
 import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options.js';
 
 // Only the parent supplies configuration. Validate it again at the worker boundary.
-parentPort?.once('message', async (input: unknown) => {
+// The worker is reused: it handles one request at a time and answers with the request's id.
+parentPort?.on('message', async (input: unknown) => {
+  const id =
+    typeof input === 'object' && input !== null && 'id' in input && typeof input.id === 'number'
+      ? input.id
+      : null;
   try {
     if (
+      id === null ||
       typeof input !== 'object' ||
       input === null ||
       !('options' in input) ||
@@ -19,8 +25,8 @@ parentPort?.once('message', async (input: unknown) => {
     });
     if (Buffer.byteLength(JSON.stringify(result)) > 2 * 1024 * 1024)
       throw new Error('Result limit');
-    parentPort?.postMessage({ result });
+    parentPort?.postMessage({ id, result });
   } catch {
-    parentPort?.postMessage({ error: 'ANALYSIS_FAILED' });
+    parentPort?.postMessage({ id, error: 'ANALYSIS_FAILED' });
   }
 });

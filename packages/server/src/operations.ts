@@ -42,9 +42,17 @@ export async function analyzeSource(root: string, mode: string, file: string) {
   await (
     await createWorkspaceAccess(resolve(root, config.workspaceRoot), config.source)
   ).readSource(file);
-  return createWorkerAnalyzer({
+  const workers = createWorkerAnalyzer({
     workspaceRoot: resolve(root, config.workspaceRoot),
     source: config.source,
     limits: analysisLimits(config),
-  }).analyzeDetailed({ requestId: randomUUID(), sources: [{ file, start: null, end: null }] });
+  });
+  try {
+    return await workers.analyzeDetailed({
+      requestId: randomUUID(),
+      sources: [{ file, start: null, end: null }],
+    });
+  } finally {
+    await workers.close();
+  }
 }

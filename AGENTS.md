@@ -1,8 +1,8 @@
 # DevAnalyst contributor instructions
 
-> BETA PUBLICATION SCOPE: The owner selected MIT and explicitly authorized public beta publication under `@sonht113/*`. This supersedes the historical `@devanalyst/*` package naming decision. Keep the DevAnalyst product/configuration/CLI identity and the eleven active package directories. Root and playground packages remain private. See ADR 0017 and `docs/releasing.md`.
+> BETA PUBLICATION SCOPE: The owner selected MIT and explicitly authorized public beta publication under `@sonht113/*`. This supersedes the historical `@devanalyst/*` package naming decision. Keep the DevAnalyst product/configuration/CLI identity and the nine active package directories. Root and playground packages remain private. See ADR 0017 and `docs/releasing.md`.
 
-> CURRENT FRAMEWORK SCOPE: The owner explicitly authorized Phase 11 to add Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite. This supersedes the previous React-only restriction for these three targets only. See ADR 0013. Framework support is conditional on passing actual integration tests; no server-only runtime access or generic future integrations may be claimed.
+> CURRENT FRAMEWORK SCOPE: Supported integrations are React + Vite and Next.js + React (webpack and Turbopack) only. Phase 11 added Next.js + React alongside React + Vite (ADR 0013). By explicit owner instruction on 2026-12-01, Vue 3 + Vite and Nuxt 4 support was removed; see ADR 0020, which supersedes ADR 0013 for those targets only. Framework support is conditional on passing actual integration tests; no server-only runtime access or generic future integrations may be claimed.
 
 Read the constitution, architecture, implementation plan, progress and testing policy before implementation. Current owner instructions take precedence over historical React-only documents. Preserve all uncommitted Phase 10 work.
 
@@ -18,7 +18,7 @@ Read the constitution, architecture, implementation plan, progress and testing p
 ## Engineering requirements
 
 - Use the DevAnalyst identity, `@sonht113/*` package scope, TypeScript strict mode, pnpm workspaces, explicit package exports, and stable public contracts.
-- Separate the browser runtime, Node.js services, React AST/source analysis, Claude Code CLI integration, and cache infrastructure. Use React-specific instrumentation where needed and stable public APIs. Use the Phase 11 adapter contract only for the four authorized integrations; no placeholders or speculative integrations.
+- Separate the browser runtime, Node.js services, React AST/source analysis, Claude Code CLI integration, and cache infrastructure. Use React-specific instrumentation where needed and stable public APIs. Use the Phase 11 adapter contract only for the two authorized integrations; no placeholders or speculative integrations.
 - Prefer deterministic source analysis before AI. Never invent source locations, endpoints, destinations, behavior, or evidence.
 - Classify significant findings as `VERIFIED`, `INFERRED`, or `UNKNOWN`, with evidence, timestamps, and cache state. A verified static relationship does not prove runtime execution.
 - Exclude inspector injection, AI bridges, development endpoints, and local paths from production output; verify exclusion with automated tests once implemented.
@@ -33,8 +33,8 @@ Read the constitution, architecture, implementation plan, progress and testing p
 
 - The user explicitly confirmed DevAnalyst and `@devanalyst/*` for Phase 01.
 - Use Node.js `^22.22.3 || ^24.15.0` and the pinned `pnpm@10.33.0`.
-- The active packages are `core`, `vite-plugin`, `inspector`, `analyzer`, `ai`, `cache`, `cli`, `server`, `next-plugin`, `vue-plugin`, and `nuxt-module`. Active apps are `playground-react`, `playground-next`, `playground-vue`, and `playground-nuxt`.
-- Phase 11 reactivates the existing Next/Vue/Nuxt directories without deleting their prior source. Other historical/out-of-scope work stays excluded. Integration files alone do not establish support.
+- The active packages are `core`, `vite-plugin`, `inspector`, `analyzer`, `ai`, `cache`, `cli`, `server`, and `next-plugin`. Active apps are `playground-react` and `playground-next`.
+- Phase 11 reactivated the existing Next directories without deleting their prior source; the Vue/Nuxt packages and playgrounds were removed per ADR 0020. Other historical/out-of-scope work stays excluded. Integration files alone do not establish support.
 - Packages are ESM-only. Use `.js` extensions for relative TypeScript imports in library packages, public names for cross-package imports, and `workspace:*` for internal dependencies. Native Next application sources use extensionless TypeScript imports for the tested bundlers; see ADR 0014. Never import another package's source or private subpaths.
 - Keep TypeScript project references synchronized with internal dependencies. `pnpm --filter @sonht113/<name> build` must build its prerequisites automatically.
 - `core` and `inspector` are browser-safe: no Node.js builtins, globals, or Node-only workspace dependencies. Public entry points are `src/index.ts` with explicit exports.
@@ -42,7 +42,7 @@ Read the constitution, architecture, implementation plan, progress and testing p
 - Path schemas validate syntax. Node source reads must use the workspace access policy with containment, mandatory exclusions, canonical-path/inode checks, and size limits. The bridge exposes no file-read RPC. Phase 06's Node AI provider intersects source policy with explicit AI consent and uses fixed no-tools permissions; see ADR 0008 for compatibility and the trusted CLI/admin boundary. Phase 09 authorizes explicit expanded source-backed inspector dispatch with configured AI/path consent. Hover must not start Claude; automatic transmission still needs the separate background consent. Browser requests carry only structural identity and text digests, never raw DOM text or values.
 - Use stable log event identifiers and allowed metadata. Do not log source text, runtime values, credentials, user text, or arbitrary errors. Handle failed log writes explicitly.
 - Place source unit tests beside code as `*.test.ts`, tool tests in `tests/unit`, and browser tests in `tests/e2e`.
-- For implementation changes, run lint, typecheck, unit tests, relevant integration tests, builds, and E2E tests scoped to the eleven active packages and four authorized applications. Follow [testing](docs/testing.md): root aggregate commands target eleven active packages and four authorized applications; unrelated historical tests remain excluded. For documentation-only changes, check formatting, links, scope consistency, and preservation of code/configuration without starting framework servers.
+- For implementation changes, run lint, typecheck, unit tests, relevant integration tests, builds, and E2E tests scoped to the nine active packages and two authorized applications. Follow [testing](docs/testing.md): root aggregate commands target nine active packages and two authorized applications; unrelated historical tests remain excluded. For documentation-only changes, check formatting, links, scope consistency, and preservation of code/configuration without starting framework servers.
 - `test:independent` deletes generated package `dist` outputs. Do not run it concurrently with builds or watchers.
 - Do not manually edit generated outputs or lockfile content. Update dependency resolution through pnpm.
 - Keep packages private until publication scope, ownership, licensing, and release policy are decided.
@@ -56,7 +56,7 @@ The product is complete only when every required React + Vite feature is impleme
 
 ## Future Roadmap
 
-Angular, Svelte and any further integrations remain outside scope. The owner authorized only Phase 11's three additions; no further phase, publication or commit is implied.
+Angular, Svelte and any further integrations remain outside scope. The owner authorized only Phase 11's Next.js addition (Vue/Nuxt were later removed per ADR 0020); no further phase, publication or commit is implied.
 
 <!-- CODEGRAPH_START -->
 

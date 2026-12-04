@@ -1,7 +1,6 @@
 import ts from 'typescript';
 import type { FrameworkCapabilities, FrameworkId } from '@sonht113/core';
 import { instrumentReactSource, type InstrumentationResult } from './instrumentation.js';
-import { instrumentVueSource } from './vue-source.js';
 
 /** Pure source mapping contract. No DOM/runtime traversal, source I/O, or application evaluation. */
 export interface FrameworkAdapter extends FrameworkCapabilities {
@@ -9,23 +8,6 @@ export interface FrameworkAdapter extends FrameworkCapabilities {
   instrument(code: string, file: string, runtimeUrl: string): InstrumentationResult;
 }
 export function createFrameworkAdapter(id: FrameworkId): FrameworkAdapter {
-  if (id === 'vue-vite' || id === 'nuxt')
-    return {
-      id,
-      source: 'vue-sfc',
-      strategy: 'vue-directive-v1',
-      browserBoundary: 'client-and-ssr-hydrated',
-      accepts: (file) => file.endsWith('.vue'),
-      instrument: (code, file, runtime) =>
-        instrumentVueSource(
-          code,
-          file,
-          id === 'nuxt'
-            ? '@sonht113/nuxt-module/vue-runtime'
-            : runtime.replace(/mapping-runtime\.js$/, 'vue-runtime.js'),
-          id,
-        ),
-    };
   return {
     id,
     source: 'jsx',

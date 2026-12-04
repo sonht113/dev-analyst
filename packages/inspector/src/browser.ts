@@ -494,7 +494,7 @@ export function startElementInspector(
     text(
       hint,
       mapping.status === 'VERIFIED'
-        ? `${mapping.component?.name ?? 'Component unavailable'} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED ${mapping.strategy === 'vue-directive-v1' ? 'Vue template' : 'JSX'} origin`
+        ? `${mapping.component?.name ?? 'Component unavailable'} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
         : `Source UNKNOWN · ${mapping.reason} · No cache`,
     );
     if (

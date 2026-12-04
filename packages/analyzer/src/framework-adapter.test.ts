@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createFrameworkAdapter } from './framework-adapter.js';
-it('separates explicit Next client provenance from server JSX and uses independent Vue directives', () => {
+it('separates explicit Next client provenance from server JSX', () => {
   const next = createFrameworkAdapter('next-react');
   const server = next.instrument(
     'export default async function Page(){return <button>Server</button>}',
@@ -16,7 +16,6 @@ it('separates explicit Next client provenance from server JSX and uses independe
   );
   expect(client.manifest.framework).toBe('next-react');
   expect(client.manifest.sites).toHaveLength(1);
-  const vue = createFrameworkAdapter('vue-vite');
-  expect(vue.accepts('src/Button.tsx')).toBe(false);
-  expect(vue.accepts('src/Button.vue')).toBe(true);
+  expect(next.accepts('app/Button.tsx')).toBe(true);
+  expect(next.accepts('app/Button.vue')).toBe(false);
 });

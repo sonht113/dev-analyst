@@ -81,17 +81,7 @@ export function instrumentReactSource(
     true,
     file.endsWith('.jsx') ? ts.ScriptKind.JSX : ts.ScriptKind.TSX,
   );
-  // Public compiler diagnostics API, including malformed JSX, without building/typechecking a project.
-  const diagnosticsProgram = ts.transpileModule(code, {
-    fileName: file,
-    reportDiagnostics: true,
-    compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ES2022 },
-  });
-  if (
-    diagnosticsProgram.diagnostics?.some(
-      (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
-    )
-  ) {
+  if (hasSyntaxErrors(ast)) {
     diagnostics.push({ code: 'PARSE_ERROR', source: null });
     return result();
   }
@@ -270,4 +260,38 @@ export function instrumentReactSource(
     names: map.names,
     mappings: map.mappings,
   });
+}
+/**
+ * Syntactic diagnostics (including malformed JSX) for an already parsed file, through the public
+ * program API. The single-file host serves the existing AST, so nothing is parsed twice, bound,
+ * type-checked or emitted. `ts.transpileModule` reported the same diagnostics but re-parsed and
+ * emitted the whole module, which was about two thirds of the instrumentation time.
+ */
+function hasSyntaxErrors(ast: ts.SourceFile): boolean {
+  const host: ts.CompilerHost = {
+    getSourceFile: (name) => (name === ast.fileName ? ast : undefined),
+    getDefaultLibFileName: () => 'lib.d.ts',
+    writeFile: () => undefined,
+    getCurrentDirectory: () => '',
+    getCanonicalFileName: (name) => name,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n',
+    fileExists: (name) => name === ast.fileName,
+    readFile: () => undefined,
+  };
+  const program = ts.createProgram(
+    [ast.fileName],
+    {
+      jsx: ts.JsxEmit.Preserve,
+      target: ts.ScriptTarget.ES2022,
+      noLib: true,
+      noResolve: true,
+      isolatedModules: true,
+      types: [],
+    },
+    host,
+  );
+  return program
+    .getSyntacticDiagnostics(ast)
+    .some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
 }

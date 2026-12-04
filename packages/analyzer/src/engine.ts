@@ -1,5 +1,11 @@
-import { extractVueStructure } from './vue-analysis.js';
-import type { AnalysisDiagnostic, Finding, StaticAnalysisResult } from '@sonht113/core';
+import type ts from 'typescript';
+import type {
+  AnalysisDiagnostic,
+  Evidence,
+  Finding,
+  SourceReference,
+  StaticAnalysisResult,
+} from '@sonht113/core';
 import { DevAnalystError, findingSchema } from '@sonht113/core';
 import type { AnalysisRequest, StaticAnalyzer } from './index.js';
 import {
@@ -62,16 +68,19 @@ export function createStaticAnalyzer(input: StaticAnalyzerOptions): StaticCodeAn
       model.index();
       const handlers = extractStructure(model),
         effects = extractCalls(model);
-      const vueRoots =
-        options.framework === 'vue-vite' || options.framework === 'nuxt'
-          ? extractVueStructure(model)
-          : [];
-      traceRoots(model, [...handlers, ...effects, ...vueRoots]);
+      traceRoots(model, [...handlers, ...effects]);
       for (const node of [...model.nodes.values()]) {
         if (node.kind === 'module' || !node.source) continue;
         const file = project.files.get(node.source.file);
         if (file)
-          model.edge(model.graphNode('module', file, node.source.file), node.id, 'contains', file);
+          model.edge(
+            model.graphNode('module', file, node.source.file),
+            node.id,
+            'contains',
+            file,
+            'VERIFIED',
+            containedEvidence(file, node.source),
+          );
       }
       budget.check();
     } catch (error: unknown) {
@@ -170,4 +179,21 @@ export function createStaticAnalyzer(input: StaticAnalyzerOptions): StaticCodeAn
       );
     },
   };
+}
+/**
+ * Evidence for a module `contains` edge: the contained declaration's own first source line.
+ * Using the whole module text repeated the same 2 KB prefix on every edge (~95% of graph bytes).
+ */
+function containedEvidence(file: ts.SourceFile, source: SourceReference): Evidence {
+  const line = source.start?.line;
+  const starts = file.getLineStarts();
+  const begin = line === undefined ? undefined : starts[line - 1];
+  const code =
+    begin === undefined
+      ? ''
+      : file.text
+          .slice(begin, starts[line ?? 0] ?? file.text.length)
+          .trim()
+          .slice(0, 240);
+  return { source, code: code || '<empty source>' };
 }

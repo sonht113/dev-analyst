@@ -7,56 +7,140 @@ import {
   type StaticAnalyzerOptions,
 } from './analysis-options.js';
 
-/** One bounded, disposable worker per admitted job. Cancellation terminates CPU-bound AST work. */
+/** Idle workers kept warm. Loading TypeScript costs ~200 ms of CPU per new worker, often more than the analysis itself. */
+const maxIdleWorkers = 1;
+/** An idle worker is released after this long, so an inactive dev server does not hold its memory. */
+const idleTimeoutMs = 30_000;
+/** Workers are replaced after this many jobs to bound heap growth across analyses. */
+const maxJobsPerWorker = 64;
+
+interface PooledWorker {
+  readonly worker: Worker;
+  jobs: number;
+  idleTimer?: NodeJS.Timeout;
+}
+interface WorkerReply {
+  readonly id?: unknown;
+  readonly result?: StaticAnalysisResult;
+}
+
+/**
+ * Bounded analysis workers reused across jobs. A worker runs one job at a time.
+ * Cancellation and timeouts still terminate the worker, because CPU-bound AST work cannot be interrupted.
+ */
 export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
   const options = analyzerOptionsSchema.parse(input);
+  const idle: PooledWorker[] = [];
+  let nextId = 0;
+  let spawned = 0;
+  let closed = false;
+
+  function spawn(): PooledWorker {
+    const worker = new Worker(new URL('./analysis-worker.js', import.meta.url), {
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 8 },
+    });
+    const pooled: PooledWorker = { worker, jobs: 0 };
+    spawned++;
+    // An idle worker that crashes or exits leaves the pool.
+    worker.on('error', () => undefined);
+    worker.once('exit', () => discard(pooled));
+    return pooled;
+  }
+  function discard(pooled: PooledWorker): void {
+    clearTimeout(pooled.idleTimer);
+    const index = idle.indexOf(pooled);
+    if (index >= 0) idle.splice(index, 1);
+  }
+  function acquire(): PooledWorker {
+    const pooled = idle.pop() ?? spawn();
+    clearTimeout(pooled.idleTimer);
+    pooled.worker.ref();
+    return pooled;
+  }
+  function release(pooled: PooledWorker): void {
+    if (closed || pooled.jobs >= maxJobsPerWorker || idle.length >= maxIdleWorkers) {
+      void pooled.worker.terminate();
+      return;
+    }
+    // Idle workers never keep the host process alive.
+    pooled.worker.unref();
+    pooled.idleTimer = setTimeout(() => {
+      discard(pooled);
+      void pooled.worker.terminate();
+    }, idleTimeoutMs);
+    pooled.idleTimer.unref();
+    idle.push(pooled);
+  }
+
   return {
     analyzeDetailed(request: AnalysisRequest): Promise<StaticAnalysisResult> {
       const sources = analysisSourcesSchema.parse(request.sources);
       return new Promise((resolve, reject) => {
-        if (request.signal?.aborted) {
+        if (request.signal?.aborted || closed) {
           reject(new DevAnalystError('CANCELLED', 'Page analysis cancelled.'));
           return;
         }
-        const worker = new Worker(new URL('./analysis-worker.js', import.meta.url), {
-          execArgv: [],
-          resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 8 },
-        });
+        const pooled = acquire();
+        const { worker } = pooled;
+        const id = ++nextId;
+        pooled.jobs++;
         let settled = false;
-        const finish = (
-          result?: StaticAnalysisResult,
-          code: 'CANCELLED' | 'INTERNAL_ERROR' = 'INTERNAL_ERROR',
-        ) => {
-          if (settled) return;
+        const cleanup = () => {
           settled = true;
           clearTimeout(timer);
           request.signal?.removeEventListener('abort', cancel);
+          worker.off('message', onMessage);
+          worker.off('error', onFailure);
+          worker.off('exit', onFailure);
+        };
+        const fail = (code: 'CANCELLED' | 'INTERNAL_ERROR' = 'INTERNAL_ERROR') => {
+          if (settled) return;
+          cleanup();
+          discard(pooled);
           // Keep the scheduler slot until termination has released worker resources.
           void worker.terminate().then(
-            () => {
-              if (result) resolve({ ...result, requestId: request.requestId });
-              else
-                reject(
-                  new DevAnalystError(
-                    code,
-                    'Page analysis stopped; retry after checking source and resource limits.',
-                  ),
-                );
-            },
+            () =>
+              reject(
+                new DevAnalystError(
+                  code,
+                  'Page analysis stopped; retry after checking source and resource limits.',
+                ),
+              ),
             () => reject(new DevAnalystError('INTERNAL_ERROR', 'Analysis worker cleanup failed.')),
           );
         };
-        const cancel = () => finish(undefined, 'CANCELLED');
-        const timer = setTimeout(() => finish(), options.limits.timeoutMs + 5000);
-        request.signal?.addEventListener('abort', cancel, { once: true });
-        worker.once('error', () => finish());
-        worker.once('exit', () => finish());
-        worker.once('message', (value: { result?: StaticAnalysisResult }) => {
+        const cancel = () => fail('CANCELLED');
+        const onFailure = () => fail();
+        const onMessage = (value: WorkerReply) => {
           // Trusted child executes only this package's entry point, never application modules.
-          finish(value.result);
-        });
-        worker.postMessage({ options, sources });
+          if (settled || value?.id !== id) return;
+          if (!value.result) {
+            fail();
+            return;
+          }
+          cleanup();
+          release(pooled);
+          resolve({ ...value.result, requestId: request.requestId });
+        };
+        const timer = setTimeout(onFailure, options.limits.timeoutMs + 5000);
+        request.signal?.addEventListener('abort', cancel, { once: true });
+        worker.on('message', onMessage);
+        worker.once('error', onFailure);
+        worker.once('exit', onFailure);
+        worker.postMessage({ id, options, sources });
       });
+    },
+    /** Pool counters for diagnostics and tests. */
+    stats(): { readonly spawned: number; readonly idle: number } {
+      return { spawned, idle: idle.length };
+    },
+    /** Terminates idle workers. Running jobs finish or are cancelled by their callers. */
+    async close(): Promise<void> {
+      closed = true;
+      const workers = idle.splice(0);
+      for (const pooled of workers) clearTimeout(pooled.idleTimer);
+      await Promise.all(workers.map((pooled) => pooled.worker.terminate()));
     },
   };
 }

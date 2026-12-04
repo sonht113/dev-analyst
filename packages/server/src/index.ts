@@ -159,6 +159,7 @@ export function createDevelopmentIntegration(
   let inspection: ReturnType<typeof createInspectionService> | undefined = undefined;
   let persistence: ReturnType<typeof createViteAnalysisCache> | undefined = undefined;
   let orchestrator: ReturnType<typeof createPageOrchestrator> | undefined;
+  let analysisWorkers: ReturnType<typeof createWorkerAnalyzer> | undefined;
   const mapping: { service?: ReturnType<typeof createSourceMapping> } = {};
   let resolveReady: (value: { host: '127.0.0.1'; port: number } | null) => void = () => undefined;
   const ready: DevelopmentApi['ready'] = new Promise((resolvePromise) => {
@@ -414,12 +415,12 @@ export function createDevelopmentIntegration(
   });
   if (options.preanalysis?.enabled !== false) {
     try {
-      const worker = createWorkerAnalyzer({
+      const worker = (analysisWorkers = createWorkerAnalyzer({
         ...options.preanalysis?.analyzer,
         framework: options.framework ?? 'react-vite',
         workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
         source: configuration.data.source,
-      });
+      }));
       const provider =
         options.preanalysis?.backgroundAI === true && configuration.data.ai.enabled
           ? createClaudeCodeProvider({
@@ -666,7 +667,6 @@ export function createDevelopmentIntegration(
     'glossary.js': '@sonht113/inspector/glossary',
     'preanalysis-runtime.js': '@sonht113/inspector/preanalysis-runtime',
     'mapping-runtime.js': '@sonht113/inspector/mapping-runtime',
-    'vue-runtime.js': '@sonht113/inspector/vue-runtime',
   };
   server.use((request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -778,6 +778,7 @@ export function createDevelopmentIntegration(
       const stoppedAnalysis = orchestrator?.stop();
       await startup;
       await Promise.all([stoppedInspection, stoppedAnalysis, bridge?.close()]);
+      await analysisWorkers?.close();
       await persistence?.close();
     })();
     return closing;

@@ -128,3 +128,43 @@ it('fingerprints JSON resolver configuration and malformed dependencies independ
     true,
   );
 });
+
+it('reuses warm analysis workers, replaces cancelled ones and releases idle ones on close', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'devanalyst-worker-pool-'));
+  roots.push(root);
+  await mkdir(join(root, 'src'));
+  await writeFile(
+    join(root, 'src/App.tsx'),
+    'export function App(){return <button onClick={() => fetch("/orders")}>Save</button>}',
+  );
+  const workers = createWorkerAnalyzer({ workspaceRoot: root });
+  stops.push(workers.close);
+  const request = (requestId: string, signal?: AbortSignal) =>
+    workers.analyzeDetailed({
+      requestId,
+      sources: [{ file: 'src/App.tsx', start: null, end: null }],
+      ...(signal ? { signal } : {}),
+    });
+  const first = await request('first');
+  const second = await request('second');
+  expect(second.requestId).toBe('second');
+  const shape = (result: typeof first) =>
+    result.findings.map(({ type, confidence, evidence }) => [type, confidence, evidence?.source]);
+  expect(shape(second)).toEqual(shape(first));
+  expect(workers.stats()).toEqual({ spawned: 1, idle: 1 });
+
+  await Promise.all([request('a'), request('b'), request('c')]);
+  expect(workers.stats()).toEqual({ spawned: 3, idle: 1 });
+
+  const controller = new AbortController();
+  const cancelled = request('cancelled', controller.signal);
+  controller.abort();
+  await expect(cancelled).rejects.toMatchObject({ code: 'CANCELLED' });
+  expect(workers.stats()).toEqual({ spawned: 3, idle: 0 });
+  await expect(request('after-cancel')).resolves.toMatchObject({ completion: 'complete' });
+  expect(workers.stats()).toEqual({ spawned: 4, idle: 1 });
+
+  await workers.close();
+  expect(workers.stats().idle).toBe(0);
+  await expect(request('closed')).rejects.toMatchObject({ code: 'CANCELLED' });
+});

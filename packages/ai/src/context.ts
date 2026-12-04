@@ -62,7 +62,7 @@ function sensitivePath(file: string): boolean {
   return (
     /(?:^|\/)(?:\.claude|\.codex|\.agents|\.aws|\.azure|\.gcloud)(?:\/|$)/i.test(file) ||
     /(?:^|[/._-])(?:secrets?|credentials?|passwords?|tokens?)(?:[/._-]|$)/i.test(file) ||
-    !/(?:\.[cm]?[jt]sx?|\.vue)$/i.test(file)
+    !/\.[cm]?[jt]sx?$/i.test(file)
   );
 }
 export function hash(text: string): string {

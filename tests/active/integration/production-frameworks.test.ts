@@ -24,20 +24,13 @@ async function outputs(directory: string): Promise<string[]> {
   return result;
 }
 for (const target of [
-  { framework: 'vue', bundler: 'vite' },
-  { framework: 'nuxt', bundler: 'vite' },
   { framework: 'next', bundler: 'webpack' },
   { framework: 'next', bundler: 'turbopack' },
 ]) {
   it(`${target.framework}/${target.bundler}: native production build and server exclude DevAnalyst`, async () => {
     const base = resolve('apps/playground-' + target.framework),
       root = await mkdtemp(join(base, '.devanalyst-production-'));
-    const files =
-      target.framework === 'vue'
-        ? ['src', 'index.html', 'vite.config.ts', 'demo-api.ts', 'package.json']
-        : target.framework === 'next'
-          ? ['app', 'next.config.ts', 'package.json']
-          : ['app', 'server', 'nuxt.config.ts', 'package.json'];
+    const files = ['app', 'next.config.ts', 'package.json'];
     let stop: (() => Promise<void>) | undefined;
     try {
       for (const file of files) await cp(join(base, file), join(root, file), { recursive: true });
@@ -54,35 +47,25 @@ for (const target of [
             lib: ['ES2024', 'DOM'],
             types: ['node'],
           },
-          include: ['**/*.ts', '**/*.tsx', '**/*.vue'],
+          include: ['**/*.ts', '**/*.tsx'],
           exclude: ['node_modules'],
         }),
       );
-      if (target.framework === 'next')
-        await cp(join(root, 'tsconfig.json'), join(root, 'tsconfig.build.json'));
+      await cp(join(root, 'tsconfig.json'), join(root, 'tsconfig.build.json'));
       const env = {
         ...process.env,
         NODE_ENV: 'production',
-        NUXT_TELEMETRY_DISABLED: '1',
         NEXT_TELEMETRY_DISABLED: '1',
       };
-      const command = resolve(
-        base,
-        'node_modules/.bin',
-        target.framework === 'vue' ? 'vite' : target.framework === 'nuxt' ? 'nuxt' : 'next',
-      );
-      const build = await execute(
-        command,
-        ['build', ...(target.framework === 'next' ? ['--' + target.bundler] : [])],
-        { cwd: root, env, timeout: 150000, maxBuffer: 2 * 1024 * 1024 },
-      );
+      const command = resolve(base, 'node_modules/.bin', 'next');
+      const build = await execute(command, ['build', '--' + target.bundler], {
+        cwd: root,
+        env,
+        timeout: 150000,
+        maxBuffer: 2 * 1024 * 1024,
+      });
       expect(build.stderr).not.toContain('DevAnalyst');
-      const directories =
-        target.framework === 'next'
-          ? ['.next/static', '.next/server/app']
-          : target.framework === 'nuxt'
-            ? ['.output']
-            : ['dist'];
+      const directories = ['.next/static', '.next/server/app'];
       let checked = 0;
       for (const directory of directories)
         for (const file of await outputs(join(root, directory))) {
@@ -93,11 +76,8 @@ for (const target of [
             '__DEVANALYST_INSPECTOR__',
             'analysis-toggle',
             'devanalyst.auth.',
-            'vueSourceDirective',
-            'vDevanalystOrigin',
             'devanalyst.mapping.registry',
             '__devanalystBinding',
-            'vue-directive-v1',
             'compile-time-ref-v1',
             'DEVANALYST_NEXT_COMPILER_SOCKET',
             'devanalyst-compiler-',
@@ -105,19 +85,14 @@ for (const target of [
             'createClaudeCodeProvider',
           ])
             expect(text, file).not.toContain(marker);
-          if (directory === 'dist' || directory === '.next/static' || file.includes('/public/'))
+          if (directory === '.next/static' || file.includes('/public/'))
             expect(text).not.toContain(root);
           checked++;
         }
       expect(checked).toBeGreaterThan(0);
       const port = await freePort();
-      const args =
-        target.framework === 'next'
-          ? ['start', '--hostname', '127.0.0.1', '--port', String(port)]
-          : target.framework === 'vue'
-            ? ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
-            : ['.output/server/index.mjs'];
-      const child = spawn(target.framework === 'nuxt' ? process.execPath : command, args, {
+      const args = ['start', '--hostname', '127.0.0.1', '--port', String(port)];
+      const child = spawn(command, args, {
         cwd: root,
         env: { ...env, HOST: '127.0.0.1', PORT: String(port) },
         shell: false,
@@ -152,9 +127,7 @@ for (const target of [
         '/__devanalyst/bootstrap',
       ]) {
         const response = await fetch(url + path, { signal: AbortSignal.timeout(3000) });
-        if (target.framework === 'vue')
-          expect(response.headers.get('content-type')).toContain('text/html');
-        else expect(response.status).toBe(404);
+        expect(response.status).toBe(404);
         expect(await response.text()).not.toContain('__DEVANALYST_BRIDGE__');
       }
     } finally {

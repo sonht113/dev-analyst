@@ -27,12 +27,6 @@
     },
     {
       "path": "./packages/next-plugin"
-    },
-    {
-      "path": "./packages/vue-plugin"
-    },
-    {
-      "path": "./packages/nuxt-module"
     }
   ]
 }

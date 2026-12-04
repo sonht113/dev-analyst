@@ -14,11 +14,20 @@ Eight registry archive checksums exactly matched local candidates. For `server`,
 
 npm's first-publication processing also assigned `latest` to this same prerelease despite publication with `--tag beta`. A cleanup attempt using the authenticated dist-tag command returned HTTP 400 without removing it. The final verified state is **both `beta` and `latest` point to `0.1.0-beta.1`** for all eleven packages. No stable version was published. Use an explicit `@beta` or `@0.1.0-beta.1` in installation instructions; a future stable/latest release remains a separate owner decision.
 
-## 0.1.0-beta.2 (prepared, not published)
+## 0.1.0-beta.2 (published and verified)
 
-The eight React + Vite path packages (`core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `cli`) are prepared as `0.1.0-beta.2`. The CLI now uses the consumer's Vite through a peer dependency. Runtime Vite and shared libraries use ranges instead of exact pins, and the analyzer recognizes Axios clients imported from another module. See [ADR 0018](adr/0018-host-vite-deduplication.md). `next-plugin`, `vue-plugin` and `nuxt-module` remain at `0.1.0-beta.1` and are not part of this release.
+The eight React + Vite path packages (`core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `cli`) are **published as `0.1.0-beta.2`** with the `beta` tag. The release source is [commit 6aa5b9e](https://github.com/sonht113/dev-analyst/commit/6aa5b9e). The CLI now uses the consumer's Vite through a peer dependency. Runtime Vite and shared libraries use ranges instead of exact pins, and the analyzer recognizes Axios clients imported from another module. See [ADR 0018](adr/0018-host-vite-deduplication.md). `next-plugin`, `vue-plugin` and `nuxt-module` remain at `0.1.0-beta.1` and are not part of this release.
 
-Before publication: a consumer with Vite 8.4.0 that installed the local beta.2 archives had a single Vite, and `devanalyst doctor` reported 8.4.0. With the published beta.1, the same consumer had two Vites (8.3.5 and 8.4.0), and doctor reported 8.3.5. A manual publish attempt stopped at npm's one-time password (`EOTP`), and nothing was uploaded. This release is published through the automated workflow below, by pushing the tag `v0.1.0-beta.2`. Then verify from the registry with [`examples/react-ja`](../examples/react-ja/README.md).
+Before publication: a consumer with Vite 8.4.0 that installed the local beta.2 archives had a single Vite, and `devanalyst doctor` reported 8.4.0. With the published beta.1, the same consumer had two Vites (8.3.5 and 8.4.0), and doctor reported 8.3.5.
+
+Publication: an agent-run publish stopped at npm's 2FA (`EOTP`), with nothing uploaded. The account uses browser-based 2FA, which npm shows only in an interactive terminal. The owner then ran `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.2` from their own terminal and approved 2FA in the browser. The registry recorded analyzer, ai, cache and server at 04:40 UTC on 2026-12-01. `vite-plugin`/`cli`, then `inspector` and `core`, became visible about 1–4 minutes later as npm finished processing.
+
+Verified registry outcome (2026-12-01):
+
+- All eight `0.1.0-beta.2` records exist with MIT licensing. `beta` points to `0.1.0-beta.2`. `latest` still points to `0.1.0-beta.1` and was not moved. Internal dependencies resolve to `0.1.0-beta.2`. `cli` and `vite-plugin` declare `vite: ^8.3.5` as a peer. `server` uses `vite: ^8.3.5`, and shared libraries use ranges.
+- A fresh copy of [`examples/react-ja`](../examples/react-ja/README.md) installed from the public registry (lockfile with registry integrity hashes, no archives or overrides). It resolved `@sonht113/vite-plugin` and `@sonht113/cli` `0.1.0-beta.2` with **a single Vite 8.4.0**. The CLI printed `0.1.0-beta.2`, and `devanalyst doctor` reported `viteVersion: 8.4.0`. The app typechecked.
+- `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
+- Not run for this release: browser E2E and a manual Alt+Click session.
 
 ## Automated publication (trusted publishing)
 
@@ -33,7 +42,7 @@ Releases are published by [`.github/workflows/release.yml`](../.github/workflows
 | Workflow filename    | `release.yml` |
 | Environment name     | `npm`         |
 
-Configure every package that a release will publish: currently `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin` and `cli`, plus `next-plugin`, `vue-plugin` and `nuxt-module` before their next version. Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
+Configure every package that a release will publish: currently `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin` and `cli`, plus `next-plugin` before its next version. Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
 
 **Releasing:**
 
@@ -54,13 +63,14 @@ Install the integration you need:
 
 ```sh
 pnpm add -D @sonht113/vite-plugin@beta
-# Or: @sonht113/vue-plugin@beta, @sonht113/next-plugin@beta,
-#     @sonht113/nuxt-module@beta. CLI is optional: @sonht113/cli@beta.
+# Or: @sonht113/next-plugin@beta. CLI is optional: @sonht113/cli@beta.
 ```
 
 ## Release contents
 
-Publish `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `vue-plugin`, `next-plugin`, `nuxt-module` and `cli` together. Internal dependencies remain `workspace:*` in source; pnpm converts them to exact release versions in archives. Each package includes its README, MIT license, public JavaScript/declarations/maps and the source files needed by those maps. Package metadata links to the repository, package directory and issue tracker.
+Publish the nine active packages `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin`, `next-plugin` and `cli` together. Internal dependencies remain `workspace:*` in source; pnpm converts them to exact release versions in archives. Each package includes its README, MIT license, public JavaScript/declarations/maps and the source files needed by those maps. Package metadata links to the repository, package directory and issue tracker.
+
+The published `@sonht113/vue-plugin` and `@sonht113/nuxt-module` `0.1.0-beta.1` remain on npm but are discontinued: Vue and Nuxt support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)), and they receive no further development or releases.
 
 This is a compatibility-limited beta. Conversational follow-ups, live authenticated Claude quality, wider performance/accessibility validation and full product/release acceptance remain pending. Do not advertise general framework/OS support beyond [the tested framework guide](frameworks.md). Claude remains opt-in and requires the documented compatible native CLI. Existing privacy controls and development-only production exclusion remain required.
 
@@ -77,7 +87,7 @@ pnpm test:e2e
 
 `test:packages` packs every package, verifies README/license/export targets, rejects test/build-state/local configuration/cache artifacts and checks that workspace dependencies were rewritten. Verify installation from the candidate archives in a separate consumer outside this workspace before publication. CLI `--version` reads installed package metadata, including prerelease suffixes.
 
-Only the eleven approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
+Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
 pnpm --filter '@sonht113/*' -r publish --access public --tag beta --dry-run

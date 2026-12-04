@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { instrumentReactSource } from './instrumentation.js';
@@ -90,6 +91,28 @@ describe('React compile-time source instrumentation', () => {
     ])
       expect(instrument(code).manifest.sites).toHaveLength(0);
     expect(instrument('const App=()=> <div>').diagnostics[0]?.code).toBe('PARSE_ERROR');
+  });
+  it.each([
+    ['src/App.tsx', 'const App=()=> <div>'],
+    ['src/App.tsx', 'const App=()=> <div></span>'],
+    ['src/App.tsx', 'const App=()=> <div>{</div>'],
+    ['src/App.tsx', 'const App=()=> <a b=></a>'],
+    ['src/App.tsx', 'export function App( { return <p/> }'],
+    ['src/App.tsx', 'const x: number = 1; export const App=()=> <p>{x}</p>'],
+    ['src/App.jsx', 'const x: number = 1; export const App=()=> <p>{x}</p>'],
+    ['src/App.jsx', 'export const App=()=> <p>ok</p>'],
+    ['src/App.tsx', 'enum E { A } export const App=()=> <p>{E.A}</p>'],
+  ])('reports the same syntax errors as ts.transpileModule for %s: %s', (file, code) => {
+    const reference = ts
+      .transpileModule(code, {
+        fileName: file,
+        reportDiagnostics: true,
+        compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ES2022 },
+      })
+      .diagnostics?.some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+    expect(instrument(code, file).diagnostics.some((item) => item.code === 'PARSE_ERROR')).toBe(
+      Boolean(reference),
+    );
   });
   it('preserves directives, avoids identifier capture and retains expression evaluation order', () => {
     const result = instrument(

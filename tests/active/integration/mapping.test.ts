@@ -64,7 +64,7 @@ describe('real Vite JSX provenance transforms', () => {
       expect(await response.text()).toContain(`${base}__devanalyst/mapping-runtime.js`);
       const client = server.environments['client'];
       if (!client) throw new Error('Missing Vite client environment');
-      for (const name of ['mapping-runtime.js', 'vue-runtime.js']) {
+      for (const name of ['mapping-runtime.js']) {
         await client.warmupRequest(`${base}__devanalyst/${name}`);
         const warmed = await client.transformRequest(`${base}__devanalyst/${name}`);
         expect(warmed?.code).toContain('registerSourceModule');

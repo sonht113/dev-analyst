@@ -43,15 +43,6 @@ describe('workspace dependency boundaries', () => {
     expect(result.dynamic).toBe(true);
   });
 
-  it('reads Vue script dependencies without treating templates as TypeScript', () => {
-    expect(
-      extractImports(
-        '<script setup lang="ts">import { ref } from "vue";</script><template />',
-        'App.vue',
-      ),
-    ).toEqual({ imports: ['vue'], dynamic: false });
-  });
-
   it('validates the real workspace', async () => {
     expect(await checkBoundaries()).toEqual([]);
   });

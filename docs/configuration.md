@@ -119,4 +119,4 @@ Missing/disabled editors, excluded/missing files, invalid positions and source c
 
 ## Phase 11 framework integrations
 
-The same configuration contract is shared by React/Vite, Vue/Vite, Next/React and Nuxt. Import `defineConfig` from the installed integration package. Vue uses the Vite mode; Next and Nuxt select `development`. New source defaults, startup, client/server boundaries and the CLI's Vite-specific dev/doctor limits are documented in the [framework guide](frameworks.md). The shared Node implementation now lives in `@sonht113/server`; existing Vite exports remain compatible.
+The same configuration contract is shared by React/Vite and Next/React. Import `defineConfig` from the installed integration package. React/Vite uses the Vite mode; Next selects `development`. New source defaults, startup, client/server boundaries and the CLI's Vite-specific dev/doctor limits are documented in the [framework guide](frameworks.md). The shared Node implementation now lives in `@sonht113/server`; existing Vite exports remain compatible.

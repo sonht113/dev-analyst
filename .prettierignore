@@ -2,7 +2,6 @@ pnpm-lock.yaml
 node_modules/
 dist/
 .next/
-.nuxt/
 .output/
 coverage/
 playwright-report/

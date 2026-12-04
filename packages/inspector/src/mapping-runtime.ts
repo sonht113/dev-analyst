@@ -63,9 +63,8 @@ function manifest(value: unknown): value is SourceModuleManifest {
     !record(value) ||
     value['version'] !== 1 ||
     (value['framework'] !== undefined &&
-      !['react-vite', 'next-react', 'vue-vite', 'nuxt'].includes(String(value['framework']))) ||
-    (value['strategy'] !== undefined &&
-      !['compile-time-ref-v1', 'vue-directive-v1'].includes(String(value['strategy']))) ||
+      !['react-vite', 'next-react'].includes(String(value['framework']))) ||
+    (value['strategy'] !== undefined && value['strategy'] !== 'compile-time-ref-v1') ||
     !id(value['moduleId']) ||
     !id(value['revision']) ||
     !Array.isArray(value['sites']) ||
@@ -115,28 +114,16 @@ export function createMappingRegistry() {
       }
       return unavailable;
     };
-    const merge =
-      previous?.active &&
-      value.strategy === 'vue-directive-v1' &&
-      previous.manifest.strategy === value.strategy &&
-      previous.manifest.revision === value.revision;
-    const sites = merge ? [...previous.manifest.sites] : [...accepted.sites];
-    if (merge)
-      for (const site of accepted.sites) {
-        const known = sites.find((candidate) => candidate.id === site.id);
-        if (known && JSON.stringify(known) !== JSON.stringify(site)) return reject();
-        if (!known) sites.push(site);
-      }
+    const sites = [...accepted.sites];
     if (
       sites.length > 2048 ||
       (!previous && modules.size >= 512) ||
       totalSites - (previous?.manifest.sites.length ?? 0) + sites.length > 10000
     )
       return reject();
-    const module: ModuleRecord = merge ? previous : { manifest: accepted, active: true };
+    const module: ModuleRecord = { manifest: { ...accepted, sites }, active: true };
     totalSites += sites.length - (previous?.manifest.sites.length ?? 0);
-    if (previous && !merge) previous.active = false;
-    module.manifest = { ...accepted, sites };
+    if (previous) previous.active = false;
     modules.set(value.moduleId, module);
     const invalidate = () => {
       if (!module.active) return;

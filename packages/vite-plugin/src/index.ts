@@ -51,21 +51,14 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
       return undefined;
     if (id === `${current.namespace}mapping-runtime.js`)
       return '@sonht113/inspector/mapping-runtime';
-    if (id === `${current.namespace}vue-runtime.js`) return '@sonht113/inspector/vue-runtime';
     return undefined;
   }
   const plugin: DevAnalystPlugin = {
     name: 'devanalyst',
     enforce: 'pre',
-    resolveId(source, importer, resolveOptions) {
+    resolveId(source, _importer, resolveOptions) {
       if (resolveOptions.ssr || this.environment?.config.consumer === 'server') return null;
-      const id =
-        source === './mapping-runtime.js' &&
-        current &&
-        importer === `${current.namespace}vue-runtime.js`
-          ? `${current.namespace}mapping-runtime.js`
-          : source;
-      if (mappingRuntime(id)) return id;
+      if (mappingRuntime(source)) return source;
       return null;
     },
     async load(id, loadOptions) {
@@ -79,17 +72,6 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
         /\/\/# sourceMappingURL=.*$/m,
         '',
       );
-    },
-    handleHotUpdate: {
-      order: 'pre',
-      async handler(context) {
-        if (resolvedOptions.framework !== 'vue-vite' || !context.file.endsWith('.vue') || !current)
-          return;
-        const read = context.read;
-        const original = await read();
-        const transformed = await current.transform(original, context.file);
-        if (transformed) context.read = async () => transformed.code;
-      },
     },
     transform: {
       order: 'pre',
