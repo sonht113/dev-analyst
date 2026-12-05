@@ -292,6 +292,32 @@ export function createDevelopmentIntegration(
         });
       return;
     }
+    if (event.type === 'inspector' && event.event.type === 'inspector.ask') {
+      const ask = event.event.payload;
+      const error = routeExcluded(configuration.data, ask.route)
+        ? 'ROUTE_EXCLUDED'
+        : inspection
+          ? null
+          : 'INVALID_CONFIG';
+      if (error)
+        bridge?.inspection(event.clientId, {
+          requestId: ask.requestId,
+          elementId: ask.elementId,
+          revision: ask.revision,
+          lane: 'followup',
+          questionId: ask.questionId,
+          state: 'FAILED',
+          cache: 'miss',
+          completion: 'partial',
+          error,
+          reset: true,
+          limited: false,
+          items: [],
+          observedAt: new Date().toISOString(),
+        });
+      else inspection?.ask(event.clientId, ask);
+      return;
+    }
     if (
       event.type === 'page' &&
       event.event.type === 'page.index' &&

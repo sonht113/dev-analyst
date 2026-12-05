@@ -1,6 +1,6 @@
 # DevAnalyst project constitution
 
-Status: foundational requirements supplied in Prompt 00. The owner explicitly authorized Phase 11 to add Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite, superseding the prior React-only restriction for these targets ([ADR 0013](adr/0013-framework-adapters.md)). All product capabilities and engineering standards remain required. Planned capabilities are requirements, not claims of implemented behavior.
+Status: foundational requirements supplied in Prompt 00. The owner explicitly authorized Phase 11 to add Next.js + React alongside React + Vite, superseding the prior React-only restriction for that target ([ADR 0013](adr/0013-framework-adapters.md)). Vue 3 + Vite and Nuxt 4, also added in Phase 11, were removed by owner instruction on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). All product capabilities and engineering standards remain required. Planned capabilities are requirements, not claims of implemented behavior.
 
 ## 1. Project identity
 
@@ -12,7 +12,7 @@ Status: foundational requirements supplied in Prompt 00. The owner explicitly au
 - Configuration file: `devanalyst.config.ts`.
 - Primary AI integration: Claude Code CLI.
 - Primary language: TypeScript.
-- Authorized targets: React + Vite, Next.js + React, Vue 3 + Vite and Nuxt 4, within the [tested envelope](frameworks.md).
+- Authorized targets: React + Vite and Next.js + React (Webpack and Turbopack), within the [tested envelope](frameworks.md).
 - Further frameworks require a new explicit owner scope change.
 
 Use only the current project identity in source, documentation, package metadata, and UI. Build a production-grade, open-source-ready product with correctness, security, developer experience, performance, maintainability, and extensibility as priorities.
@@ -91,10 +91,8 @@ Active package boundaries:
 - `@sonht113/cli`
 - `@sonht113/server`
 - `@sonht113/next-plugin`
-- `@sonht113/vue-plugin`
-- `@sonht113/nuxt-module`
 
-Active playgrounds are React/Vite, Next/React, Vue/Vite and Nuxt under `apps/`. See [structure](repository-structure.md) and [framework limits](frameworks.md). Unrelated historical tests remain preserved and excluded.
+Active playgrounds are React/Vite (`playground-react`) and Next/React (`playground-next`) under `apps/`. See [structure](repository-structure.md) and [framework limits](frameworks.md). Unrelated historical tests remain preserved and excluded.
 
 Avoid circular dependencies. Separate browser and Node.js runtimes. Keep React-specific source instrumentation and Vite integration focused, AI provider execution behind its existing contract, and cache infrastructure separate from analysis logic. Do not introduce generic framework adapter layers without an immediate technical requirement. Browser packages must not import Node.js modules. Use explicit package exports, avoid exposing internals, maintain stable shared contracts, and create abstractions only for clear use cases. Document technical reasons for structural changes.
 
@@ -210,4 +208,4 @@ The supplied before-coding instructions require reading `AGENTS.md` and begin a 
 
 ## Future Roadmap
 
-Angular, Svelte and further frameworks require a separate owner scope change. Phase 11 authorizes only Next/React, Vue/Vite and Nuxt alongside React/Vite; no later phase, generic placeholders or publication is implied.
+Angular, Svelte and further frameworks require a separate owner scope change. Phase 11 authorized only Next/React alongside React/Vite (Vue/Vite and Nuxt were later removed per ADR 0020); no later phase, generic placeholders or publication is implied.

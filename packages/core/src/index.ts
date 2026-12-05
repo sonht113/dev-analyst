@@ -57,6 +57,11 @@ export type {
 export { analysisStateSchema, pageElementSchema, pageProgressSchema } from './preanalysis.js';
 export type { AnalysisState, PageElement, PageItemStatus, PageProgress } from './preanalysis.js';
 
-export { inspectorItemSchema, inspectorUpdateSchema } from './inspector.js';
+export {
+  INSPECTOR_QUESTION_MAX_LENGTH,
+  inspectorItemSchema,
+  inspectorQuestionSchema,
+  inspectorUpdateSchema,
+} from './inspector.js';
 export type { InspectorItem, InspectorUpdate } from './inspector.js';
 export type { FrameworkId, FrameworkCapabilities, MappingStrategy } from './framework.js';

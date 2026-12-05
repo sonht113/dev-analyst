@@ -195,6 +195,58 @@ test('Alt+Click progressively displays scoped evidence, call chains and independ
   await expect(page.locator('#counter')).toHaveText('Count 1');
 });
 
+test('answers explicit follow-up questions from selected source evidence without page text', async ({
+  page,
+}, testInfo) => {
+  const frames: string[] = [];
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => frames.push(String(payload))),
+  );
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+    .toBe('connected');
+  await open(page);
+  await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
+  const before = await inferenceCount();
+  const input = panel(page).getByRole('textbox', { name: 'Follow-up question', exact: true });
+  const ask = panel(page).getByRole('button', { name: 'Ask', exact: true });
+  await expect(panel(page).locator('.followup')).toContainText('Claude Code');
+  await input.fill('Khi nào nút này bị vô hiệu hóa?');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(ask).toBeDisabled();
+  await expect
+    .poll(async () => (await state(page))?.followups[0]?.lane.state, { timeout: 15000 })
+    .toBe('READY');
+  await expect(ask).toBeEnabled();
+  const turn = panel(page).locator('.followup-turn').first();
+  await expect(turn).toContainText('Khi nào nút này bị vô hiệu hóa?');
+  // Model prose never exceeds INFERRED and keeps a source link.
+  await expect(turn.locator('.confidence').first()).toHaveText('INFERRED');
+  await expect(turn.locator('.source-link').first()).toContainText('src/App.tsx');
+  expect(await inferenceCount()).toBe(before + 1);
+  await input.fill('Còn khi nào thì nút này bị ẩn?');
+  await ask.click();
+  await expect
+    .poll(async () => (await state(page))?.followups[1]?.lane.state, { timeout: 15000 })
+    .toBe('READY');
+  await panel(page).locator('.followup').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('inspector-followup.png') });
+  const prompts = (await cli.calls()).flatMap((call) => (call.input ? [call.input] : []));
+  const last = JSON.parse(prompts.at(-1) ?? '{}') as { question?: string };
+  expect(last.question).toContain('Question: Còn khi nào thì nút này bị ẩn?');
+  expect(last.question).toContain('Earlier question: Khi nào nút này bị vô hiệu hóa?');
+  // Only the typed question leaves the page; rendered text stays local.
+  expect(frames.join('')).toContain('Còn khi nào thì nút này bị ẩn?');
+  expect(frames.join('')).not.toContain('保存');
+  await page.keyboard.press('Escape');
+  await open(page);
+  expect((await state(page))?.followups).toEqual([]);
+  await expect(panel(page).locator('.followup-turn')).toHaveCount(0);
+  await expect(page.locator('#counter')).toHaveText('Count 0');
+});
+
 test('shows displayed state provenance and keeps source details collapsed for a new selection', async ({
   page,
 }) => {

@@ -21,10 +21,44 @@ import type { createViteAnalysisCache } from './cache.js';
 import { selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 type Request = Extract<ClientEvent, { type: 'inspector.request' }>['payload'];
+type Ask = Extract<ClientEvent, { type: 'inspector.ask' }>['payload'];
+interface FollowUp {
+  readonly questionId: string;
+  readonly controller: AbortController;
+}
 interface Session {
   request: Request;
   controller: AbortController;
   routeKey: string;
+  /** At most one follow-up question runs per selection. */
+  followup: FollowUp | null;
+  /** In-memory only; never logged or persisted. Cleared with the selection. */
+  history: { readonly question: string; readonly answer: string }[];
+  asked: number;
+}
+/** Bounded conversational follow-ups per selected element. */
+const FOLLOWUP_LIMIT = 8;
+const FOLLOWUP_HISTORY = 2;
+const FOLLOWUP_INSTRUCTION =
+  'Answer the developer follow-up question about the selected element in concise Vietnamese. Use only the supplied deterministic evidence and cite it. If the evidence does not answer the question, say so and mark it UNKNOWN. Never claim runtime execution or invent endpoints, destinations or behavior.';
+function followUpQuestion(
+  question: string,
+  history: readonly { readonly question: string; readonly answer: string }[],
+): string {
+  const clip = (text: string, length: number) =>
+    text.length > length ? text.slice(0, length - 1) + '…' : text;
+  const turns = history
+    .slice(-FOLLOWUP_HISTORY)
+    .map(
+      (turn) =>
+        `Earlier question: ${clip(turn.question, 200)}\nEarlier answer (model-authored, INFERRED): ${clip(turn.answer, 300)}`,
+    );
+  // The provider accepts at most 2000 characters; drop the oldest turns first.
+  for (;;) {
+    const text = [FOLLOWUP_INSTRUCTION, ...turns, `Question: ${question}`].join('\n\n');
+    if (text.length <= 2000 || !turns.length) return text;
+    turns.shift();
+  }
 }
 export function createInspectionService(options: {
   workspaceRoot: string;
@@ -120,7 +154,9 @@ export function createInspectionService(options: {
     lane: InspectorUpdate['lane'],
     state: InspectorUpdate['state'],
     items: InspectorItem[] = [],
-    extra: Partial<Pick<InspectorUpdate, 'cache' | 'completion' | 'error' | 'limited'>> = {},
+    extra: Partial<
+      Pick<InspectorUpdate, 'cache' | 'completion' | 'error' | 'limited' | 'questionId'>
+    > = {},
   ): void {
     if (stopped || session.controller.signal.aborted || active.get(client) !== session) return;
     let batch: InspectorItem[] = [];
@@ -131,6 +167,7 @@ export function createInspectionService(options: {
       elementId: session.request.element.elementId,
       revision: session.request.element.revision,
       lane,
+      ...(extra.questionId ? { questionId: extra.questionId } : {}),
       state,
       cache: extra.cache ?? 'miss',
       completion: extra.completion ?? 'complete',
@@ -165,14 +202,18 @@ export function createInspectionService(options: {
     }
     options.send(client, payload(batch, reset));
   }
-  function item(finding: Finding, group: InspectorItem['group']): InspectorItem {
+  function item(
+    finding: Finding,
+    group: InspectorItem['group'],
+    title = group === 'translation' ? 'Tiếng Việt' : 'AI explanation · Vietnamese',
+  ): InspectorItem {
     const safe =
       isSafeCacheContent(finding.explanation) &&
       (!finding.evidence || isSafeCacheContent(finding.evidence.code));
     return {
       id: finding.id,
       group,
-      title: group === 'translation' ? 'Tiếng Việt' : 'AI explanation · Vietnamese',
+      title,
       description: safe ? finding.explanation.slice(0, 2000) : 'Private context omitted.',
       confidence:
         safe && finding.confidence !== 'VERIFIED'
@@ -545,12 +586,86 @@ export function createInspectionService(options: {
       });
     }
   }
+  async function followup(client: string, session: Session, ask: Ask, turn: FollowUp) {
+    const reply = (
+      state: InspectorUpdate['state'],
+      items: InspectorItem[] = [],
+      extra: Partial<Pick<InspectorUpdate, 'cache' | 'completion' | 'error'>> = {},
+    ) => {
+      if (!turn.controller.signal.aborted)
+        send(client, session, 'followup', state, items, { ...extra, questionId: ask.questionId });
+    };
+    if (!provider) {
+      reply('NOT_ANALYZED', [], { error: 'AI_DISABLED' });
+      return;
+    }
+    const request = session.request,
+      site = options.mapping.resolve(request.element);
+    if (!site || options.mapping.inspect(request.element)?.private) {
+      reply('FAILED', [], { error: 'SOURCE_MAPPING_UNAVAILABLE' });
+      return;
+    }
+    const result = engine.getResult(request.element.file, request.element.revision);
+    if (!result) {
+      reply('FAILED', [], { error: 'ANALYSIS_UNAVAILABLE' });
+      return;
+    }
+    const hashes = result.dependencyHashes ?? result.sourceHashes,
+      missing = result.missingDependencies ?? [],
+      aliases = result.sourceAliases ?? {};
+    if (!(await validate(hashes, missing, aliases))) {
+      reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+      return;
+    }
+    const evidence = selectInspection(result, site)
+      .findings.filter((finding) => finding.evidence !== null)
+      .slice(0, 24);
+    if (!evidence.length) {
+      reply('NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
+      return;
+    }
+    reply('ANALYZING');
+    const findings = (
+      await provider.explain({
+        requestId: ask.questionId,
+        evidence,
+        sourceHashes: result.sourceHashes,
+        depth: options.config.ai.depth,
+        question: followUpQuestion(ask.question, session.history),
+        signal: turn.controller.signal,
+      })
+    ).filter((finding) => finding.type !== 'translation');
+    if (!(await validate(hashes, missing, aliases))) {
+      reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+      return;
+    }
+    if (turn.controller.signal.aborted) return;
+    const items = findings.map((finding) => item(finding, 'purpose', 'AI follow-up · Vietnamese'));
+    if (items.length) {
+      session.history.push({
+        question: ask.question,
+        answer: items.map((entry) => entry.description).join(' '),
+      });
+      session.history.splice(0, Math.max(0, session.history.length - FOLLOWUP_HISTORY));
+    }
+    reply(items.length ? 'READY' : 'FAILED', items, {
+      error: items.length ? null : 'AI_INVALID_OUTPUT',
+    });
+  }
   function cancel(client: string, stale = false): void {
     const session = active.get(client);
     if (!session) return;
-    if (stale)
+    if (stale) {
       for (const lane of ['translation', 'analysis', 'ai'] as const)
         send(client, session, lane, 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+      if (session.followup)
+        send(client, session, 'followup', 'STALE', [], {
+          cache: 'stale',
+          error: 'SOURCE_CHANGED',
+          questionId: session.followup.questionId,
+        });
+    }
+    session.followup?.controller.abort();
     session.controller.abort();
     engine.remove('inspector:' + client);
     active.delete(client);
@@ -563,6 +678,9 @@ export function createInspectionService(options: {
         request,
         controller: new AbortController(),
         routeKey: routeKey(request.route),
+        followup: null,
+        history: [],
+        asked: 0,
       };
       active.set(client, session);
       if (active.size > 32) {
@@ -589,8 +707,79 @@ export function createInspectionService(options: {
         });
       jobs.add(run);
     },
+    ask(client: string, ask: Ask): void {
+      if (stopped) return;
+      const session = active.get(client);
+      const reject = (error: string) =>
+        options.send(client, {
+          requestId: ask.requestId,
+          elementId: ask.elementId,
+          revision: ask.revision,
+          lane: 'followup',
+          questionId: ask.questionId,
+          state: 'FAILED',
+          cache: 'miss',
+          completion: 'partial',
+          error,
+          reset: true,
+          limited: false,
+          items: [],
+          observedAt: new Date().toISOString(),
+        });
+      if (
+        !session ||
+        session.controller.signal.aborted ||
+        session.request.requestId !== ask.requestId ||
+        session.request.element.elementId !== ask.elementId ||
+        session.request.element.revision !== ask.revision ||
+        session.request.mode !== 'expanded' ||
+        session.routeKey !== routeKey(ask.route)
+      ) {
+        reject('NO_ACTIVE_SELECTION');
+        return;
+      }
+      if (session.followup) {
+        reject('FOLLOWUP_BUSY');
+        return;
+      }
+      if (session.asked >= FOLLOWUP_LIMIT) {
+        reject('FOLLOWUP_LIMIT');
+        return;
+      }
+      session.asked++;
+      const turn: FollowUp = { questionId: ask.questionId, controller: new AbortController() };
+      session.followup = turn;
+      const deadline = setTimeout(() => {
+        if (session.followup !== turn) return;
+        send(client, session, 'followup', 'FAILED', [], {
+          error: 'AI_TIMEOUT',
+          questionId: turn.questionId,
+        });
+        turn.controller.abort();
+      }, options.config.ai.timeoutMs + 10000);
+      const run = followup(client, session, ask, turn)
+        .catch((error: unknown) => {
+          if (!turn.controller.signal.aborted)
+            send(client, session, 'followup', 'FAILED', [], {
+              error: error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE',
+              questionId: turn.questionId,
+            });
+        })
+        .finally(() => {
+          clearTimeout(deadline);
+          if (session.followup === turn) session.followup = null;
+          jobs.delete(run);
+        });
+      jobs.add(run);
+    },
     cancel(client: string, requestId?: string) {
-      if (!requestId || active.get(client)?.request.requestId === requestId) cancel(client);
+      const session = active.get(client);
+      if (requestId && session?.followup?.questionId === requestId) {
+        session.followup.controller.abort();
+        session.followup = null;
+        return;
+      }
+      if (!requestId || session?.request.requestId === requestId) cancel(client);
     },
     route(client: string, route: Request['route']) {
       if (active.get(client)?.routeKey !== routeKey(route)) cancel(client, true);

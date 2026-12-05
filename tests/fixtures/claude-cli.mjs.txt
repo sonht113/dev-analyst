@@ -26,7 +26,7 @@ process.stdin.on('end',()=>{
   spawn(process.execPath,['-e',`setTimeout(()=>require('node:fs').writeFileSync(${JSON.stringify(join(root,'late-write'))},'bad'),1800);setInterval(()=>{},1000)`],{stdio:'inherit'});
   process.on('SIGTERM',()=>{});setInterval(()=>{},1000);return;
  }
- const init={type:'system',subtype:'init',tools:['StructuredOutput'],mcp_servers:[],permissionMode:'dontAsk',claude_code_version:'2.1.323',skills:[],plugins:[]};
+ const init={type:'system',subtype:'init',tools:['StructuredOutput'],mcp_servers:[],permissionMode:'dontAsk',claude_code_version:scenario.initVersion??scenario.version??'2.1.323',skills:[],plugins:[]};
  if(scenario.mode==='tools')init.tools.push('Bash');
  if(scenario.mode==='mcp')init.mcp_servers.push({name:'unsafe'});
  if(scenario.mode==='plugin')init.plugins.push({name:'unsafe',path:'/project/plugin',source:'local'});

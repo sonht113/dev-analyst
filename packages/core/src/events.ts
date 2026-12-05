@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { serializedErrorSchema } from './errors.js';
 import { findingSchema, sourceReferenceSchema } from './findings.js';
 import { workspacePathSchema } from './config.js';
-import { inspectorUpdateSchema } from './inspector.js';
+import { inspectorQuestionSchema, inspectorUpdateSchema } from './inspector.js';
 import { pageElementSchema, pageProgressSchema } from './preanalysis.js';
 
 /** Versioned local bridge protocol. */
@@ -91,6 +91,19 @@ export const clientEventSchema = z.discriminatedUnion('type', [
         .regex(/^[a-f0-9]{64}$/)
         .nullable(),
       mode: z.enum(['compact', 'expanded']),
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('inspector.ask'),
+    payload: z.strictObject({
+      /** The active expanded inspection this question follows. */
+      requestId: z.uuid(),
+      questionId: z.uuid(),
+      elementId: z.string().regex(/^[a-f0-9]{64}$/),
+      revision: z.string().regex(/^[a-f0-9]{64}$/),
+      route: routePayloadSchema,
+      question: inspectorQuestionSchema,
     }),
   }),
   z.strictObject({

@@ -42,7 +42,7 @@ export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]):
       'Enable AI explicitly with permitted paths before sending context to the Claude provider.',
     CLI_NOT_INSTALLED: 'Install the native Claude Code CLI or configure its executable path.',
     AI_CLI_INCOMPATIBLE:
-      'This adapter requires Claude Code 2.1.323 and its restricted structured-output capabilities.',
+      'This adapter requires a verified Claude Code release (2.1.323 or 2.1.337) and its restricted structured-output capabilities.',
     AI_AUTH_UNAVAILABLE:
       'Claude CLI authentication is unavailable. Authenticate the CLI separately; SDK access is not assumed.',
     AI_QUOTA_EXHAUSTED:
@@ -69,7 +69,11 @@ export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]):
     messages[code] ?? 'Claude integration could not safely complete this request.',
   );
 }
-export const compatibleVersion = '2.1.323';
+/**
+ * Native CLI releases whose flag surface, structured output and no-tools stream metadata were
+ * verified against a real installation. Other releases fail closed.
+ */
+export const compatibleVersions: readonly string[] = Object.freeze(['2.1.323', '2.1.337']);
 export const safetyArguments: readonly string[] = Object.freeze([
   '--safe-mode',
   '--restricted',

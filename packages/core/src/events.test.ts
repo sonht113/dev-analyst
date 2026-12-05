@@ -83,4 +83,62 @@ describe('event contracts', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('accepts bounded follow-up questions and rejects extra runtime payloads', () => {
+    const payload = {
+      requestId: envelope.id,
+      questionId: '4f1b2c3d-1111-4a2b-8c3d-123456789abc',
+      elementId: 'a'.repeat(64),
+      revision: 'b'.repeat(64),
+      route: { pathname: '/orders' },
+      question: 'Khi nào nút này bị vô hiệu hóa?',
+    };
+    const event = { ...envelope, type: 'inspector.ask', payload };
+    expect(clientEventSchema.safeParse(event).success).toBe(true);
+    for (const invalid of [
+      { ...payload, question: '' },
+      { ...payload, question: 'x'.repeat(501) },
+      { ...payload, question: 'bad\u0000text' },
+      { ...payload, route: { pathname: '/orders?token=secret' } },
+      { ...payload, elementId: 'not-a-hash' },
+      { ...payload, domText: 'PRIVATE' },
+    ])
+      expect(clientEventSchema.safeParse({ ...event, payload: invalid }).success).toBe(false);
+  });
+
+  it('requires follow-up updates to use the follow-up lane shape', () => {
+    const update = {
+      requestId: envelope.id,
+      elementId: 'a'.repeat(64),
+      revision: 'b'.repeat(64),
+      lane: 'followup',
+      questionId: '4f1b2c3d-1111-4a2b-8c3d-123456789abc',
+      state: 'ANALYZING',
+      cache: 'miss',
+      completion: 'complete',
+      error: null,
+      reset: true,
+      limited: false,
+      items: [],
+      observedAt: envelope.timestamp,
+    };
+    expect(
+      serverEventSchema.safeParse({ ...envelope, type: 'inspector.update', payload: update })
+        .success,
+    ).toBe(true);
+    expect(
+      serverEventSchema.safeParse({
+        ...envelope,
+        type: 'inspector.update',
+        payload: { ...update, questionId: 'not-a-uuid' },
+      }).success,
+    ).toBe(false);
+    for (const payload of [
+      { ...update, questionId: undefined },
+      { ...update, lane: 'ai' },
+    ])
+      expect(
+        serverEventSchema.safeParse({ ...envelope, type: 'inspector.update', payload }).success,
+      ).toBe(false);
+  });
 });

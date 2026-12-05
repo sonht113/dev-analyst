@@ -128,6 +128,9 @@ export function processEnvironment(options: Options): NodeJS.ProcessEnv {
     CLAUDE_CODE_DISABLE_THINKING: '1',
     CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1',
   };
+  // macOS stores claude.ai login in the user's Keychain and the CLI looks it up by USER.
+  const user = process.env['USER'];
+  if (user && /^[a-zA-Z0-9._-]{1,64}$/.test(user)) env['USER'] = user;
   for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) {
     if (process.env[key]) env[key] = process.env[key];
   }

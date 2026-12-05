@@ -1,6 +1,6 @@
 import type { DevAnalystConfig, SourceReference } from '@sonht113/core';
 import { createInspectionPanel } from './inspection-panel.js';
-import type { InspectionSnapshot } from './inspection-client.js';
+import type { AskResult, InspectionSnapshot } from './inspection-client.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { resolveElementSource } from './mapping-runtime.js';
 import { extractElementMetadata, type ElementMetadata } from './metadata.js';
@@ -13,6 +13,8 @@ export interface ElementInspectorOptions {
   readonly language?: DisplayLanguage;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
   readonly getInspection?: () => InspectionSnapshot | null;
+  /** Explicit follow-up question about the current expanded selection. */
+  readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
   readonly onPriority?: (element: Element, priority: 'hovered' | 'selected') => void;
 }
@@ -64,7 +66,7 @@ export function startElementInspector(
     #panel.expanded{width:520px;max-height:min(78vh,760px)}
     #panel{border-radius:12px;scrollbar-width:thin;overscroll-behavior:contain}
     #panel h3{font-size:12px;letter-spacing:.02em;margin:0 0 8px;color:var(--fg)}
-    #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input{font:inherit;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:5px;padding:6px;min-width:0}
+    #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input,#panel textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:5px;padding:6px;min-width:0}
     #panel a{color:#2563eb;overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
     .inspection-controls,.inspection-copy,.inspection-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.inspection-filters input{flex:1;width:100%}
     .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.vietnamese{border-left:3px solid #14b8a6;padding-left:10px}
@@ -74,7 +76,8 @@ export function startElementInspector(
     .advanced-metadata summary{cursor:pointer;padding:8px 0}.advanced-metadata pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
     .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:ui-monospace,monospace}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
     @media(max-width:480px){#panel,#panel.expanded{width:calc(100vw - 16px);max-height:72vh}.inspection-controls select{max-width:45%}}
-    #panel.passive select,#panel.passive input,#panel.passive a{display:none}
+    .followup{border-top:1px solid #8190a555;padding:12px 0 4px}.followup-log{list-style:none;padding:0;margin:0 0 8px}.followup-turn{border-left:2px solid #14b8a6;padding:2px 0 2px 8px;margin:8px 0}.followup-question{font-weight:600}.followup-answer p{display:inline}.followup-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.followup-source pre{flex-basis:100%}.followup-form{display:flex;gap:6px;align-items:flex-end}.followup-form textarea{flex:1;resize:vertical;min-height:2.6em;max-height:9em}
+    #panel.passive select,#panel.passive input,#panel.passive textarea,#panel.passive a{display:none}
     #panel.passive{pointer-events:none} #panel.passive button{display:none}
     #hover-help{font-size:11px;opacity:.8;margin-top:8px} #panel{user-select:text}
     #menu{width:210px;display:grid;gap:6px} #heading{font-weight:700;margin:0 0 6px} #details{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:280px;overflow:auto}
@@ -256,6 +259,7 @@ export function startElementInspector(
     copy: (value) => {
       void copyValue(value);
     },
+    ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
 
   function chrome(): void {

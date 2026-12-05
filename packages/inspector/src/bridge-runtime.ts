@@ -578,6 +578,8 @@ export function startBridgeRuntime(options: {
         if (analysisEnabled) inspection?.inspect(metadata, expanded);
       },
       getInspection: () => inspection?.getSnapshot() ?? null,
+      onAsk: (question) =>
+        analysisEnabled && inspection ? inspection.ask(question) : 'NO_SELECTION',
       onClose: () => inspection?.cancel(),
       onPriority: (element, priority) => {
         if (analysisEnabled) preanalysis?.prioritize(element, priority);
