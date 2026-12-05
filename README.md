@@ -160,6 +160,7 @@ Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, 
 | Escape                                       | Đóng selection/menu                                          |
 | Alt+P trong inspector                        | Ghim/bỏ ghim                                                 |
 | Alt+C trong inspector                        | Sao chép metadata                                            |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                  |
 
 Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
 
@@ -454,7 +455,7 @@ Mapping, source facts và inspector hoạt động khi AI tắt. Chỉ thực hi
 
 ### Cài đặt và xác thực
 
-Adapter hiện yêu cầu **native Claude Code 2.1.323** trên macOS/Linux. Phiên bản mới hơn không mặc nhiên tương thích với policy no-tools của adapter.
+Adapter hiện chấp nhận **native Claude Code 2.1.323 hoặc 2.1.337** trên macOS/Linux ([ADR 0023](docs/adr/0023-claude-cli-2-1-337-compatibility.md)). Phiên bản khác bị từ chối (`AI_CLI_INCOMPATIBLE`) cho tới khi được kiểm chứng với policy no-tools của adapter.
 
 Cài native CLI và chọn đúng version theo [hướng dẫn cài phiên bản cụ thể của Anthropic](https://code.claude.com/docs/en/setup#install-a-specific-version). Kiểm tra:
 
@@ -641,25 +642,25 @@ Next production dùng native `next build`/`next start`; không dùng `dev.mjs`. 
 
 ## 12. Xử lý lỗi thường gặp
 
-| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                     |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                             |
-| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                       |
-| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                      |
-| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                        |
-| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích    |
-| `INVALID_CONFIG`                             | Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa    |
-| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                  |
-| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                 |
-| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                              |
-| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể |
-| Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                |
-| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                 |
-| Claude incompatible/auth unavailable         | Kiểm tra native version 2.1.323 và authentication/model entitlement. Không bỏ no-tools flags để ép một CLI khác version chạy             |
-| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                            |
-| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                 |
-| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                 |
-| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                  |
+| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                                      |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                                              |
+| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                                        |
+| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                                       |
+| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                                         |
+| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích                     |
+| `INVALID_CONFIG`                             | Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa                     |
+| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                                   |
+| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                                  |
+| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                                               |
+| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể                  |
+| Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                                 |
+| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                                  |
+| Claude incompatible/auth unavailable         | Kiểm tra native version 2.1.323/2.1.337 (`claude --version`) và authentication/model entitlement. Không bỏ no-tools flags để ép một CLI khác version chạy |
+| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                             |
+| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                                  |
+| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                                  |
+| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                                   |
 
 File config là trusted executable code như Vite/Next config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
 
@@ -702,4 +703,4 @@ packages/
 | [Project constitution](docs/project-constitution.md)   | Identity, engineering, privacy và phase discipline                                                                                         |
 | [Conversation overview](docs/chat-session-overview.md) | Bàn giao các phase và quyết định đã chấp nhận                                                                                              |
 
-Các kết quả validation là lịch sử thực chạy, không phải khẳng định test đã được chạy lại mỗi lần sửa README. Conversational follow-ups, live authenticated model quality và whole-project performance/accessibility hardening vẫn còn pending. Owner đã chọn MIT và scope `@sonht113/*` cho beta; việc phát hành beta không đồng nghĩa hoàn tất toàn bộ sản phẩm. Angular, Svelte và framework khác cần owner authorization riêng.
+Các kết quả validation là lịch sử thực chạy, không phải khẳng định test đã được chạy lại mỗi lần sửa README. Câu hỏi AI tiếp theo (F16) đã được triển khai sau bản beta.2 ([ADR 0022](docs/adr/0022-conversational-follow-ups.md)) nhưng chưa phát hành. Live authenticated model quality và whole-project performance/accessibility hardening vẫn còn pending. Owner đã chọn MIT và scope `@sonht113/*` cho beta; việc phát hành beta không đồng nghĩa hoàn tất toàn bộ sản phẩm. Angular, Svelte và framework khác cần owner authorization riêng.

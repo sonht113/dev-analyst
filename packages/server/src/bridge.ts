@@ -27,7 +27,10 @@ export type BridgeLifecycleEvent =
   | {
       readonly type: 'inspector';
       readonly clientId: string;
-      readonly event: Extract<ClientEvent, { type: 'inspector.request' | 'inspector.cancel' }>;
+      readonly event: Extract<
+        ClientEvent,
+        { type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel' }
+      >;
     }
   | {
       readonly type: 'page';
@@ -322,6 +325,7 @@ export async function startLocalBridge(options: {
         });
       } else if (
         parsed.data.type === 'inspector.request' ||
+        parsed.data.type === 'inspector.ask' ||
         parsed.data.type === 'inspector.cancel'
       ) {
         if (

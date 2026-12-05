@@ -2,6 +2,10 @@
 
 Cập nhật ngày 2026-11-13. Conversation này tiếp nối nền tảng Phase 01–06 và các sửa lỗi CI/watcher/iframe. Owner lần lượt yêu cầu triển khai Phase 07, Phase 08, Phase 09, sau đó cho phép commit, push và cập nhật overview. Trạng thái sản phẩm chi tiết nằm tại [progress](progress.md); phạm vi bắt buộc nằm tại [implementation plan](implementation-plan.md).
 
+## Ghi chú phạm vi hiện tại — 2026-12-01
+
+Vue 3 + Vite và Nuxt 4 đã bị gỡ theo yêu cầu owner ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Workspace hiện có 9 package và 2 app (React + Vite, Next.js + React). Các mục bên dưới nhắc Vue/Nuxt, bốn app hoặc 11 package là lịch sử tại thời điểm ghi.
+
 ## Bổ sung hover và playground — 2026-11-16
 
 Owner phản hồi playground quá đơn giản và panel hover khó đưa chuột vào. Đã mở rộng bốn app thành dashboard commerce với 36 đơn giả lập, API cùng origin thực chạy, filter/pagination, edit/approve có điều kiện, lỗi/retry, CSV và mobile. Panel có dwell/corridor, giữ selection khi pointer/focus bên trong, cuộn/chọn chữ, Pin và Escape; sửa capture `pointerleave` của phần tử con và giới hạn chiều cao để không đè native click. Vào panel không tự dispatch AI. Xem [hướng dẫn](playgrounds.md), [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) và [validation](hover-playground-validation.md).

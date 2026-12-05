@@ -102,6 +102,34 @@ describe('Claude CLI provider', () => {
     });
     expect((await f.calls()).some((call) => call.input)).toBe(false);
   });
+  it('accepts every verified release and requires the stream to report the same release', async () => {
+    const f = await fixture({ version: '2.1.337' });
+    expect(await createClaudeCodeProvider(f.options).checkReadiness({ probe: true })).toMatchObject(
+      {
+        version: '2.1.337',
+        compatible: true,
+        nonInteractive: 'ready',
+        error: null,
+      },
+    );
+    const mismatch = await fixture({ version: '2.1.337', initVersion: '2.1.323' });
+    await expect(
+      createClaudeCodeProvider(mismatch.options).explain(mismatch.request),
+    ).rejects.toMatchObject({
+      code: 'AI_PERMISSION_DENIED',
+    });
+  });
+  it('sends a structured-output schema without the draft 2020-12 meta-schema URI', async () => {
+    const f = await fixture();
+    await createClaudeCodeProvider(f.options).explain(f.request);
+    const args = (await f.calls()).find((call) => call.input)?.args ?? [];
+    const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}') as Record<
+      string,
+      unknown
+    >;
+    expect(schema).not.toHaveProperty('$schema');
+    expect(schema).toMatchObject({ type: 'object', required: ['language', 'explanations'] });
+  });
   it('does not invoke inference when CLI auth status is unavailable', async () => {
     const f = await fixture({ auth: false }),
       provider = createClaudeCodeProvider(f.options);
@@ -144,7 +172,10 @@ describe('Claude CLI provider', () => {
     vi.stubEnv('NODE_OPTIONS', '--require=unsafe');
     vi.stubEnv('APP_PASSWORD', 'private');
     vi.stubEnv('OTEL_LOG_USER_PROMPTS', 'true');
+    vi.stubEnv('USER', 'developer');
     await createClaudeCodeProvider(f.options).explain(f.request);
+    // USER locates the macOS Keychain login; it carries no credential itself.
+    for (const call of await f.calls()) expect(call.envKeys).toContain('USER');
     for (const call of await f.calls())
       for (const key of ['NODE_OPTIONS', 'APP_PASSWORD', 'OTEL_LOG_USER_PROMPTS'])
         expect(call.envKeys).not.toContain(key);

@@ -1,5 +1,19 @@
 # DevAnalyst progress
 
+## Owner-requested live Claude connection — 2026-12-05
+
+The adapter could not complete live inference with the installed Claude Code 2.1.337. Three causes were found by running the adapter's own arguments: the response schema's draft 2020-12 `$schema` URI was rejected by `--json-schema`; the environment allowlist dropped `USER`, so the CLI could not find the macOS Keychain login (`Not logged in`); and the release was pinned to 2.1.323. The schema URI is now omitted, `USER` is passed when it is a plain account name, and 2.1.337 joins a verified release list. The stream must report the same release as `--version`. See [ADR 0023](adr/0023-claude-cli-2-1-337-compatibility.md).
+
+Live verification on this machine: readiness probe READY (about 3.3 s), then a temporary synthetic Vite app returned a live selected explanation and a live follow-up answer, both READY and INFERRED/UNKNOWN with source citations. Only synthetic source and the typed question were sent. This shows the connection works; it is not a systematic evaluation of answer quality.
+
+## Owner-requested conversational follow-ups (F16) — 2026-12-05
+
+Expanded inspection now has an **Ask about this element** box. A developer's question (1–500 characters) is sent with a new `inspector.ask` bridge message. The answer comes back on a `followup` lane of `inspector.update`. Claude receives only the selected element's revalidated source evidence, the typed question and the last two in-memory exchanges. Answers are capped at INFERRED and cite source. One question runs at a time, with eight per selection and an `ai.timeoutMs` + 10 s deadline. Questions are never cached, persisted or logged. See [ADR 0022](adr/0022-conversational-follow-ups.md) and [usage](inspector-ui.md#follow-up-questions).
+
+Validation on macOS arm64, Node 24.15.0, pnpm 10.33.0 (Node 22.23.2 was not installed): `pnpm check` passed (lint, boundaries, format, typecheck, 364 unit/integration tests, both playground builds and package checks). The full `pnpm test:e2e` run passed 55/55, including the new follow-up journey with the owned Claude CLI fixture. During development, one partial E2E run hit an intermittent Playwright worker `SIGABRT` in unrelated tests. Three later runs did not reproduce it. Live answers were later checked once with synthetic source (see above). The published betas do not include this feature.
+
+The same session also corrected current-scope statements that still listed Vue/Nuxt or unresolved publication policy in `AGENTS.md`, the constitution, the implementation plan, this file and the conversation overview.
+
 ## Owner-authorized MIT beta preparation
 
 The owner authorized publication of a public beta, selected MIT, and chose `@sonht113/*` after the original organization was unavailable. Eleven package manifests are prepared at `0.1.0-beta.1`, with public/beta npm metadata, repository links, package READMEs and the root MIT license. The root/playgrounds remain private. npm authenticated `sonht113`, confirming the personal scope owner. Current imports, manifests, tooling filters and setup documentation use this scope; the DevAnalyst product/CLI/configuration identity stays intact. Historical validation/ADR records retain their original scope. Registry publication is not claimed until verified. See [the release procedure](releasing.md) and [ADR 0017](adr/0017-mit-beta-publication.md).
@@ -18,7 +32,7 @@ Validation: `pnpm check` passed (361 unit/integration tests, lint/typecheck, fou
 
 ## Owner-requested floating analysis switch
 
-A single floating on/off control now disables all of the tab's hover/selection, page collector and selected analysis, using existing disconnect cancellation for worker/AI subscriptions. Explicit Inspect mode is a panel action/shortcut to avoid confusing selection mode with the master on/off control. Re-enable restores passive hover, reconnects and collects the current route; native cursors, app interaction/HMR and AI consent remain preserved. The control is shared by all four integrations and resets to enabled on a full reload. See [ADR 0016](adr/0016-floating-analysis-toggle.md) and [usage](inspector-ui.md).
+A single floating on/off control now disables all of the tab's hover/selection, page collector and selected analysis, using existing disconnect cancellation for worker/AI subscriptions. Explicit Inspect mode is a panel action/shortcut to avoid confusing selection mode with the master on/off control. Re-enable restores passive hover, reconnects and collects the current route; native cursors, app interaction/HMR and AI consent remain preserved. The control is shared by every integration (four at the time; React/Vite and Next/React after ADR 0020) and resets to enabled on a full reload. See [ADR 0016](adr/0016-floating-analysis-toggle.md) and [usage](inspector-ui.md).
 
 Local validation: `pnpm check` passed (lint, typecheck, 359 unit/integration tests, all playground builds and package checks); `pnpm test:e2e` passed all 60 browser tests, including the single-control/disabled-hover regression. Mobile screenshots were visually checked. An initial aggregate run timed out in the existing AI queue and Next/Webpack production tests; both files then passed standalone (57 tests), followed by the successful full aggregate run. AI cancellation coverage uses the owned mock provider, not live authenticated Claude.
 
@@ -30,7 +44,7 @@ React, Next, Vue and Nuxt playgrounds now display Japanese navigation, order/sta
 
 The inspector now leads with translation and a compact selected-element flow: rendering guards, display expression/declaration sources, and event outcomes. Technical findings remain collapsed and available for source review. Handler guards no longer become rendering conditions. JSX/Vue display-source extraction and native anchor destinations extend the existing bounded source-only analysis; dynamic/runtime and ultimate API provenance remain explicitly unresolved. See [ADR 0015](adr/0015-element-flow-summary.md), [UI limits](inspector-ui.md) and [follow-up validation](element-flow-validation.md). This does not complete pending product/release work.
 
-Phase 11 is explicitly authorized for Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite. [ADR 0013](adr/0013-framework-adapters.md) supersedes the former React-only scope for these three targets. The complete [18-feature plan](implementation-plan.md) remains required; framework support is limited to [tested configurations](frameworks.md). Earlier phase sections below retain historical delivery context.
+Phase 11 was explicitly authorized for Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite ([ADR 0013](adr/0013-framework-adapters.md)). Vue 3 + Vite and Nuxt 4 were removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)); current support is React + Vite and Next.js + React. The complete [18-feature plan](implementation-plan.md) remains required; framework support is limited to [tested configurations](frameworks.md). Earlier phase sections below retain historical delivery context.
 
 ## Completed foundation and Phase 02
 
@@ -107,6 +121,8 @@ See [Phase 02 validation](phase-02-validation.md) for exact final executed check
 
 ## Phase 11 — Framework adapters
 
+Historical delivery record. The Vue/Nuxt parts below were removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)); the workspace now has nine packages and two apps.
+
 - Eleven active packages and four apps; shared Node services extracted into `@devanalyst/server`, preserving Vite public compatibility reexports and existing Phase 10 changes.
 - Concrete source adapter contract, framework-neutral browser registry/UI, separate React-ref and Vue-template/public-directive mapping. Original SFC hashes/ranges, template conditions/events and explicit Composition API evidence feed shared workers, guarded Claude and SQLite.
 - Next public custom dev server, Webpack/Turbopack compiler hooks, owner-only compiler IPC and explicit client-only mapping; server component/action execution remains unavailable. Nuxt public module/Vite/listen/page hooks reuse the shared services.
@@ -121,28 +137,28 @@ See [Phase 02 validation](phase-02-validation.md) for exact final executed check
 
 ## Current product status
 
-| Area                             | Status                                                                                                                                                                                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared contracts/errors/logging  | Implemented, including local bridge settings/bootstrap/events                                                                                                                                                                            |
-| Vite integration/local transport | Implemented for standalone HTTP loopback Vite 8.3.5+; HTTPS/middleware mode explicitly unsupported                                                                                                                                       |
-| Browser inspector                | Compact/expanded Shadow DOM UI, original/translation, progressive source/AI evidence, copies/search/filter, locales/themes, route/keyboard interactions and accessibility tests                                                          |
-| React source analysis            | Safe JSX mapping plus bounded source analysis for components/props/conditions/handlers/hooks/state/API/navigation; runtime outcomes remain unverified                                                                                    |
-| Claude, translation, follow-ups  | Node provider plus progressive source-backed translation/analysis UI implemented; explicit opt-in, digest-only browser requests and separate translation cache; follow-ups/live authenticated quality pending                            |
-| Pre-analysis/persistent cache    | Phase 07 scheduling, AST workers, progressive status and hash-validated memory reuse implemented; worker-owned SQLite layers, watcher invalidation and inspection/clearing added by Phase 08; whole-project latency benchmarking pending |
-| CLI/configuration/editor         | Typed file/mode/inline configuration, setup/doctor/status/cache/analyze/open, Claude/bridge diagnostics, shortcuts/depth/exclusions/debug and guarded VS Code/Cursor source navigation implemented                                       |
-| Complete testing/release         | Phase 02–11 infrastructure/browser/mapping/static/provider/pre-analysis/cache/inspector/config/editor gates implemented; live authenticated AI, later feature journeys and release preparation pending                                   |
+| Area                             | Status                                                                                                                                                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shared contracts/errors/logging  | Implemented, including local bridge settings/bootstrap/events                                                                                                                                                                              |
+| Vite integration/local transport | Implemented for standalone HTTP loopback Vite 8.3.5+; HTTPS/middleware mode explicitly unsupported                                                                                                                                         |
+| Browser inspector                | Compact/expanded Shadow DOM UI, original/translation, progressive source/AI evidence, copies/search/filter, locales/themes, route/keyboard interactions and accessibility tests                                                            |
+| React source analysis            | Safe JSX mapping plus bounded source analysis for components/props/conditions/handlers/hooks/state/API/navigation; runtime outcomes remain unverified                                                                                      |
+| Claude, translation, follow-ups  | Node provider plus progressive source-backed translation/analysis UI implemented; explicit opt-in, digest-only browser requests and separate translation cache; bounded follow-up questions (ADR 0022); live authenticated quality pending |
+| Pre-analysis/persistent cache    | Phase 07 scheduling, AST workers, progressive status and hash-validated memory reuse implemented; worker-owned SQLite layers, watcher invalidation and inspection/clearing added by Phase 08; whole-project latency benchmarking pending   |
+| CLI/configuration/editor         | Typed file/mode/inline configuration, setup/doctor/status/cache/analyze/open, Claude/bridge diagnostics, shortcuts/depth/exclusions/debug and guarded VS Code/Cursor source navigation implemented                                         |
+| Complete testing/release         | Phase 02–11 infrastructure/browser/mapping/static/provider/pre-analysis/cache/inspector/config/editor gates implemented; live authenticated AI, later feature journeys and release preparation pending                                     |
 
 Runtime guards and passing infrastructure tests do not establish complete source mapping, provider security, source-backed inspector explanations, or product readiness.
 
 ## Retained historical work and usage
 
-Phase 11 reactivates `packages/next-plugin`, `packages/vue-plugin` and the Next/Vue/Nuxt apps with real implementation and verification. Their prior counters/source remain extended rather than deleted. New packages are `server` and `nuxt-module`. Lockfile importers and workspace targets include only the eleven libraries and four apps.
+Phase 11 reactivated `packages/next-plugin` and the Next app with real implementation and verification, and added `server`. The Vue/Nuxt packages and apps added at that time were removed per [ADR 0020](adr/0020-remove-vue-and-nuxt.md). Lockfile importers and workspace targets include only the nine libraries and two apps.
 
 Historical `tests/unit/boundaries.test.ts` and `tests/e2e/playgrounds.spec.ts` remain preserved and excluded; the active boundary checker and `frameworks.spec.ts` cover current behavior. Further frameworks remain unauthorized. Deleting unrelated or completed source still requires explicit owner approval.
 
 ## Remaining delivery gates
 
-Deliver conversational follow-ups, authenticated model quality verification, whole-project cache/performance hardening, wider accessibility/failure coverage and release preparation. Phase 10 delivers configuration/diagnostics and source editor navigation within its documented native local envelope. Resolve NPM scope ownership/licensing/release policy before release. Keep all F01–F18 acceptance criteria; no publication or later phase is authorized by this status update.
+Deliver authenticated model quality verification, whole-project cache/performance hardening, wider accessibility/failure coverage and release preparation. Phase 10 delivers configuration/diagnostics and source editor navigation within its documented native local envelope. NPM scope (`@sonht113/*`), MIT licensing and the beta release policy are resolved ([ADR 0017](adr/0017-mit-beta-publication.md)); a stable release remains a separate owner decision. Keep all F01–F18 acceptance criteria; no publication or later phase is authorized by this status update.
 
 ## Future Roadmap
 

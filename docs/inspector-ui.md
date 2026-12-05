@@ -37,9 +37,20 @@ Displayed value sources cover direct JSX child expressions/display attributes. U
 
 Cached · current source means guarded hashes/dependencies validated reuse. Freshly analyzed means a new result. Stale · revalidating retains historical content with UNKNOWN confidence; stale results are never silently promoted. HMR, route changes, disconnection and replacement selection cancel/downgrade obsolete work; late old messages are ignored. Failure of Claude leaves deterministic facts and the host application usable. Source changes may require selecting an element again if React replaced its DOM node.
 
-SQLite separates translation from selected code explanations and survives dev server restart. See [persistent cache controls and recovery](persistent-cache.md). Node plugin `api.clearCache()` clears persistent records and invalidates inspector memory. The UI offers no filesystem/cache-administration RPC. Inline evidence is source-only; conversational follow-ups remain later work.
+SQLite separates translation from selected code explanations and survives dev server restart. See [persistent cache controls and recovery](persistent-cache.md). Node plugin `api.clearCache()` clears persistent records and invalidates inspector memory. The UI offers no filesystem/cache-administration RPC. Inline evidence is source-only. Follow-up questions and answers are never cached; see below.
 
 Bounds include 32 active selections, one AST worker for the fallback selected queue, one active inference per independent provider lane, 80 displayed findings per lane, four items per transport chunk, 16 browser/session result entries and explicit source/graph/time/transport budgets. The inherited page queue retains its configured limits. Content is rendered as text inside Shadow DOM. These bounds are not a claim that every project meets a latency target; see [measured validation](phase-09-validation.md) and [ADR 0011](adr/0011-translation-and-inspector-ui.md).
+
+## Follow-up questions
+
+In expanded inspection with AI enabled, **Ask about this element** accepts a question of up to 500 characters. Press Enter or **Ask** to send it; Shift+Enter adds a line. The question and the selected element's permitted source evidence are sent to Claude Code. Rendered page text is not sent. Answers appear below the question, are at most INFERRED and link to the cited source.
+
+- One question runs at a time, with at most eight per selection. Selecting the element again starts a new conversation.
+- The last two exchanges are included as context for the next question. They are kept in memory only and cleared when the selection, route or source changes.
+- A question that looks like it contains a secret is rejected before transmission.
+- Hover and panel entry never send questions.
+
+See [ADR 0022](adr/0022-conversational-follow-ups.md) for the protocol and limits.
 
 ## Interactive hover preview
 

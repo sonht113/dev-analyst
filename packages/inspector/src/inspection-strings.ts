@@ -92,6 +92,21 @@ const en = {
   ready: 'Ready',
   metadata: 'DOM metadata',
   terms: 'Confidence describes source evidence, not runtime execution.',
+  followup: 'Ask about this element',
+  followupLabel: 'Follow-up question',
+  followupPlaceholder: 'e.g. When is this button disabled?',
+  followupSend: 'Ask',
+  followupNotice:
+    "Sends your question and this element's source evidence to Claude Code. Answers are INFERRED.",
+  followupYou: 'Question',
+  followupAnswer: 'Answer',
+  followupNoSelection: 'Select an element with verified source first.',
+  followupExpand: 'Expand analysis to ask a follow-up question.',
+  followupInvalid: 'Enter 1–500 characters of plain text.',
+  followupBusy: 'Wait for the current answer before asking again.',
+  followupLimit: 'Question limit reached for this element. Select it again to start over.',
+  followupDisconnected: 'Bridge disconnected. Reconnect and retry.',
+  followupRejected: 'Question rejected: it may contain a secret or exceed the AI budget.',
 };
 export type Label = keyof typeof en;
 const vi: Record<Label, string> = {
@@ -186,6 +201,21 @@ const vi: Record<Label, string> = {
   ready: 'Sẵn sàng',
   metadata: 'Metadata DOM',
   terms: 'Độ tin cậy mô tả bằng chứng nguồn, không chứng minh thực thi.',
+  followup: 'Hỏi thêm về phần tử này',
+  followupLabel: 'Câu hỏi tiếp theo',
+  followupPlaceholder: 'Ví dụ: Khi nào nút này bị vô hiệu hóa?',
+  followupSend: 'Hỏi',
+  followupNotice:
+    'Câu hỏi và bằng chứng nguồn của phần tử này sẽ được gửi tới Claude Code. Câu trả lời ở mức INFERRED.',
+  followupYou: 'Câu hỏi',
+  followupAnswer: 'Trả lời',
+  followupNoSelection: 'Hãy chọn một phần tử có nguồn đã xác minh trước.',
+  followupExpand: 'Mở rộng phân tích để đặt câu hỏi tiếp theo.',
+  followupInvalid: 'Nhập 1–500 ký tự văn bản thường.',
+  followupBusy: 'Hãy đợi câu trả lời hiện tại trước khi hỏi tiếp.',
+  followupLimit: 'Đã đạt giới hạn câu hỏi cho phần tử này. Chọn lại phần tử để bắt đầu lại.',
+  followupDisconnected: 'Bridge đã ngắt kết nối. Kết nối lại rồi thử lại.',
+  followupRejected: 'Câu hỏi bị từ chối: có thể chứa thông tin bí mật hoặc vượt giới hạn AI.',
 };
 const ja: Record<Label, string> = {
   analysisOn: 'DevAnalyst · 解析オン',
@@ -279,6 +309,20 @@ const ja: Record<Label, string> = {
   ready: '準備完了',
   metadata: 'DOM メタデータ',
   terms: '信頼度はソースの証拠を示します。実行を保証しません。',
+  followup: 'この要素について質問する',
+  followupLabel: '追加の質問',
+  followupPlaceholder: '例: このボタンはいつ無効になりますか？',
+  followupSend: '質問する',
+  followupNotice: '質問とこの要素のソース証拠を Claude Code に送信します。回答は INFERRED です。',
+  followupYou: '質問',
+  followupAnswer: '回答',
+  followupNoSelection: '先にソースが確認済みの要素を選択してください。',
+  followupExpand: '追加の質問をするには分析を展開してください。',
+  followupInvalid: '1～500 文字のテキストを入力してください。',
+  followupBusy: '現在の回答を待ってから質問してください。',
+  followupLimit: 'この要素の質問数の上限に達しました。もう一度選択するとやり直せます。',
+  followupDisconnected: 'ブリッジが切断されました。再接続してから再試行してください。',
+  followupRejected: '質問は拒否されました。秘密情報を含むか、AI の上限を超えた可能性があります。',
 };
 export function label(language: DisplayLanguage, key: Label): string {
   return (language === 'vi' ? vi : language === 'ja' ? ja : en)[key];

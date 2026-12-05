@@ -34,21 +34,46 @@ export const inspectorItemSchema = z
       });
   });
 export type InspectorItem = z.infer<typeof inspectorItemSchema>;
-export const inspectorUpdateSchema = z.strictObject({
-  requestId: z.uuid(),
-  elementId: z.string().regex(/^[a-f0-9]{64}$/),
-  revision: z.string().regex(/^[a-f0-9]{64}$/),
-  lane: z.enum(['translation', 'analysis', 'ai']),
-  state: analysisStateSchema,
-  cache: z.enum(['miss', 'fresh', 'stale']),
-  completion: z.enum(['complete', 'partial']),
-  error: z
-    .string()
-    .regex(/^[A-Z_]{1,64}$/)
-    .nullable(),
-  reset: z.boolean(),
-  limited: z.boolean(),
-  items: z.array(inspectorItemSchema).max(4),
-  observedAt: z.iso.datetime(),
-});
+/** Developer-typed follow-up question; never DOM text, form values or page content. */
+export const INSPECTOR_QUESTION_MAX_LENGTH = 500;
+export const inspectorQuestionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(INSPECTOR_QUESTION_MAX_LENGTH)
+  .refine(
+    (value) =>
+      [...value].every((character) => {
+        const code = character.charCodeAt(0);
+        return code === 10 || (code >= 32 && code !== 127);
+      }),
+    'Expected printable question text',
+  );
+export const inspectorUpdateSchema = z
+  .strictObject({
+    requestId: z.uuid(),
+    elementId: z.string().regex(/^[a-f0-9]{64}$/),
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+    lane: z.enum(['translation', 'analysis', 'ai', 'followup']),
+    /** Present only on follow-up lane updates; identifies the answered question. */
+    questionId: z.uuid().optional(),
+    state: analysisStateSchema,
+    cache: z.enum(['miss', 'fresh', 'stale']),
+    completion: z.enum(['complete', 'partial']),
+    error: z
+      .string()
+      .regex(/^[A-Z_]{1,64}$/)
+      .nullable(),
+    reset: z.boolean(),
+    limited: z.boolean(),
+    items: z.array(inspectorItemSchema).max(4),
+    observedAt: z.iso.datetime(),
+  })
+  .superRefine((update, context) => {
+    if ((update.lane === 'followup') !== (update.questionId !== undefined))
+      context.addIssue({
+        code: 'custom',
+        message: 'Only follow-up updates carry a question id, and they always do.',
+      });
+  });
 export type InspectorUpdate = z.infer<typeof inspectorUpdateSchema>;

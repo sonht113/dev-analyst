@@ -1,6 +1,6 @@
 # DevAnalyst implementation plan
 
-**The owner authorized Phase 11 to add Next.js + React, Vue 3 + Vite and Nuxt 4 alongside React + Vite.** [ADR 0013](adr/0013-framework-adapters.md) supersedes the historical React-only restriction for these targets. Existing capabilities and evidence/privacy/release standards remain required; support is limited to [tested configurations](frameworks.md).
+**The owner authorized Phase 11 to add Next.js + React alongside React + Vite.** [ADR 0013](adr/0013-framework-adapters.md) supersedes the historical React-only restriction for that target. Vue 3 + Vite and Nuxt 4 were removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Existing capabilities and evidence/privacy/release standards remain required; support is limited to [tested configurations](frameworks.md).
 
 This document is a roadmap, not authorization to begin a development phase. Phase 02 was explicitly authorized for Vite integration and the local bridge; see [progress](progress.md) and the [Phase 02 report](phase-02-validation.md) for actual status. The owner separately authorized **Phase 03 — Browser Element Inspector**, delivered before React mapping; see [ADR 0005](adr/0005-browser-element-inspector.md). The owner then authorized **Phase 04 — Reliable DOM-to-Source Mapping**; see [ADR 0006](adr/0006-react-source-mapping.md). The owner then authorized **Phase 05 — Static Code Analysis Engine**; see [ADR 0007](adr/0007-static-analysis-engine.md). The owner then authorized **Phase 06 — Claude Code CLI AI Integration**; see [ADR 0008](adr/0008-claude-code-provider.md). Later work does not begin automatically.
 
@@ -53,7 +53,7 @@ The owner separately authorized typed configuration/environment support, operati
 
 ## Owner-authorized Phase 11 — Framework adapters
 
-Independent React/Next JSX and Vue/Nuxt SFC strategies, neutral browser inspection and shared Node services, native development integrations, honest client/server boundaries, original evidence, route-aware pre-analysis, shared enforced Claude/cache/UI, development-only production exclusion and realistic framework playground/integration tests. See [architecture](architecture.md), [setup/limits](frameworks.md), [ADR 0013](adr/0013-framework-adapters.md) and [validation](phase-11-validation.md). This authorization does not start another phase or resolve pending product/release gates.
+Independent React/Next JSX strategies (the Vue/Nuxt SFC strategy was removed per [ADR 0020](adr/0020-remove-vue-and-nuxt.md)), neutral browser inspection and shared Node services, native development integrations, honest client/server boundaries, original evidence, route-aware pre-analysis, shared enforced Claude/cache/UI, development-only production exclusion and realistic framework playground/integration tests. See [architecture](architecture.md), [setup/limits](frameworks.md), [ADR 0013](adr/0013-framework-adapters.md) and [validation](phase-11-validation.md). This authorization does not start another phase or resolve pending product/release gates.
 
 ## Definition of Done
 

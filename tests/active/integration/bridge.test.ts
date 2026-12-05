@@ -462,6 +462,28 @@ describe('real Vite and authenticated bridge', () => {
           message.payload.error === 'AI_DISABLED',
       ),
     ).toBe(true);
+    const followup = (requestId: string, error: string) =>
+      connection.messages.some(
+        (message) =>
+          message.type === 'inspector.update' &&
+          message.payload.lane === 'followup' &&
+          message.payload.requestId === requestId &&
+          message.payload.questionId !== undefined &&
+          message.payload.error === error,
+      );
+    const ask = {
+      requestId: request.requestId,
+      questionId: randomUUID(),
+      elementId: request.element.elementId,
+      revision: request.element.revision,
+      route: request.route,
+      question: 'Khi nào nút này gửi yêu cầu?',
+    };
+    send('inspector.ask', ask);
+    await expect.poll(() => followup(request.requestId, 'AI_DISABLED')).toBe(true);
+    const orphan = { ...ask, requestId: randomUUID(), questionId: randomUUID() };
+    send('inspector.ask', orphan);
+    await expect.poll(() => followup(orphan.requestId, 'NO_ACTIVE_SELECTION')).toBe(true);
     const forged = {
       ...request,
       requestId: randomUUID(),

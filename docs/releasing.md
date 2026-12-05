@@ -72,7 +72,7 @@ Publish the nine active packages `core`, `inspector`, `analyzer`, `ai`, `cache`,
 
 The published `@sonht113/vue-plugin` and `@sonht113/nuxt-module` `0.1.0-beta.1` remain on npm but are discontinued: Vue and Nuxt support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)), and they receive no further development or releases.
 
-This is a compatibility-limited beta. Conversational follow-ups, live authenticated Claude quality, wider performance/accessibility validation and full product/release acceptance remain pending. Do not advertise general framework/OS support beyond [the tested framework guide](frameworks.md). Claude remains opt-in and requires the documented compatible native CLI. Existing privacy controls and development-only production exclusion remain required.
+This is a compatibility-limited beta. The published betas do not include conversational follow-ups, which were added afterwards ([ADR 0022](adr/0022-conversational-follow-ups.md)). Live authenticated Claude quality, wider performance/accessibility validation and full product/release acceptance remain pending. Do not advertise general framework/OS support beyond [the tested framework guide](frameworks.md). Claude remains opt-in and requires the documented compatible native CLI. Existing privacy controls and development-only production exclusion remain required.
 
 ## Validation and publication
 

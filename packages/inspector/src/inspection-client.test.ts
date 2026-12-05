@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { inspectorItemSchema, inspectorUpdateSchema, type InspectorUpdate } from '@sonht113/core';
-import { createInspectionClient, isInspectorUpdate } from './inspection-client.js';
+import {
+  createInspectionClient,
+  FOLLOWUP_LIMIT,
+  isInspectorUpdate,
+  normalizeQuestion,
+} from './inspection-client.js';
 import { glossaryTranslation } from './glossary.js';
 import type { ElementMetadata } from './metadata.js';
 
@@ -34,9 +39,12 @@ const metadata: ElementMetadata = {
   },
 };
 function fixture() {
-  const send = vi.fn<(type: 'inspector.request' | 'inspector.cancel', payload: unknown) => boolean>(
-      () => true,
-    ),
+  const send = vi.fn<
+      (
+        type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
+        payload: unknown,
+      ) => boolean
+    >(() => true),
     changed = vi.fn();
   const client = createInspectionClient({
     send,
@@ -152,4 +160,96 @@ it('uses only exact local glossary candidates', () => {
   expect(glossaryTranslation(' 保存 ')).toBe('Lưu');
   expect(glossaryTranslation('注文を保存すると何が起こる')).toBeNull();
   expect(glossaryTranslation('toString')).toBeNull();
+});
+
+it('sends explicit follow-up questions only for the current expanded selection', () => {
+  const { client, send, update } = fixture();
+  send.mockClear();
+  expect(client.ask('   ')).toBe('INVALID_QUESTION');
+  expect(client.ask('x'.repeat(501))).toBe('INVALID_QUESTION');
+  expect(client.ask('bad\u0000text')).toBe('INVALID_QUESTION');
+  expect(send).not.toHaveBeenCalled();
+  expect(client.ask('  Khi nào nút này bị vô hiệu hóa?  ')).toBe('SENT');
+  const snapshot = client.getSnapshot();
+  const turn = snapshot?.followups[0];
+  if (!snapshot || !turn) throw new Error('Missing follow-up');
+  expect(turn).toMatchObject({
+    question: 'Khi nào nút này bị vô hiệu hóa?',
+    lane: { state: 'QUEUED' },
+  });
+  expect(send).toHaveBeenCalledWith('inspector.ask', {
+    requestId: snapshot.requestId,
+    questionId: turn.id,
+    elementId: snapshot.elementId,
+    revision: snapshot.revision,
+    route: { pathname: '/orders' },
+    question: 'Khi nào nút này bị vô hiệu hóa?',
+  });
+  // Page text never accompanies the question.
+  expect(JSON.stringify(send.mock.calls)).not.toContain('保存');
+  expect(client.ask('Another question')).toBe('FOLLOWUP_BUSY');
+  const item = update.items[0];
+  if (!item) throw new Error('Missing item');
+  const answer = {
+    ...update,
+    lane: 'followup' as const,
+    questionId: turn.id,
+    items: [{ ...item, group: 'purpose' as const, description: 'Khi busy là true.' }],
+  };
+  expect(inspectorUpdateSchema.safeParse(answer).success).toBe(true);
+  expect(isInspectorUpdate(answer)).toBe(true);
+  // A follow-up lane needs a question id, and other lanes must not carry one.
+  expect(isInspectorUpdate({ ...answer, questionId: undefined })).toBe(false);
+  expect(isInspectorUpdate({ ...update, questionId: turn.id })).toBe(false);
+  expect(client.accept(answer)).toBe(true);
+  expect(client.getSnapshot()?.followups[0]?.lane).toMatchObject({
+    state: 'READY',
+    items: [{ description: 'Khi busy là true.' }],
+  });
+  // Answers for unknown questions are ignored.
+  client.accept({ ...answer, questionId: crypto.randomUUID(), items: [] });
+  expect(client.getSnapshot()?.followups).toHaveLength(1);
+  client.invalidate();
+  expect(client.getSnapshot()?.followups[0]?.lane).toMatchObject({
+    state: 'STALE',
+    items: [{ confidence: 'UNKNOWN' }],
+  });
+  expect(client.ask('After invalidation')).toBe('NO_SELECTION');
+  client.stop();
+});
+it('requires expanded mode, bounds follow-ups and reports a disconnected bridge', () => {
+  const { client, send, update } = fixture();
+  client.inspect(metadata, false);
+  expect(client.ask('Compact question')).toBe('EXPAND_TO_ASK');
+  client.inspect(metadata, true);
+  expect(client.getSnapshot()?.followups).toEqual([]);
+  for (let index = 0; index < FOLLOWUP_LIMIT; index++) {
+    expect(client.ask(`Question ${index}`)).toBe('SENT');
+    const turn = client.getSnapshot()?.followups[index];
+    if (!turn) throw new Error('Missing follow-up');
+    client.accept({
+      ...update,
+      requestId: client.getSnapshot()?.requestId ?? '',
+      lane: 'followup',
+      questionId: turn.id,
+      state: 'FAILED',
+      error: 'AI_TIMEOUT',
+      items: [],
+    });
+  }
+  expect(client.ask('One more')).toBe('FOLLOWUP_LIMIT');
+  client.inspect({ ...metadata, text: '削除' }, true);
+  send.mockReturnValue(false);
+  expect(client.ask('Offline question')).toBe('BRIDGE_DISCONNECTED');
+  expect(client.getSnapshot()?.followups[0]?.lane).toMatchObject({
+    state: 'FAILED',
+    error: 'BRIDGE_DISCONNECTED',
+  });
+  client.stop();
+  expect(client.ask('After stop')).toBe('NO_SELECTION');
+});
+it('normalizes question text without accepting control characters', () => {
+  expect(normalizeQuestion(' a\r\nb ')).toBe('a\nb');
+  expect(normalizeQuestion('\t')).toBeNull();
+  expect(normalizeQuestion('x\u007f')).toBeNull();
 });

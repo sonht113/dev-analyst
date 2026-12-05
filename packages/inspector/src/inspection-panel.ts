@@ -1,6 +1,12 @@
 import type { InspectorItem, SourceReference } from '@sonht113/core';
 import type { ElementMetadata } from './metadata.js';
-import type { InspectionSnapshot, InspectionLane } from './inspection-client.js';
+import {
+  FOLLOWUP_LIMIT,
+  FOLLOWUP_QUESTION_MAX_LENGTH,
+  type AskResult,
+  type InspectionSnapshot,
+  type InspectionLane,
+} from './inspection-client.js';
 import { glossaryTranslation } from './glossary.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 interface FlowSection {
@@ -60,6 +66,8 @@ export function createInspectionPanel(
     mode: () => void;
     preferences: (language: DisplayLanguage, theme: 'system' | 'light' | 'dark') => void;
     copy: (text: string) => void;
+    /** Explicit, user-initiated follow-up; never called by hover or rendering. */
+    ask?: (question: string) => AskResult;
   },
 ) {
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, container: Node = parent) => {
@@ -181,6 +189,52 @@ export function createInspectionPanel(
   explanation.className = 'source-notice';
   const observed = make('p', deep);
   observed.className = 'source-notice';
+  // Plain containers: no extra landmark or <form> is added to the host's accessibility tree.
+  const followup = make('div', deep);
+  followup.className = 'followup';
+  followup.hidden = !options.ask;
+  const followupHeading = make('h3', followup);
+  const followupLog = make('ol', followup);
+  followupLog.className = 'followup-log';
+  followupLog.setAttribute('aria-live', 'polite');
+  const followupForm = make('div', followup);
+  followupForm.className = 'followup-form';
+  const followupInput = make('textarea', followupForm);
+  followupInput.rows = 2;
+  followupInput.maxLength = FOLLOWUP_QUESTION_MAX_LENGTH;
+  followupInput.autocomplete = 'off';
+  followupInput.spellcheck = true;
+  const followupSend = make('button', followupForm);
+  followupSend.type = 'button';
+  const followupNotice = make('p', followup);
+  followupNotice.className = 'source-notice';
+  const followupStatus = make('p', followup);
+  followupStatus.className = 'source-notice';
+  followupStatus.setAttribute('role', 'status');
+  let followupMessage: Label | null = null;
+  const askMessages: Partial<Record<AskResult, Label>> = {
+    NO_SELECTION: 'followupNoSelection',
+    EXPAND_TO_ASK: 'followupExpand',
+    INVALID_QUESTION: 'followupInvalid',
+    FOLLOWUP_BUSY: 'followupBusy',
+    FOLLOWUP_LIMIT: 'followupLimit',
+    BRIDGE_DISCONNECTED: 'followupDisconnected',
+  };
+  function submitFollowup(): void {
+    if (!options.ask || followupSend.disabled) return;
+    const result = options.ask(followupInput.value);
+    followupMessage = askMessages[result] ?? null;
+    if (result === 'SENT') followupInput.value = '';
+    refresh();
+    followupInput.focus({ preventScroll: true });
+  }
+  followupSend.addEventListener('click', submitFollowup);
+  followupInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      submitFollowup();
+    }
+  });
   const technical = make('details', deep);
   technical.className = 'technical-details';
   const technicalHeading = make('summary', technical);
@@ -285,6 +339,81 @@ export function createInspectionPanel(
       editor.addEventListener('click', () => {
         void open(reference);
       });
+    }
+  }
+  function followupState(): Label | null {
+    if (!snapshot || metadata?.mapping.status !== 'VERIFIED') return 'followupNoSelection';
+    if (snapshot.ai.error === 'AI_DISABLED') return 'aiDisabled';
+    if (snapshot.followups.some((turn) => ['QUEUED', 'ANALYZING'].includes(turn.lane.state)))
+      return 'followupBusy';
+    if (snapshot.followups.length >= FOLLOWUP_LIMIT) return 'followupLimit';
+    return null;
+  }
+  function followupError(lane: InspectionLane): string {
+    if (lane.error === 'AI_CONTEXT_REJECTED' || lane.error === 'AI_BUDGET_EXCEEDED')
+      return label(language, 'followupRejected');
+    if (lane.error === 'FOLLOWUP_BUSY') return label(language, 'followupBusy');
+    if (lane.error === 'FOLLOWUP_LIMIT') return label(language, 'followupLimit');
+    if (lane.error === 'BRIDGE_DISCONNECTED') return label(language, 'followupDisconnected');
+    if (lane.error === 'NO_ACTIVE_SELECTION') return label(language, 'followupNoSelection');
+    return status(lane);
+  }
+  function renderFollowups(): void {
+    set(followupHeading, label(language, 'followup'));
+    followupInput.placeholder = label(language, 'followupPlaceholder');
+    followupInput.setAttribute('aria-label', label(language, 'followupLabel'));
+    set(followupSend, label(language, 'followupSend'));
+    set(followupNotice, label(language, 'followupNotice'));
+    const blocked = followupState();
+    followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
+    followupSend.disabled = blocked !== null;
+    set(
+      followupStatus,
+      blocked && blocked !== 'followupBusy'
+        ? label(language, blocked)
+        : followupMessage
+          ? label(language, followupMessage)
+          : '',
+    );
+    const turns = snapshot?.followups ?? [];
+    followupLog.hidden = turns.length === 0;
+    const rendered = followupLog.dataset['stamp'];
+    const stampValue = JSON.stringify([
+      language,
+      turns.map((turn) => [turn.id, turn.lane.state, turn.lane.error, turn.lane.items.length]),
+    ]);
+    if (rendered === stampValue) return;
+    followupLog.dataset['stamp'] = stampValue;
+    followupLog.replaceChildren();
+    for (const turn of turns) {
+      const entry = make('li', followupLog);
+      entry.className = 'followup-turn';
+      entry.dataset['followupId'] = turn.id;
+      entry.dataset['state'] = turn.lane.state;
+      const question = make('p', entry);
+      question.className = 'followup-question';
+      question.textContent = `${label(language, 'followupYou')}: ${turn.question}`;
+      if (turn.lane.state !== 'READY' || !turn.lane.items.length) {
+        const pendingText = make('p', entry);
+        pendingText.className = 'empty-evidence';
+        pendingText.textContent = followupError(turn.lane);
+        continue;
+      }
+      for (const item of turn.lane.items) {
+        const answer = make('div', entry);
+        answer.className = 'followup-answer';
+        answer.lang = 'vi';
+        const badge = make('span', answer);
+        badge.className = 'confidence ' + item.confidence.toLowerCase();
+        badge.textContent = item.confidence;
+        const body = make('p', answer);
+        body.textContent = item.description;
+        if (item.evidence) {
+          const cited = make('div', answer);
+          cited.className = 'followup-source';
+          evidence(cited, item.evidence.source, item.evidence.code, item.id);
+        }
+      }
     }
   }
   function renderItems(): void {
@@ -509,6 +638,7 @@ export function createInspectionPanel(
     deep.hidden = !expanded;
     controls.inert = false;
     renderItems();
+    renderFollowups();
   }
   return {
     update(
@@ -523,6 +653,8 @@ export function createInspectionPanel(
         technical.open = false;
         search.value = '';
         confidence.value = 'all';
+        followupInput.value = '';
+        followupMessage = null;
         selectedElement = element;
       }
       snapshot = nextSnapshot;

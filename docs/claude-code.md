@@ -1,8 +1,8 @@
 # Claude Code provider API
 
-Build with `pnpm build:packages`, install a supported native Claude Code **2.1.323** executable, and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
+Build with `pnpm build:packages`, install a supported native Claude Code **2.1.323 or 2.1.337** executable ([ADR 0023](adr/0023-claude-cli-2-1-337-compatibility.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
 
-Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
+Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. This includes questions developers type into the inspector's follow-up box ([ADR 0022](adr/0022-conversational-follow-ups.md)). Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
 
 Check the installation and local CLI auth status without inference:
 
@@ -74,4 +74,4 @@ Optional bounds include `maxQueue`, `retries`, `retryDelayMs`, `maxFindings`, `m
 
 Only recognized transient network/overload or rate errors retry; no permission bypass, editing tool or shell fallback exists. CLI internal/schema retries are disabled. Supplied input-token estimates exclude hidden CLI framing; provider usage is checked when reported. The CLI spend estimate is not a hard billing cap. A cancelled call may still have consumed provider tokens.
 
-macOS/Linux native CLI 2.1.323 is the verified compatibility target. Other versions, Windows batch wrappers, custom gateways/third-party routing, managed policies that conflict with required flags and authenticated model availability outside the checked account are unsupported. Do not remove safety flags to make an incompatible environment work. See [ADR 0008](adr/0008-claude-code-provider.md) for the exact controls/trust boundary and [validation](phase-06-validation.md) for tests and actual local readiness.
+macOS/Linux native CLI 2.1.323 and 2.1.337 are the verified compatibility targets. The provider passes `USER` so the CLI can find a macOS Keychain login. Other versions, Windows batch wrappers, custom gateways/third-party routing, managed policies that conflict with required flags and authenticated model availability outside the checked account are unsupported. Do not remove safety flags to make an incompatible environment work. See [ADR 0008](adr/0008-claude-code-provider.md) for the exact controls/trust boundary and [validation](phase-06-validation.md) for tests and actual local readiness.

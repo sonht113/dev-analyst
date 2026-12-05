@@ -8,6 +8,13 @@ export interface InspectionLane {
   readonly limited: boolean;
   readonly items: readonly InspectorItem[];
 }
+export interface FollowUpTurn {
+  readonly id: string;
+  /** Developer-typed question, kept only in this tab's memory for the current selection. */
+  readonly question: string;
+  readonly askedAt: string;
+  readonly lane: InspectionLane;
+}
 export interface InspectionSnapshot {
   readonly requestId: string;
   readonly elementId: string;
@@ -16,6 +23,29 @@ export interface InspectionSnapshot {
   readonly translation: InspectionLane;
   readonly analysis: InspectionLane;
   readonly ai: InspectionLane;
+  readonly followups: readonly FollowUpTurn[];
+}
+/** Mirrors the bridge contract in @sonht113/core without importing runtime schemas. */
+export const FOLLOWUP_QUESTION_MAX_LENGTH = 500;
+export const FOLLOWUP_LIMIT = 8;
+export type AskResult =
+  | 'SENT'
+  | 'NO_SELECTION'
+  | 'EXPAND_TO_ASK'
+  | 'INVALID_QUESTION'
+  | 'FOLLOWUP_BUSY'
+  | 'FOLLOWUP_LIMIT'
+  | 'BRIDGE_DISCONNECTED';
+export function normalizeQuestion(value: string): string | null {
+  const question = value.replace(/\r\n?/g, '\n').trim();
+  return question.length > 0 &&
+    question.length <= FOLLOWUP_QUESTION_MAX_LENGTH &&
+    [...question].every((character) => {
+      const code = character.charCodeAt(0);
+      return code === 10 || (code >= 32 && code !== 127);
+    })
+    ? question
+    : null;
 }
 const states = ['NOT_ANALYZED', 'QUEUED', 'ANALYZING', 'READY', 'STALE', 'FAILED'];
 function record(value: unknown): value is Record<string, unknown> {
@@ -51,7 +81,12 @@ export function isInspectorUpdate(value: unknown): value is InspectorUpdate {
     !/^[a-f0-9]{64}$/.test(value['elementId']) ||
     typeof value['revision'] !== 'string' ||
     !/^[a-f0-9]{64}$/.test(value['revision']) ||
-    !['translation', 'analysis', 'ai'].includes(String(value['lane'])) ||
+    !['translation', 'analysis', 'ai', 'followup'].includes(String(value['lane'])) ||
+    !(
+      value['questionId'] === undefined ||
+      (typeof value['questionId'] === 'string' && /^[a-f0-9-]{36}$/.test(value['questionId']))
+    ) ||
+    (value['lane'] === 'followup') !== (value['questionId'] !== undefined) ||
     !states.includes(String(value['state'])) ||
     !['miss', 'fresh', 'stale'].includes(String(value['cache'])) ||
     !['complete', 'partial'].includes(String(value['completion'])) ||
@@ -129,8 +164,31 @@ function stale(lane: InspectionLane): InspectionLane {
     items: lane.items.map((item) => ({ ...item, confidence: 'UNKNOWN', cacheStatus: 'stale' })),
   };
 }
+const pending = (lane: InspectionLane) => lane.state === 'QUEUED' || lane.state === 'ANALYZING';
+function merge(previous: InspectionLane, input: InspectorUpdate): InspectionLane {
+  const combined = new Map((input.reset ? [] : previous.items).map((item) => [item.id, item]));
+  for (const item of input.items)
+    if (combined.size < 80 || combined.has(item.id)) combined.set(item.id, item);
+  return input.state === 'STALE'
+    ? stale(previous)
+    : ['QUEUED', 'ANALYZING'].includes(input.state) &&
+        input.items.length === 0 &&
+        previous.items.length
+      ? { ...stale(previous), state: input.state, error: input.error }
+      : {
+          state: input.state,
+          cache: input.cache,
+          completion: input.completion,
+          error: input.error,
+          limited: input.limited || combined.size >= 80,
+          items: [...combined.values()],
+        };
+}
 export function createInspectionClient(options: {
-  send: (type: 'inspector.request' | 'inspector.cancel', payload: unknown) => boolean;
+  send: (
+    type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
+    payload: unknown,
+  ) => boolean;
   route: () => RoutePayload;
   pageId: () => string;
   changed: () => void;
@@ -140,7 +198,8 @@ export function createInspectionClient(options: {
     generation = 0,
     version = 0,
     stopped = false;
-  let accepting = false;
+  let accepting = false,
+    expandedSelection = false;
   const cache = new Map<string, InspectionSnapshot>();
   function cancel(): void {
     if (current) options.send('inspector.cancel', { requestId: current.requestId });
@@ -148,6 +207,7 @@ export function createInspectionClient(options: {
     signature = '';
     current = null;
     accepting = false;
+    expandedSelection = false;
   }
   return {
     inspect(metadata: ElementMetadata, expanded: boolean): void {
@@ -177,9 +237,11 @@ export function createInspectionClient(options: {
         translation: previous ? stale(previous.translation) : empty(),
         analysis: previous ? stale(previous.analysis) : empty(),
         ai: previous ? stale(previous.ai) : empty(),
+        followups: [],
       };
       const selection = current;
       accepting = true;
+      expandedSelection = expanded;
       options.changed();
       void (async () => {
         const textDigest =
@@ -249,26 +311,17 @@ export function createInspectionClient(options: {
         input.revision !== current.revision
       )
         return true;
-      const previous = current[input.lane];
-      const combined = new Map((input.reset ? [] : previous.items).map((item) => [item.id, item]));
-      for (const item of input.items)
-        if (combined.size < 80 || combined.has(item.id)) combined.set(item.id, item);
-      const lane: InspectionLane =
-        input.state === 'STALE'
-          ? stale(previous)
-          : ['QUEUED', 'ANALYZING'].includes(input.state) &&
-              input.items.length === 0 &&
-              previous.items.length
-            ? { ...stale(previous), state: input.state, error: input.error }
-            : {
-                state: input.state,
-                cache: input.cache,
-                completion: input.completion,
-                error: input.error,
-                limited: input.limited || combined.size >= 80,
-                items: [...combined.values()],
-              };
-      current = { ...current, [input.lane]: lane, version: ++version };
+      if (input.lane === 'followup') {
+        const index = current.followups.findIndex((turn) => turn.id === input.questionId);
+        const turn = current.followups[index];
+        if (!turn) return true;
+        const followups = [...current.followups];
+        followups[index] = { ...turn, lane: merge(turn.lane, input) };
+        current = { ...current, followups, version: ++version };
+        options.changed();
+        return true;
+      }
+      current = { ...current, [input.lane]: merge(current[input.lane], input), version: ++version };
       if (cache.size >= 16 && !cache.has(signature)) cache.delete(cache.keys().next().value ?? '');
       cache.set(signature, current);
       options.changed();
@@ -285,10 +338,47 @@ export function createInspectionClient(options: {
           translation: stale(current.translation),
           analysis: stale(current.analysis),
           ai: stale(current.ai),
+          followups: current.followups.map((turn) => ({ ...turn, lane: stale(turn.lane) })),
           version: ++version,
         };
         options.changed();
       }
+    },
+    /** Sends a developer-typed follow-up about the current expanded selection. */
+    ask(text: string): AskResult {
+      const selection = current;
+      if (stopped || !selection || !accepting) return 'NO_SELECTION';
+      if (!expandedSelection) return 'EXPAND_TO_ASK';
+      const question = normalizeQuestion(text);
+      if (!question) return 'INVALID_QUESTION';
+      if (selection.followups.some((turn) => pending(turn.lane))) return 'FOLLOWUP_BUSY';
+      if (selection.followups.length >= FOLLOWUP_LIMIT) return 'FOLLOWUP_LIMIT';
+      const turn: FollowUpTurn = {
+        id: crypto.randomUUID(),
+        question,
+        askedAt: new Date().toISOString(),
+        lane: { ...empty(), state: 'QUEUED' },
+      };
+      const sent = options.send('inspector.ask', {
+        requestId: selection.requestId,
+        questionId: turn.id,
+        elementId: selection.elementId,
+        revision: selection.revision,
+        route: options.route(),
+        question,
+      });
+      current = {
+        ...selection,
+        followups: [
+          ...selection.followups,
+          sent
+            ? turn
+            : { ...turn, lane: { ...empty(), state: 'FAILED', error: 'BRIDGE_DISCONNECTED' } },
+        ],
+        version: ++version,
+      };
+      options.changed();
+      return sent ? 'SENT' : 'BRIDGE_DISCONNECTED';
     },
     getSnapshot: (): InspectionSnapshot | null => (current ? structuredClone(current) : null),
     cancel,
