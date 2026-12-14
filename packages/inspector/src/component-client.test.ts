@@ -82,6 +82,7 @@ it('retries a refused send at a bounded rate', () => {
 it('keeps translations by text digest and rejects malformed frames', () => {
   const { client } = setup();
   const frame = {
+    language: 'vi',
     state: 'TRANSLATING',
     error: null,
     completed: 1,
@@ -93,6 +94,7 @@ it('keeps translations by text digest and rejects malformed frames', () => {
   expect(client.getTranslations().texts.get(text.id)?.text).toBe('Lưu');
   for (const bad of [
     { ...frame, state: 'DONE' },
+    { ...frame, language: 'fr' },
     { ...frame, items: [{ id: 'x', text: 'Lưu', origin: 'ai' }] },
     { ...frame, items: Array.from({ length: 33 }, () => frame.items[0]) },
   ])
@@ -106,6 +108,31 @@ it('keeps translations by text digest and rejects malformed frames', () => {
     update(id, { error: 'raw message' }),
   ])
     expect(isComponentUpdate(bad)).toBe(false);
+});
+it('keeps languages apart and ignores the progress of a language that is no longer shown', () => {
+  const { client } = setup();
+  const frame = (language: string, value: string, completed: number) => ({
+    language,
+    state: 'READY',
+    error: null,
+    completed,
+    total: 5,
+    items: [{ id: text.id, text: value, origin: 'ai' }],
+  });
+  client.acceptTranslation(frame('vi', 'Lưu', 1));
+  const before = client.getTranslations().version;
+  client.setLanguage('en');
+  expect(client.getTranslations()).toMatchObject({ language: 'en', state: 'WAITING', total: 0 });
+  expect(client.getTranslations().version).toBeGreaterThan(before);
+  expect(client.getTranslations().texts.size).toBe(0);
+  // Already on its way when the language changed.
+  expect(client.acceptTranslation(frame('vi', 'Lưu lại', 2))).toBe(true);
+  expect(client.getTranslations()).toMatchObject({ state: 'WAITING', completed: 0 });
+  client.acceptTranslation(frame('en', 'Save', 3));
+  expect(client.getTranslations()).toMatchObject({ state: 'READY', completed: 3 });
+  expect(client.getTranslations().texts.get(text.id)?.text).toBe('Save');
+  client.setLanguage('vi');
+  expect(client.getTranslations().texts.get(text.id)?.text).toBe('Lưu lại');
 });
 it.each([
   ['数量: {count} 点', '数量:3点', true],

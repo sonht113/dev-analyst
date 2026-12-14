@@ -34,7 +34,8 @@ export function createViteAnalysisCache(options: {
   });
   const aiPolicy = cacheFingerprint({
     staticPolicy,
-    ai: options.config.ai,
+    // `model` is the one explanations use; the translation model has no effect on them.
+    ai: { ...options.config.ai, models: {} },
     background: options.enabledAI,
     model: options.model,
     cli: 'capability-v1',

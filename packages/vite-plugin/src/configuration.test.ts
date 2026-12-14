@@ -20,6 +20,7 @@ describe('trusted typed configuration', () => {
     expect(config.ai.enabled).toBe(false);
     expect(config.bridge.port).toBe(0);
     expect(config.editor.command).toBe('code');
+    expect(config.inspector.hoverDelayMs).toBe(2000);
   });
   it('loads TypeScript, merges sections by Vite mode and applies inline precedence', async () => {
     const root = await fixture(

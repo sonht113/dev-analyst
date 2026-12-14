@@ -168,6 +168,80 @@ it('reuses stored translations after a restart and sends only changed texts afte
   const { texts } = JSON.parse((await f.inferences())[1] ?? '') as { texts: { text: string }[] };
   expect(texts.map((item) => item.text)).toEqual(['新しい操作']);
 });
+it('translates into the chosen language, stores each language and returns without a request', async () => {
+  const f = await project(),
+    current = session(f);
+  const target = async (index: number) =>
+    (JSON.parse((await f.inferences())[index] ?? '') as { to: string }).to;
+  // Known before the page is indexed, so nothing is translated into the default language.
+  current.service.setLanguage('browser', 'en');
+  current.open();
+  await current.settled();
+  expect(await f.inferences()).toHaveLength(1);
+  expect(await target(0)).toBe('en');
+  expect([...current.texts().values()]).toContain('EN 子の説明');
+  current.service.setLanguage('browser', 'vi');
+  await expect
+    .poll(() => [...current.texts().values()], { timeout: 12000 })
+    .toContain('VI 子の説明');
+  expect(await f.inferences()).toHaveLength(2);
+  expect(await target(1)).toBe('vi');
+  // A screen change keeps the choice; only a closed tab forgets it.
+  current.service.remove('browser');
+  current.open('second');
+  await current.settled();
+  expect(current.translations.at(-1)?.language).toBe('vi');
+  await current.stop();
+  const restarted = session(f);
+  restarted.service.setLanguage('browser', 'en');
+  restarted.open();
+  await restarted.settled();
+  restarted.service.setLanguage('browser', 'vi');
+  await expect
+    .poll(() => [...restarted.texts().values()], { timeout: 12000 })
+    .toContain('VI 子の説明');
+  expect(await f.inferences()).toHaveLength(2);
+});
+it('translates with the translation model and keeps the answers of each model apart', async () => {
+  const f = await project();
+  const models = async () =>
+    (await f.calls()).flatMap(({ input, args }) =>
+      input ? [args[args.indexOf('--model') + 1]] : [],
+    );
+  for (const ai of [{}, { models: { explain: 'opus' } }, { models: { translate: 'sonnet' } }]) {
+    const current = session(f, ai);
+    current.open();
+    await current.settled();
+    await current.stop();
+  }
+  // Another explanation model reuses the stored answers; another translation model asks again.
+  expect(await models()).toEqual(['haiku', 'sonnet']);
+});
+it('serves tabs with different languages in separate requests', async () => {
+  const f = await project(),
+    current = session(f);
+  current.service.setLanguage('second', 'en');
+  current.open();
+  current.open('other', 'second');
+  await expect.poll(async () => (await f.inferences()).length, { timeout: 12000 }).toBe(2);
+  const sent = (await f.inferences()).map((input) => JSON.parse(input) as { to: string });
+  expect(sent.map((item) => item.to).sort()).toEqual(['en', 'vi']);
+});
+it('lets a running request finish when the language changes and keeps its answer', async () => {
+  const f = await project({ delay: 1000 }),
+    current = session(f);
+  current.open();
+  await expect.poll(async () => (await f.inferences()).length, { timeout: 12000 }).toBe(1);
+  current.service.setLanguage('browser', 'en');
+  await expect
+    .poll(() => [...current.texts().values()], { timeout: 12000 })
+    .toContain('EN 子の説明');
+  current.service.setLanguage('browser', 'vi');
+  await expect
+    .poll(() => [...current.texts().values()], { timeout: 12000 })
+    .toContain('VI 子の説明');
+  expect(await f.inferences()).toHaveLength(2);
+});
 it.each([{ enabled: false }, { autoTranslate: false }])(
   'never starts Claude with %o and still describes components',
   async (ai) => {
@@ -175,6 +249,9 @@ it.each([{ enabled: false }, { autoTranslate: false }])(
       current = session(f, ai);
     current.open();
     await current.settled('AI_DISABLED');
+    current.service.setLanguage('browser', 'en');
+    await expect.poll(() => current.translations.at(-1)?.language).toBe('en');
+    expect(current.translations.at(-1)?.state).toBe('AI_DISABLED');
     const { items, last } = await current.describe('App', file, 2, 1);
     expect(last?.state).toBe('READY');
     expect(items.some((item) => item.kind === 'action')).toBe(true);

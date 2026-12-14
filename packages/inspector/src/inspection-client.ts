@@ -1,4 +1,9 @@
-import type { InspectorItem, InspectorUpdate, RoutePayload } from '@sonht113/core';
+import type {
+  InspectorItem,
+  InspectorUpdate,
+  RoutePayload,
+  TranslationLanguage,
+} from '@sonht113/core';
 import type { ElementMetadata } from './metadata.js';
 export interface InspectionLane {
   readonly state: InspectorUpdate['state'];
@@ -191,6 +196,8 @@ export function createInspectionClient(options: {
   ) => boolean;
   route: () => RoutePayload;
   pageId: () => string;
+  /** Target language of translations; a change asks for the current selection again. */
+  language: () => TranslationLanguage;
   changed: () => void;
 }) {
   let current: InspectionSnapshot | null = null,
@@ -217,14 +224,20 @@ export function createInspectionClient(options: {
       }
       const mapping = metadata.mapping,
         original = (metadata.text || metadata.accessibleLabel).replace(/\s+/g, ' ').trim();
-      const key = JSON.stringify([
-        mapping.elementId,
-        mapping.revision,
-        mapping.runtimeId,
-        original,
-        expanded,
-      ]);
+      const language = options.language(),
+        selection = JSON.stringify([
+          mapping.elementId,
+          mapping.revision,
+          mapping.runtimeId,
+          original,
+          expanded,
+        ]),
+        key = `${language}:${selection}`;
       if (signature === key) return;
+      // Only the language differs: finished answers still describe this selection.
+      const followups = signature.endsWith(`:${selection}`)
+        ? (current?.followups ?? []).filter((turn) => !pending(turn.lane))
+        : [];
       cancel();
       signature = key;
       const epoch = generation;
@@ -237,9 +250,9 @@ export function createInspectionClient(options: {
         translation: previous ? stale(previous.translation) : empty(),
         analysis: previous ? stale(previous.analysis) : empty(),
         ai: previous ? stale(previous.ai) : empty(),
-        followups: [],
+        followups,
       };
-      const selection = current;
+      const request = current;
       accepting = true;
       expandedSelection = expanded;
       options.changed();
@@ -254,7 +267,7 @@ export function createInspectionClient(options: {
                 .map((byte) => byte.toString(16).padStart(2, '0'))
                 .join('')
             : null;
-        if (stopped || generation !== epoch || current !== selection) return;
+        if (stopped || generation !== epoch || current !== request) return;
         const role = metadata.attributes['role'];
         const kind =
           role === 'tab'
@@ -269,7 +282,7 @@ export function createInspectionClient(options: {
                     ? 'form'
                     : 'component';
         const sent = options.send('inspector.request', {
-          requestId: selection.requestId,
+          requestId: request.requestId,
           pageId: options.pageId(),
           element: {
             elementId: mapping.elementId,
@@ -281,19 +294,20 @@ export function createInspectionClient(options: {
           route: options.route(),
           textDigest,
           mode: expanded ? 'expanded' : 'compact',
+          language,
         });
-        if (!sent && current === selection) {
+        if (!sent && current === request) {
           current = {
-            ...selection,
+            ...request,
             analysis: { ...empty(), state: 'FAILED', error: 'BRIDGE_DISCONNECTED' },
             version: ++version,
           };
           options.changed();
         }
       })().catch(() => {
-        if (current === selection) {
+        if (current === request) {
           current = {
-            ...selection,
+            ...request,
             analysis: { ...empty(), state: 'FAILED', error: 'INSPECTOR_UNAVAILABLE' },
             version: ++version,
           };

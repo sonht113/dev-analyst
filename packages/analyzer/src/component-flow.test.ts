@@ -138,13 +138,83 @@ describe('component flow analysis', () => {
     );
     expect(effects.find((item) => item.type === 'api')?.response).toContain('orders: Order[]');
     expect(effects.find((item) => item.text === 'setOpen(false)')?.affects).toEqual(['Dialog']);
-    expect(effects.find((item) => item.text.startsWith('setError'))?.onError).toBe(true);
+    expect(effects.map(({ text, moment }) => [text, moment])).toEqual([
+      ['setBusy(true)', 'start'],
+      ['POST /api/orders', 'start'],
+      ['setOrders(result.orders)', 'after'],
+      ['setOpen(false)', 'after'],
+      ["setError('保存できませんでした')", 'error'],
+      ['setBusy(false)', 'always'],
+    ]);
     expect(`${save?.when}`).toContain('!busy');
     const app = flow('App').actions;
     expect(app.flatMap((item) => item.effects)).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: 'navigation', text: '/settings' })]),
     );
     expect(app.some((item) => item.event === 'useEffect' && item.target === '[]')).toBe(true);
+  });
+  it('places each effect by what the handler waits for', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+        const load=async()=>{await fetch('/api/a')};
+        export default function App(){const [step,setStep]=useState(0);
+        async function quiet(){try{await load()}catch{setStep(1)}setStep(2)}
+        async function strict(){try{await load()}catch{setStep(3);return}setStep(4)}
+        async function outer(){await quiet();setStep(5)}
+        return <p><button onClick={quiet}>静か</button><button onClick={strict}>厳格</button>
+        <button onClick={outer}>外側</button>
+        <button onClick={()=>{void load();setStep(6)}}>待たない</button>
+        <button onClick={()=>{void load().then(()=>setStep(7)).catch(()=>setStep(8)).finally(()=>setStep(9));setStep(10)}}>連鎖</button>
+        <button onClick={()=>{setTimeout(()=>setStep(11),300);setStep(12)}}>遅延</button>{step}</p>}`,
+    });
+    const moments = (label: string) =>
+      Object.fromEntries(
+        (flow('App').actions.find((item) => item.label === label)?.effects ?? [])
+          .filter((item) => item.type === 'state')
+          .map(({ text, moment }) => [text.replace(/\D/g, ''), moment]),
+      );
+    expect(moments('静か')).toEqual({ 1: 'error', 2: 'always' });
+    expect(moments('厳格')).toEqual({ 3: 'error', 4: 'after' });
+    // A handled error inside an awaited function still lets the caller continue.
+    expect(moments('外側')).toEqual({ 1: 'error', 2: 'always', 5: 'always' });
+    expect(moments('待たない')).toEqual({ 6: 'start' });
+    expect(moments('連鎖')).toEqual({ 7: 'after', 8: 'error', 9: 'always', 10: 'start' });
+    expect(moments('遅延')).toEqual({ 11: 'after', 12: 'start' });
+  });
+  it('lists what a combined condition needs, through negation, props and constants', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+        function Save({ready,locked}:{ready:boolean;locked:boolean}){
+          return <p><button disabled={!ready}>保存</button><button disabled={locked}>削除</button>
+          {locked && ready && <b>警告</b>}</p>}
+        export default function App(){
+          const [role]=useState('viewer');const [count]=useState(0);const [busy]=useState(false);
+          const canSave=role==='editor'&&count>0&&!busy;let mutable=busy||count>9;mutable=false;
+          return <main><Save ready={canSave} locked={busy||count>9}/>
+          <button disabled={mutable}>可変</button><button disabled={busy}>単独</button></main>}`,
+    });
+    const parts = (name: string, target: string) =>
+      [...flow(name).conditions, ...flow(name).usages.flatMap((usage) => usage.conditions)]
+        .filter((item) => item.target.includes(target))
+        .at(-1)?.parts;
+    expect(parts('Save', '保存')).toEqual({
+      operator: 'all',
+      negated: true,
+      items: ["role==='editor'", 'count>0', '!busy'],
+    });
+    expect(parts('Save', '削除')).toEqual({
+      operator: 'any',
+      negated: false,
+      items: ['busy', 'count>9'],
+    });
+    expect(parts('Save', '警告')).toEqual({
+      operator: 'all',
+      negated: false,
+      items: ['locked', 'ready'],
+    });
+    // A reassigned variable or a single name has no fixed list behind it.
+    expect(parts('App', '可変')).toBeNull();
+    expect(parts('App', '単独')).toBeNull();
   });
   it('marks untraceable handlers and methods as undetermined instead of guessing', async () => {
     const { flow } = await analyze({

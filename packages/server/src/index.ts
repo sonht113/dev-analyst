@@ -14,6 +14,7 @@ import {
   type StaticAnalyzerOptions,
 } from '@sonht113/analyzer';
 import {
+  claudeModels,
   createClaudeCodeProvider,
   type ClaudeCodeOptions,
   type ClaudeReadiness,
@@ -342,6 +343,10 @@ export function createDevelopmentIntegration(
       else screen?.request(event.clientId, event.event.payload);
       return;
     }
+    if (event.type === 'translation') {
+      screen?.setLanguage(event.clientId, event.event.payload.language);
+      return;
+    }
     if (
       event.type === 'page' &&
       event.event.type === 'page.index' &&
@@ -372,7 +377,7 @@ export function createDevelopmentIntegration(
     if (event.type === 'disconnected') {
       orchestrator?.remove(event.clientId);
       inspection?.cancel(event.clientId);
-      screen?.remove(event.clientId);
+      screen?.disconnect(event.clientId);
     } else if (event.type === 'route') {
       inspection?.route(event.clientId, event.route);
       const previous = orchestrator?.getSnapshot(event.clientId);
@@ -463,7 +468,7 @@ export function createDevelopmentIntegration(
       ? { ...configuration.data, cache: { ...configuration.data.cache, enabled: false } }
       : configuration.data,
     analyzer: { ...options.preanalysis?.analyzer, framework: options.framework ?? 'react-vite' },
-    model: options.preanalysis?.claude?.model ?? 'sonnet',
+    model: claudeModels(configuration.data.ai, options.preanalysis?.claude?.model).explain,
     enabledAI: options.preanalysis?.backgroundAI === true && configuration.data.ai.enabled,
     report,
   });
@@ -743,6 +748,7 @@ export function createDevelopmentIntegration(
     'browser.js': '@sonht113/inspector/browser',
     'component-client.js': '@sonht113/inspector/component-client',
     'component-view.js': '@sonht113/inspector/component-view',
+    'code-view.js': '@sonht113/inspector/code-view',
     'metadata.js': '@sonht113/inspector/metadata',
     'inspection-client.js': '@sonht113/inspector/inspection-client',
     'inspection-panel.js': '@sonht113/inspector/inspection-panel',
@@ -830,7 +836,7 @@ export function createDevelopmentIntegration(
           response.setHeader('Content-Type', 'text/javascript');
           const bootstrapUrl = JSON.stringify(`${namespace}bootstrap`).replaceAll('<', '\\u003c');
           response.end(
-            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({bootstrapUrl:${bootstrapUrl},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
+            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({bootstrapUrl:${bootstrapUrl},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
           );
         })
         .catch(() => {

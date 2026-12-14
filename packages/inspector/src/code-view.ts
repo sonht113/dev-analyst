@@ -1,0 +1,162 @@
+/** Syntax colors for short source excerpts. Text is only split into spans, never changed. */
+export type TokenKind =
+  | 'comment'
+  | 'string'
+  | 'tag'
+  | 'number'
+  | 'keyword'
+  | 'constant'
+  | 'function'
+  | 'type'
+  | 'property'
+  | 'variable'
+  | 'operator'
+  | 'plain';
+export interface Token {
+  readonly kind: TokenKind;
+  readonly text: string;
+}
+export interface CodeLine {
+  readonly code: string;
+  /** Source line of the first character; null leaves the gutter empty. */
+  readonly line: number | null;
+  /** Shown as a small heading whenever it differs from the previous entry. */
+  readonly file?: string | null;
+}
+
+const keywords = new Set(
+  'as async await break case catch class const continue default delete do else export extends finally for function if import in instanceof interface let new of return satisfies static switch throw try typeof var void while yield'.split(
+    ' ',
+  ),
+);
+const constants = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity', 'this']);
+/** Excerpts may start or end anywhere, so an unclosed quote stays plain instead of running on. */
+const pattern =
+  /(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(?<template>`(?:[^`\\]|\\[\s\S])*`)|(?<tag>(?<![\w$)\]])<\/?[A-Za-z][\w.]*|\/>)|(?<number>\b\d[\d_.]*\b)|(?<word>[A-Za-z_$][\w$]*)|(?<operator>\.{3}|\?\.|[-+*/%&|^~!?:=<>]+)/g;
+
+function wordKind(word: string, before: string, after: string): TokenKind {
+  const called = /^\s*\(|^<[\w$]/.test(after),
+    member = before.endsWith('.') && !before.endsWith('...');
+  // `promise.catch()` and `map.delete()` are calls, not keywords.
+  if (member) return called ? 'function' : 'property';
+  if (keywords.has(word)) return 'keyword';
+  if (constants.has(word)) return 'constant';
+  if (called) return 'function';
+  // `name={` and `name="` are JSX attributes; formatted assignments have spaces.
+  if (/^=[{"]/.test(after)) return 'property';
+  return /^[A-Z]/.test(word) ? 'type' : 'variable';
+}
+export function tokenize(code: string): Token[] {
+  const tokens: Token[] = [];
+  const add = (kind: TokenKind, text: string): void => {
+    const last = tokens.at(-1);
+    if (!text) return;
+    if (last?.kind === kind) tokens[tokens.length - 1] = { kind, text: last.text + text };
+    else tokens.push({ kind, text });
+  };
+  let end = 0;
+  for (const match of code.matchAll(pattern)) {
+    const text = match[0],
+      groups = match.groups ?? {};
+    add('plain', code.slice(end, match.index));
+    end = match.index + text.length;
+    if (groups['comment']) add('comment', text);
+    else if (groups['string']) add('string', text);
+    else if (groups['template'])
+      // Values inside a template read as code; nested templates stay part of the string.
+      for (const part of text.split(/(\$\{[^{}`]*\})/))
+        if (part.startsWith('${') && part.endsWith('}')) {
+          add('plain', '${');
+          for (const inner of tokenize(part.slice(2, -1))) add(inner.kind, inner.text);
+          add('plain', '}');
+        } else add('string', part);
+    else if (groups['tag']) add('tag', text);
+    else if (groups['number']) add('number', text);
+    else if (groups['operator']) add('operator', text);
+    else
+      add(
+        wordKind(
+          text,
+          code.slice(Math.max(0, match.index - 3), match.index),
+          code.slice(end, end + 8),
+        ),
+        text,
+      );
+  }
+  add('plain', code.slice(end));
+  return tokens;
+}
+
+function append(parent: Node, { kind, text }: Token): void {
+  if (kind === 'plain') {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
+  const span = document.createElement('span');
+  span.className = 'tok-' + kind;
+  span.textContent = text;
+  parent.appendChild(span);
+}
+
+const METHOD = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (?=\S)/;
+/** One expression inside a sentence; a long one moves to a line of its own. */
+export function inlineCode(parent: Node, code: string): HTMLElement {
+  const node = document.createElement('code');
+  if (code.length > 52) node.className = 'long';
+  const method = METHOD.exec(code)?.[1];
+  if (method) {
+    const badge = document.createElement('span');
+    badge.className = 'method';
+    badge.dataset['method'] = method;
+    badge.textContent = method;
+    node.append(badge, code.slice(method.length));
+  } else for (const token of tokenize(code)) append(node, token);
+  parent.appendChild(node);
+  return node;
+}
+
+/** The first line starts at the excerpt, so only later lines carry the file's indentation. */
+export function dedent(code: string): string {
+  const [first = '', ...others] = code.split('\n');
+  const indents = others
+    .filter((line) => line.trim())
+    .map((line) => /^[ \t]*/.exec(line)?.[0].length ?? 0);
+  const shared = indents.length ? Math.min(...indents) : 0;
+  return [first, ...others.map((line) => line.slice(shared))].join('\n');
+}
+
+/** Fills a `pre` with numbered, colored lines. Line numbers are generated by CSS, not copied. */
+export function paintBlock(block: HTMLElement, entries: readonly CodeLine[]): void {
+  block.replaceChildren();
+  block.classList.add('source-code', 'numbered');
+  let file: string | null = null;
+  for (const entry of entries) {
+    if (entry.file && entry.file !== file) {
+      file = entry.file;
+      const heading = document.createElement('span');
+      heading.className = 'code-file';
+      heading.textContent = file;
+      heading.title = file;
+      block.append(heading);
+    }
+    let number = entry.line,
+      row: HTMLElement | null = null;
+    const start = (): HTMLElement => {
+      const line = document.createElement('span');
+      line.className = 'code-line';
+      if (number !== null) line.dataset['line'] = String(number++);
+      block.append(line);
+      return line;
+    };
+    row = start();
+    for (const { kind, text } of tokenize(dedent(entry.code)))
+      text.split('\n').forEach((part, index) => {
+        if (index) {
+          row?.append('\n');
+          row = start();
+        }
+        if (part && row) append(row, { kind, text: part });
+      });
+    row.append('\n');
+  }
+}

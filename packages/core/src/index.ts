@@ -1,4 +1,5 @@
 export {
+  claudeModelSchema,
   configSchema,
   defineConfig,
   logLevelSchema,
@@ -72,6 +73,7 @@ export {
   componentRequestSchema,
   componentUpdateSchema,
   screenTranslationSchema,
+  translationLanguageSchema,
 } from './component-flow.js';
 export type {
   ComponentAction,
@@ -91,4 +93,5 @@ export type {
   ComponentUsage,
   ScreenAnalysisResult,
   ScreenTranslation,
+  TranslationLanguage,
 } from './component-flow.js';

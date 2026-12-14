@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { configSchema, DevAnalystError } from '@sonht113/core';
+import {
+  claudeModelSchema,
+  configSchema,
+  DevAnalystError,
+  type DevAnalystConfig,
+} from '@sonht113/core';
 
 export const claudeOptionsSchema = z.strictObject({
   workspaceRoot: z.string().min(1).max(4096),
@@ -7,10 +12,8 @@ export const claudeOptionsSchema = z.strictObject({
   ai: configSchema.shape.ai,
   /** Native executable or executable on PATH; command strings and batch files are unsupported. */
   executable: z.string().min(1).max(4096).default('claude'),
-  model: z
-    .string()
-    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/)
-    .default('sonnet'),
+  /** One model for every task that `ai.models` leaves unset. */
+  model: claudeModelSchema.optional(),
   maxQueue: z.number().int().min(0).max(32).default(8),
   retries: z.number().int().min(0).max(2).default(1),
   retryDelayMs: z.number().int().min(10).max(5000).default(1000),
@@ -36,6 +39,20 @@ export const claudeOptionsSchema = z.strictObject({
 });
 export type ClaudeCodeOptions = z.input<typeof claudeOptionsSchema>;
 export type Options = z.output<typeof claudeOptionsSchema>;
+export type ClaudeTask = 'translate' | 'explain';
+/**
+ * The model of each task. Translations are short and frequent, so they default to the smaller
+ * model; explanations reason about code. Callers that cache answers use this for their keys.
+ */
+export function claudeModels(
+  ai: Pick<DevAnalystConfig['ai'], 'models'>,
+  model?: string,
+): Readonly<Record<ClaudeTask, string>> {
+  return {
+    translate: ai.models.translate ?? model ?? 'haiku',
+    explain: ai.models.explain ?? model ?? 'sonnet',
+  };
+}
 export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]): DevAnalystError {
   const messages: Partial<Record<typeof code, string>> = {
     AI_DISABLED:

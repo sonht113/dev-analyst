@@ -16,8 +16,9 @@ export default defineConfig({
   source: { include: ['src/**'], exclude: ['src/generated/**'] },
   routes: { exclude: ['/admin/**', '/private/*'] },
   analysis: { depth: 'standard' },
-  editor: { command: 'code', enabled: true }, // 'cursor' for Cursor
+  editor: { command: 'code', enabled: true }, // or 'cursor', 'zed'
   inspector: {
+    hoverDelayMs: 2000,
     shortcuts: {
       toggle: 'Alt+Shift+KeyI',
       pin: 'Alt+KeyP',
@@ -32,7 +33,9 @@ export default defineConfig({
 });
 ```
 
-`ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection.
+`ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection. The target language, Vietnamese or English, is chosen in the popup and is not a configuration option.
+
+`ai.models` selects the Claude Code model of each task: `translate` (default `haiku`) and `explain` (default `sonnet`, also used for follow-up questions). Use an alias or a full model name, for example `ai: { models: { translate: 'sonnet' } }`. A task left unset uses `preanalysis.claude.model` when that is given. See [ADR 0032](adr/0032-model-per-task.md).
 
 Resolution order: safe defaults → file base → `environments[Vite mode]` → inline `devanalyst({ config })`. Objects merge by section; arrays replace. Mandatory sensitive-file exclusions are always added back. Inline `bridge` settings override `config.bridge`. Explicit `preanalysis.analyzer.limits` override the depth profile. Environments use the Vite mode (`--mode testing`), not an implicit `.env`/`NODE_ENV` overlay. `NODE_ENV=production`, Vite production mode and builds disable runtime injection regardless of environment overrides. Every declared environment is validated; nested environments are invalid.
 
@@ -55,6 +58,7 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `ai.provider`                | `'claude-code'`                | Only supported provider                                                                                                                                                                                               |
 | `ai.permittedPaths`          | `[]`                           | Up to 100 workspace-relative patterns intersected with source policy; source may be transmitted to provider                                                                                                           |
 | `ai.depth`                   | `'standard'`                   | Independent AI context depth: `shallow`, `standard`, `deep`                                                                                                                                                           |
+| `ai.models`                  | `{}`                           | Claude model per task: `translate` (`haiku`) and `explain` (`sonnet`); alias or full model name                                                                                                                       |
 | `ai.concurrency`             | `1`                            | 1–4; selected inspector/provider lanes retain their narrower concurrency controls                                                                                                                                     |
 | `ai.timeoutMs`               | `60000`                        | 1000–300000 ms                                                                                                                                                                                                        |
 | `cache.enabled`              | `true`                         | SQLite persistence; disabled leaves bounded in-memory analysis                                                                                                                                                        |
@@ -63,11 +67,12 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `inspector.enabled`          | `true`                         | Disable inspector and its bridge                                                                                                                                                                                      |
 | `inspector.theme`            | `'system'`                     | `system`, `light`, `dark`; browser's explicit saved display preference wins                                                                                                                                           |
 | `inspector.language`         | `'en'`                         | `en`, `vi`, `ja` chrome; browser's saved display preference wins                                                                                                                                                      |
+| `inspector.hoverDelayMs`     | `2000`                         | 0–10000 ms the pointer rests before the popup opens; `0` opens it at once. Alt+hover never waits                                                                                                                      |
 | `inspector.shortcuts.toggle` | `'Alt+Shift+KeyI'`             | Toggle explicit inspection outside editable controls                                                                                                                                                                  |
 | `inspector.shortcuts.pin`    | `'Alt+KeyP'`                   | Pin/unpin while focus is in inspector, outside editable controls                                                                                                                                                      |
 | `inspector.shortcuts.copy`   | `'Alt+KeyC'`                   | Copy metadata while focus is in inspector, outside editable controls                                                                                                                                                  |
 | `editor.enabled`             | `true`                         | Allow explicit validated local source navigation                                                                                                                                                                      |
-| `editor.command`             | `'code'`                       | Fixed `code` or `cursor` CLI from trusted local PATH                                                                                                                                                                  |
+| `editor.command`             | `'code'`                       | Fixed `code`, `cursor` or `zed` CLI from trusted local PATH, then the installed macOS application                                                                                                                     |
 | `logLevel`                   | `'info'`                       | `debug`, `info`, `warn`, `error`, `silent` for structured event logging. Only `debug` opts into bridge event records; operational warnings remain visible through Vite                                                |
 | `bridge.host`                | `'127.0.0.1'`                  | Loopback only                                                                                                                                                                                                         |
 | `bridge.port`                | `0`                            | 0–65535; zero automatically selects a free port                                                                                                                                                                       |
@@ -111,13 +116,13 @@ Exit codes: 0 success/help, 1 operational or readiness failure, 2 invalid config
 
 Debug records are local structured JSON through the Vite logger with stable event names (`bridge.connected`, `bridge.route`, etc.), timestamp/scope and allowlisted metadata only. No source text, paths, routes, credentials, DOM values, user text or raw exceptions are logged. Failed sinks surface `LOG_WRITE_FAILED`; no disk log/telemetry is enabled.
 
-## VS Code and Cursor
+## VS Code, Cursor and Zed
 
-Install the editor's `code` or `cursor` shell command in PATH from its command palette, then restart Vite. Set `editor.command` accordingly. Click **Open source in editor** for a current mapped JSX origin or **Open in editor** beside evidence; excerpts still expand independently without changing the application URL. Launch success means the editor CLI exited successfully; automated tests use owned executable fixtures, not a claim of manually verified GUI behavior.
+Set `editor.command` to `code` (default), `cursor` or `zed` and restart the development server. On macOS, an editor in `/Applications` or `~/Applications` works without further setup. On Linux and Windows, install the editor's shell command in PATH first. Click **Open source in editor** for a current mapped JSX origin or **Open in editor** beside evidence; excerpts still expand independently without changing the application URL. Launch success means the editor CLI exited successfully; automated tests use owned executable fixtures. Opening real VS Code and Zed was also checked by hand on macOS ([ADR 0030](adr/0030-hover-delay-code-view-editor-lookup.md)).
 
-The authenticated bridge accepts bounded structural source references only. Node validates relative syntax, source include/exclude policy, mandatory sensitive exclusions, canonical containment, symlinks, regular-file size/inode identity, one-based line/column bounds and immediate source stability. It invokes a fixed executable with an argument array: `--reuse-window --goto /absolute/file:line:column`; no shell interpolation, arbitrary command, URI handler or file-read response. Editor requests are limited to one in flight per connection and at most one per second, with a launch timeout and browser recovery message.
+The authenticated bridge accepts bounded structural source references only. Node validates relative syntax, source include/exclude policy, mandatory sensitive exclusions, canonical containment, symlinks, regular-file size/inode identity, one-based line/column bounds and immediate source stability. It invokes a fixed executable with an argument array: `--reuse-window --goto /absolute/file:line:column`, or `--add /absolute/file:line:column` for Zed; no shell interpolation, arbitrary command, URI handler or file-read response. Editor requests are limited to one in flight per connection and at most one per second, with a launch timeout and browser recovery message.
 
-Missing/disabled editors, excluded/missing files, invalid positions and source changes fail with recovery. Refresh stale inspection after saving. Local filesystem administrators, trusted editor executables and executable configuration remain a trust boundary; path checks cannot provide an OS sandbox or eliminate a privileged filesystem replacement after the final check. Native macOS/Linux launch is covered; Windows executable/drive conventions and interactive GUI confirmation are not established by this phase.
+Missing/disabled editors, excluded/missing files, invalid positions and source changes fail with recovery. Refresh stale inspection after saving. Local filesystem administrators, trusted editor executables and executable configuration remain a trust boundary; path checks cannot provide an OS sandbox or eliminate a privileged filesystem replacement after the final check. Native macOS/Linux launch is covered; Windows executable/drive conventions are not established.
 
 ## Phase 11 framework integrations
 

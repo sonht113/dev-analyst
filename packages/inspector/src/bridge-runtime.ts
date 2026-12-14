@@ -39,6 +39,7 @@ export function startBridgeRuntime(options: {
   readonly shortcuts?: DevAnalystConfig['inspector']['shortcuts'];
   readonly theme?: 'system' | 'light' | 'dark';
   readonly language?: 'en' | 'vi' | 'ja';
+  readonly hoverDelayMs?: number;
   readonly preanalysis?: boolean;
   readonly maxMessageBytes?: number;
 }): BrowserBridgeHandle {
@@ -306,6 +307,8 @@ export function startBridgeRuntime(options: {
             attempts = 0;
             publish({ status: 'connected', clientId: payload['clientId'], lastError: null });
             refresh();
+            // Before the page index, so the screen is prepared in the chosen language only.
+            sendTranslationLanguage();
             capture(snapshot.serverRoute === null ? 'initial' : 'reconnect');
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
@@ -451,6 +454,10 @@ export function startBridgeRuntime(options: {
     socket.send(message);
     return true;
   }
+  function sendTranslationLanguage(): void {
+    const language = components?.getTranslations().language;
+    if (language) sendFrame('translation.language', { language });
+  }
   function createPreanalysis(): ReturnType<typeof startPagePreanalysis> | undefined {
     if (options.preanalysis === false) return undefined;
     return startPagePreanalysis({
@@ -547,6 +554,7 @@ export function startBridgeRuntime(options: {
     inspection = createInspectionClient({
       route: () => snapshot.route,
       pageId: () => preanalysis?.getSnapshot()?.requestId ?? inspectionPageId,
+      language: () => components?.getTranslations().language ?? 'vi',
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
       send: sendFrame,
     });
@@ -571,7 +579,7 @@ export function startBridgeRuntime(options: {
           const requestId = crypto.randomUUID();
           const timer = setTimeout(() => {
             editorRequests.delete(requestId);
-            finish('Editor launch timed out. Check code/cursor in PATH, then retry.');
+            finish('Editor launch timed out. Start the editor, then retry.');
           }, 7000);
           editorRequests.set(requestId, { finish, timer });
           try {
@@ -590,11 +598,17 @@ export function startBridgeRuntime(options: {
         }),
       theme: options.theme ?? 'system',
       language: options.language ?? 'en',
+      ...(options.hoverDelayMs === undefined ? {} : { hoverDelayMs: options.hoverDelayMs }),
       components,
       onInspection: (metadata, expanded) => {
         if (analysisEnabled) inspection?.inspect(metadata, expanded);
       },
       getInspection: () => inspection?.getSnapshot() ?? null,
+      // Before the connection is ready nothing is sent here; `bridge.ready` sends the choice.
+      onTranslationLanguage: (language) => {
+        components?.setLanguage(language);
+        if (snapshot.status === 'connected') sendTranslationLanguage();
+      },
       onAsk: (question) =>
         analysisEnabled && inspection ? inspection.ask(question) : 'NO_SELECTION',
       onClose: () => inspection?.cancel(),

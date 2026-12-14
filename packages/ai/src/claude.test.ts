@@ -458,6 +458,61 @@ describe('Claude CLI translation', () => {
       expect.arrayContaining(['--restricted', '--safe-mode', '--tools', '', 'dontAsk']),
     );
   });
+  it('asks for the requested language and rejects an unknown one', async () => {
+    const f = await fixture();
+    const provider = createClaudeCodeProvider(f.options);
+    const request = {
+      requestId: 'screen',
+      texts: texts(f.file),
+      sourceHashes: f.request.sourceHashes,
+    };
+    const result = await provider.translate({ ...request, language: 'en' });
+    expect(result.translations[0]).toEqual({ id: 'a', text: 'EN 注文一覧' });
+    const inference = (await f.calls()).find((call) => call.input);
+    expect(JSON.parse(inference?.input ?? '')).toMatchObject({ from: 'ja', to: 'en' });
+    expect(inference?.args.join(' ')).toContain('concise English');
+    expect(inference?.args.join(' ')).not.toContain('Vietnamese');
+    await expect(provider.translate({ ...request, language: 'fr' as 'en' })).rejects.toMatchObject({
+      code: 'AI_CONTEXT_REJECTED',
+    });
+  });
+  it.each([
+    { model: undefined, models: {}, translate: 'haiku', explain: 'sonnet' },
+    { model: 'opus', models: {}, translate: 'opus', explain: 'opus' },
+    { model: undefined, models: { explain: 'opus' }, translate: 'haiku', explain: 'opus' },
+    {
+      model: 'opus',
+      models: { translate: 'claude-haiku-5-5' },
+      translate: 'claude-haiku-5-5',
+      explain: 'opus',
+    },
+  ])('runs each task with its model: $translate and $explain', async (expected) => {
+    const f = await fixture();
+    const provider = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...f.options.ai, models: expected.models },
+      ...(expected.model ? { model: expected.model } : {}),
+    });
+    await provider.translate({
+      requestId: 'screen',
+      texts: texts(f.file),
+      sourceHashes: f.request.sourceHashes,
+    });
+    await provider.explain(f.request);
+    const models = (await f.calls()).flatMap(({ input, args }) =>
+      input ? [args[args.indexOf('--model') + 1]] : [],
+    );
+    expect(models).toEqual([expected.translate, expected.explain]);
+  });
+  it('rejects a model name that could be read as an option', async () => {
+    const f = await fixture();
+    expect(() =>
+      createClaudeCodeProvider({
+        ...f.options,
+        ai: { ...f.options.ai, models: { translate: '--settings' } },
+      }),
+    ).toThrow('Provide bounded Claude options');
+  });
   it('never transmits texts from unpermitted or changed files, or texts that look secret', async () => {
     const f = await fixture();
     await writeFile(join(f.root, 'other.tsx'), 'export {}');

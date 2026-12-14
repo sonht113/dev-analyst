@@ -16,6 +16,7 @@ import {
   type ComponentTarget,
   type TranslationSnapshot,
 } from './component-client.js';
+import { inlineCode, paintBlock, type CodeLine } from './code-view.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import { resolveElementSource, type ComponentBoundary } from './mapping-runtime.js';
 import { privateElement } from './metadata.js';
@@ -23,7 +24,8 @@ import { privateElement } from './metadata.js';
 const GROUP_THRESHOLD = 12,
   CONDITION_LIMIT = 6,
   DATA_LIMIT = 5,
-  ACTION_LIMIT = 6;
+  ACTION_LIMIT = 6,
+  SUMMARY_LIMIT = 4;
 
 const squash = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
@@ -108,7 +110,51 @@ const effectLabels: Readonly<Record<ComponentEffect['type'], Label>> = {
   unknown: 'effectUnknown',
 };
 
-/** Renders what one component does in five sections; a section without content is left out. */
+const momentLabels: Readonly<Record<ComponentEffect['moment'], Label>> = {
+  start: 'momentStart',
+  after: 'momentAfter',
+  error: 'momentError',
+  always: 'momentAlways',
+};
+/** Loading flags and cleared fields that no analyzed component reads: real, but rarely the point. */
+export const isMinor = ({ type, text, affects }: ComponentEffect): boolean =>
+  type === 'state' &&
+  !affects.length &&
+  /^\w+\((?:''|""|``|null|undefined|true|false)?\)$/.test(text);
+
+export interface ConditionGroup {
+  /** The expression without its own negation; empty when `parts` describes it. */
+  readonly expression: string;
+  readonly parts: ComponentCondition['parts'];
+  readonly members: readonly {
+    readonly condition: ComponentCondition;
+    /** The effect applies when the expression, or the list in `parts`, holds. */
+    readonly positive: boolean;
+  }[];
+}
+/** Conditions that depend on the same expression belong together, whichever way they read it. */
+export function groupConditions(items: readonly ComponentCondition[]): readonly ConditionGroup[] {
+  const groups = new Map<string, ConditionGroup>();
+  items.forEach((condition, index) => {
+    const { parts, expression, branch, effect } = condition;
+    const inverted = !parts && /^![\w.]+$/.test(expression);
+    const core = inverted ? expression.slice(1) : expression;
+    const key =
+      effect === 'filter'
+        ? `filter:${index}`
+        : JSON.stringify(parts ? [parts.operator, parts.items] : core);
+    const positive = (branch === 'when') !== (parts ? parts.negated : inverted);
+    const group = groups.get(key);
+    groups.set(key, {
+      expression: parts ? '' : core,
+      parts,
+      members: [...(group?.members ?? []), { condition, positive }],
+    });
+  });
+  return [...groups.values()];
+}
+
+/** Renders what one component does in sections; a section without content is left out. */
 export function createComponentView(
   container: HTMLElement,
   options: {
@@ -215,11 +261,11 @@ export function createComponentView(
     const value = make(
       'span',
       item,
-      translated ? 'vi' : 'vi pending',
+      translated ? 'translated' : 'translated pending',
       translated?.text ??
         (['AI_DISABLED', 'FAILED'].includes(translations?.state ?? '') ? '—' : '…'),
     );
-    value.lang = 'vi';
+    value.lang = translations?.language ?? 'vi';
     if (translated)
       value.title = t(translated.origin === 'glossary' ? 'originGlossary' : 'originAi');
   }
@@ -347,24 +393,30 @@ export function createComponentView(
         make('strong', summary, '', data.name);
         summary.append(` ← ${origin(data)}`);
       }
-      const codes = [
-        ...new Set(
-          data.steps.flatMap((step) => (step.code && step.type !== 'initial' ? [step.code] : [])),
-        ),
-      ];
-      if (codes.length)
-        make('pre', group, 'source-code', codes.slice(0, 5).join('\n')).tabIndex = 0;
+      const codes = new Map<string, CodeLine>();
+      for (const { code, type, source } of data.steps)
+        if (code && type !== 'initial' && !codes.has(code))
+          codes.set(code, {
+            code,
+            line: source?.start?.line ?? null,
+            file: source?.file.split('/').at(-1) ?? null,
+          });
+      if (codes.size) {
+        const block = make('pre', group);
+        block.tabIndex = 0;
+        paintBlock(block, [...codes.values()].slice(0, 5));
+      }
       for (const api of data.apis) {
         const line = make('p', group, 'api-line');
-        make('code', line, '', endpoint(api.method, api.endpoint));
+        inlineCode(line, endpoint(api.method, api.endpoint));
         line.append(` → ${api.response ? '' : t('responseUnknown')}`);
-        if (api.response) make('code', line, '', api.response);
+        if (api.response) inlineCode(line, api.response);
       }
       if (data.updates.length) {
         const line = make('p', group, 'section-note', t('updatedBy') + ' ');
         data.updates.forEach((update, position) => {
           if (position) line.append(', ');
-          make('code', line, '', update.code ?? update.name);
+          inlineCode(line, update.code ?? update.name);
           if (update.owner) line.append(` (${update.owner})`);
         });
       }
@@ -385,23 +437,90 @@ export function createComponentView(
     const translated = id ? translations?.texts.get(id)?.text : undefined;
     return translated ? `${value} (${translated})` : value;
   }
+  const subject = (condition: ComponentCondition, known: ReadonlyMap<string, string>): string =>
+    condition.effect === 'component'
+      ? t('thisComponent')
+      : condition.effect === 'text'
+        ? `「${withTranslation(condition.target, known)}」`
+        : withTranslation(condition.target, known);
+  function requirements(parent: Node, parts: NonNullable<ComponentCondition['parts']>): void {
+    const list = make('ul', parent, 'requirements');
+    for (const item of parts.items) inlineCode(make('li', list), item);
+  }
   function renderConditions(
     items: readonly ComponentCondition[],
     known: ReadonlyMap<string, string>,
+    explained: ReadonlySet<string>,
   ): void {
     if (!items.length) return;
     const node = section('conditions', 'sectionConditions');
-    rest(node, 'conditions', items, CONDITION_LIMIT, (condition, parent) => {
+    // A declaration is shown once, even when several conditions read it.
+    const shown = new Set(explained);
+    rest(node, 'conditions', groupConditions(items), CONDITION_LIMIT, (group, parent, index) => {
+      const { parts, members } = group;
       const entry = make('div', parent, 'condition');
-      entry.dataset['effect'] = condition.effect;
+      const [first] = members;
+      if (!first) return;
       const line = make('p', entry);
-      line.append(
-        fill(conditionLabels[condition.effect][condition.branch === 'when' ? 0 : 1], {
-          target: withTranslation(condition.target, known),
-        }) + ' ',
-      );
-      make('code', line, '', condition.expression);
-      if (condition.notes.length) make('p', entry, 'section-note code', condition.notes.join('\n'));
+      if (members.length === 1) {
+        const { condition, positive } = first;
+        entry.dataset['effect'] = condition.effect;
+        const when = parts ? positive : condition.branch === 'when';
+        line.append(
+          fill(conditionLabels[condition.effect][when ? 0 : 1], {
+            target: withTranslation(condition.target, known),
+          }) + ' ',
+        );
+        if (parts) line.append(t(parts.operator === 'all' ? 'allOf' : 'anyOf'));
+        else inlineCode(line, condition.expression);
+        if (parts) requirements(entry, parts);
+      } else {
+        line.append(t('groupWhen') + ' ');
+        if (parts) {
+          line.append(t(parts.operator === 'all' ? 'allOf' : 'anyOf'));
+          requirements(entry, parts);
+        } else inlineCode(line, group.expression);
+        const list = make('ul', entry, 'consequences');
+        for (const { condition, positive } of members) {
+          const disabled = condition.effect === 'disabled';
+          make(
+            'li',
+            list,
+            '',
+            fill(
+              disabled
+                ? positive
+                  ? 'becomesDisabled'
+                  : 'becomesEnabled'
+                : positive
+                  ? 'becomesShown'
+                  : 'becomesHidden',
+              { target: subject(condition, known) },
+            ),
+          ).dataset['effect'] = condition.effect;
+        }
+      }
+      const notes = [...new Set(members.flatMap(({ condition }) => condition.notes))];
+      if (parts) {
+        // The list repeats this code in parts, so the original stays available but closed.
+        const code = disclosure(entry, `condition:${index}:${parts.items.join()}`, false);
+        const summary = code.querySelector('summary');
+        if (summary) summary.textContent = t('originalCode');
+        paintBlock(
+          make('pre', code, 'code-notes'),
+          [...new Set([...members.map(({ condition }) => condition.expression), ...notes])].map(
+            (value) => ({ code: value, line: null }),
+          ),
+        );
+        return;
+      }
+      const fresh = notes.filter((note) => !shown.has(note));
+      fresh.forEach((note) => shown.add(note));
+      if (fresh.length)
+        paintBlock(
+          make('pre', entry, 'code-notes'),
+          fresh.map((code) => ({ code, line: null })),
+        );
     });
   }
 
@@ -419,14 +538,25 @@ export function createComponentView(
       : `<${action.target}>`;
     return `${event ? t(event) : action.event} ${name}`;
   }
-  function outcome(item: HTMLElement, effect: ComponentEffect, shared: string | null): void {
+  function outcome(
+    item: HTMLElement,
+    effect: ComponentEffect,
+    shared: string | null,
+    timed = true,
+  ): void {
     item.dataset['effect'] = effect.type;
-    if (effect.onError) make('span', item, 'on-error', t('onError') + ' ');
+    if (timed && effect.moment !== 'start')
+      make(
+        'span',
+        item,
+        effect.moment === 'error' ? 'on-error' : 'section-note',
+        t(momentLabels[effect.moment]) + ': ',
+      );
     item.append(t(effectLabels[effect.type]) + ' ');
-    make('code', item, '', effect.text);
+    inlineCode(item, effect.text);
     if (effect.response) {
       item.append(' → ');
-      make('code', item, '', effect.response);
+      inlineCode(item, effect.response);
     }
     if (effect.owner) item.append(` (${effect.owner})`);
     if (effect.affects.length)
@@ -434,7 +564,7 @@ export function createComponentView(
     const when = [shared, effect.when].filter(Boolean).join(' && ');
     if (when) {
       const guard = make('span', item, 'section-note', ` · ${t('onlyWhen')} `);
-      make('code', guard, '', when);
+      inlineCode(guard, when);
     }
   }
   function renderActions(
@@ -458,23 +588,140 @@ export function createComponentView(
       if (summary) {
         make('strong', summary, '', trigger(action, known));
         // The closed line still answers "what does it do" with its most telling outcome.
-        const main =
-          action.effects.find((effect) => effect.type === 'api') ??
-          action.effects.find((effect) => effect.type === 'navigation') ??
-          action.effects[0];
+        const main = mainEffect(action);
         if (main) summary.append(` → ${t(effectLabels[main.type])} ${main.text}`);
         if (action.effects.length > 1) summary.append(` +${action.effects.length - 1}`);
       }
       if (action.when) {
         const guard = make('p', entry, 'section-note', t('onlyWhen') + ' ');
-        make('code', guard, '', action.when);
+        inlineCode(guard, action.when);
       }
-      const list = make('ol', entry, 'effects');
-      for (const effect of action.effects) {
-        outcome(make('li', list), effect, null);
+      // Short handlers are shown whole; in longer ones the small steps would hide the outcome.
+      const minor = action.effects.length > 4 ? action.effects.filter(isMinor) : [];
+      const major = action.effects.filter((effect) => !minor.includes(effect));
+      const moments = (['start', 'after', 'error', 'always'] as const).filter((moment) =>
+        major.some((effect) => effect.moment === moment),
+      );
+      for (const moment of moments) {
+        const effects = major.filter((effect) => effect.moment === moment);
+        const guard = effects[0]?.when ?? null;
+        const shared = effects.length > 1 && effects.every(({ when }) => when === guard);
+        const phase = make('div', entry, 'phase');
+        phase.dataset['moment'] = moment;
+        if (moments.length > 1 || moment !== 'start' || (shared && guard)) {
+          const heading = make('p', phase, 'phase-title');
+          make('span', heading, moment === 'error' ? 'on-error' : '', t(momentLabels[moment]));
+          if (shared && guard) {
+            const note = make('span', heading, 'section-note', ` · ${t('onlyWhen')} `);
+            inlineCode(note, guard);
+          }
+        }
+        const list = make('ol', phase, 'effects');
+        for (const effect of effects)
+          outcome(make('li', list), shared ? { ...effect, when: null } : effect, null, false);
+      }
+      if (minor.length) {
+        const steps = disclosure(entry, `action:${index}:minor`, false);
+        steps.classList.add('section-note');
+        const summary = steps.querySelector('summary');
+        if (summary) summary.textContent = fill('minorSteps', { count: minor.length });
+        const list = make('ul', steps, 'effects');
+        for (const effect of minor) outcome(make('li', list), effect, null);
       }
       if (action.limited) make('p', entry, 'section-note', t('more'));
     });
+  }
+
+  const mainEffect = (action: ComponentAction): ComponentEffect | undefined =>
+    action.effects.find((effect) => effect.type === 'api') ??
+    action.effects.find((effect) => effect.type === 'navigation') ??
+    action.effects.find((effect) => !isMinor(effect)) ??
+    action.effects[0];
+
+  // --- Summary ------------------------------------------------------------------------------
+  /** Restates the sections below in a few lines; every line comes from the same source facts. */
+  function renderSummary(
+    data: readonly ComponentData[],
+    conditions: readonly ComponentCondition[],
+    actions: readonly ComponentAction[],
+    known: ReadonlyMap<string, string>,
+  ): void {
+    const node = section('summary', 'sectionSummary');
+    if (!data.length && !conditions.length && !actions.length) {
+      make('p', node, 'section-note', t('summaryPlain'));
+      return;
+    }
+    const table = make('dl', node, 'summary');
+    const group = <T>(
+      title: Label,
+      items: readonly T[],
+      render: (item: T, line: HTMLElement) => void,
+    ) => {
+      if (!items.length) return;
+      make('dt', table, '', t(title));
+      const value = make('dd', table);
+      for (const item of items.slice(0, SUMMARY_LIMIT)) render(item, make('p', value));
+      if (items.length > SUMMARY_LIMIT)
+        make(
+          'p',
+          value,
+          'section-note',
+          fill('summaryMore', { count: items.length - SUMMARY_LIMIT }),
+        );
+    };
+    const origins = new Map<string, { api: boolean; names: string[] }>();
+    for (const item of data) {
+      const [api] = item.apis;
+      const step = item.steps.filter(({ type }) => type !== 'initial').at(-1);
+      if (!api && !step) continue;
+      const key = api
+        ? endpoint(api.method, api.endpoint)
+        : `${t(stepLabels[step?.type ?? 'unknown'])} ${step?.owner ? `${step.owner}.` : ''}${step?.name ?? ''}`;
+      const entry = origins.get(key) ?? { api: !!api, names: [] };
+      origins.set(key, { ...entry, names: [...entry.names, item.name] });
+    }
+    group('summaryData', [...origins], ([origin, { api, names }], line) => {
+      if (api) inlineCode(line, origin);
+      else line.append(origin);
+      line.append(` → ${names.join(', ')}`);
+    });
+    const automatic = (action: ComponentAction) => /^use\w*Effect$/.test(action.event);
+    const act = (action: ComponentAction, line: HTMLElement) => {
+      line.append(trigger(action, known));
+      const main = mainEffect(action);
+      if (!main) return;
+      line.append(` → ${t(effectLabels[main.type])} `);
+      inlineCode(line, main.text);
+    };
+    group(
+      'summaryActions',
+      actions.filter((action) => !automatic(action)),
+      act,
+    );
+    group('summaryAutomatic', actions.filter(automatic), act);
+    const limits = groupConditions(conditions).flatMap(({ parts, expression, members }) =>
+      (['component', 'disabled'] as const).flatMap((effect) =>
+        [true, false].flatMap((positive) => {
+          const targets = members
+            .filter((member) => member.condition.effect === effect && member.positive === positive)
+            .map(({ condition }) => withTranslation(condition.target, known));
+          return targets.length ? [{ effect, positive, parts, expression, targets }] : [];
+        }),
+      ),
+    );
+    group('summaryLimits', limits, ({ effect, positive, parts, expression, targets }, line) => {
+      line.append(
+        fill(conditionLabels[effect][positive ? 0 : 1], { target: targets.join(', ') }) + ' ',
+      );
+      if (parts)
+        line.append(
+          fill(parts.operator === 'all' ? 'summaryAll' : 'summaryAny', {
+            count: parts.items.length,
+          }),
+        );
+      else inlineCode(line, expression);
+    });
+    if (!table.childElementCount) node.remove();
   }
 
   function notes(snapshot: ComponentSnapshot): void {
@@ -552,13 +799,25 @@ export function createComponentView(
       );
       message.dataset['testid'] = 'component-state';
     }
-    const texts = only(items, 'text');
+    const texts = only(items, 'text'),
+      data = only(items, 'data'),
+      conditions = only(items, 'condition'),
+      actions = only(items, 'action');
+    const known = new Map(texts.map((text) => [text.text, text.id]));
+    if (
+      snapshot?.state === 'READY' &&
+      (texts.length || data.length || conditions.length || actions.length)
+    )
+      renderSummary(data, conditions, actions, known);
     if (!(boundary && privateElement(boundary.element))) renderTexts(texts, target.component.name);
     renderTree(only(items, 'node'));
-    renderData(only(items, 'data'));
-    const known = new Map(texts.map((text) => [text.text, text.id]));
-    renderConditions(only(items, 'condition'), known);
-    renderActions(only(items, 'action'), known);
+    renderData(data);
+    renderConditions(
+      conditions,
+      known,
+      new Set(data.flatMap(({ steps }) => steps.flatMap(({ code }) => (code ? [code] : [])))),
+    );
+    renderActions(actions, known);
     if (snapshot?.state === 'READY') {
       if (!container.querySelector('section')) {
         const empty = make('p', container, 'section-note', t('nothingToShow'));

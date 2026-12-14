@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import {
   DevAnalystError,
   configSchema,
@@ -10,12 +11,61 @@ import {
 } from '@sonht113/core';
 import { createWorkspaceAccess } from './workspace.js';
 
+type EditorCommand = DevAnalystConfig['editor']['command'];
+/** The command that each macOS application ships with; installing it into PATH is a manual step. */
+const bundled: Readonly<Record<EditorCommand, string>> = {
+  code: 'Visual Studio Code.app/Contents/Resources/app/bin/code',
+  cursor: 'Cursor.app/Contents/Resources/app/bin/cursor',
+  zed: 'Zed.app/Contents/MacOS/cli',
+};
+const applicationFolders = (): readonly string[] =>
+  process.platform === 'darwin' ? ['/Applications', join(homedir(), 'Applications')] : [];
+const editorArguments = (command: EditorCommand, target: string): readonly string[] =>
+  command === 'zed' ? ['--add', target] : ['--reuse-window', '--goto', target];
+
+/** Resolves to false when this executable does not exist, so another location can be tried. */
+async function launch(executable: string, args: readonly string[]): Promise<boolean> {
+  return new Promise<boolean>((done, reject) => {
+    const child = spawn(executable, args, { shell: false, stdio: 'ignore', windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill();
+      const force = setTimeout(() => child.kill('SIGKILL'), 250);
+      force.unref();
+      child.once('exit', () => clearTimeout(force));
+      reject(
+        new DevAnalystError(
+          'INTERNAL_ERROR',
+          'Editor launch timed out. Start the editor and retry.',
+        ),
+      );
+    }, 5000);
+    const failed = () =>
+      reject(
+        new DevAnalystError(
+          'UNSUPPORTED_FEATURE',
+          'Editor launch failed. Start the editor once, check editor.command and retry.',
+        ),
+      );
+    child.once('error', (error: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      if (error.code === 'ENOENT') done(false);
+      else failed();
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      if (code === 0) done(true);
+      else failed();
+    });
+  });
+}
+
 /** Fixed executable, no shell/URI handlers. The local CLI/editor remains a trusted boundary. */
 export async function openSource(
   root: string,
   configuration: DevAnalystConfig,
   input: unknown,
   revision?: string,
+  folders = applicationFolders(),
 ): Promise<void> {
   const settings = configSchema.safeParse(configuration);
   if (!settings.success)
@@ -86,43 +136,12 @@ export async function openSource(
       'SOURCE_CHANGED',
       'Source changed during navigation. Refresh and retry.',
     );
-  await new Promise<void>((done, reject) => {
-    const child = spawn(
-      config.editor.command,
-      ['--reuse-window', '--goto', `${target}:${position.line}:${position.column}`],
-      { shell: false, stdio: 'ignore', windowsHide: true },
-    );
-    const timer = setTimeout(() => {
-      child.kill();
-      const force = setTimeout(() => child.kill('SIGKILL'), 250);
-      force.unref();
-      child.once('exit', () => clearTimeout(force));
-      reject(
-        new DevAnalystError(
-          'INTERNAL_ERROR',
-          'Editor launch timed out. Start the editor and retry.',
-        ),
-      );
-    }, 5000);
-    child.once('error', () => {
-      clearTimeout(timer);
-      reject(
-        new DevAnalystError(
-          'UNSUPPORTED_FEATURE',
-          'Editor CLI unavailable. Install code or cursor in PATH from the editor command palette, then restart Vite.',
-        ),
-      );
-    });
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      if (code === 0) done();
-      else
-        reject(
-          new DevAnalystError(
-            'UNSUPPORTED_FEATURE',
-            'Editor launch failed. Check the code/cursor command in PATH and retry.',
-          ),
-        );
-    });
-  });
+  const { command } = config.editor,
+    args = editorArguments(command, `${target}:${position.line}:${position.column}`);
+  for (const executable of [command, ...folders.map((folder) => join(folder, bundled[command]))])
+    if (await launch(executable, args)) return;
+  throw new DevAnalystError(
+    'UNSUPPORTED_FEATURE',
+    `Editor not found. Install the "${command}" command in PATH, or set editor.command to code, cursor or zed, then restart the development server.`,
+  );
 }

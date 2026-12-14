@@ -1,4 +1,9 @@
-import type { ComponentReference, InspectorItem, SourceReference } from '@sonht113/core';
+import type {
+  ComponentReference,
+  InspectorItem,
+  SourceReference,
+  TranslationLanguage,
+} from '@sonht113/core';
 import type { ElementMetadata } from './metadata.js';
 import type { ComponentBoundary } from './mapping-runtime.js';
 import {
@@ -8,6 +13,7 @@ import {
   type InspectionSnapshot,
   type InspectionLane,
 } from './inspection-client.js';
+import { paintBlock } from './code-view.js';
 import { glossaryTranslation } from './glossary.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 interface FlowSection {
@@ -108,6 +114,9 @@ export function createInspectionPanel(
     theme: 'system' | 'light' | 'dark';
     mode: () => void;
     preferences: (language: DisplayLanguage, theme: 'system' | 'light' | 'dark') => void;
+    translation: TranslationLanguage;
+    /** The developer chose another target language for Japanese texts. */
+    translate: (language: TranslationLanguage) => void;
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
     ask?: (question: string) => AskResult;
@@ -120,6 +129,7 @@ export function createInspectionPanel(
   };
   let language = options.language,
     theme = options.theme,
+    target = options.translation,
     metadata: ElementMetadata | null = null,
     snapshot: InspectionSnapshot | null = null,
     boundary: ComponentBoundary | null = null,
@@ -163,6 +173,30 @@ export function createInspectionPanel(
   const mode = make('button', actions);
   mode.type = 'button';
   mode.addEventListener('click', options.mode);
+  // Outside the component view, which is redrawn while results arrive and would close an open list.
+  const targetRow = make('label');
+  targetRow.className = 'translation-target';
+  const targetLabel = make('span', targetRow),
+    targetSelect = make('select', targetRow);
+  for (const [value, text] of [
+    ['vi', 'Tiếng Việt'],
+    ['en', 'English'],
+  ] as const) {
+    const option = make('option', targetSelect);
+    option.value = value;
+    option.textContent = text;
+  }
+  targetSelect.value = target;
+  targetSelect.addEventListener('change', () => {
+    const value = targetSelect.value;
+    if (value === 'vi' || value === 'en') {
+      target = value;
+      options.translate(target);
+      refresh();
+    }
+  });
+  const translationTitle = (): string =>
+    label(language, target === 'en' ? 'translationEn' : 'translationVi');
   // Hover answers "what is this component"; everything else waits for an explicit selection.
   const component = make('div');
   component.hidden = true;
@@ -225,10 +259,9 @@ export function createInspectionPanel(
   originalSection.append(originalNode);
   originalNode.setAttribute('lang', 'ja');
   const translationSection = make('section', details);
-  translationSection.className = 'translation-card vietnamese';
+  translationSection.className = 'translation-card translated-text';
   const translationHeading = make('h3', translationSection),
     translation = make('p', translationSection);
-  translation.setAttribute('lang', 'vi');
   translation.dataset['testid'] = 'translation-text';
   const translationStatus = make('p', translationSection);
   translationStatus.className = 'cache-chip';
@@ -343,7 +376,7 @@ export function createInspectionPanel(
           .join('\n')
       : snapshot?.translation.state === 'STALE' && snapshot.translation.items.length
         ? snapshot.translation.items.map((item) => item.description).join('\n')
-        : (glossaryTranslation(originalNode.textContent ?? '') ?? '');
+        : (glossaryTranslation(originalNode.textContent ?? '', target) ?? '');
   }
   function analysisText(): string {
     return JSON.stringify(
@@ -378,6 +411,13 @@ export function createInspectionPanel(
         : label(language, 'waiting');
     return `${label(language, lane.cache === 'fresh' ? 'fresh' : lane.cache === 'stale' ? 'stale' : 'miss')}${lane.completion === 'partial' ? ' · ' + label(language, 'partial') : ''}${lane.limited ? ' · ' + label(language, 'more') : ''}`;
   }
+  /** Colors an excerpt when it is first shown; most of the collected evidence is never opened. */
+  const unpainted = new WeakMap<Element, () => void>();
+  function reveal(pre: HTMLElement): void {
+    unpainted.get(pre)?.();
+    unpainted.delete(pre);
+    pre.hidden = false;
+  }
   function evidence(
     container: HTMLElement,
     reference: SourceReference,
@@ -400,10 +440,13 @@ export function createInspectionPanel(
     pre.tabIndex = 0;
     pre.hidden = true;
     pre.textContent = code || label(language, 'none');
+    if (code)
+      unpainted.set(pre, () => paintBlock(pre, [{ code, line: reference.start?.line ?? null }]));
     link.setAttribute('aria-controls', pre.id);
     link.addEventListener('click', (event) => {
       event.preventDefault();
-      pre.hidden = !pre.hidden;
+      if (pre.hidden) reveal(pre);
+      else pre.hidden = true;
       link.setAttribute('aria-expanded', String(!pre.hidden));
     });
     if (options.openSource && reference.start) {
@@ -640,7 +683,7 @@ export function createInspectionPanel(
       if (opened.has(link.dataset['evidenceId'] ?? '')) {
         link.setAttribute('aria-expanded', 'true');
         const code = link.nextElementSibling;
-        if (code instanceof HTMLElement) code.hidden = false;
+        if (code instanceof HTMLElement) reveal(code);
       }
     if (focusedId)
       deep
@@ -660,7 +703,7 @@ export function createInspectionPanel(
     if (!cardTranslation.hidden) {
       const confidence = snapshot?.translation.items[0]?.confidence ?? 'UNKNOWN';
       set(cardTranslation, `${clip(original, 60)} → ${clip(translated, 80)}`);
-      cardTranslation.title = `${label(language, 'translation')} · ${confidence}`;
+      cardTranslation.title = `${translationTitle()} · ${confidence}`;
     }
     const lane = expanded ? undefined : snapshot?.analysis,
       key = boundary ? `${boundary.component.id}:${snapshot?.revision ?? ''}` : '';
@@ -711,6 +754,8 @@ export function createInspectionPanel(
     card.hidden = expanded || described !== null;
     details.hidden = !expanded;
     renderCard();
+    set(targetLabel, label(language, 'translateTo'));
+    targetSelect.setAttribute('aria-label', label(language, 'translateTo'));
     set(moreHeading, label(language, 'moreOptions'));
     set(flowHeading, label(language, 'flow'));
     set(technicalHeading, label(language, 'technical'));
@@ -737,7 +782,8 @@ export function createInspectionPanel(
     search.placeholder = label(language, 'filter');
     search.setAttribute('aria-label', label(language, 'filter'));
     set(originalHeading, label(language, 'original'));
-    set(translationHeading, label(language, 'translation'));
+    set(translationHeading, translationTitle());
+    translation.lang = target;
     const translated = translatedText();
     set(
       translation,
@@ -815,10 +861,12 @@ export function createInspectionPanel(
         expanded,
         interactive,
         language,
+        target,
         theme,
       ].join('|');
       actions.inert = !interactive;
       details.inert = !interactive;
+      targetRow.inert = !interactive;
       if (key === stamp) return;
       stamp = key;
       refresh();

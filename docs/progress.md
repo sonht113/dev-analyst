@@ -1,5 +1,29 @@
 # DevAnalyst progress
 
+## Owner-requested model per Claude task — 2026-12-15
+
+Translations default to `haiku` and explanations to `sonnet`; `ai.models` changes either one. The choice follows a live comparison of 99 playground texts in Vietnamese and English with the owner's authenticated CLI. See [ADR 0032](adr/0032-model-per-task.md) for the numbers and limits.
+
+Validation on macOS arm64, Node 26.13.1: `pnpm check` passed (460 unit/integration tests, both playground builds and package checks) and the full Playwright suite passed 64/64. These suites use the mock CLI. Explanation quality was not compared. Nothing was published.
+
+## Owner-requested popup summary and grouping — 2026-12-15
+
+The popup starts with a summary, lists the parts of combined conditions, groups conditions on the same value and splits long actions into phases. All of it is static analysis without AI. See [ADR 0031](adr/0031-popup-summary-and-grouping.md).
+
+Validation on macOS arm64, Node 26.13.1: `pnpm check` passed (454 unit/integration tests, both playground builds and package checks) and the full Playwright suite passed 64/64, including the order approval example in both playgrounds. Nothing was published.
+
+## Owner-requested hover delay, code colors and editor lookup — 2026-12-15
+
+Plain hover waits 2 seconds (`inspector.hoverDelayMs`) and shows a small ring before the popup opens; Alt+hover stays immediate. Every area of a component opens its popup, not only text and controls. Code in the popup has syntax colors, line numbers and file names. The editor button now also finds VS Code, Cursor and Zed inside the macOS application folders, so their shell command is no longer required there, and `editor.command` accepts `zed`. See [ADR 0030](adr/0030-hover-delay-code-view-editor-lookup.md).
+
+Validation on macOS arm64, Node 26.13.1: `pnpm check` passed (448 unit/integration tests, both playground builds and package checks) and the full Playwright suite passed 64/64. The popup button also opened the installed VS Code and Zed; Cursor is covered by fixtures only. Nothing was published.
+
+## Owner-requested translation language — 2026-12-15
+
+The popup and the details view have a **Translate to** list: Vietnamese (default) or English. The choice is remembered in the browser, and each language has its own results and cache. Consent settings are unchanged. AI explanations and follow-up answers remain Vietnamese. See [ADR 0029](adr/0029-translation-language.md).
+
+Validation on macOS arm64, Node 26.13.1: `pnpm check` passed (437 unit/integration tests, both playground builds and package checks) and `pnpm test:e2e` passed 62/62. These use a mock Claude process; English translation has not been run against the real Claude Code CLI. Nothing was published.
+
 ## Wider Node.js range and shorter CI — 2026-12-14
 
 The supported range is now `^22.13.0 || >=24.0.0`, which adds Node 26 and older Node 22/24 releases. Pushes run quick checks on Node 24 only; the manual **Full verification** workflow runs everything on Node 22.13.0, 24 and 26 and is required before a release. See [ADR 0028](adr/0028-node-version-range.md) for the per-version results. Nothing was published; the published betas keep their original range.

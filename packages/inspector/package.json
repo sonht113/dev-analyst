@@ -74,6 +74,11 @@
       "import": "./dist/component-view.js",
       "default": "./dist/component-view.js"
     },
+    "./code-view": {
+      "types": "./dist/code-view.d.ts",
+      "import": "./dist/code-view.js",
+      "default": "./dist/code-view.js"
+    },
     "./inspection-strings": {
       "types": "./dist/inspection-strings.d.ts",
       "import": "./dist/inspection-strings.js",

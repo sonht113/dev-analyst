@@ -1,6 +1,6 @@
 # ADR 0025 — Hover describes the component
 
-Status: accepted by explicit owner request (2026-12-14). Changes the hover content of [ADR 0011](0011-translation-and-inspector-ui.md) and [ADR 0015](0015-element-flow-summary.md). Panel entry, dwell and transfer behavior from [ADR 0014](0014-interactive-hover-and-commerce-playgrounds.md) stay. The card content is replaced by [ADR 0027](0027-component-flow-popup.md).
+Status: accepted by explicit owner request (2026-12-14). Changes the hover content of [ADR 0011](0011-translation-and-inspector-ui.md) and [ADR 0015](0015-element-flow-summary.md). Panel entry, dwell and transfer behavior from [ADR 0014](0014-interactive-hover-and-commerce-playgrounds.md) stay. The card content is replaced by [ADR 0027](0027-component-flow-popup.md). The rule that empty layout areas close the card is replaced by [ADR 0030](0030-hover-delay-code-view-editor-lookup.md).
 
 ## Context
 
