@@ -2,6 +2,8 @@ import { parentPort } from 'node:worker_threads';
 import { createStaticAnalyzer } from './engine.js';
 import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options.js';
 
+// The parent stops this worker only after its modules are loaded.
+parentPort?.postMessage({ loaded: true });
 // Only the parent supplies configuration. Validate it again at the worker boundary.
 // The worker is reused: it handles one request at a time and answers with the request's id.
 parentPort?.on('message', async (input: unknown) => {

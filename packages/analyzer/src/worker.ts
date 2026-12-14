@@ -16,10 +16,13 @@ const maxJobsPerWorker = 64;
 
 interface PooledWorker {
   readonly worker: Worker;
+  /** Settles once the worker has loaded its modules, or has failed to. */
+  readonly loaded: Promise<void>;
   jobs: number;
   idleTimer?: NodeJS.Timeout;
 }
 interface WorkerReply {
+  readonly loaded?: unknown;
   readonly id?: unknown;
   readonly result?: StaticAnalysisResult;
 }
@@ -40,7 +43,19 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 8 },
     });
-    const pooled: PooledWorker = { worker, jobs: 0 };
+    const loaded = new Promise<void>((resolve) => {
+      const settle = () => {
+        worker.off('message', onMessage);
+        resolve();
+      };
+      const onMessage = (value: WorkerReply) => {
+        if (value?.loaded === true) settle();
+      };
+      worker.on('message', onMessage);
+      worker.once('error', settle);
+      worker.once('exit', settle);
+    });
+    const pooled: PooledWorker = { worker, loaded, jobs: 0 };
     spawned++;
     // An idle worker that crashes or exits leaves the pool.
     worker.on('error', () => undefined);
@@ -52,6 +67,14 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
     const index = idle.indexOf(pooled);
     if (index >= 0) idle.splice(index, 1);
   }
+  /**
+   * Stopping a worker while Node is still loading its modules can abort the whole host process
+   * (observed on Node 24.15 as SIGABRT in `cjsPreparseModuleExports`), so loading finishes first.
+   */
+  async function terminate({ worker, loaded }: PooledWorker): Promise<void> {
+    await loaded;
+    await worker.terminate();
+  }
   function acquire(): PooledWorker {
     const pooled = idle.pop() ?? spawn();
     clearTimeout(pooled.idleTimer);
@@ -60,14 +83,14 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
   }
   function release(pooled: PooledWorker): void {
     if (closed || pooled.jobs >= maxJobsPerWorker || idle.length >= maxIdleWorkers) {
-      void pooled.worker.terminate();
+      void terminate(pooled);
       return;
     }
     // Idle workers never keep the host process alive.
     pooled.worker.unref();
     pooled.idleTimer = setTimeout(() => {
       discard(pooled);
-      void pooled.worker.terminate();
+      void terminate(pooled);
     }, idleTimeoutMs);
     pooled.idleTimer.unref();
     idle.push(pooled);
@@ -99,7 +122,7 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
           cleanup();
           discard(pooled);
           // Keep the scheduler slot until termination has released worker resources.
-          void worker.terminate().then(
+          void terminate(pooled).then(
             () =>
               reject(
                 new DevAnalystError(
@@ -140,7 +163,7 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
       closed = true;
       const workers = idle.splice(0);
       for (const pooled of workers) clearTimeout(pooled.idleTimer);
-      await Promise.all(workers.map((pooled) => pooled.worker.terminate()));
+      await Promise.all(workers.map(terminate));
     },
   };
 }
