@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStaticAnalyzer, instrumentReactSource } from '@sonht113/analyzer';
 import { inspectorItemSchema } from '@sonht113/core';
-import { selectInspection } from './inspection-view.js';
+import { selectComponentSummary, selectInspection } from './inspection-view.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -83,4 +83,52 @@ it('projects the selected handler and reachable imported calls, excluding siblin
     findings: [],
     items: [{ confidence: 'UNKNOWN', evidence: null }],
   });
+});
+it('summarizes the owning component once per fact and leaves child components to their own sites', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'devanalyst-component-summary-'));
+  roots.push(root);
+  const code = `import {useEffect} from 'react';import {save} from './service';
+function Child(){return <a href="/child-only">子</a>}
+export function Orders({onClose}){
+useEffect(()=>{fetch('/api/list')},[]);
+const remove=()=>fetch('/api/orders',{method:'DELETE'});
+return <section><h1>注文</h1><button onClick={()=>save(1)}>A</button><button onClick={remove}>B</button><button onClick={remove}>C</button><button onClick={onClose}>D</button><Child/></section>}`;
+  await writeFile(join(root, 'App.tsx'), code);
+  await writeFile(
+    join(root, 'service.ts'),
+    'export function save(id){return fetch("/api/orders",{method:"POST"})}',
+  );
+  const result = await createStaticAnalyzer({
+    workspaceRoot: root,
+    source: { include: ['**/*.ts', '**/*.tsx'] },
+  }).analyzeDetailed({
+    requestId: 'component',
+    sources: [{ file: 'App.tsx', start: null, end: null }],
+  });
+  const sites = instrumentReactSource(code, 'App.tsx', '/__devanalyst/mapping-runtime.js').manifest
+    .sites;
+  const heading = sites.find((site) => site.tag === 'h1'),
+    link = sites.find((site) => site.tag === 'a');
+  if (!heading || !link) throw new Error('Missing component sites');
+  // A passive element still describes its component, not its own (empty) behavior.
+  const summary = selectComponentSummary(result, heading);
+  const titles = (group: string) =>
+    summary.items.filter((item) => item.group === group).map((item) => item.title);
+  expect(titles('api').sort()).toEqual(['DELETE /api/orders', 'GET /api/list', 'POST /api/orders']);
+  expect(titles('handler')).toEqual([
+    'onClick: remove',
+    'onClick: ()=>save(1)',
+    'onClick: onClose',
+  ]);
+  expect(summary.items.every((item) => ['api', 'navigation', 'handler'].includes(item.group))).toBe(
+    true,
+  );
+  expect(summary.items.find((item) => item.title === 'onClick: onClose')?.confidence).toBe(
+    'UNKNOWN',
+  );
+  expect(JSON.stringify(summary)).not.toContain('/child-only');
+  expect(selectComponentSummary(result, link).items.map((item) => item.title)).toEqual([
+    'href: /child-only',
+  ]);
+  for (const item of summary.items) expect(inspectorItemSchema.safeParse(item).success).toBe(true);
 });

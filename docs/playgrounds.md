@@ -21,11 +21,22 @@ The smaller **Inspector Lab** preserves counter/保存 controls for HMR, source 
 
 All names, amounts and notes are synthetic. Input values remain subject to inspector privacy exclusions; sending a form to the application's own demo API is separate from DevAnalyst metadata/provider transmission. AI stays disabled unless explicitly configured.
 
+## Translate the playground with AI
+
+AI is off by default, so only glossary words are translated. Start a playground with `DEVANALYST_AI=1` to translate its Japanese texts with your signed-in Claude Code account:
+
+```sh
+DEVANALYST_AI=1 pnpm dev:react
+DEVANALYST_AI=1 pnpm dev:next
+```
+
+The texts of the open screen are sent once and cached locally.
+
 ## Reading and using a hover panel
 
-Hover a source element, then move into the displayed panel. A short target dwell and the gap between element/panel preserve the selection during this movement. Once inside, controls become available and the current selection stays still while you scroll, select/copy text, choose display preferences or focus panel controls. The host page does not scroll with the panel's wheel actions.
+Hover text or a control to see how its component works ([ADR 0027](adr/0027-component-flow-popup.md)), then move into the displayed panel. A short target dwell and the gap between element/panel preserve the selection during this movement. Once inside, controls become available and the current selection stays still while you scroll, select/copy text, open the declaration or focus panel controls. The host page does not scroll with the panel's wheel actions.
 
-Hover transfer does not pin the selection or invoke Claude. Click **Pin/Ghim** to retain it while moving elsewhere. Click **Expand analysis** or Alt+Click a source element for an explicit detailed inspection, using the existing configured AI consent. **Escape** or **Close** dismisses the panel; Escape from panel focus returns focus to the prior host control when available. Mouse **Unpin** restores follow-hover behavior.
+Hover transfer does not pin the selection or invoke Claude. Click **Pin/Ghim** to retain it while moving elsewhere. Click **Show details / Xem chi tiết** or Alt+Click a source element for an explicit detailed inspection, using the existing configured AI consent. **Escape** or **Close** dismisses the panel; Escape from panel focus returns focus to the prior host control when available. Mouse **Unpin** restores follow-hover behavior.
 
 Preview height is constrained to available viewport space, so new analysis cards scroll inside the panel rather than covering its trigger. Initial previews remain click-through and outside normal tab order. Native controls nested in a large hovered container keep their normal actions. For immediate target selection on dense/overlapping content, Alt+Click or explicit Inspect mode remains available.
 

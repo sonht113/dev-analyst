@@ -54,9 +54,56 @@ export function selectInspection(
       findings: [],
       limited: true,
     };
-  const reached = new Map<string, { ids: string[]; confidence: InspectorItem['confidence'] }>([
-    [root.id, { ids: [root.id], confidence: 'VERIFIED' }],
-  ]);
+  return project(result, [root.id]);
+}
+const weight = (item: InspectorItem): number =>
+  (item.confidence === 'UNKNOWN' ? 2 : 0) + (item.title.includes('=>') ? 1 : 0);
+/** How many entries of each group a component summary carries. */
+const SUMMARY_GROUPS = ['api', 'navigation', 'handler'] as const;
+const SUMMARY_LIMIT = 4;
+const RANK = { UNKNOWN: 0, INFERRED: 1, VERIFIED: 2 } as const;
+/**
+ * Summarizes the component that owns a source site: the requests, destinations and handlers found
+ * in its source range and in the functions it reaches. Repeated facts appear once. Child components
+ * are summarized by their own sites.
+ */
+export function selectComponentSummary(
+  result: StaticAnalysisResult,
+  site: MappingSite,
+): ReturnType<typeof selectInspection> {
+  const owner = site.component;
+  // Module-level JSX has no owning component, so its own element is the narrowest truthful scope.
+  if (!owner) return selectInspection(result, site);
+  const roots = result.graph.nodes
+    .filter((node) => node.source && contains(owner.source, node.source))
+    .map((node) => node.id);
+  const selected = project(result, roots, SUMMARY_GROUPS);
+  const items: InspectorItem[] = [];
+  let limited = selected.limited;
+  for (const group of SUMMARY_GROUPS) {
+    const strongest = new Map<string, InspectorItem>();
+    for (const item of selected.items) {
+      if (item.group !== group) continue;
+      const known = strongest.get(item.title);
+      if (!known || RANK[item.confidence] > RANK[known.confidence]) strongest.set(item.title, item);
+    }
+    const unique = [...strongest.values()];
+    // Named handlers say more than inline wrappers, and unresolved callbacks say least.
+    if (group === 'handler') unique.sort((a, b) => weight(a) - weight(b));
+    limited ||= unique.length > SUMMARY_LIMIT;
+    items.push(...unique.slice(0, SUMMARY_LIMIT));
+  }
+  return { items, findings: selected.findings, limited };
+}
+function project(
+  result: StaticAnalysisResult,
+  roots: readonly string[],
+  only?: readonly InspectorItem['group'][],
+): { items: InspectorItem[]; findings: StaticAnalysisFinding[]; limited: boolean } {
+  const selectedRoots = new Set(roots);
+  const reached = new Map<string, { ids: string[]; confidence: InspectorItem['confidence'] }>(
+    roots.map((id) => [id, { ids: [id], confidence: 'VERIFIED' }]),
+  );
   const adjacency = new Map<string, (typeof result.graph.edges)[number][]>();
   for (const edge of result.graph.edges) {
     if (!['handler', 'calls', 'callback'].includes(edge.kind)) continue;
@@ -65,7 +112,7 @@ export function selectInspection(
     adjacency.set(edge.from, edges);
   }
   const nodes = new Map(result.graph.nodes.map((node) => [node.id, node]));
-  const pending = [root.id];
+  const pending = [...roots];
   const lower = (
     a: InspectorItem['confidence'],
     b: InspectorItem['confidence'],
@@ -83,7 +130,7 @@ export function selectInspection(
     if (!path) continue;
     for (const edge of adjacency.get(id) ?? []) {
       if (reached.has(edge.to)) continue;
-      if (reached.size >= 160 || path.ids.length >= 12) {
+      if (reached.size >= roots.length + 159 || path.ids.length >= 12) {
         limited = true;
         continue;
       }
@@ -94,8 +141,29 @@ export function selectInspection(
       pending.push(edge.to);
     }
   }
+  const groups: Record<StaticAnalysisFinding['detail']['kind'], InspectorItem['group']> = {
+    component: 'purpose',
+    prop: 'purpose',
+    relationship: 'purpose',
+    value: 'value',
+    condition: 'visibility',
+    visibility: 'visibility',
+    disabled: 'disabled',
+    handler: 'handler',
+    call: 'call',
+    hook: 'state',
+    state: 'state',
+    navigation: 'navigation',
+    api: 'api',
+    'side-effect': 'effect',
+  };
+  // A whole component can own hundreds of findings; its summary keeps only the requested groups.
+  const cap = only ? 400 : 80;
   const findings = result.findings
-    .filter((finding) => reached.has(finding.subjectId))
+    .filter(
+      (finding) =>
+        reached.has(finding.subjectId) && (!only || only.includes(groups[finding.detail.kind])),
+    )
     .map((finding) => {
       const path = reached.get(finding.subjectId);
       return {
@@ -116,23 +184,7 @@ export function selectInspection(
       };
     });
   const items: InspectorItem[] = [];
-  const groups: Record<StaticAnalysisFinding['detail']['kind'], InspectorItem['group']> = {
-    component: 'purpose',
-    prop: 'purpose',
-    relationship: 'purpose',
-    value: 'value',
-    condition: 'visibility',
-    visibility: 'visibility',
-    disabled: 'disabled',
-    handler: 'handler',
-    call: 'call',
-    hook: 'state',
-    state: 'state',
-    navigation: 'navigation',
-    api: 'api',
-    'side-effect': 'effect',
-  };
-  for (const finding of findings.slice(0, 80)) {
+  for (const finding of findings.slice(0, cap)) {
     const detail = finding.detail;
     const title =
       detail.kind === 'handler'
@@ -159,12 +211,11 @@ export function selectInspection(
       .map((id) => nodes.get(id)?.name ?? 'UNKNOWN')
       .join(' → ')
       .slice(0, 500);
-    const guards =
-      finding.subjectId !== root.id
-        ? finding.conditions
-            .map((condition) => `${condition.branch}: ${condition.expression}`)
-            .join('; ')
-        : '';
+    const guards = !selectedRoots.has(finding.subjectId)
+      ? finding.conditions
+          .map((condition) => `${condition.branch}: ${condition.expression}`)
+          .join('; ')
+      : '';
     const description =
       detail.kind === 'value'
         ? detail.bindings.join('\n')
@@ -190,11 +241,14 @@ export function selectInspection(
       analyzedAt: finding.analyzedAt,
       cacheStatus: finding.cacheStatus,
     });
-    for (const condition of (finding.subjectId === root.id ? finding.conditions : []).slice(0, 4)) {
+    for (const condition of (!only && selectedRoots.has(finding.subjectId)
+      ? finding.conditions
+      : []
+    ).slice(0, 4)) {
       if (
         findings.some(
           (candidate) =>
-            candidate.subjectId === root.id &&
+            candidate.subjectId === finding.subjectId &&
             candidate.detail.kind === 'condition' &&
             candidate.detail.expression === condition.expression &&
             candidate.detail.branch === condition.branch,
@@ -226,7 +280,7 @@ export function selectInspection(
           cacheStatus: finding.cacheStatus,
         });
     }
-    if (items.length >= 80) {
+    if (items.length >= cap) {
       limited = true;
       break;
     }
@@ -238,8 +292,8 @@ export function selectInspection(
       isSafeCacheContent(finding.explanation),
   );
   return {
-    items: items.slice(0, 80),
+    items: items.slice(0, cap),
     findings: safeFindings,
-    limited: limited || findings.length > 80,
+    limited: limited || findings.length > cap,
   };
 }

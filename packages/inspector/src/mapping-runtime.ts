@@ -1,4 +1,5 @@
 import type {
+  ComponentIdentity,
   ElementSourceMapping,
   MappingSite,
   SourceModuleManifest,
@@ -9,6 +10,8 @@ type MappingElement = Pick<Element, 'nodeType' | 'localName' | 'isConnected'>;
 interface ModuleRecord {
   manifest: SourceModuleManifest;
   active: boolean;
+  /** Sites not nested in another site of the same component; computed on first use. */
+  roots?: ReadonlySet<string>;
 }
 interface Binding {
   readonly module: ModuleRecord;
@@ -97,6 +100,37 @@ function manifest(value: unknown): value is SourceModuleManifest {
   });
 }
 
+/**
+ * Finds the outermost JSX elements each component declares. Sites arrive in source pre-order, so a
+ * stack of enclosing sites is enough.
+ */
+function componentRoots(sites: readonly MappingSite[]): ReadonlySet<string> {
+  const roots = new Set<string>(),
+    enclosing: MappingSite[] = [];
+  const encloses = (outer: MappingSite, inner: MappingSite): boolean => {
+    const end = outer.source.end,
+      start = inner.source.start;
+    return (
+      !!end &&
+      !!start &&
+      (end.line > start.line || (end.line === start.line && end.column > start.column))
+    );
+  };
+  for (const site of sites) {
+    for (let last = enclosing.at(-1); last && !encloses(last, site); last = enclosing.at(-1))
+      enclosing.pop();
+    if (site.component && !enclosing.some((outer) => outer.component?.id === site.component?.id))
+      roots.add(site.id);
+    enclosing.push(site);
+  }
+  return roots;
+}
+export interface ComponentBoundary {
+  /** The component's own outermost DOM element around the inspected element. */
+  readonly element: Element;
+  readonly component: ComponentIdentity;
+}
+
 /** Public ref callbacks establish provenance; no attributes, selectors, values or Fiber access. */
 export function createMappingRegistry() {
   const modules = new Map<string, ModuleRecord>();
@@ -179,6 +213,35 @@ export function createMappingRegistry() {
       },
     } satisfies SourceModuleBinding;
   }
+  /**
+   * Walks DOM ancestors using recorded source ownership only. Elements without a mapping (library
+   * output, spread props) belong to the nearest mapped ancestor's component. JSX passed as children
+   * through another component still belongs to the component that declared it.
+   */
+  function component(element: Element): ComponentBoundary | null {
+    let boundary: Element | undefined, owner: ComponentIdentity | undefined;
+    let current: Element | null = element;
+    for (let depth = 0; current && depth < 256; depth += 1) {
+      const active: Binding[] = (nodes.get(current)?.bindings ?? []).filter(
+        (binding) =>
+          binding.module.active && modules.get(binding.module.manifest.moduleId) === binding.module,
+      );
+      const binding = active.length === 1 && !active[0]?.ambiguous ? active[0] : undefined;
+      const declared = binding?.site.component;
+      if (binding && declared && (!owner || owner.id === declared.id)) {
+        boundary = current;
+        owner = declared;
+        binding.module.roots ??= componentRoots(binding.module.manifest.sites);
+        // Stopping at a declared root keeps nested instances of a recursive component separate.
+        if (binding.module.roots.has(binding.site.id)) break;
+      } else if (binding && !declared && !owner) return null;
+      const root: Node = current.getRootNode();
+      current =
+        current.parentElement ??
+        (root.nodeType === 11 && 'host' in root ? (root.host as Element) : null);
+    }
+    return boundary && owner ? { element: boundary, component: structuredClone(owner) } : null;
+  }
   function resolve(element: MappingElement): ElementSourceMapping {
     const observedAt = new Date().toISOString();
     const node = nodes.get(element);
@@ -225,7 +288,7 @@ export function createMappingRegistry() {
         window.dispatchEvent(new Event('devanalyst:mapping-invalidated'));
     }
   }
-  return { register, resolve, invalidateSource };
+  return { register, resolve, component, invalidateSource };
 }
 
 type Registry = ReturnType<typeof createMappingRegistry>;
@@ -248,6 +311,9 @@ export function registerSourceModule(value: unknown): SourceModuleBinding {
 }
 export function resolveElementSource(element: MappingElement): ElementSourceMapping {
   return registry().resolve(element);
+}
+export function resolveComponentBoundary(element: Element): ComponentBoundary | null {
+  return registry().component(element);
 }
 
 export function invalidateSourceModule(message: unknown): void {

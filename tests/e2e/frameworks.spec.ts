@@ -444,6 +444,23 @@ for (const entry of [
         page.getByRole('heading', { name: '注文管理センター', exact: true }),
       ).toBeVisible();
       await expect(page.locator('tbody tr')).toHaveCount(6);
+      // Hover names the component that owns each area, not the page that composes them.
+      for (const [selector, name] of [
+        ['#save', 'InspectorLab'],
+        ['.kpi-title', 'StatCard'],
+        ['[data-testid="order-row-43"] .customer strong', 'OrderRow'],
+        ['.pagination button:last-child', 'Pagination'],
+      ] as const) {
+        await page.locator(selector).first().hover();
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().component?.name ?? null,
+            ),
+          )
+          .toBe(name);
+        await page.keyboard.press('Escape');
+      }
       const approval = page.getByRole('button', { name: '選択した注文を承認', exact: true });
       await expect(approval).toBeDisabled();
       await page.getByLabel('注文を検索', { exact: true }).fill('no-matching-order');

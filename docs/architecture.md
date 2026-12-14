@@ -117,6 +117,12 @@ The [implementation plan](implementation-plan.md) and its Definition of Done cov
 
 Angular, Svelte and further integrations remain outside the authorized scope. No subsequent phase or publication is implied.
 
+## Component hover card
+
+Plain hover describes and outlines the component that declares the hovered JSX; explicit selection describes the exact element. The mapping registry resolves the component boundary from source ownership ([ADR 0025](adr/0025-component-hover-card.md)).
+
+The popup content is prepared when a screen opens ([ADR 0027](adr/0027-component-flow-popup.md)). The server collects the mapped files of the page index, runs `analyzeScreen` once in the analysis worker and keeps the result in memory until a source changes. `component.request` selects one component from that result. A separate queue translates the screen's source texts through the AI provider when `ai.enabled` and `ai.autoTranslate` allow it, stores them in SQLite, and pushes them to the browser by text digest.
+
 ## Interactive hover follow-up
 
 [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) adds deliberate panel entry, a bounded target dwell/transfer corridor, pointer/focus hold, internal scrolling and viewport-constrained placement. Passive previews stay click-through; hover/focus do not start AI. Explicit selection/pinning and stale-source guards remain independent. Realistic [commerce playgrounds](playgrounds.md) provide actual local APIs and UI workflows within each native app, without new workspace packages or dependencies.

@@ -149,18 +149,18 @@ Snapshot inspector có thể chứa text đang hiển thị trong app; giữ d�
 
 Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](docs/playgrounds.md).
 
-| Thao tác                                     | Kết quả                                                      |
-| -------------------------------------------- | ------------------------------------------------------------ |
-| Hover                                        | Preview gọn; đưa chuột vào để cuộn/chọn chữ, không gọi AI    |
-| Alt+Hover                                    | Xem metadata mở rộng                                         |
-| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis        |
-| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab        |
-| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật |
-| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app  |
-| Escape                                       | Đóng selection/menu                                          |
-| Alt+P trong inspector                        | Ghim/bỏ ghim                                                 |
-| Alt+C trong inspector                        | Sao chép metadata                                            |
-| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                  |
+| Thao tác                                     | Kết quả                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Hover                                        | Popup giải thích component chứa phần tử: bản dịch, cấu trúc, nguồn dữ liệu, điều kiện, hành động; không gọi AI |
+| Alt+Hover                                    | Như Hover, nhưng khoanh đúng phần tử sẽ được chọn khi click                                                    |
+| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                          |
+| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                          |
+| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                   |
+| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                    |
+| Escape                                       | Đóng selection/menu                                                                                            |
+| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                   |
+| Alt+C trong inspector                        | Sao chép metadata                                                                                              |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                                                                    |
 
 Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
 
@@ -492,8 +492,9 @@ node packages/cli/dist/bin.js doctor apps/playground-react
 ### Khi nào AI chạy?
 
 - Hover không khởi chạy inference mới.
+- Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](docs/adr/0027-component-flow-popup.md)).
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
-- Automatic background AI mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
+- Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
 
 Ví dụ tùy chọn Vite, khi file config đã bật AI và giới hạn paths:
 

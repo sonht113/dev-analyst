@@ -1,5 +1,6 @@
 import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
+import { createComponentClient } from './component-client.js';
 import { startElementInspector, type ElementInspectorHandle } from './browser.js';
 import type { DevAnalystConfig, PageProgress, RoutePayload, SourceReference } from '@sonht113/core';
 import { startPagePreanalysis, type BrowserPageAnalysis } from './preanalysis-runtime.js';
@@ -55,6 +56,7 @@ export function startBridgeRuntime(options: {
   }
   let inspector: ElementInspectorHandle | undefined;
   let inspection: ReturnType<typeof createInspectionClient> | undefined;
+  let components: ReturnType<typeof createComponentClient> | undefined;
   const inspectionPageId = crypto.randomUUID();
   let preanalysis: ReturnType<typeof startPagePreanalysis> | undefined;
   let disposed = false;
@@ -137,7 +139,7 @@ export function startBridgeRuntime(options: {
         snapshot.route?.pathname !== payload.pathname ||
         (snapshot.route?.hashPath ?? null) !== (payload.hashPath ?? null)
       )
-        inspection?.invalidate();
+        refresh();
       publish({ route: payload });
       if (socket?.readyState === WebSocket.OPEN) {
         socket.send(
@@ -303,7 +305,7 @@ export function startBridgeRuntime(options: {
             clearTimeout(readyTimeout);
             attempts = 0;
             publish({ status: 'connected', clientId: payload['clientId'], lastError: null });
-            inspection?.invalidate();
+            refresh();
             capture(snapshot.serverRoute === null ? 'initial' : 'reconnect');
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
@@ -311,6 +313,10 @@ export function startBridgeRuntime(options: {
             publish({ serverRoute: payload['route'] });
           } else if (message['type'] === 'inspector.update') {
             if (!inspection?.accept(payload)) throw new Error('Invalid inspector result');
+          } else if (message['type'] === 'component.update') {
+            if (!components?.accept(payload)) throw new Error('Invalid component result');
+          } else if (message['type'] === 'screen.translation') {
+            if (!components?.acceptTranslation(payload)) throw new Error('Invalid translation');
           } else if (message['type'] === 'page.progress') {
             if (!progress(payload)) throw new Error('Invalid page progress');
             preanalysis?.progress(payload);
@@ -333,7 +339,7 @@ export function startBridgeRuntime(options: {
               !['add', 'change', 'unlink'].includes(String(payload['kind']))
             )
               throw new Error('Invalid source event');
-            inspection?.invalidate();
+            refresh();
             publish({ lastSource: { file, kind: String(payload['kind']) } });
             preanalysis?.refresh();
           } else if (message['type'] === 'bridge.error') {
@@ -344,8 +350,7 @@ export function startBridgeRuntime(options: {
               !/^[A-Z_]{1,64}$/.test(error['code'])
             )
               throw new Error('Invalid error');
-            if (['SOURCE_CHANGED', 'WORKSPACE_ACCESS_DENIED'].includes(error['code']))
-              inspection?.invalidate();
+            if (['SOURCE_CHANGED', 'WORKSPACE_ACCESS_DENIED'].includes(error['code'])) refresh();
             publish({ lastError: error['code'] });
           } else throw new Error('Unsupported frame');
         } catch {
@@ -361,7 +366,7 @@ export function startBridgeRuntime(options: {
         if (socket !== connection) return;
         socket = null;
         preanalysis?.pause();
-        inspection?.invalidate();
+        refresh();
         if (!disposed && !paused) retry();
       };
     } catch {
@@ -395,12 +400,16 @@ export function startBridgeRuntime(options: {
   };
   const pop = (): void => capture('popstate');
   const hash = (): void => capture('hashchange');
-  const mappingInvalidated = (): void => inspection?.invalidate();
+  function refresh(): void {
+    inspection?.invalidate();
+    components?.invalidate();
+  }
+  const mappingInvalidated = (): void => refresh();
 
   function pause(): void {
     paused = true;
     preanalysis?.pause();
-    inspection?.invalidate();
+    refresh();
     generation += 1;
     connecting = false;
     abort?.abort();
@@ -427,6 +436,21 @@ export function startBridgeRuntime(options: {
     suspended = false;
     resume();
   };
+  /** False when the frame cannot be sent now; callers report or retry, nothing is queued. */
+  function sendFrame(type: string, payload: unknown): boolean {
+    if (!analysisEnabled || paused) return false;
+    if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 32768) return false;
+    const message = JSON.stringify({
+      version: 1,
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      type,
+      payload,
+    });
+    if (new TextEncoder().encode(message).length > (options.maxMessageBytes ?? 16384)) return false;
+    socket.send(message);
+    return true;
+  }
   function createPreanalysis(): ReturnType<typeof startPagePreanalysis> | undefined {
     if (options.preanalysis === false) return undefined;
     return startPagePreanalysis({
@@ -492,6 +516,7 @@ export function startBridgeRuntime(options: {
       disposed = true;
       inspector?.stop();
       inspection?.stop();
+      components?.stop();
       preanalysis?.stop();
       pause();
       if (history.pushState === push) history.pushState = originalPush;
@@ -523,21 +548,12 @@ export function startBridgeRuntime(options: {
       route: () => snapshot.route,
       pageId: () => preanalysis?.getSnapshot()?.requestId ?? inspectionPageId,
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
-      send: (type, payload) => {
-        if (!analysisEnabled || paused) return false;
-        if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 32768) return false;
-        const message = JSON.stringify({
-          version: 1,
-          id: crypto.randomUUID(),
-          timestamp: new Date().toISOString(),
-          type,
-          payload,
-        });
-        if (new TextEncoder().encode(message).length > (options.maxMessageBytes ?? 16384))
-          return false;
-        socket.send(message);
-        return true;
-      },
+      send: sendFrame,
+    });
+    components = createComponentClient({
+      route: () => snapshot.route,
+      changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
+      send: sendFrame,
     });
     inspector = startElementInspector({
       onAnalysisEnabled: setAnalysisEnabled,
@@ -574,6 +590,7 @@ export function startBridgeRuntime(options: {
         }),
       theme: options.theme ?? 'system',
       language: options.language ?? 'en',
+      components,
       onInspection: (metadata, expanded) => {
         if (analysisEnabled) inspection?.inspect(metadata, expanded);
       },

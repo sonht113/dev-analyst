@@ -23,7 +23,8 @@ export interface ElementMetadata {
 const excluded =
   'input,textarea,select,option,script,style,noscript,template,devanalyst-inspector,[data-devanalyst-overlay],[contenteditable]:not([contenteditable="false"]),[data-devanalyst-private],[data-private]';
 
-function privateElement(element: Element): boolean {
+/** @internal Whether an element or any ancestor is excluded from inspection content. */
+export function privateElement(element: Element): boolean {
   let current: Element | null = element;
   for (let depth = 0; current && depth < 128; depth += 1) {
     if (current.matches(excluded)) return true;

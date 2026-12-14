@@ -1,9 +1,15 @@
 import type { DevAnalystConfig, SourceReference } from '@sonht113/core';
-import { createInspectionPanel } from './inspection-panel.js';
+import { createInspectionPanel, setIcon } from './inspection-panel.js';
 import type { AskResult, InspectionSnapshot } from './inspection-client.js';
+import type { createComponentClient } from './component-client.js';
+import { createComponentView } from './component-view.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
-import { resolveElementSource } from './mapping-runtime.js';
-import { extractElementMetadata, type ElementMetadata } from './metadata.js';
+import {
+  resolveComponentBoundary,
+  resolveElementSource,
+  type ComponentBoundary,
+} from './mapping-runtime.js';
+import { extractElementMetadata, privateElement, type ElementMetadata } from './metadata.js';
 
 export interface ElementInspectorOptions {
   readonly onAnalysisEnabled?: (enabled: boolean) => void;
@@ -13,6 +19,11 @@ export interface ElementInspectorOptions {
   readonly language?: DisplayLanguage;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
   readonly getInspection?: () => InspectionSnapshot | null;
+  /** Prepared component facts and translations; without it hover shows element facts only. */
+  readonly components?: Pick<
+    ReturnType<typeof createComponentClient>,
+    'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
+  >;
   /** Explicit follow-up question about the current expanded selection. */
   readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
@@ -28,6 +39,16 @@ export interface ElementInspectorHandle {
     readonly pinned: boolean;
     readonly interacting: boolean;
     readonly metadata: ElementMetadata | null;
+    /** Component that owns the hovered or selected element, from source ownership only. */
+    readonly component: { readonly name: string; readonly source: SourceReference } | null;
+    /** Component the card describes; differs after following a name inside the card. */
+    readonly described: string | null;
+    /** Progress of the translations prepared for this screen; null without a bridge. */
+    readonly translations: {
+      readonly state: string;
+      readonly completed: number;
+      readonly total: number;
+    } | null;
     readonly error: string | null;
     readonly inspection: InspectionSnapshot | null;
   };
@@ -62,7 +83,7 @@ export function startElementInspector(
     #tools button[aria-pressed=true]{background:#174ab5;color:white}
     #analysis-toggle{min-height:40px;border-radius:20px;padding:8px 12px;font-weight:650}
     #analysis-toggle[aria-pressed=true]{background:#174ab5;color:white} #analysis-toggle[aria-pressed=false]{border-style:dashed}
-    #panel,#menu{position:fixed;pointer-events:auto;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:8px;padding:12px;box-shadow:0 5px 24px #0004;max-height: min(65vh,560px);overflow:auto;width:340px;max-width:calc(100vw - 16px)}
+    #panel,#menu{position:fixed;pointer-events:auto;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:8px;padding:12px;box-shadow:0 5px 24px #0004;max-height:60vh;overflow:auto;width:460px;max-width:calc(100vw - 16px)}
     #panel.expanded{width:520px;max-height:min(78vh,760px)}
     #panel{border-radius:12px;scrollbar-width:thin;overscroll-behavior:contain}
     #panel h3{font-size:12px;letter-spacing:.02em;margin:0 0 8px;color:var(--fg)}
@@ -77,11 +98,27 @@ export function startElementInspector(
     .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:ui-monospace,monospace}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
     @media(max-width:480px){#panel,#panel.expanded{width:calc(100vw - 16px);max-height:72vh}.inspection-controls select{max-width:45%}}
     .followup{border-top:1px solid #8190a555;padding:12px 0 4px}.followup-log{list-style:none;padding:0;margin:0 0 8px}.followup-turn{border-left:2px solid #14b8a6;padding:2px 0 2px 8px;margin:8px 0}.followup-question{font-weight:600}.followup-answer p{display:inline}.followup-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.followup-source pre{flex-basis:100%}.followup-form{display:flex;gap:6px;align-items:flex-end}.followup-form textarea{flex:1;resize:vertical;min-height:2.6em;max-height:9em}
-    #panel.passive select,#panel.passive input,#panel.passive textarea,#panel.passive a{display:none}
-    #panel.passive{pointer-events:none} #panel.passive button{display:none}
+    #panel.passive{pointer-events:none} #panel.passive #actions{visibility:hidden}
     #hover-help{font-size:11px;opacity:.8;margin-top:8px} #panel{user-select:text}
-    #menu{width:210px;display:grid;gap:6px} #heading{font-weight:700;margin:0 0 6px} #details{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:280px;overflow:auto}
-    #actions{display:flex;gap:6px;flex-wrap:wrap} #status,#hint{font-size:12px} .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
+    #menu{width:210px;display:grid;gap:6px} #heading{font-weight:700;font-size:14px;margin:0;min-width:0;flex:1;overflow-wrap:anywhere} #details{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:280px;overflow:auto}
+    #panel-header{display:flex;gap:8px;align-items:flex-start} #actions{display:flex;gap:4px;flex:none}
+    #actions button{width:28px;height:28px;padding:5px;line-height:0;border-color:transparent} #actions button:hover{border-color:#72809a} #actions button:disabled{opacity:.4;cursor:default}
+    #actions svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #diagnostics{font-size:11px;opacity:.8}
+    .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
+    .component-view{font-size:12.5px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
+    .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
+    .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85} #panel .section-note.code{font-family:ui-monospace,monospace;font-size:11px}
+    .component-view code{font:11.5px/1.5 ui-monospace,monospace;background:#8190a51f;border-radius:4px;padding:0 4px;overflow-wrap:anywhere} .component-view .source-code{margin:4px 0;max-height:130px}
+    .component-view summary{cursor:pointer;padding:3px 0;overflow-wrap:anywhere} .component-view details>:not(summary){margin-left:14px}
+    .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .vi{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
+    .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:#2563eb;text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
+    .component-tree li{padding:1px 0;overflow-wrap:anywhere} .component-tree .branch{opacity:.5} .tree-root{font-weight:650} .tree-note{font-size:11.5px;opacity:.8} .on-error{color:#b45309;font-weight:600} #surface[data-theme=dark] .on-error{color:#fcd34d}
+    .condition{padding:2px 0}
+    @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
+    .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
+    .box.component{background:transparent;border-style:dashed}
+    .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
     #surface[data-theme=dark] .verified{color:#6ee7b7} #surface[data-theme=dark] .inferred{color:#fde68a} #surface[data-theme=dark] .unknown{color:#cbd5e1}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] .verified{color:#6ee7b7} #surface[data-theme=system] .inferred{color:#fde68a} #surface[data-theme=system] .unknown{color:#cbd5e1}}
   `;
@@ -126,16 +163,17 @@ export function startElementInspector(
   const panel = make('section', 'panel');
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Element inspector');
-  const heading = make('h2', 'heading', panel);
+  const header = make('div', 'panel-header', panel);
+  const heading = make('h2', 'heading', header);
+  const actions = make('div', 'actions', header);
+  const hint = make('div', 'hint', panel);
+  // Shown only when something needs attention; routine state lives in #diagnostics.
   const status = make('div', 'status', panel);
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   const details = make('pre', 'details', panel);
   details.tabIndex = 0;
   const hoverHelp = make('p', 'hover-help', panel);
-  const hint = make('div', 'hint', panel);
-  hint.textContent = 'DOM observation · Source UNKNOWN · No cache';
-  const actions = make('div', 'actions', panel);
   function button(label: string, parent: Node, action: () => void): HTMLButtonElement {
     const node = make('button', '', parent);
     node.textContent = label;
@@ -143,21 +181,12 @@ export function startElementInspector(
     node.addEventListener('click', action);
     return node;
   }
-  const pin = button('Pin', actions, () => togglePin());
+  const pin = button('', actions, () => togglePin());
   pin.setAttribute('aria-pressed', 'false');
-  const copyAction = button('Copy', actions, () => {
-    void copy();
-  });
-  const closeAction = button('Close', actions, () => {
+  const closeAction = button('', actions, () => {
     setInspecting(false);
     restoreFocus();
   });
-  // Only the master on/off control floats. Explicit selection is a panel action
-  // so leaving selection mode cannot be mistaken for disabling passive hover.
-  const launch = button('DevAnalyst · Inspect', actions, () => setInspecting(!inspecting));
-  launch.id = 'launch';
-  launch.setAttribute('aria-pressed', 'false');
-  launch.setAttribute('aria-keyshortcuts', shortcuts.toggle.replace('Key', ''));
   const menu = make('div', 'menu');
   menu.hidden = true;
   menu.setAttribute('role', 'menu');
@@ -197,6 +226,16 @@ export function startElementInspector(
   let explicitlySelected = false;
   let pointerSelection = false;
   let selected: Element | null = null;
+  /** Component around the hovered element; hover describes and outlines this, not the element. */
+  let boundary: ComponentBoundary | null = null;
+  /** Alt+hover and inspection mode outline the exact element that a click would select. */
+  let exact = false;
+  let lastExact = false;
+  /** Element whose card placement follows: the component, or the element when that is too tall. */
+  let anchor: Element | null = null;
+  let anchored: Element | null = null;
+  let anchorOffset = 0;
+  let ignored: Element | null = null;
   let candidate: Element | null = null;
   let metadata: ElementMetadata | null = null;
   let error: string | null = null;
@@ -235,7 +274,7 @@ export function startElementInspector(
     notice = 'Display preferences use session memory.';
   }
   surface.dataset['theme'] = displayTheme;
-  const content = createInspectionPanel(panel, details, {
+  const content = createInspectionPanel(panel, details, actions, {
     ...(options.openSource ? { openSource: options.openSource } : {}),
     language: displayLanguage,
     theme: displayTheme,
@@ -261,6 +300,31 @@ export function startElementInspector(
     },
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
+  const components = options.components;
+  const view = components
+    ? createComponentView(content.component, {
+        describe: (target) => components.describe(target),
+        navigated: () => {
+          panel.scrollTop = 0;
+          render();
+        },
+      })
+    : null;
+  actions.append(closeAction);
+  panel.append(hoverHelp);
+  // Only the master on/off control floats. Explicit selection is a panel action
+  // so leaving selection mode cannot be mistaken for disabling passive hover.
+  const extra = document.createElement('div');
+  extra.className = 'inspection-copy';
+  content.more.append(extra);
+  const copyAction = button('', extra, () => {
+    void copy();
+  });
+  const launch = button('', extra, () => setInspecting(!inspecting));
+  launch.id = 'launch';
+  launch.setAttribute('aria-pressed', 'false');
+  launch.setAttribute('aria-keyshortcuts', shortcuts.toggle.replace('Key', ''));
+  const diagnostics = make('p', 'diagnostics', content.more);
 
   function chrome(): void {
     text(analysisToggle, label(displayLanguage, analysisEnabled ? 'analysisOn' : 'analysisOff'));
@@ -275,9 +339,9 @@ export function startElementInspector(
     );
     launch.hidden = !analysisEnabled;
     text(launch, label(displayLanguage, inspecting ? 'inspecting' : 'inspect'));
-    text(pin, label(displayLanguage, pinned ? 'unpin' : 'pin'));
+    setIcon(pin, 'pin', label(displayLanguage, pinned ? 'unpin' : 'pin'));
     text(copyAction, label(displayLanguage, 'copyMetadata'));
-    text(closeAction, label(displayLanguage, 'close'));
+    setIcon(closeAction, 'close', label(displayLanguage, 'close'));
     text(inspectAction, label(displayLanguage, 'inspectElement'));
     text(copyDOMAction, label(displayLanguage, 'copyDOM'));
     text(closeMenuAction, label(displayLanguage, 'closeMenu'));
@@ -311,6 +375,8 @@ export function startElementInspector(
   }
   function close(): void {
     options.onClose?.();
+    components?.cancel();
+    view?.reset();
     explicitlySelected = false;
     pointerSelection = false;
     panelEngaged = false;
@@ -321,6 +387,9 @@ export function startElementInspector(
     clearTimeout(releaseTimer);
     releaseTimer = undefined;
     selected = null;
+    boundary = null;
+    anchor = null;
+    exact = false;
     candidate = null;
     lastPoint = null;
     metadata = null;
@@ -393,6 +462,7 @@ export function startElementInspector(
     element: Element | null,
     full: boolean,
     priority: 'hovered' | 'selected' = 'selected',
+    precise = full,
   ): void {
     if (!element || element === host || disposed || !analysisEnabled) return;
     try {
@@ -402,8 +472,14 @@ export function startElementInspector(
     }
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
-    if (element === selected && full === detailed) return;
+    if (element === selected && full === detailed && precise === exact) return;
+    exact = precise;
+    if (element === selected && full === detailed) {
+      render();
+      return;
+    }
     selected = element;
+    boundary = resolveComponentBoundary(element);
     hoverDismissed = false;
     detailed = full;
     metadata = null;
@@ -424,6 +500,7 @@ export function startElementInspector(
   }
   function refreshMetadata(): void {
     if (!selected?.isConnected || disposed || !analysisEnabled) return;
+    boundary = resolveComponentBoundary(selected);
     try {
       metadata = extractElementMetadata(selected);
       error = null;
@@ -440,6 +517,52 @@ export function startElementInspector(
     if (snapshot?.status === 'connecting') return 'Connecting · DOM inspection remains local';
     if (snapshot?.status !== 'connected') return 'Disconnected · DOM inspection remains local';
     return 'Connected · Source-backed inspection';
+  }
+  /** Routine connection states are silent; only conditions that limit the result are reported. */
+  function problem(): string {
+    const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+    if (snapshot?.status === 'connecting') return label(displayLanguage, 'connecting');
+    if (snapshot?.status !== 'connected') return label(displayLanguage, 'disconnected');
+    return snapshot.lastError ? label(displayLanguage, 'bridgeError') : '';
+  }
+  /**
+   * Component facts are source facts, so a private or unmapped element can still be described
+   * through its component's own element. No text of either element is included.
+   */
+  function componentRequest(value: ElementMetadata): ElementMetadata {
+    if (!boundary || (value.mapping.status === 'VERIFIED' && !value.redacted)) return value;
+    const mapping = resolveElementSource(boundary.element);
+    if (mapping.status !== 'VERIFIED' || privateElement(boundary.element)) return value;
+    return {
+      ...value,
+      tag: boundary.element.localName,
+      attributes: {},
+      text: '',
+      japaneseText: [],
+      accessibleLabel: '',
+      redacted: false,
+      mapping,
+      source: mapping.source,
+      sourceStatus: mapping.status,
+    };
+  }
+  /** Follows the component while it leaves room for the card, otherwise the hovered element. */
+  function placement(
+    element: Element,
+  ): DOMRect | { x: number; y: number; height: number } | undefined {
+    const own = rects(element)[0];
+    anchor = element;
+    if (detailed || exact || !boundary || !own) return own;
+    const area = rects(boundary.element)[0];
+    if (!area) return own;
+    const room = Math.max(area.y - 16, window.innerHeight - area.y - area.height - 16);
+    if (area.height > window.innerHeight / 2 || room < 140) return own;
+    anchor = boundary.element;
+    if (anchored !== boundary.element) {
+      anchored = boundary.element;
+      anchorOffset = own.x - area.x;
+    }
+    return { ...area, x: area.x + anchorOffset };
   }
   function rects(element: Element): { x: number; y: number; width: number; height: number }[] {
     const fragments = element.getClientRects();
@@ -488,18 +611,38 @@ export function startElementInspector(
     panel.classList.toggle('passive', !interactive);
     panel.setAttribute('role', interactive ? 'region' : 'tooltip');
     details.tabIndex = interactive ? 0 : -1;
-    text(hoverHelp, label(displayLanguage, panelEngaged ? 'previewHint' : 'hoverHint'));
-    hoverHelp.hidden = pinned;
+    text(hoverHelp, label(displayLanguage, inspecting ? 'inspecting' : 'hoverHint'));
+    hoverHelp.hidden = !inspecting && (pinned || detailed);
+    closeAction.hidden = !pinned && !detailed;
+    if (boundary && !boundary.element.isConnected) boundary = resolveComponentBoundary(selected);
+    const owner = boundary?.component ?? null;
+    if (view && components)
+      view.update(
+        boundary,
+        !detailed,
+        displayLanguage,
+        components.getSnapshot,
+        components.getTranslations(),
+      );
+    const described = !detailed ? (view?.current() ?? null) : null;
     text(
       heading,
-      `<${selected.localName}>${pinned ? ' · ' + label(displayLanguage, 'pinned') : ''}`,
+      `${described ? described.name : detailed || !owner ? `<${selected.localName}>${owner ? ' · ' + owner.name : ''}` : owner.name}${pinned ? ' · ' + label(displayLanguage, 'pinned') : ''}`,
     );
     const mapping = resolveElementSource(selected);
     text(
       hint,
-      mapping.status === 'VERIFIED'
-        ? `${mapping.component?.name ?? 'Component unavailable'} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
-        : `Source UNKNOWN · ${mapping.reason} · No cache`,
+      described
+        ? `${described.file}:${described.start.line}`
+        : !detailed
+          ? owner
+            ? `${owner.source.file}:${owner.source.start?.line ?? 'UNKNOWN'}`
+            : mapping.status === 'VERIFIED'
+              ? `${mapping.source.file}:${mapping.source.start?.line ?? 'UNKNOWN'}`
+              : label(displayLanguage, 'sourceUnknown')
+          : mapping.status === 'VERIFIED'
+            ? `${mapping.component?.name ?? 'Component unavailable'} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
+            : `Source UNKNOWN · ${mapping.reason} · No cache`,
     );
     if (
       metadata &&
@@ -520,11 +663,11 @@ export function startElementInspector(
     const progress = analysis
       ? ` · Page ${analysis.completed}/${analysis.total}${analysis.limited ? ' · Limited' : ''}`
       : '';
+    text(status, error ?? (notice || problem()));
+    status.hidden = !status.textContent;
     text(
-      status,
-      error ??
-        (notice ||
-          `${metadata ? '' : 'Reading DOM… · '}${bridgeStatus()}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`),
+      diagnostics,
+      `${bridgeStatus()}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`,
     );
     pin.setAttribute('aria-pressed', String(pinned));
     text(
@@ -536,37 +679,51 @@ export function startElementInspector(
         : label(displayLanguage, 'loading'),
     );
     details.lang = metadata?.japaneseText.length ? 'ja' : 'und';
-    if (metadata) options.onInspection?.(metadata, explicitlySelected && detailed);
-    content.update(metadata, options.getInspection?.() ?? null, detailed, interactive);
+    // The component view replaces element analysis while hovering, so hover asks for one thing.
+    if (metadata && !described)
+      options.onInspection?.(
+        detailed ? metadata : componentRequest(metadata),
+        explicitlySelected && detailed,
+      );
+    content.update(
+      metadata,
+      options.getInspection?.() ?? null,
+      detailed,
+      interactive,
+      boundary,
+      described,
+    );
     panel.classList.toggle('expanded', detailed);
-    const bounds = rects(selected);
+    const outlined = !detailed && !exact && boundary ? boundary.element : selected;
     boxes.replaceChildren(
-      ...bounds.map((rect) => {
+      ...rects(outlined).map((rect) => {
         const box = document.createElement('div');
-        box.className = 'box';
+        box.className = outlined === selected ? 'box' : 'box component';
         box.style.cssText = `left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px`;
         return box;
       }),
     );
-    const first = bounds[0];
+    const first = placement(selected);
     if (first) {
       if (panelEngaged) {
         const current = panel.getBoundingClientRect();
-        panel.style.maxHeight = `${Math.max(64, window.innerHeight - current.y - 8)}px`;
+        const limit = window.innerHeight * (detailed ? 0.78 : 0.6);
+        panel.style.maxHeight = `${Math.max(64, Math.min(limit, window.innerHeight - current.y - 8))}px`;
         position(panel, current.x, current.y);
       } else {
         // Limit height to the available side; async results must never grow over
         // the trigger between pointer-down and pointer-up.
-        const maximum = Math.min(
-          window.innerHeight * (detailed ? 0.78 : 0.65),
-          detailed ? 760 : 560,
-        );
+        const maximum = detailed
+          ? Math.min(window.innerHeight * 0.78, 760)
+          : window.innerHeight * 0.6;
+        // Enough height to read the first sections without scrolling, when a side offers it.
+        const wanted = detailed ? 140 : Math.min(maximum, 320);
         const below = first.y + first.height + 8,
           spaceBelow = window.innerHeight - below - 8,
           spaceAbove = first.y - 16;
         let top = below,
           available = spaceBelow;
-        if (spaceBelow < 140 && spaceAbove > spaceBelow) {
+        if (spaceBelow < wanted && spaceAbove > spaceBelow && spaceAbove >= 140) {
           available = spaceAbove;
           panel.style.maxHeight = `${Math.max(64, Math.min(maximum, available))}px`;
           top = first.y - panel.offsetHeight - 8;
@@ -575,7 +732,7 @@ export function startElementInspector(
           const anchor = point?.y ?? Math.min(first.y + first.height, window.innerHeight / 2);
           available = window.innerHeight - anchor - 16;
           top = anchor + 8;
-          if (available < 140 && anchor > window.innerHeight / 2) {
+          if (available < wanted && anchor > window.innerHeight / 2) {
             available = anchor - 16;
             panel.style.maxHeight = `${Math.max(64, Math.min(maximum, available))}px`;
             top = anchor - panel.offsetHeight - 8;
@@ -614,7 +771,7 @@ export function startElementInspector(
       try {
         if (!pinned && !panelEngaged && menu.hidden && lastPoint) {
           const next = hit(lastPoint.doc, lastPoint.x, lastPoint.y);
-          if (next && !inTransit(next, lastPoint)) queueHover(next, detailed);
+          if (next && !inTransit(next, lastPoint)) queueHover(next, lastExact);
         }
         render();
       } catch {
@@ -623,23 +780,47 @@ export function startElementInspector(
       }
     });
   }
+  /** Empty layout areas stay quiet; only content and controls describe their component. */
+  function describable(element: Element): boolean {
+    if (
+      element.closest(
+        'button,a[href],input,select,textarea,summary,label,svg,img,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[contenteditable]',
+      )
+    )
+      return true;
+    for (
+      let node = element.firstChild, seen = 0;
+      node && seen < 64;
+      node = node.nextSibling, seen++
+    )
+      if (node.nodeType === 3 && node.textContent?.trim()) return true;
+    // Click handlers on plain elements are invisible to the DOM; a pointer cursor is the usual sign.
+    return element.ownerDocument.defaultView?.getComputedStyle(element).cursor === 'pointer';
+  }
   // A single bounded dwell timer avoids replacing a preview while crossing to it.
-  function queueHover(element: Element, full: boolean): void {
+  function queueHover(element: Element, precise: boolean): void {
     if (!analysisEnabled) return;
     if (element === selected) {
       clearTimeout(hoverTimer);
       hoverTimer = undefined;
       candidate = element;
-      if (full !== detailed) select(element, full, 'hovered');
+      ignored = null;
+      if (detailed || precise !== exact) select(element, false, 'hovered', precise);
       return;
     }
     if (candidate === element && hoverTimer) return;
+    if (ignored === element && !precise) return;
+    ignored = null;
     candidate = element;
     clearTimeout(hoverTimer);
     const commit = () => {
       hoverTimer = undefined;
-      if (!panelEngaged && !pinned && menu.hidden && candidate === element)
-        select(element, full, 'hovered');
+      if (panelEngaged || pinned || !menu.hidden || candidate !== element) return;
+      if (precise || describable(element)) select(element, false, 'hovered', precise);
+      else {
+        if (selected && !anchor?.contains(element)) close();
+        ignored = element;
+      }
     };
     if (!selected || panel.hidden) commit();
     else hoverTimer = setTimeout(commit, 180);
@@ -667,11 +848,11 @@ export function startElementInspector(
     return doc === document ? { x, y } : null;
   }
   function inTransit(element: Element, point: { x: number; y: number; doc: Document }): boolean {
-    if (!selected || panel.hidden || selected.contains(element)) return false;
+    if (!selected || !anchor || panel.hidden || anchor.contains(element)) return false;
     const topPoint = viewportPoint(point);
     if (!topPoint) return false;
     const { x, y } = topPoint;
-    const origin = rects(selected)[0],
+    const origin = rects(anchor)[0],
       card = panel.getBoundingClientRect();
     if (!origin) return false;
     // Only the narrow strip between the trigger and card is protected. Native clicks are never intercepted here.
@@ -692,6 +873,9 @@ export function startElementInspector(
     if (!element) return;
     lastPoint = { x: event.clientX, y: event.clientY, doc: element.ownerDocument };
     if (panelEngaged) return;
+    // Moving here proves the pointer never left the page, e.g. it only left an iframe.
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
     const card = panel.getBoundingClientRect();
     const topPoint = viewportPoint(lastPoint);
     // Read-only previews remain click-through until the pointer deliberately enters
@@ -704,7 +888,7 @@ export function startElementInspector(
       topPoint.y <= card.bottom;
     if (!inside) hoverDismissed = false;
     const nestedControl =
-      selected?.contains(element) &&
+      anchor?.contains(element) &&
       element.closest(
         'button,a[href],input,select,textarea,summary,[contenteditable],[role=button]',
       );
@@ -719,7 +903,8 @@ export function startElementInspector(
       candidate = selected;
       return;
     }
-    queueHover(element, inspecting || event.altKey);
+    lastExact = inspecting || event.altKey;
+    queueHover(element, lastExact);
     schedule();
   }
   function engagePanel(): void {
@@ -1077,6 +1262,15 @@ export function startElementInspector(
                 sourceStatus: mapping.status,
               })
             : null,
+        component: boundary
+          ? structuredClone({ name: boundary.component.name, source: boundary.component.source })
+          : null,
+        described: !detailed ? (view?.current()?.name ?? null) : null,
+        translations: components
+          ? (({ state, completed, total }) => ({ state, completed, total }))(
+              components.getTranslations(),
+            )
+          : null,
         error,
       };
     },

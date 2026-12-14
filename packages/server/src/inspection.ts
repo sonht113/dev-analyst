@@ -18,7 +18,7 @@ import {
 } from '@sonht113/core';
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
-import { selectInspection } from './inspection-view.js';
+import { selectComponentSummary, selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 type Request = Extract<ClientEvent, { type: 'inspector.request' }>['payload'];
 type Ask = Extract<ClientEvent, { type: 'inspector.ask' }>['payload'];
@@ -120,7 +120,7 @@ export function createInspectionService(options: {
     ai: options.config.ai,
     model: options.claude?.model ?? 'sonnet',
     version: 'inspector-v1',
-    cli: '2.1.323',
+    cli: 'capability-v1',
   });
   const routeKey = (route: Request['route']) =>
     JSON.stringify([route.pathname, route.hashPath ?? null]);
@@ -396,6 +396,37 @@ export function createInspectionService(options: {
     while (memories.size >= 16) memories.delete(memories.keys().next().value ?? '');
     memories.set(key, findings);
   }
+  async function wait(ms: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', end);
+        resolve();
+      };
+      const timer = setTimeout(end, ms);
+      signal.addEventListener('abort', end, { once: true });
+    });
+  }
+  /**
+   * The engine rechecks source hashes before reusing a cached result, and withholds the result
+   * meanwhile. Wait for that bounded recheck instead of reporting a current result as missing.
+   */
+  async function settled(
+    client: string,
+    session: Session,
+    signal: AbortSignal,
+    attempts: number,
+  ): Promise<ReturnType<typeof engine.getResult>> {
+    const { file, revision } = session.request.element;
+    for (let attempt = 0; attempt < attempts && !signal.aborted; attempt++) {
+      const result = engine.getResult(file, revision);
+      if (result) return result;
+      if (engine.getSnapshot('inspector:' + client)?.items[0]?.state === 'FAILED') return null;
+      await wait(50, signal);
+    }
+    return null;
+  }
   async function analysis(client: string, session: Session): Promise<void> {
     const request = session.request,
       site = options.mapping.resolve(request.element);
@@ -426,17 +457,13 @@ export function createInspectionService(options: {
           send(client, session, 'analysis', state, [], {
             cache: state === 'STALE' ? 'stale' : 'miss',
           });
-        await new Promise<void>((resolve) => {
-          const end = () => {
-            clearTimeout(timer);
-            session.controller.signal.removeEventListener('abort', end);
-            resolve();
-          };
-          const timer = setTimeout(end, 50);
-          session.controller.signal.addEventListener('abort', end, { once: true });
-        });
+        await wait(50, session.controller.signal);
         result = engine.getResult(request.element.file, request.element.revision);
       }
+    } else if (!result) {
+      // Hover never starts analysis. It only waits for page analysis that is already running.
+      send(client, session, 'analysis', 'QUEUED');
+      result = await settled(client, session, session.controller.signal, 60);
     }
     if (!result) {
       send(
@@ -460,7 +487,10 @@ export function createInspectionService(options: {
       send(client, session, 'analysis', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }
-    const selected = selectInspection(result, site),
+    const selected =
+        request.mode === 'compact'
+          ? selectComponentSummary(result, site)
+          : selectInspection(result, site),
       cache =
         alreadyCached || result.findings.some((finding) => finding.cacheStatus === 'fresh')
           ? 'fresh'
@@ -470,7 +500,7 @@ export function createInspectionService(options: {
       session,
       'analysis',
       'READY',
-      (request.mode === 'compact' ? selected.items.slice(0, 2) : selected.items).map((item) => ({
+      selected.items.map((item) => ({
         ...item,
         cacheStatus: cache,
       })),
@@ -605,7 +635,7 @@ export function createInspectionService(options: {
       reply('FAILED', [], { error: 'SOURCE_MAPPING_UNAVAILABLE' });
       return;
     }
-    const result = engine.getResult(request.element.file, request.element.revision);
+    const result = await settled(client, session, turn.controller.signal, 120);
     if (!result) {
       reply('FAILED', [], { error: 'ANALYSIS_UNAVAILABLE' });
       return;

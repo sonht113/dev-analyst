@@ -1,5 +1,18 @@
 # DevAnalyst progress
 
+## Owner-requested component hover and Claude version support — 2026-12-14
+
+- Plain hover explains the component around the pointer: prepared translations of its Japanese texts, child tree, data source down to the API and response type, conditions and actions. Opening a screen translates its source texts when AI is enabled; hover starts nothing. See [ADR 0025](adr/0025-component-hover-card.md) and [ADR 0027](adr/0027-component-flow-popup.md).
+- Claude Code releases are accepted by capability instead of a version list. A live readiness probe succeeded on 2.1.346 with a synthetic greeting. See [ADR 0024](adr/0024-claude-cli-capability-check.md).
+- Fixed a follow-up question failing with `ANALYSIS_UNAVAILABLE` while a cached result was being rechecked. The existing E2E journey had caught it. Also fixed the preview closing itself when the pointer moved from an iframe to the page.
+- Split both playground dashboards from one `Home` component into small components. Rendered HTML was identical before and after in 19 captured states per application.
+- Fixed Next.js webpack silently leaving client files unmapped. The compiler channel refused every request beyond eight concurrent ones; it now queues up to 256. The component split exposed this, and the commerce E2E journey now covers it.
+- Next.js client components no longer need their own `'use client'` to be mapped; the bundler's browser graph decides. Server-rendered elements stay UNKNOWN. See [ADR 0026](adr/0026-next-browser-module-graph.md).
+- Fixed a development server crash (`SIGABRT`) when an analysis was cancelled while its worker was still loading. The fault is in Node 24.15's module loader; workers are now stopped only after loading. Earlier intermittent `SIGABRT` failures in E2E runs showed the same stack.
+- Updated `ws`, `eslint`, `typescript-eslint` and the transitive `cross-spawn`, `minimatch` and `terser` resolutions. `pnpm audit` reports no known vulnerabilities.
+
+Validation on macOS arm64, Node 24.15.0, pnpm 10.33.0: `pnpm check` passed (429 unit/integration tests, both playground builds and package checks) and `pnpm test:e2e` passed 61/61. With the signed-in Claude Code 2.1.346, the React playground's 104 texts were translated in about 20 seconds and came from the cache after a restart; translation quality was not measured. Nothing was published; the published betas do not include these changes.
+
 ## Owner-requested live Claude connection — 2026-12-05
 
 The adapter could not complete live inference with the installed Claude Code 2.1.337. Three causes were found by running the adapter's own arguments: the response schema's draft 2020-12 `$schema` URI was rejected by `--json-schema`; the environment allowlist dropped `USER`, so the CLI could not find the macOS Keychain login (`Not logged in`); and the release was pinned to 2.1.323. The schema URI is now omitted, `USER` is passed when it is a plain account name, and 2.1.337 joins a verified release list. The stream must report the same release as `--version`. See [ADR 0023](adr/0023-claude-cli-2-1-337-compatibility.md).

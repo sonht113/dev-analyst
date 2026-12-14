@@ -56,6 +56,10 @@ export function createSourceMapping(
           )
         : undefined;
     },
+    /** Revision of the source currently served to the browser, if it is mapped. */
+    revision(file: string): string | null {
+      return manifests.get(file)?.revision ?? null;
+    },
     inspect(element: PageElement) {
       return manifests.get(element.file)?.revision === element.revision
         ? inspectionOrigins.get(element.file)?.find((origin) => origin.siteId === element.elementId)

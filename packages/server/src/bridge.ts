@@ -12,6 +12,8 @@ import {
   type ClientEvent,
   type PageProgress,
   type InspectorUpdate,
+  type ComponentUpdate,
+  type ScreenTranslation,
   type RoutePayload,
   type ServerEvent,
   type BridgeBootstrap,
@@ -33,6 +35,11 @@ export type BridgeLifecycleEvent =
       >;
     }
   | {
+      readonly type: 'component';
+      readonly clientId: string;
+      readonly event: Extract<ClientEvent, { type: 'component.request' }>;
+    }
+  | {
       readonly type: 'page';
       readonly clientId: string;
       readonly event: Extract<ClientEvent, { type: 'page.index' | 'page.priority' }>;
@@ -50,6 +57,8 @@ export interface LocalBridge {
   reportError(error: SerializedError): void;
   progress(clientId: string, payload: PageProgress): void;
   inspection(clientId: string, payload: InspectorUpdate): void;
+  component(clientId: string, payload: ComponentUpdate): void;
+  translation(clientId: string, payload: ScreenTranslation): void;
   close(): Promise<void>;
 }
 
@@ -335,6 +344,13 @@ export async function startLocalBridge(options: {
               (peer.route.hashPath ?? null) === (parsed.data.payload.route.hashPath ?? null)))
         )
           options.onEvent({ type: 'inspector', clientId: peer.id, event: parsed.data });
+      } else if (parsed.data.type === 'component.request') {
+        const { route } = parsed.data.payload;
+        if (
+          peer.route?.pathname === route.pathname &&
+          (peer.route.hashPath ?? null) === (route.hashPath ?? null)
+        )
+          options.onEvent({ type: 'component', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'page.index' || parsed.data.type === 'page.priority') {
         if (
           peer.route &&
@@ -404,6 +420,16 @@ export async function startLocalBridge(options: {
       for (const [socket, peer] of peers)
         if (peer.id === clientId)
           send(socket, { ...envelope(), type: 'inspector.update', payload });
+    },
+    component(clientId, payload) {
+      for (const [socket, peer] of peers)
+        if (peer.id === clientId)
+          send(socket, { ...envelope(), type: 'component.update', payload });
+    },
+    translation(clientId, payload) {
+      for (const [socket, peer] of peers)
+        if (peer.id === clientId)
+          send(socket, { ...envelope(), type: 'screen.translation', payload });
     },
     reportError(error) {
       for (const socket of peers.keys())

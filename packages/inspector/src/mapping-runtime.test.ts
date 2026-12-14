@@ -169,3 +169,95 @@ it('ignores invalidation for other generations and exposes stale evidence immedi
     source: null,
   });
 });
+
+describe('component boundaries', () => {
+  type Node = ReturnType<typeof element> & {
+    parentElement: Node | null;
+    getRootNode: () => object;
+  };
+  const id = (character: string) => character.repeat(64);
+  const identity = (key: string, name: string) => ({
+    id: id(key),
+    name,
+    source: { file: 'src/App.tsx', start: { line: 1, column: 1 }, end: { line: 99, column: 1 } },
+  });
+  const home = identity('1', 'Home'),
+    card = identity('2', 'Card'),
+    tree = identity('3', 'Tree');
+  const site = (
+    key: string,
+    tag: string,
+    component: typeof home | null,
+    start: number,
+    end: number,
+  ) => ({
+    id: id(key),
+    tag,
+    component,
+    source: {
+      file: 'src/App.tsx',
+      start: { line: start, column: 1 },
+      end: { line: end, column: 1 },
+    },
+  });
+  // Home: <main><Card><p/></Card></main>, Card: <div>{children}</div>, Tree: <li><ul><Tree/></ul></li>
+  const manifest: SourceModuleManifest = {
+    version: 1,
+    moduleId: id('a'),
+    revision: id('b'),
+    sites: [
+      site('4', 'main', home, 1, 10),
+      site('5', 'p', home, 3, 4),
+      site('6', 'div', card, 20, 22),
+      site('7', 'li', tree, 30, 40),
+      site('8', 'ul', tree, 32, 35),
+      site('9', 'h1', null, 50, 51),
+    ],
+  };
+  function setup() {
+    const registry = createMappingRegistry(),
+      module = registry.register(manifest);
+    const node = (tag: string, parent: Node | null, index?: number): Node => {
+      const value: Node = { ...element(tag), parentElement: parent, getRootNode: () => ({}) };
+      if (index !== undefined) module.ref(index)(value);
+      return value;
+    };
+    const boundary = (value: Node) => registry.component(value as unknown as Element);
+    return { module, node, boundary };
+  }
+  it('finds the component root through another component that only wraps its children', () => {
+    const { node, boundary } = setup();
+    const main = node('main', null, 0),
+      wrapper = node('div', main, 2),
+      text = node('p', wrapper, 1);
+    expect(boundary(text)).toEqual({ element: main, component: home });
+    expect(boundary(wrapper)).toEqual({ element: wrapper, component: card });
+  });
+  it('attributes unmapped library output to the nearest mapped owner', () => {
+    const { node, boundary } = setup();
+    const main = node('main', null, 0),
+      library = node('button', node('span', main));
+    expect(boundary(library)).toEqual({ element: main, component: home });
+    expect(boundary(node('button', null))).toBeNull();
+  });
+  it('keeps nested instances of a recursive component separate', () => {
+    const { node, boundary } = setup();
+    const outer = node('li', null, 3),
+      list = node('ul', outer, 4),
+      inner = node('li', list, 3);
+    expect(boundary(inner)?.element).toBe(inner);
+    expect(boundary(list)?.element).toBe(outer);
+  });
+  it('uses the topmost owned element when a portal detaches JSX from its component root', () => {
+    const { node, boundary } = setup();
+    const portal = node('p', node('body', null), 1);
+    expect(boundary(portal)).toEqual({ element: portal, component: home });
+  });
+  it('claims no component for module-level JSX or invalidated sources', () => {
+    const { module, node, boundary } = setup();
+    const main = node('main', null, 0);
+    expect(boundary(node('h1', main, 5))).toBeNull();
+    module.invalidate();
+    expect(boundary(main)).toBeNull();
+  });
+});

@@ -32,6 +32,8 @@ export default defineConfig({
 });
 ```
 
+`ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection.
+
 Resolution order: safe defaults → file base → `environments[Vite mode]` → inline `devanalyst({ config })`. Objects merge by section; arrays replace. Mandatory sensitive-file exclusions are always added back. Inline `bridge` settings override `config.bridge`. Explicit `preanalysis.analyzer.limits` override the depth profile. Environments use the Vite mode (`--mode testing`), not an implicit `.env`/`NODE_ENV` overlay. `NODE_ENV=production`, Vite production mode and builds disable runtime injection regardless of environment overrides. Every declared environment is validated; nested environments are invalid.
 
 The helper exported by `@sonht113/vite-plugin` types the **file input** including environments. `defineConfig` in `@sonht113/core` remains the browser-safe immediate schema/default validator; it does not load files or accept environments.

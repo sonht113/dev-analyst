@@ -4,6 +4,7 @@ export { loadConfiguration, defineConfig, analysisLimits } from './configuration
 export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
 import { createInspectionService } from './inspection.js';
+import { createScreenService } from './screen.js';
 import { createHash } from 'node:crypto';
 import {
   createPageOrchestrator,
@@ -157,6 +158,7 @@ export function createDevelopmentIntegration(
   let dispose: () => Promise<void> = async () => undefined;
   let namespace = '/__devanalyst/';
   let inspection: ReturnType<typeof createInspectionService> | undefined = undefined;
+  let screen: ReturnType<typeof createScreenService> | undefined = undefined;
   let persistence: ReturnType<typeof createViteAnalysisCache> | undefined = undefined;
   let orchestrator: ReturnType<typeof createPageOrchestrator> | undefined;
   let analysisWorkers: ReturnType<typeof createWorkerAnalyzer> | undefined;
@@ -178,6 +180,7 @@ export function createDevelopmentIntegration(
       const count = (await persistence?.clear(filter)) ?? 0;
       orchestrator?.invalidate('*', true);
       inspection?.invalidate('*');
+      screen?.invalidate('*');
       return count;
     },
     getSnapshot: () => ({
@@ -318,6 +321,27 @@ export function createDevelopmentIntegration(
       else inspection?.ask(event.clientId, ask);
       return;
     }
+    if (event.type === 'component') {
+      const { requestId, route } = event.event.payload;
+      const error = routeExcluded(configuration.data, route)
+        ? 'ROUTE_EXCLUDED'
+        : screen
+          ? null
+          : 'INVALID_CONFIG';
+      if (error)
+        bridge?.component(event.clientId, {
+          requestId,
+          state: 'FAILED',
+          error,
+          completion: 'partial',
+          limited: false,
+          candidates: 0,
+          reset: true,
+          items: [],
+        });
+      else screen?.request(event.clientId, event.event.payload);
+      return;
+    }
     if (
       event.type === 'page' &&
       event.event.type === 'page.index' &&
@@ -348,6 +372,7 @@ export function createDevelopmentIntegration(
     if (event.type === 'disconnected') {
       orchestrator?.remove(event.clientId);
       inspection?.cancel(event.clientId);
+      screen?.remove(event.clientId);
     } else if (event.type === 'route') {
       inspection?.route(event.clientId, event.route);
       const previous = orchestrator?.getSnapshot(event.clientId);
@@ -355,8 +380,10 @@ export function createDevelopmentIntegration(
         previous &&
         (previous.route.pathname !== event.route.pathname ||
           (previous.route.hashPath ?? null) !== (event.route.hashPath ?? null))
-      )
+      ) {
         orchestrator?.remove(event.clientId);
+        screen?.remove(event.clientId);
+      }
     } else if (event.type === 'page') {
       const payload = event.event.payload;
       if (event.event.type === 'page.index') {
@@ -369,6 +396,7 @@ export function createDevelopmentIntegration(
           elements,
           data.limited || elements.length !== data.elements.length,
         );
+        screen?.index(event.clientId, data.requestId, elements);
       } else {
         const data = event.event.payload;
         const previous = orchestrator?.getSnapshot(event.clientId);
@@ -566,6 +594,32 @@ export function createDevelopmentIntegration(
       ),
     );
   }
+  try {
+    analysisWorkers ??= createWorkerAnalyzer({
+      ...options.preanalysis?.analyzer,
+      framework: options.framework ?? 'react-vite',
+      workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
+      source: configuration.data.source,
+    });
+    screen = createScreenService({
+      workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
+      config: configuration.data,
+      mapping: mapping.service,
+      analyze: analysisWorkers.analyzeScreen,
+      persistence,
+      ...(options.preanalysis?.claude ? { claude: options.preanalysis.claude } : {}),
+      maxMessageBytes: settings.data.maxMessageBytes,
+      sendComponent: (client, payload) => bridge?.component(client, payload),
+      sendTranslation: (client, payload) => bridge?.translation(client, payload),
+    });
+  } catch {
+    report(
+      new DevAnalystError(
+        'INVALID_CONFIG',
+        'Component analysis is unavailable. Check analyzer and Claude CLI settings.',
+      ),
+    );
+  }
   // Vite can configure the replacement server before closing the old one.
   // Bind only once this particular HTTP server starts listening.
   let releaseListening: () => void = () => undefined;
@@ -642,6 +696,7 @@ export function createDevelopmentIntegration(
         if (disposed) return;
         mapping.service?.invalidate(source, observedRevision);
         inspection?.invalidate(source);
+        screen?.invalidate(source);
         void persistence?.invalidate(
           source,
           observedRevision ?? null,
@@ -686,6 +741,8 @@ export function createDevelopmentIntegration(
   const assets: Readonly<Record<string, string>> = {
     'client.js': '@sonht113/inspector/runtime',
     'browser.js': '@sonht113/inspector/browser',
+    'component-client.js': '@sonht113/inspector/component-client',
+    'component-view.js': '@sonht113/inspector/component-view',
     'metadata.js': '@sonht113/inspector/metadata',
     'inspection-client.js': '@sonht113/inspector/inspection-client',
     'inspection-panel.js': '@sonht113/inspector/inspection-panel',
@@ -802,8 +859,9 @@ export function createDevelopmentIntegration(
       mapping.service?.stop();
       const stoppedInspection = inspection?.stop();
       const stoppedAnalysis = orchestrator?.stop();
+      const stoppedScreen = screen?.stop();
       await startup;
-      await Promise.all([stoppedInspection, stoppedAnalysis, bridge?.close()]);
+      await Promise.all([stoppedInspection, stoppedAnalysis, stoppedScreen, bridge?.close()]);
       await analysisWorkers?.close();
       await persistence?.close();
     })();

@@ -1,0 +1,269 @@
+import { afterEach, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { rm, writeFile } from 'node:fs/promises';
+import { analyzeScreen, createWorkerAnalyzer, screenLimits } from '@sonht113/analyzer';
+import {
+  componentUpdateSchema,
+  configSchema,
+  screenTranslationSchema,
+  type ComponentItem,
+  type ComponentUpdate,
+  type PageElement,
+  type ScreenTranslation,
+} from '@sonht113/core';
+import { createViteAnalysisCache } from '../../../packages/server/src/cache.js';
+import { createScreenService } from '../../../packages/server/src/screen.js';
+import { claudeFixture } from '../helpers/claude-fixture.js';
+
+const roots: string[] = [],
+  stops: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0).reverse()) await stop();
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+const file = 'src/App.tsx',
+  child = 'src/Child.tsx';
+const app = `import {useState} from 'react';import {Child} from './Child';
+export default function App(){const [open,setOpen]=useState(false);
+return <main><h1>注文一覧</h1><button onClick={()=>setOpen(true)}>一覧を開始</button>{open&&<Child/>}
+<p data-private>非公開の情報</p></main>}`;
+const childCode = `export function Child(){return <p>子の説明</p>}`;
+const sha = (code: string) => createHash('sha256').update(code).digest('hex');
+
+async function project(scenario: Readonly<Record<string, unknown>> = {}) {
+  const f = await claudeFixture(scenario);
+  roots.push(f.root);
+  await writeFile(join(f.root, file), app);
+  await writeFile(join(f.root, child), childCode);
+  const revisions = new Map([
+    [file, sha(app)],
+    [child, sha(childCode)],
+  ]);
+  return {
+    ...f,
+    revisions,
+    inferences: async () => (await f.calls()).flatMap((call) => (call.input ? [call.input] : [])),
+    async edit(path: string, code: string) {
+      await writeFile(join(f.root, path), code);
+      revisions.set(path, sha(code));
+    },
+  };
+}
+type Project = Awaited<ReturnType<typeof project>>;
+function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes = 16384) {
+  const config = configSchema.parse({
+    ai: { enabled: true, permittedPaths: ['src/**'], timeoutMs: 8000, ...ai },
+  });
+  const persistence = createViteAnalysisCache({
+    workspaceRoot: f.root,
+    config,
+    analyzer: {},
+    model: 'sonnet',
+    enabledAI: false,
+    report: () => undefined,
+  });
+  const components: ComponentUpdate[] = [],
+    translations: ScreenTranslation[] = [];
+  const size = (payload: unknown) =>
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(maxMessageBytes - 200);
+  const service = createScreenService({
+    workspaceRoot: f.root,
+    config,
+    mapping: { revision: (path: string) => f.revisions.get(path) ?? null } as Parameters<
+      typeof createScreenService
+    >[0]['mapping'],
+    analyze: createWorkerAnalyzer({ workspaceRoot: f.root, source: config.source }).analyzeScreen,
+    persistence,
+    claude: { executable: f.executable },
+    maxMessageBytes,
+    sendComponent: (_client, payload) => {
+      size(payload);
+      components.push(componentUpdateSchema.parse(payload));
+    },
+    sendTranslation: (_client, payload) => {
+      size(payload);
+      translations.push(screenTranslationSchema.parse(payload));
+    },
+  });
+  let stopped: Promise<unknown> | undefined;
+  const stop = () => (stopped ??= service.stop().then(() => persistence.close()));
+  stops.push(stop);
+  const element = (path: string): PageElement => ({
+    elementId: sha(path),
+    file: path,
+    revision: f.revisions.get(path) ?? '',
+    tag: 'button',
+    kind: 'button',
+  });
+  return {
+    service,
+    stop,
+    translations,
+    components,
+    open: (page = 'page', client = 'browser') => service.index(client, page, [element(file)]),
+    settled: (state: ScreenTranslation['state'] = 'READY') =>
+      expect.poll(() => translations.at(-1)?.state, { timeout: 12000 }).toBe(state),
+    texts: () =>
+      new Map(translations.flatMap(({ items }) => items.map((item) => [item.id, item.text]))),
+    async describe(name: string, path: string, line: number, column: number, revision?: string) {
+      const requestId = randomUUID();
+      service.request('browser', {
+        requestId,
+        component: { name, file: path, start: { line, column } },
+        revision: revision ?? f.revisions.get(path) ?? null,
+        ancestors: [],
+        instance: null,
+        route: { pathname: '/', hashPath: null },
+      });
+      const mine = () => components.filter((item) => item.requestId === requestId);
+      await expect
+        .poll(() => mine().at(-1)?.state, { timeout: 12000 })
+        .toMatch(/^(?:READY|FAILED)$/);
+      const items: ComponentItem[] = mine().flatMap((item) => item.items);
+      return { items, last: mine().at(-1) };
+    },
+  };
+}
+
+it('translates every text of a screen when it opens; describing a component starts nothing', async () => {
+  const f = await project(),
+    current = session(f);
+  current.open();
+  await current.settled();
+  const sent = await f.inferences();
+  expect(sent).toHaveLength(1);
+  const { texts } = JSON.parse(sent[0] ?? '') as { texts: { text: string }[] };
+  // The closed child is included; private text, code and paths are not.
+  expect(texts.map((item) => item.text)).toEqual(
+    expect.arrayContaining(['注文一覧', '一覧を開始', '子の説明']),
+  );
+  expect(sent.join('')).not.toMatch(/非公開|useState|src\/|onClick/);
+  const { items } = await current.describe('App', file, 2, 1);
+  const known = current.texts();
+  expect(
+    items.flatMap((item) => (item.kind === 'text' ? [[item.text, known.get(item.id)]] : [])),
+  ).toEqual(expect.arrayContaining([['子の説明', 'VI 子の説明']]));
+  expect(items.filter((item) => item.kind === 'node').map((item) => item.name)).toEqual([
+    'App',
+    'Child',
+  ]);
+  expect(await f.inferences()).toHaveLength(1);
+});
+it('reuses stored translations after a restart and sends only changed texts after an edit', async () => {
+  const f = await project();
+  const first = session(f);
+  first.open();
+  await first.settled();
+  await first.stop();
+  const second = session(f);
+  second.open();
+  await second.settled();
+  expect(await f.inferences()).toHaveLength(1);
+  await f.edit(file, app.replace('一覧を開始', '新しい操作'));
+  second.service.invalidate(file);
+  await expect.poll(async () => (await f.inferences()).length, { timeout: 12000 }).toBe(2);
+  await second.settled();
+  const { texts } = JSON.parse((await f.inferences())[1] ?? '') as { texts: { text: string }[] };
+  expect(texts.map((item) => item.text)).toEqual(['新しい操作']);
+});
+it.each([{ enabled: false }, { autoTranslate: false }])(
+  'never starts Claude with %o and still describes components',
+  async (ai) => {
+    const f = await project(),
+      current = session(f, ai);
+    current.open();
+    await current.settled('AI_DISABLED');
+    const { items, last } = await current.describe('App', file, 2, 1);
+    expect(last?.state).toBe('READY');
+    expect(items.some((item) => item.kind === 'action')).toBe(true);
+    expect(await f.calls()).toEqual([]);
+  },
+);
+it('reports a provider failure once instead of retrying every batch', async () => {
+  const f = await project({ auth: false }),
+    current = session(f);
+  current.open();
+  await current.settled('FAILED');
+  expect(current.translations.at(-1)?.error).toBe('AI_AUTH_UNAVAILABLE');
+  const calls = (await f.calls()).length;
+  await current.describe('App', file, 2, 1);
+  await new Promise((done) => setTimeout(done, 400));
+  expect(await f.calls()).toHaveLength(calls);
+});
+it('asks once more for texts left out of an answer, then stops', async () => {
+  const f = await project({ mode: 'translation-missing' }),
+    current = session(f);
+  current.open();
+  // The mock always drops the last text, so each round answers all but one.
+  await current.settled('FAILED');
+  expect(current.translations.at(-1)).toMatchObject({ error: 'AI_INVALID_OUTPUT' });
+  expect((await f.inferences()).length).toBeLessThanOrEqual(3);
+});
+it('cancels a running translation when the last page leaves and resumes for a new page', async () => {
+  const f = await project({ delay: 1500 }),
+    current = session(f);
+  current.open();
+  await expect.poll(async () => (await f.inferences()).length, { timeout: 12000 }).toBe(1);
+  current.service.remove('browser');
+  const before = current.translations.length;
+  await new Promise((done) => setTimeout(done, 1800));
+  expect(current.translations).toHaveLength(before);
+  expect(await f.inferences()).toHaveLength(1);
+  current.open('second');
+  await current.settled();
+});
+it('rejects an outdated mapping and keeps frames within a small message size', async () => {
+  const f = await project(),
+    current = session(f, { enabled: false }, 4096);
+  const stale = await current.describe('App', file, 2, 1, '0'.repeat(64));
+  expect(stale.last).toMatchObject({ state: 'FAILED', error: 'SOURCE_CHANGED' });
+  const fresh = await current.describe('App', file, 2, 1);
+  expect(fresh.last).toMatchObject({ state: 'READY', limited: false });
+  const unknown = await current.describe('Missing', child, 9, 9);
+  expect(unknown.last).toMatchObject({ state: 'FAILED', error: 'ANALYSIS_UNAVAILABLE' });
+});
+it('returns the same screen from the worker as in process', async () => {
+  const f = await project();
+  const source = { include: ['src/**'], exclude: [] };
+  const entry = [{ file, start: null, end: null }];
+  const local = await analyzeScreen(
+    { workspaceRoot: f.root, framework: 'react-vite', source, limits: screenLimits },
+    entry,
+  );
+  const remote = await createWorkerAnalyzer({ workspaceRoot: f.root, source }).analyzeScreen(
+    entry,
+    new AbortController().signal,
+  );
+  expect(remote.components).toEqual(local.components);
+  expect(remote.hashes).toEqual(local.hashes);
+});
+
+it('survives cancelling an analysis while its worker is still loading', async () => {
+  const f = await project();
+  // Node aborted the whole process here, so the check needs a process of its own.
+  const script = `
+    const { createWorkerAnalyzer } = await import(${JSON.stringify(resolve('packages/analyzer/dist/index.js'))});
+    let cancelled = 0;
+    for (let delay = 0; delay < 200; delay += 8) {
+      const analyzer = createWorkerAnalyzer({ workspaceRoot: ${JSON.stringify(f.root)} });
+      const controller = new AbortController();
+      const work = analyzer
+        .analyzeScreen([{ file: 'src/App.tsx', start: null, end: null }], controller.signal)
+        .catch(() => cancelled++);
+      await new Promise((done) => setTimeout(done, delay));
+      controller.abort();
+      await work;
+      await analyzer.close();
+    }
+    if (!cancelled) throw new Error('Nothing was cancelled');`;
+  const exit = await new Promise((done, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      stdio: 'ignore',
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => done(code ?? signal));
+  });
+  expect(exit).toBe(0);
+}, 30000);

@@ -1,5 +1,6 @@
-import type { InspectorItem, SourceReference } from '@sonht113/core';
+import type { ComponentReference, InspectorItem, SourceReference } from '@sonht113/core';
 import type { ElementMetadata } from './metadata.js';
+import type { ComponentBoundary } from './mapping-runtime.js';
 import {
   FOLLOWUP_LIMIT,
   FOLLOWUP_QUESTION_MAX_LENGTH,
@@ -11,7 +12,6 @@ import { glossaryTranslation } from './glossary.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 interface FlowSection {
   readonly key: 'visibility' | 'value' | 'interaction';
-  readonly empty: Label;
   readonly items: readonly InspectorItem[];
 }
 
@@ -24,13 +24,11 @@ function flowSections(items: readonly InspectorItem[]): FlowSection[] {
   return [
     {
       key: 'visibility',
-      empty: 'noVisibility',
       items: unique.filter((item) => item.group === 'visibility'),
     },
-    { key: 'value', empty: 'noValue', items: unique.filter((item) => item.group === 'value') },
+    { key: 'value', items: unique.filter((item) => item.group === 'value') },
     {
       key: 'interaction',
-      empty: 'noInteraction',
       items: ['handler', 'disabled', 'navigation', 'api', 'state', 'effect'].flatMap((group) =>
         unique.filter((item) => item.group === group),
       ),
@@ -56,9 +54,54 @@ function flowText(item: InspectorItem, language: DisplayLanguage): string {
   return `${title}${guards ? `\n${label(language, 'guards')}: ${guards}` : ''}`;
 }
 
+/** Component-level facts shown while hovering, in reading order. */
+const FACT_GROUPS = [
+  ['api', 'requests'],
+  ['navigation', 'navigation'],
+  ['handler', 'events'],
+] as const;
+const FACT_LIMIT = 3;
+const clip = (value: string, length: number): string => {
+  const line = value.replace(/\s+/g, ' ').trim();
+  return line.length > length ? line.slice(0, length - 1) + '…' : line;
+};
+/** Shortens a source expression for a one-line fact; the full text stays in the details view. */
+export function factText(item: Pick<InspectorItem, 'group' | 'title'>): string {
+  const title =
+    item.group === 'navigation'
+      ? item.title.replace(/^\S+: /, '').replace(/^UNKNOWN \((.*)\)$/s, '$1')
+      : item.group === 'api'
+        ? item.title.replace(/^UNKNOWN method /, '')
+        : item.title.replace(/^(\w+: )(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>\s*(?:void\s+)?/, '$1');
+  return clip(title, 48);
+}
+const ICONS = {
+  pin: 'M9 3h6l-1 7 3 3v2H7v-2l3-3zM12 15v6',
+  source: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+  details: 'M4 6h16M4 12h16M4 18h10',
+  compact: 'M4 9h16M4 15h10',
+  close: 'M6 6l12 12M18 6L6 18',
+} as const;
+/** Icon button content; the accessible name and tooltip come from the localized label. */
+export function setIcon(button: HTMLButtonElement, icon: keyof typeof ICONS, name: string): void {
+  if (button.dataset['icon'] !== icon) {
+    button.dataset['icon'] = icon;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+      path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', ICONS[icon]);
+    svg.append(path);
+    button.replaceChildren(svg);
+  }
+  button.title = name;
+  button.setAttribute('aria-label', name);
+}
+
 export function createInspectionPanel(
   parent: HTMLElement,
   originalNode: HTMLElement,
+  actions: HTMLElement,
   options: {
     openSource?: (source: SourceReference, revision?: string) => Promise<string>;
     language: DisplayLanguage;
@@ -79,15 +122,17 @@ export function createInspectionPanel(
     theme = options.theme,
     metadata: ElementMetadata | null = null,
     snapshot: InspectionSnapshot | null = null,
+    boundary: ComponentBoundary | null = null,
     expanded = false,
+    /** Declaration of the component described by the component view, when it is shown. */
+    described: ComponentReference | null = null,
     selectedElement = '',
     stamp = '';
   const editorNotice = make('div');
   editorNotice.setAttribute('role', 'status');
   editorNotice.setAttribute('aria-label', 'Editor navigation');
-  const openOrigin = make('button');
+  const openOrigin = make('button', actions);
   openOrigin.type = 'button';
-  openOrigin.textContent = 'Open source in editor';
   openOrigin.hidden = !options.openSource;
   const open = async (reference: SourceReference): Promise<void> => {
     editorNotice.textContent = 'Opening editor…';
@@ -104,15 +149,43 @@ export function createInspectionPanel(
       editorNotice.textContent = 'Editor navigation failed. Reconnect and retry.';
     }
   };
+  /** The compact card describes a component, so it opens the declaration, not the hovered JSX. */
+  function origin(): SourceReference | null {
+    if (!expanded && described)
+      return { file: described.file, start: described.start, end: described.start };
+    if (!expanded && boundary) return boundary.component.source;
+    return metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.source : null;
+  }
   openOrigin.addEventListener('click', () => {
-    if (metadata?.mapping.status === 'VERIFIED' && metadata.mapping.source)
-      void open(metadata.mapping.source);
+    const reference = origin();
+    if (reference) void open(reference);
   });
-  const controls = make('div');
-  controls.className = 'inspection-controls';
-  const mode = make('button', controls);
+  const mode = make('button', actions);
   mode.type = 'button';
   mode.addEventListener('click', options.mode);
+  // Hover answers "what is this component"; everything else waits for an explicit selection.
+  const component = make('div');
+  component.hidden = true;
+  // Fallback for elements without a mapped component.
+  const card = make('div');
+  card.className = 'component-card';
+  const cardTranslation = make('p', card);
+  cardTranslation.className = 'card-translation';
+  cardTranslation.dataset['testid'] = 'card-translation';
+  const cardFacts = make('dl', card);
+  cardFacts.dataset['testid'] = 'component-facts';
+  const cardState = make('p', card);
+  cardState.className = 'source-notice';
+  cardState.dataset['testid'] = 'component-state';
+  /** Keeps facts steady while the pointer moves between elements of one component revision. */
+  let facts: { readonly key: string; readonly items: readonly InspectorItem[] } | null = null;
+  const details = make('div');
+  details.className = 'inspection-details';
+  const more = document.createElement('details');
+  more.className = 'more-options';
+  const moreHeading = make('summary', more);
+  const controls = make('div', more);
+  controls.className = 'inspection-controls';
   const languageSelect = make('select', controls);
   for (const [value, text] of [
     ['en', 'English'],
@@ -146,12 +219,12 @@ export function createInspectionPanel(
       refresh();
     }
   });
-  const originalSection = make('section');
+  const originalSection = make('section', details);
   originalSection.className = 'translation-card';
   const originalHeading = make('h3', originalSection);
   originalSection.append(originalNode);
   originalNode.setAttribute('lang', 'ja');
-  const translationSection = make('section');
+  const translationSection = make('section', details);
   translationSection.className = 'translation-card vietnamese';
   const translationHeading = make('h3', translationSection),
     translation = make('p', translationSection);
@@ -160,7 +233,7 @@ export function createInspectionPanel(
   const translationStatus = make('p', translationSection);
   translationStatus.className = 'cache-chip';
   translationStatus.dataset['testid'] = 'translation-status';
-  const copyRow = make('div');
+  const copyRow = make('div', more);
   copyRow.className = 'inspection-copy';
   const buttons = new Map<Label, HTMLButtonElement>();
   for (const key of ['copyOriginal', 'copyTranslation', 'copyAnalysis'] as const) {
@@ -177,10 +250,10 @@ export function createInspectionPanel(
     );
     buttons.set(key, button);
   }
-  const analysisStatus = make('p');
+  const analysisStatus = make('p', details);
   analysisStatus.className = 'cache-chip';
   analysisStatus.dataset['testid'] = 'analysis-status';
-  const deep = make('div');
+  const deep = make('div', details);
   deep.className = 'analysis-content';
   const flowHeading = make('h3', deep);
   const flow = make('div', deep);
@@ -252,6 +325,7 @@ export function createInspectionPanel(
   cards.className = 'finding-sections';
   const empty = make('p', deep);
   empty.className = 'empty-evidence';
+  details.append(more);
   search.addEventListener('input', renderItems);
   confidence.addEventListener('change', renderItems);
   const metadataDetails = make('details', technical);
@@ -439,19 +513,13 @@ export function createInspectionPanel(
       ),
     );
     flow.replaceChildren();
-    for (const section of flowSections(snapshot?.analysis.items ?? [])) {
+    const sections = flowSections(snapshot?.analysis.items ?? []);
+    for (const section of sections) {
+      if (!section.items.length) continue;
       const container = make('section', flow);
       container.dataset['flow'] = section.key;
       const heading = make('h4', container);
       heading.textContent = label(language, section.key);
-      if (!section.items.length) {
-        const message = make('p', container);
-        message.className = 'empty-evidence';
-        message.textContent =
-          snapshot?.analysis.state === 'READY'
-            ? label(language, section.empty)
-            : status(snapshot?.analysis);
-      }
       for (const item of section.items.slice(0, section.key === 'interaction' ? 6 : 3)) {
         const entry = make('div', container);
         entry.className = 'flow-step';
@@ -481,6 +549,14 @@ export function createInspectionPanel(
         const more = make('p', container);
         more.textContent = label(language, 'flowMore');
       }
+    }
+    // Missing evidence stays explicit, but as one line instead of one empty section each.
+    const absent = sections.filter((section) => !section.items.length);
+    if (absent.length && snapshot?.analysis.state === 'READY') {
+      const message = make('p', flow);
+      message.className = 'empty-evidence';
+      message.dataset['testid'] = 'flow-absent';
+      message.textContent = `UNKNOWN · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
     }
     const aiSummary = snapshot?.ai.items.find((item) => item.group === 'purpose');
     if (aiSummary) {
@@ -574,21 +650,79 @@ export function createInspectionPanel(
       flow
         .querySelector<HTMLElement>(`summary[data-flow-focus="${CSS.escape(focusedFlow)}"]`)
         ?.focus({ preventScroll: true });
-    empty.hidden = items.length > 0;
-    empty.textContent =
-      metadata?.mapping.status === 'VERIFIED'
-        ? label(language, 'waiting')
-        : label(language, 'noSource');
+    empty.hidden = items.length > 0 || metadata?.mapping.status === 'VERIFIED';
+    empty.textContent = label(language, 'noSource');
+  }
+  function renderCard(): void {
+    const translated = translatedText(),
+      original = originalNode.textContent ?? '';
+    cardTranslation.hidden = !translated || !!metadata?.redacted;
+    if (!cardTranslation.hidden) {
+      const confidence = snapshot?.translation.items[0]?.confidence ?? 'UNKNOWN';
+      set(cardTranslation, `${clip(original, 60)} → ${clip(translated, 80)}`);
+      cardTranslation.title = `${label(language, 'translation')} · ${confidence}`;
+    }
+    const lane = expanded ? undefined : snapshot?.analysis,
+      key = boundary ? `${boundary.component.id}:${snapshot?.revision ?? ''}` : '';
+    if (lane?.state === 'READY') facts = { key, items: lane.items };
+    else if (lane && ['STALE', 'FAILED'].includes(lane.state)) facts = null;
+    else if (snapshot && facts?.key !== key) facts = null;
+    cardFacts.replaceChildren();
+    for (const [group, name] of FACT_GROUPS) {
+      const items = (facts?.items ?? []).filter(
+        (item, index, all) =>
+          item.group === group &&
+          all.findIndex((other) => other.group === group && factText(other) === factText(item)) ===
+            index,
+      );
+      if (!items.length) continue;
+      const term = make('dt', cardFacts),
+        value = make('dd', cardFacts);
+      term.textContent = label(language, name);
+      value.dataset['fact'] = group;
+      for (const [index, item] of items.slice(0, FACT_LIMIT).entries()) {
+        if (index) value.append(', ');
+        const entry = make('span', value);
+        entry.textContent = factText(item);
+        entry.title = `${item.title} · ${item.confidence}`;
+        // VERIFIED is the norm here; only weaker evidence needs a visible mark.
+        if (item.confidence !== 'VERIFIED') {
+          const badge = make('span', value);
+          badge.className = 'confidence ' + item.confidence.toLowerCase();
+          badge.textContent = item.confidence;
+        }
+      }
+      if (items.length > FACT_LIMIT) value.append(', …');
+    }
+    cardFacts.hidden = !cardFacts.childElementCount;
+    set(
+      cardState,
+      !cardFacts.hidden || !boundary
+        ? ''
+        : facts
+          ? label(language, 'noFacts')
+          : !lane || lane.state === 'NOT_ANALYZED'
+            ? label(language, 'notAnalyzed')
+            : status(lane),
+    );
+    cardState.hidden = !cardState.textContent;
   }
   function refresh(): void {
+    card.hidden = expanded || described !== null;
+    details.hidden = !expanded;
+    renderCard();
+    set(moreHeading, label(language, 'moreOptions'));
     set(flowHeading, label(language, 'flow'));
     set(technicalHeading, label(language, 'technical'));
-    set(openOrigin, label(language, 'openSource'));
+    setIcon(openOrigin, 'source', label(language, 'openSource'));
     editorNotice.setAttribute('aria-label', label(language, 'editorNavigation'));
-    openOrigin.disabled =
-      metadata?.mapping.status !== 'VERIFIED' || !metadata.mapping.source?.start;
+    openOrigin.disabled = !origin()?.start;
     parent.lang = language;
-    set(mode, label(language, expanded ? 'compact' : 'expanded'));
+    setIcon(
+      mode,
+      expanded ? 'compact' : 'details',
+      label(language, expanded ? 'compact' : 'expanded'),
+    );
     mode.setAttribute('aria-expanded', String(expanded));
     languageSelect.setAttribute('aria-label', label(language, 'language'));
     themeSelect.setAttribute('aria-label', label(language, 'theme'));
@@ -624,6 +758,8 @@ export function createInspectionPanel(
             ? !translated
             : !snapshot?.analysis.items.length && !snapshot?.ai.items.length;
     }
+    // The analysis line below already explains that AI is off.
+    translationStatus.hidden = !translated && snapshot?.translation.error === 'AI_DISABLED';
     set(
       analysisStatus,
       `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`,
@@ -635,8 +771,8 @@ export function createInspectionPanel(
       (!('disabled' in metadata.attributes) && metadata.attributes['aria-disabled'] !== 'true');
     set(metadataSummary, label(language, 'metadata'));
     set(metadataText, metadata ? JSON.stringify(metadata, null, 2) : '');
-    deep.hidden = !expanded;
-    controls.inert = false;
+    followup.hidden = !options.ask || snapshot?.ai.error === 'AI_DISABLED';
+    if (!expanded) return;
     renderItems();
     renderFollowups();
   }
@@ -646,8 +782,12 @@ export function createInspectionPanel(
       nextSnapshot: InspectionSnapshot | null,
       isExpanded: boolean,
       interactive: boolean,
+      nextBoundary: ComponentBoundary | null,
+      nextDescribed: ComponentReference | null = null,
     ): void {
       metadata = next;
+      described = nextDescribed;
+      boundary = nextBoundary;
       const element = next?.mapping.status === 'VERIFIED' ? next.mapping.elementId : '';
       if (element !== selectedElement) {
         technical.open = false;
@@ -668,20 +808,25 @@ export function createInspectionPanel(
         metadata?.attributes['disabled'],
         metadata?.attributes['aria-disabled'],
         snapshot?.version,
+        boundary?.component.id,
+        boundary?.component.source.start?.line,
+        described?.file,
+        described?.start.line,
         expanded,
         interactive,
         language,
         theme,
       ].join('|');
-      openOrigin.inert = !interactive;
-      controls.inert = !interactive;
-      copyRow.inert = !interactive;
-      deep.inert = !interactive;
+      actions.inert = !interactive;
+      details.inert = !interactive;
       if (key === stamp) return;
       stamp = key;
       refresh();
-      controls.inert = !interactive;
     },
+    /** Secondary controls; hidden behind one disclosure in the details view. */
+    more,
+    /** Place for the component view in the compact card. */
+    component,
     getLanguage: () => language,
   };
 }

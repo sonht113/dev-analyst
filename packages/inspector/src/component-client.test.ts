@@ -1,0 +1,117 @@
+import { expect, it, vi } from 'vitest';
+import {
+  createComponentClient,
+  isComponentUpdate,
+  isScreenTranslation,
+} from './component-client.js';
+import { isRendered } from './component-view.js';
+
+const target = (name: string) => ({
+  component: { name, file: 'src/App.tsx', start: { line: 1, column: 1 } },
+  revision: 'a'.repeat(64),
+  ancestors: [],
+  instance: null,
+});
+const text = {
+  kind: 'text',
+  id: 'b'.repeat(64),
+  text: '保存',
+  component: 'App',
+  source: { file: 'src/App.tsx', start: { line: 1, column: 1 }, end: { line: 1, column: 3 } },
+};
+const update = (requestId: string, change: Record<string, unknown> = {}) => ({
+  requestId,
+  state: 'READY',
+  error: null,
+  completion: 'complete',
+  limited: false,
+  candidates: 1,
+  reset: true,
+  items: [text],
+  ...change,
+});
+function setup(send = vi.fn<(type: string, payload: unknown) => boolean>(() => true)) {
+  const client = createComponentClient({
+    route: () => ({ pathname: '/', hashPath: null }),
+    changed: () => undefined,
+    send,
+  });
+  return { client, send, id: () => client.getSnapshot()?.requestId ?? '' };
+}
+
+it('asks once per component, joins frames, and reuses a prepared description', () => {
+  const { client, send, id } = setup();
+  client.describe(target('App'));
+  client.describe(target('App'));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(send.mock.calls[0]?.[1])).not.toContain('保存');
+  expect(client.accept(update(id(), { state: 'ANALYZING' }))).toBe(true);
+  expect(client.accept(update(id(), { reset: false }))).toBe(true);
+  expect(client.getSnapshot()).toMatchObject({ state: 'READY' });
+  expect(client.getSnapshot()?.items).toHaveLength(2);
+  client.describe(target('Row'));
+  client.describe(target('App'));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(client.getSnapshot()?.items).toHaveLength(2);
+  client.invalidate();
+  client.describe(target('App'));
+  expect(send).toHaveBeenCalledTimes(3);
+});
+it('ignores results of an abandoned component', () => {
+  const { client, id } = setup();
+  client.describe(target('App'));
+  const old = id();
+  client.describe(target('Row'));
+  expect(client.accept(update(old))).toBe(true);
+  expect(client.getSnapshot()).toMatchObject({ state: 'ANALYZING', items: [] });
+});
+it('retries a refused send at a bounded rate', () => {
+  vi.useFakeTimers();
+  try {
+    const { client, send } = setup(vi.fn(() => false));
+    for (let index = 0; index < 20; index++) client.describe(target('App'));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(client.getSnapshot()).toMatchObject({ state: 'FAILED', error: 'BRIDGE_DISCONNECTED' });
+    vi.advanceTimersByTime(1000);
+    client.describe(target('App'));
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('keeps translations by text digest and rejects malformed frames', () => {
+  const { client } = setup();
+  const frame = {
+    state: 'TRANSLATING',
+    error: null,
+    completed: 1,
+    total: 2,
+    items: [{ id: text.id, text: 'Lưu', origin: 'ai' }],
+  };
+  expect(client.acceptTranslation(frame)).toBe(true);
+  client.invalidate();
+  expect(client.getTranslations().texts.get(text.id)?.text).toBe('Lưu');
+  for (const bad of [
+    { ...frame, state: 'DONE' },
+    { ...frame, items: [{ id: 'x', text: 'Lưu', origin: 'ai' }] },
+    { ...frame, items: Array.from({ length: 33 }, () => frame.items[0]) },
+  ])
+    expect(isScreenTranslation(bad)).toBe(false);
+  const id = '74b5936d-a472-430c-95ae-c0275d7e9ead';
+  expect(isComponentUpdate(update(id))).toBe(true);
+  for (const bad of [
+    update('x'),
+    update(id, { items: [{ ...text, kind: 'script' }] }),
+    update(id, { items: [{ ...text, source: { ...text.source, file: '../secret' } }] }),
+    update(id, { error: 'raw message' }),
+  ])
+    expect(isComponentUpdate(bad)).toBe(false);
+});
+it.each([
+  ['数量: {count} 点', '数量:3点', true],
+  ['数量: {count} 点', '数量:3', false],
+  ['保存', '変更を保存', true],
+  ['{name}', 'anything', false],
+])('matches rendered text %s in %s', (source, rendered, expected) => {
+  expect(isRendered(source, rendered)).toBe(expected);
+});

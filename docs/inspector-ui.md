@@ -2,15 +2,34 @@
 
 The floating inspector is shared across the [tested framework integrations](frameworks.md) and injected only during development. For React + Vite, register `devanalyst()` alongside the React Vite plugin.
 
-Use the single floating **DevAnalyst · Analysis on/off** button at the bottom right to disable or enable DevAnalyst for this tab. In Vietnamese its labels are **Phân tích bật / Phân tích tắt**. Off closes the panel and highlights, stops all hover/selection and page collection, and disconnects the tab's bridge so its pending analysis subscriptions are cancelled. Ordinary application cursors, clicks, typing, navigation and HMR continue. Only the floating switch remains visible; it works with mouse, Enter or Space. Turning it back on restores passive hover previews and reconnects to analyze the current route without reloading the app or requiring Inspect mode. The choice survives SPA navigation and connection/lifecycle events within this document; a full reload starts enabled again. The **Inspect** action inside the panel and configured shortcut still activate explicit element selection while analysis is on. See [ADR 0016](adr/0016-floating-analysis-toggle.md).
+Use the single floating **DevAnalyst · Analysis on/off** button at the bottom right to disable or enable DevAnalyst for this tab. In Vietnamese its labels are **Phân tích bật / Phân tích tắt**. Off closes the panel and highlights, stops all hover/selection and page collection, and disconnects the tab's bridge so its pending analysis subscriptions are cancelled. Ordinary application cursors, clicks, typing, navigation and HMR continue. Only the floating switch remains visible; it works with mouse, Enter or Space. Turning it back on restores passive hover previews and reconnects to analyze the current route without reloading the app or requiring Inspect mode. The choice survives SPA navigation and connection/lifecycle events within this document; a full reload starts enabled again. The **Inspect** action under **More options** in the details view and configured shortcut still activate explicit element selection while analysis is on. See [ADR 0016](adr/0016-floating-analysis-toggle.md).
 
-- Hover for the original visible text, a fast glossary/cached Vietnamese translation when available, component/source origin and compact status. Move into the panel to scroll/select text and use controls without changing the target. Initial previews are click-through; entering the panel, focusing and scrolling do not start Claude inference.
+- Hover text or a control to see how its **component** works, for child and parent components alike. A dashed outline marks the component. Empty layout areas show nothing. Move into the popup to scroll, select text, pin it or open the declaration. See [What the popup shows](#what-the-popup-shows).
+- Alt+hover (Option+hover) shows the same card and outlines the exact element that Alt+Click would select.
 - Alt+Click (Option+Click on macOS), or activate inspection with Alt+Shift+I and press Enter on the focused element, for pinned detailed analysis. The host handler does not run during this explicit inspection.
-- Use Expand analysis / Compact view, Pin / Unpin and Escape / Close. Escape restores the previous focus when closing from inspector controls. Ordinary controls, navigation, forms and right-click work normally outside explicit inspection.
-- Expanded inspection leads with Japanese → Vietnamese translation and an **Element flow** summary: rendering conditions, displayed value sources, and events/outcomes (disabled conditions, handlers, navigation, API requests and state updates). Missing evidence remains UNKNOWN. Handler guards accompany their action outcomes rather than becoming rendering conditions.
+- Use Show details / Compact view, Pin / Unpin and Escape / Close. Escape restores the previous focus when closing from inspector controls. Ordinary controls, navigation, forms and right-click work normally outside explicit inspection.
+- Expanded inspection leads with Japanese → Vietnamese translation and an **Element flow** summary: rendering conditions, displayed value sources, and events/outcomes (disabled conditions, handlers, navigation, API requests and state updates). Missing evidence is listed on one UNKNOWN line. Handler guards accompany their action outcomes rather than becoming rendering conditions.
 - Open **Source evidence and details** for the full findings, source call paths, search/confidence filters and DOM metadata. Empty technical categories are omitted. Click a file/range to reveal its attached source excerpt; use the separate guarded editor action to [open VS Code or Cursor](configuration.md). The host URL remains unchanged.
-- Copy original, translation and analysis independently. The legacy Copy / Alt+C action copies bounded local DOM metadata. Clipboard denial is reported and text remains selectable.
+- Open **More options** for copy actions, language, theme, the Inspect action and connection diagnostics. Copy original, translation and analysis independently. The legacy Copy / Alt+C action copies bounded local DOM metadata. Clipboard denial is reported and text remains selectable.
 - Choose English, Tiếng Việt or 日本語 chrome and a system/light/dark theme. Only these two preferences are stored in local storage. Provider explanations are currently Vietnamese and labeled accordingly.
+
+## What the popup shows
+
+Sections appear in this order, and a section without content is left out.
+
+| Section     | Content                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| Translation | Each Japanese text in the component and its children, next to its Vietnamese translation            |
+| Structure   | Child components as a tree, with repetition and conditions                                          |
+| Data source | Where each value comes from: props, parent, state, API endpoint and declared response type          |
+| Conditions  | When the component or a part is shown, hidden or disabled, and how data is filtered                 |
+| Actions     | What a click, input or submit does: API call, state change, affected components, navigation, errors |
+
+- Click a component name in the path or tree to show that component. **Back** returns.
+- The popup uses up to 60% of the viewport height and scrolls. Long text lists are grouped by component and collapsed. Texts that are not rendered at the moment are listed separately.
+- Everything except the translation comes from source analysis without AI. Parts that cannot be traced are labelled undetermined. API data is never shown, translated or sent.
+
+See [ADR 0027](adr/0027-component-flow-popup.md) for the rules and limits.
 
 ## Enable optional AI
 
@@ -23,7 +42,9 @@ devanalyst({
 });
 ```
 
-AI is disabled by default. With this explicit configuration, expanded inspection may transmit permitted source evidence and a matching **static source literal** to Claude Code. It uses the [existing fixed read-only provider policy](claude-code.md); installation, supported native CLI version, authentication and entitlement are still required. Optional automatic background AI has the separate `preanalysis.backgroundAI` switch; it is not required for a selected inspection.
+AI is disabled by default. With this configuration, opening a screen sends the Japanese texts in its permitted source files to Claude Code, so translations are ready before you hover. Only the texts are sent, not code, paths or page data. Results are cached, and hover itself never starts AI. Set `ai.autoTranslate: false` to keep AI for explicit selection only.
+
+Expanded inspection may also transmit permitted source evidence and a matching **static source literal** to Claude Code. It uses the [existing fixed read-only provider policy](claude-code.md); installation, supported native CLI version, authentication and entitlement are still required. Automatic background explanations have the separate `preanalysis.backgroundAI` switch; it is not required for a selected inspection.
 
 The browser sends source IDs/revisions and a normalized text digest, never raw DOM text or form values. Node only translates bounded public JSX literals/labels whose text matches that digest and whose source hash is current. Dynamic expressions, private/editable content, form controls, custom children or unsupported source mappings do not become provider text. A local glossary candidate can still appear immediately with UNKNOWN/source-unverified status. Missing translation is displayed explicitly. The inspector never changes the Japanese text in the application.
 

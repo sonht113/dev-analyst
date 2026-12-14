@@ -151,12 +151,12 @@ Use Shadow DOM isolation where appropriate and preserve original application tex
 
 Default interactions:
 
-| Interaction | Intended behavior                    |
-| ----------- | ------------------------------------ |
-| Hover       | Lightweight translation and metadata |
-| Alt+Hover   | Component information                |
-| Alt+Click   | Detailed inspection                  |
-| Right-click | Custom inspection actions            |
+| Interaction | Intended behavior                |
+| ----------- | -------------------------------- |
+| Hover       | Component flow with translation  |
+| Alt+Hover   | Same card, exact element outline |
+| Alt+Click   | Detailed inspection              |
+| Right-click | Custom inspection actions        |
 
 Preserve normal browser behavior unless the developer explicitly activates inspection. Do not interfere with application events outside such interactions, intercept sensitive inputs, or collect password values. Resolve interaction details during implementation consistently with these constraints.
 

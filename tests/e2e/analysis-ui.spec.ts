@@ -63,7 +63,10 @@ test.beforeAll(async () => {
   if (!executable.includes(marker)) throw new Error('Missing mock delay boundary');
   await writeFile(
     cli.executable,
-    executable.replace(marker, 'setTimeout(finish,context.uiText?.length ? 30 : 800);'),
+    executable.replace(
+      marker,
+      'setTimeout(finish,context.texts || context.uiText?.length ? 30 : 800);',
+    ),
   );
   await writeFile(
     join(root, 'index.html'),
@@ -94,27 +97,59 @@ test.beforeEach(async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
     .toBe('connected');
+  // The screen is translated when it opens, so later inference counts belong to the test.
+  await expect
+    .poll(
+      () => page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+      { timeout: 15000 },
+    )
+    .toBe('READY');
 });
 
-test('hover renders lightweight translation without AI and preserves ordinary host interaction', async ({
+test('hover shows prepared translations and component flow without starting AI and preserves ordinary host interaction', async ({
   page,
 }) => {
   const before = await inferenceCount();
   await page.locator('#save').hover();
   await expect(panel(page)).toHaveAttribute('role', 'tooltip');
-  await expect(panel(page).locator('[data-testid="translation-text"]')).toHaveText('Lưu');
+  await expect(panel(page).locator('#heading')).toHaveText('App');
+  const row = (text: string) =>
+    panel(page).locator('[data-testid="translation-row"]').filter({ hasText: text });
+  await expect(row('保存')).toHaveText('保存Lưu');
+  await expect(row('日本語の注文画面')).toHaveText('日本語の注文画面VI 日本語の注文画面');
+  await expect(panel(page).locator('[data-section="conditions"]')).toContainText('visible');
+  await expect(panel(page).locator('[data-section="conditions"]')).toContainText('busy');
+  await expect(panel(page).locator('[data-section="actions"]')).toContainText('POST /api/orders');
+  await expect(panel(page).locator('[data-section="actions"]')).toContainText('/orders');
   await expect(panel(page).locator('.analysis-content')).toBeHidden();
   const bounds = await panel(page).boundingBox();
   if (!bounds) throw new Error('Hover preview has no layout');
   await page.mouse.move(bounds.x + 12, bounds.y + 12);
   await expect(panel(page)).toHaveAttribute('role', 'region');
-  await page.getByLabel('Display language', { exact: true }).focus();
+  await page.getByRole('button', { name: 'Open source in editor', exact: true }).focus();
   await page.mouse.wheel(0, 180);
   expect(await inferenceCount()).toBe(before);
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   await page.locator('#counter').click();
   await expect(page.locator('#counter')).toHaveText('Count 1');
+  expect(await inferenceCount()).toBe(before);
+});
+
+test('a screen is translated once from source texts only and reloads reuse the result', async ({
+  page,
+}) => {
+  const requests = (await cli.calls()).flatMap((call) =>
+    call.input?.includes('"texts"') ? [call.input] : [],
+  );
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain('日本語の注文画面');
+  expect(requests[0]).not.toMatch(/PRIVATE_|useState|onClick|src\/|Count/);
+  const before = await inferenceCount();
+  await page.reload();
+  await page.locator('h1').hover();
+  await expect(panel(page)).toContainText('VI 日本語の注文画面');
+  await expect(panel(page)).not.toContainText('PRIVATE_');
   expect(await inferenceCount()).toBe(before);
 });
 
@@ -167,6 +202,7 @@ test('Alt+Click progressively displays scoped evidence, call chains and independ
   await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
   await expect(panel(page).locator('[data-group="purpose"]')).toContainText('INFERRED');
   await expect(panel(page).locator('#details')).toHaveText('保存');
+  await panel(page).locator('.more-options > summary').click();
   await page.getByRole('button', { name: 'Copy original', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('保存');
   await page.getByRole('button', { name: 'Copy translation', exact: true }).click();
@@ -296,6 +332,7 @@ test('supports locales, themes, compact mode and keyboard access within a mobile
   await expect
     .poll(async () => (await state(page))?.analysis.state, { timeout: 15000 })
     .toBe('READY');
+  await panel(page).locator('.more-options > summary').click();
   await page.getByLabel('Theme', { exact: true }).selectOption('dark');
   await page.getByLabel('Display language', { exact: true }).selectOption('vi');
   await expect(page.getByRole('heading', { name: 'Bản dịch tiếng Việt' })).toBeVisible();
@@ -312,7 +349,7 @@ test('supports locales, themes, compact mode and keyboard access within a mobile
   await page.getByLabel('Theme', { exact: true }).selectOption('light');
   await page.getByRole('button', { name: 'Compact view', exact: true }).click();
   await expect(panel(page).locator('.analysis-content')).toBeHidden();
-  await page.getByRole('button', { name: 'Expand analysis', exact: true }).click();
+  await page.getByRole('button', { name: 'Show details', exact: true }).click();
   await expect(panel(page).locator('.analysis-content')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('inspector-light-mobile.png') });
   await page.keyboard.press('Escape');

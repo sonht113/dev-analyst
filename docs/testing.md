@@ -126,3 +126,7 @@ Never delete failing tests to make CI green, weaken assertions, fabricate eviden
 ## Future Roadmap
 
 Further framework verification requires new owner authorization. Do not advertise an untested runtime or bundler as supported.
+
+## Component flow and screen translation
+
+`packages/analyzer/src/component-flow.test.ts` checks texts, tree, data origin, conditions, actions, undetermined results and the shared contract. `tests/active/integration/screen.test.ts` runs the screen service with real workers, SQLite and an owned mock Claude process: translation before any hover, reuse after restart, changed texts only, AI off, provider failure, cancellation, message size and cancelling a worker that is still loading. `analysis-ui.spec.ts` and `inspector.spec.ts` check the popup in Chromium, including no inference on hover, private text, section order, height and navigation between components.

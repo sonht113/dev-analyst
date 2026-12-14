@@ -11,6 +11,9 @@ let root: string;
 let server: ViteDevServer;
 let url: string;
 const app = `import {useState} from 'react';
+function Card({children}){return <section id="card" style={{width:260,padding:30}}>{children}</section>}
+function Row({label}){return <div className="row" style={{width:420,padding:'14px 30px',display:'flex',gap:60}}><span>{label}</span><button onClick={()=>fetch('/api/rows',{method:'POST'})}>確認</button></div>}
+function Library(props){return <button {...props}/>}
 export default function App(){
  const [count,setCount]=useState(0);const [shown,setShown]=useState(false);const [submitted,setSubmitted]=useState(false);
  return <main style={{padding:40}}>
@@ -23,6 +26,7 @@ export default function App(){
  <div id="text">表示テキスト <span hidden>hidden-secret</span><span style={{display:'none'}}>hidden-style</span><span data-devanalyst-private>secret-private</span><script type="application/json">secret-script</script></div>
  <svg id="vector" width="100" height="60" role="img" aria-label="Chart"><title>Chart title</title><rect id="shape" x="5" y="5" width="80" height="40" fill="blue"/></svg>
  <button id="toggle" onClick={()=>setShown(!shown)}>Toggle dynamic</button>{shown&&<button id="dynamic">動的な要素</button>}
+ <div id="blank" style={{height:60}}/><Card><p id="slotted">カード内</p></Card><Row label="一"/><Row label="二"/><Library id="library">外部</Library>
  <div style={{height:1000}}/><button id="bottom">Bottom element</button>
  </main>;
 }`;
@@ -37,6 +41,8 @@ async function select(page: Page, selector: string): Promise<void> {
   await expect.poll(async () => (await snapshot(page))?.metadata).not.toBeNull();
 }
 const panel = (page: Page) => page.locator('devanalyst-inspector #panel');
+const section = (page: Page, name: string) => panel(page).locator(`[data-section="${name}"]`);
+const moreOptions = (page: Page) => panel(page).locator('.more-options > summary').click();
 
 test.beforeAll(async () => {
   root = await mkdtemp(resolve('apps/playground-react/.devanalyst-inspector-'));
@@ -256,6 +262,7 @@ test('privacy excludes all control values, editable/private/hidden content, URLs
       'page.priority',
       'inspector.request',
       'inspector.cancel',
+      'component.request',
     ]).toContain(message.type);
   }
   expect(sent.join('')).not.toMatch(/secret|表示テキスト|password/);
@@ -278,6 +285,8 @@ test('keyboard inspection, context menu navigation, focus restoration and editab
   await page.keyboard.press('Alt+Shift+KeyI');
   await expect.poll(async () => (await snapshot(page))?.inspecting).toBe(true);
   await page.keyboard.press('Enter');
+  await expect(panel(page).locator('#hover-help')).toContainText('Inspecting (Esc)');
+  await moreOptions(page);
   await expect(page.getByRole('button', { name: /DevAnalyst · Inspecting/ })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -464,13 +473,15 @@ test('survives SPA navigation, dynamic React rendering, HMR, disconnects, copy f
   await page.evaluate(() =>
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
   );
-  await expect(page.locator('devanalyst-inspector #status')).toContainText('Connected');
+  await expect(page.locator('devanalyst-inspector #status')).toBeHidden();
+  await expect(page.locator('devanalyst-inspector #diagnostics')).toContainText('Connected');
   await page.evaluate(() => {
     Object.defineProperty(navigator.clipboard, 'writeText', {
       configurable: true,
       value: () => Promise.reject(new Error('denied')),
     });
   });
+  await moreOptions(page);
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(page.locator('devanalyst-inspector #status')).toContainText('Copy unavailable');
   await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.stop());
@@ -640,7 +651,7 @@ test('reports real DOM-read failures safely and recovers; label candidates and l
   await expect(page.locator('#counter')).toHaveText('Count: 1');
 });
 
-test('hover preview stays reachable across the gap and can scroll, select text and pin without retargeting', async ({
+test('hover card stays reachable across the gap, keeps its size, and can be read, pinned and expanded without retargeting', async ({
   page,
 }) => {
   await page.locator('#inner').evaluate((node) => {
@@ -669,17 +680,18 @@ test('hover preview stays reachable across the gap and can scroll, select text a
   await page.mouse.move(entryX, card.y + 20, { steps: 8 });
   await expect.poll(async () => (await snapshot(page))?.interacting).toBe(true);
   await expect(panel(page)).toHaveAttribute('role', 'region');
+  // Entering reveals controls in space that was already reserved for them.
+  const entered = await panel(page).boundingBox();
+  expect(entered?.height).toBe(card.height);
+  expect(entered?.y).toBe(card.y);
+  await panel(page).locator('#heading').selectText();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain('App');
+  await page.getByRole('button', { name: 'Show details', exact: true }).click();
   const scrollY = await page.evaluate(() => window.scrollY);
-  await panel(page).locator('#details').selectText();
-  await expect
-    .poll(() => page.evaluate(() => window.getSelection()?.toString()))
-    .toContain('説明テキスト');
   await page.mouse.wheel(0, 700);
   await expect.poll(() => panel(page).evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
   expect((await snapshot(page))?.metadata?.text).toContain('説明テキスト');
-  expect((await snapshot(page))?.pinned).toBe(false);
-  await page.getByRole('button', { name: 'Pin', exact: true }).click();
   await expect.poll(async () => (await snapshot(page))?.pinned).toBe(true);
   await page.locator('#counter').hover();
   expect((await snapshot(page))?.metadata?.text).toContain('説明テキスト');
@@ -695,13 +707,140 @@ test('hover panel keeps keyboard focus and selection while reading, then Escape 
   if (!bounds) throw Error('No preview');
   await page.mouse.move(bounds.x + 12, bounds.y + 18, { steps: 8 });
   await expect.poll(async () => (await snapshot(page))?.interacting).toBe(true);
-  await page.getByLabel('Display language', { exact: true }).focus();
+  const source = page.getByRole('button', { name: 'Open source in editor', exact: true });
+  await source.focus();
   await page.locator('#nested').hover();
-  await expect(page.getByLabel('Display language', { exact: true })).toBeFocused();
+  await expect(source).toBeFocused();
   expect((await snapshot(page))?.metadata?.text).toBe('Count: 0');
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   await expect(page.locator('#account')).toBeFocused();
   await page.locator('#counter').click();
   await expect(page.locator('#counter')).toHaveText('Count: 1');
+});
+
+test('hover describes and outlines the owning component, ignores empty layout, and leaves elements to explicit selection', async ({
+  page,
+}) => {
+  const component = async () => (await snapshot(page))?.component?.name ?? null;
+  const outline = page.locator('devanalyst-inspector .box');
+  const matches = async (selector: string, index = 0) => {
+    const element = await page.locator(selector).nth(index).boundingBox(),
+      box = await outline.first().boundingBox();
+    return !!element && !!box && Math.abs(element.y - box.y) + Math.abs(element.x - box.x) < 2;
+  };
+  const row = page.locator('.row').first();
+  await row.scrollIntoViewIfNeeded();
+  await row.locator('span').hover();
+  await expect.poll(component).toBe('Row');
+  await expect(panel(page).locator('#heading')).toHaveText('Row');
+  await expect(panel(page).locator('#hint')).toHaveText(/^src\/App\.tsx:\d+$/);
+  await expect(panel(page).locator('.inspection-details')).toBeHidden();
+  await expect(outline).toHaveClass('box component');
+  await expect.poll(() => matches('.row')).toBe(true);
+  await expect(section(page, 'actions')).toContainText('POST /api/rows');
+  // Another element of the same component instance keeps the outline and the card in place.
+  const before = await panel(page).boundingBox();
+  await row.locator('button').hover();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.tag).toBe('button');
+  await expect(section(page, 'actions')).toContainText('POST /api/rows');
+  // The translation line may appear, so compare the edge next to the component.
+  const rowBox = await row.boundingBox(),
+    after = await panel(page).boundingBox();
+  if (!before || !after || !rowBox) throw new Error('Missing card geometry');
+  const edge = (box: typeof before) => (box.y > rowBox.y ? box.y : box.y + box.height);
+  expect(after.x).toBe(before.x);
+  expect(edge(after)).toBeCloseTo(edge(before), 0);
+  await page.keyboard.press('Escape');
+  // Children passed through Card belong to App, the component that declared them.
+  await page.locator('#slotted').hover();
+  await expect.poll(component).toBe('App');
+  await expect.poll(() => matches('main')).toBe(true);
+  // Spread-prop and library output without its own origin uses the nearest declared owner.
+  await page.locator('#library').hover();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('外部');
+  expect((await snapshot(page))?.metadata?.mapping.status).toBe('UNKNOWN');
+  expect(await component()).toBe('App');
+  await expect(section(page, 'actions')).toBeVisible();
+  // Empty layout closes the card instead of describing a container.
+  await page.locator('#blank').hover();
+  await expect(panel(page)).toBeHidden();
+  await expect(outline).toHaveCount(0);
+  // Alt+hover outlines exactly what Alt+Click selects.
+  await page.keyboard.down('Alt');
+  await row.locator('button').hover();
+  await expect(outline).toHaveClass('box');
+  await expect.poll(() => matches('.row button')).toBe(true);
+  await row.locator('button').click();
+  await page.keyboard.up('Alt');
+  await expect(panel(page).locator('#heading')).toHaveText('<button> · Row · Pinned');
+  await expect(panel(page).locator('.inspection-details')).toBeVisible();
+});
+
+test('hovering a form control shows its component without sending any control data', async ({
+  page,
+}) => {
+  const frames: string[] = [];
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => frames.push(String(payload))),
+  );
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+    .toBe('connected');
+  await page.locator('#account').hover();
+  await expect.poll(async () => (await snapshot(page))?.component?.name).toBe('App');
+  await expect(section(page, 'actions')).toBeVisible();
+  const events = frames.map(
+    (frame) => JSON.parse(frame) as { type: string; payload: Record<string, unknown> },
+  );
+  // Hover asks for one component by its structural identity and for nothing else.
+  expect(events.some((event) => event.type === 'inspector.request')).toBe(false);
+  expect(events.find((event) => event.type === 'component.request')?.payload).toMatchObject({
+    component: { name: 'App', file: 'src/App.tsx' },
+    ancestors: [],
+  });
+  await expect(panel(page)).not.toContainText(/secret-/);
+  expect(frames.join('')).not.toMatch(/secret-account|secret-password/);
+});
+
+test('the card explains a component in order and follows component names to its parent and children', async ({
+  page,
+}) => {
+  const described = async () => (await snapshot(page))?.described;
+  const row = page.locator('.row').first();
+  await row.scrollIntoViewIfNeeded();
+  await row.locator('span').hover();
+  await expect.poll(described).toBe('Row');
+  // Row has neither children nor conditions, so those sections are absent.
+  await expect(section(page, 'translation')).toContainText('確認');
+  await expect(section(page, 'structure')).toHaveCount(0);
+  await expect(section(page, 'conditions')).toHaveCount(0);
+  await expect(panel(page).locator('.component-trail')).toHaveText(/App\s*›\s*Row/);
+  const card = await panel(page).boundingBox();
+  if (!card) throw Error('Missing card');
+  await page.mouse.move(card.x + 12, card.y + 12, { steps: 4 });
+  await expect.poll(async () => (await snapshot(page))?.interacting).toBe(true);
+  await panel(page).getByRole('button', { name: 'App', exact: true }).click();
+  await expect.poll(described).toBe('App');
+  await expect(panel(page).locator('#heading')).toHaveText('App');
+  await expect(section(page, 'structure')).toContainText('Row');
+  expect(
+    await panel(page)
+      .locator('[data-section]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-section'))),
+  ).toEqual(['translation', 'structure', 'data', 'conditions', 'actions']);
+  await expect(section(page, 'translation')).toContainText('表示テキスト');
+  await expect(section(page, 'translation')).not.toContainText('secret-private');
+  // The card stays within about 60% of the viewport and scrolls.
+  const size = page.viewportSize();
+  expect((await panel(page).boundingBox())?.height).toBeLessThanOrEqual((size?.height ?? 0) * 0.61);
+  await section(page, 'structure').getByRole('button', { name: 'Card', exact: true }).click();
+  await expect.poll(described).toBe('Card');
+  await panel(page).getByRole('button', { name: '← Back', exact: true }).click();
+  await expect.poll(described).toBe('App');
+  // Another hovered element starts again from its own component.
+  await page.keyboard.press('Escape');
+  await row.locator('span').hover();
+  await expect.poll(described).toBe('Row');
 });

@@ -1,0 +1,102 @@
+import { expect, it } from 'vitest';
+import type { ComponentFlow, ComponentUsage } from '@sonht113/core';
+import { componentKey } from '@sonht113/analyzer';
+import { describeComponent, indexComponents, screenTexts } from './screen-view.js';
+
+const reference = (name: string, line = name.charCodeAt(0)) => ({
+  name,
+  file: `src/${name}.tsx`,
+  start: { line, column: 1 },
+});
+const source = { file: 'src/A.tsx', start: null, end: null };
+const flow = (
+  name: string,
+  children: readonly string[] = [],
+  change: Partial<ComponentFlow> = {},
+): ComponentFlow => ({
+  reference: reference(name),
+  texts: [{ kind: 'text', id: name, text: `テキスト${name}`, component: name, source }],
+  children: children.map((child) => ({
+    name: child,
+    count: 1,
+    relation: { type: 'always', expression: null },
+    reference: reference(child),
+  })),
+  data: [],
+  conditions: [],
+  actions: [],
+  usages: [],
+  routed: [],
+  ...change,
+});
+const index = (...flows: ComponentFlow[]) =>
+  indexComponents({
+    completion: 'complete',
+    components: flows,
+    hashes: {},
+    missing: [],
+    diagnostics: [],
+    durationMs: 0,
+  });
+const at = (position: number, total: number) => ({
+  ancestors: [reference('A')],
+  instance: { index: position, total },
+});
+
+it('includes the texts and tree of nested children and stops at cycles', () => {
+  const components = index(flow('A', ['B']), flow('B', ['C']), flow('C', ['A']));
+  const root = components.get(componentKey(reference('A')));
+  if (!root) throw new Error('Missing root');
+  const { items } = describeComponent(components, root, { ancestors: [], instance: null });
+  expect(items.flatMap((item) => (item.kind === 'text' ? [item.id] : []))).toEqual(['A', 'B', 'C']);
+  expect(items.flatMap((item) => (item.kind === 'node' ? [[item.name, item.depth]] : []))).toEqual([
+    ['A', 0],
+    ['B', 1],
+    ['C', 2],
+    ['A', 3],
+  ]);
+});
+it('does not follow route tables into other screens', () => {
+  const components = index(flow('A', ['B'], { routed: [componentKey(reference('B'))] }), flow('B'));
+  expect(screenTexts(components, [...components.values()].slice(0, 1)).map(({ id }) => id)).toEqual(
+    ['A'],
+  );
+});
+it('selects the exact place only when mounted order proves it', () => {
+  const usage = (name: string, single = true): ComponentUsage => ({
+    parent: reference('A'),
+    single,
+    data: [{ kind: 'data', name, steps: [], apis: [], updates: [] }],
+    conditions: [],
+    actions: [],
+  });
+  const names = (value: ComponentFlow, position: number, total: number) => {
+    const view = describeComponent(index(value), value, at(position, total));
+    return [
+      view.items.flatMap((item) => (item.kind === 'data' ? [item.name] : [])),
+      view.candidates,
+    ];
+  };
+  const twice = flow('B', [], { usages: [usage('first'), usage('second')] });
+  expect(names(twice, 1, 2)).toEqual([['second'], 1]);
+  // Three mounted instances cannot be matched to two places, so the ambiguity is reported.
+  expect(names(twice, 1, 3)).toEqual([['first'], 2]);
+  const repeated = flow('B', [], { usages: [usage('first', false), usage('second')] });
+  expect(names(repeated, 1, 2)).toEqual([['first'], 2]);
+});
+it('withholds items that look like secrets', () => {
+  const value = flow('A', [], {
+    texts: [
+      {
+        kind: 'text',
+        id: 'x',
+        text: 'api_key=sk-ant-abcdefghijklmnop1234',
+        component: 'A',
+        source,
+      },
+    ],
+  });
+  const view = describeComponent(index(value), value, { ancestors: [], instance: null });
+  expect(view.items.some((item) => item.kind === 'text')).toBe(false);
+  expect(view.limited).toBe(true);
+});

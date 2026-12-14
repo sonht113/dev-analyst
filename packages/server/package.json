@@ -44,6 +44,16 @@
       "import": "./dist/inspection-view.js",
       "default": "./dist/inspection-view.js"
     },
+    "./screen": {
+      "types": "./dist/screen.d.ts",
+      "import": "./dist/screen.js",
+      "default": "./dist/screen.js"
+    },
+    "./screen-view": {
+      "types": "./dist/screen-view.d.ts",
+      "import": "./dist/screen-view.js",
+      "default": "./dist/screen-view.js"
+    },
     "./cache": {
       "types": "./dist/cache.d.ts",
       "import": "./dist/cache.js",
