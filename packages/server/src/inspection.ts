@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
+import { claudeModels, createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
 import {
   createPageOrchestrator,
   createWorkerAnalyzer,
@@ -114,11 +114,12 @@ export function createInspectionService(options: {
       })
     : null;
   const memories = new Map<string, readonly Finding[]>();
+  const models = claudeModels(options.config.ai, options.claude?.model);
+  // Each identity names its own model, so changing one task's model keeps the other's answers.
   const policy = cacheFingerprint({
     analyzer: options.analyzer ?? {},
     source: options.config.source,
-    ai: options.config.ai,
-    model: options.claude?.model ?? 'sonnet',
+    ai: { ...options.config.ai, models: {} },
     version: 'inspector-v1',
     cli: 'capability-v1',
   });
@@ -205,7 +206,7 @@ export function createInspectionService(options: {
   function item(
     finding: Finding,
     group: InspectorItem['group'],
-    title = group === 'translation' ? 'Tiếng Việt' : 'AI explanation · Vietnamese',
+    title = group === 'translation' ? 'Translation' : 'AI explanation · Vietnamese',
   ): InspectorItem {
     const safe =
       isSafeCacheContent(finding.explanation) &&
@@ -256,7 +257,8 @@ export function createInspectionService(options: {
       });
       return;
     }
-    const glossary = glossaryTranslation(literal.text),
+    const { language } = request,
+      glossary = glossaryTranslation(literal.text, language),
       identity: CacheIdentityInput = {
         scope: 'element',
         kind: 'translation',
@@ -265,9 +267,9 @@ export function createInspectionService(options: {
         policy,
         runtime: request.textDigest,
         provider: glossary ? 'glossary' : 'claude-code',
-        model: glossary ? 'ja-vi-ui-1' : (options.claude?.model ?? 'sonnet'),
+        model: glossary ? `ja-${language}-ui-1` : models.translate,
         schemaVersion: 'inspector-translation-1',
-        language: 'vi',
+        language,
       };
     const key = cacheFingerprint({ identity, hashes });
     const memory = memories.get(key);
@@ -337,27 +339,22 @@ export function createInspectionService(options: {
     }
     send(client, session, 'translation', 'ANALYZING');
     try {
-      const evidence: Finding = {
+      const result = await translator.translate({
+        requestId: request.requestId,
+        texts: [{ id: 'literal', text: literal.text, file: request.element.file }],
+        sourceHashes: hashes,
+        language,
+        signal: session.controller.signal,
+      });
+      const findings = result.translations.map(({ text }): Finding => ({
         id: randomUUID(),
         type: 'translation',
-        confidence: 'VERIFIED',
-        explanation: 'Literal source UI text; application execution is not evaluated.',
+        confidence: 'INFERRED',
+        explanation: text,
         evidence: literal.evidence,
         analyzedAt: new Date().toISOString(),
         cacheStatus: 'miss',
-      };
-      const findings = (
-        await translator.explain({
-          requestId: request.requestId,
-          evidence: [evidence],
-          sourceHashes: hashes,
-          depth: 'shallow',
-          uiText: [{ id: 'literal', text: literal.text }],
-          question:
-            'Translate only the supplied Japanese source literal into Vietnamese; do not infer business behavior.',
-          signal: session.controller.signal,
-        })
-      ).filter((finding) => finding.type === 'translation');
+      }));
       if (!(await validate(hashes))) {
         send(client, session, 'translation', 'STALE', [], {
           cache: 'stale',
@@ -365,15 +362,22 @@ export function createInspectionService(options: {
         });
         return;
       }
-      remember(key, findings);
+      if (findings.length) remember(key, findings);
       send(
         client,
         session,
         'translation',
         findings.length ? 'READY' : 'FAILED',
         findings.map((finding) => item(finding, 'translation')),
-        { error: findings.length ? null : 'AI_INVALID_OUTPUT' },
+        {
+          error: findings.length
+            ? null
+            : result.rejected.length
+              ? 'AI_CONTEXT_REJECTED'
+              : 'AI_INVALID_OUTPUT',
+        },
       );
+      if (!findings.length) return;
       try {
         if (cache && generation !== undefined)
           await cache.put({
@@ -532,7 +536,7 @@ export function createInspectionService(options: {
       policy,
       runtime: cacheFingerprint('selected-source-only-v1'),
       provider: 'claude-code',
-      model: options.claude?.model ?? 'sonnet',
+      model: models.explain,
       schemaVersion: 'inspector-analysis-2',
       language: 'vi',
     };

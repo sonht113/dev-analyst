@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { createWorkspaceAccess, type WorkspaceAccess } from '@sonht113/analyzer';
-import { evidenceSchema, findingSchema, type Finding } from '@sonht113/core';
+import {
+  evidenceSchema,
+  findingSchema,
+  translationLanguageSchema,
+  type Finding,
+  type TranslationLanguage,
+} from '@sonht113/core';
 import type { ExplanationRequest, TranslationRequest } from './contracts.js';
 import { aiError, type Options } from './options.js';
 import type { Deadline } from './process.js';
-import { responseJsonSchema, systemPrompt, translationContract } from './protocol.js';
+import { responseJsonSchema, systemPrompt, translationContracts } from './protocol.js';
 
 const uiTextSchema = z
   .array(
@@ -238,6 +244,7 @@ export async function prepareContext(
 }
 export interface PreparedTranslation {
   readonly prompt: string;
+  readonly contract: (typeof translationContracts)[TranslationLanguage];
   readonly tokenUpperBound: number;
   /** Short transport ids, so neither digests nor paths are transmitted. */
   readonly sent: ReadonlyMap<string, { readonly id: string; readonly text: string }>;
@@ -261,9 +268,11 @@ export async function prepareTranslation(
   request: TranslationRequest,
   deadline: Deadline,
 ): Promise<PreparedTranslation> {
-  const texts = translationTextsSchema.safeParse(request.texts);
+  const texts = translationTextsSchema.safeParse(request.texts),
+    language = translationLanguageSchema.default('vi').safeParse(request.language);
   if (
     !texts.success ||
+    !language.success ||
     typeof request.requestId !== 'string' ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(request.requestId) ||
     new Set(texts.data.map((item) => item.id)).size !== texts.data.length
@@ -303,19 +312,18 @@ export async function prepareTranslation(
   }
   const prompt = JSON.stringify({
     from: 'ja',
-    to: 'vi',
+    to: language.data,
     texts: [...sent].map(([id, item]) => ({ id, text: item.text })),
   });
-  const tokenUpperBound = Buffer.byteLength(
-    prompt + translationContract.systemPrompt + translationContract.jsonSchema,
-  );
+  const contract = translationContracts[language.data];
+  const tokenUpperBound = Buffer.byteLength(prompt + contract.systemPrompt + contract.jsonSchema);
   if (
     Buffer.byteLength(prompt) > options.maxContextBytes ||
     tokenUpperBound > options.maxInputTokens ||
     tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
   )
     throw aiError('AI_BUDGET_EXCEEDED');
-  return { prompt, tokenUpperBound, sent, rejected, snapshots, access };
+  return { prompt, contract, tokenUpperBound, sent, rejected, snapshots, access };
 }
 export async function verifySnapshots(
   context: Pick<PreparedContext, 'snapshots' | 'access'>,

@@ -21,7 +21,15 @@ import {
 import { loadProject } from './project.js';
 import { SemanticModel, type ComponentInfo } from './semantic.js';
 import { navigationOf } from './extract.js';
-import { conditionsOf, isFunction, literal, sourceOf, textOf, unwrap } from './syntax.js';
+import {
+  conditionsOf,
+  isFunction,
+  literal,
+  sourceOf,
+  terminates,
+  textOf,
+  unwrap,
+} from './syntax.js';
 import {
   attributeName,
   elementLabel,
@@ -476,6 +484,65 @@ class ScreenDescriber {
     }
     notes.add(code);
   }
+  /** The `&&` or `||` list behind a condition, so `!canApprove` can name what approval needs. */
+  private parts(expression: ts.Node | null, usage: Usage | null): ComponentCondition['parts'] {
+    if (!expression) return null;
+    let node = unwrap(expression),
+      negated = false,
+      scope = usage;
+    for (let depth = 0; depth < 8; depth++) {
+      if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+        negated = !negated;
+        node = unwrap(node.operand);
+        continue;
+      }
+      const prop = this.tracer.propOf(node);
+      if (prop) {
+        const passed = this.tracer.usageOf(prop.component, scope);
+        const value = passed?.props.get(prop.name);
+        if (!passed || !value) return null;
+        scope = this.tracer.usageOf(passed.parent, null);
+        node = unwrap(value.expression);
+        continue;
+      }
+      const declaration = ts.isIdentifier(node)
+        ? this.model.symbol(node)?.declarations?.find(ts.isVariableDeclaration)
+        : undefined;
+      if (
+        declaration?.initializer &&
+        ts.isIdentifier(declaration.name) &&
+        ts.isVariableDeclarationList(declaration.parent) &&
+        declaration.parent.flags & ts.NodeFlags.Const
+      ) {
+        node = unwrap(declaration.initializer);
+        continue;
+      }
+      break;
+    }
+    if (!ts.isBinaryExpression(node)) return null;
+    const operator = node.operatorToken.kind;
+    if (
+      operator !== ts.SyntaxKind.AmpersandAmpersandToken &&
+      operator !== ts.SyntaxKind.BarBarToken
+    )
+      return null;
+    const items: string[] = [];
+    const flatten = (part: ts.Node): void => {
+      const inner = unwrap(part);
+      if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === operator) {
+        flatten(inner.left);
+        flatten(inner.right);
+      } else items.push(codeOf(inner, 320));
+    };
+    flatten(node);
+    // A shortened list would claim that the missing conditions do not matter.
+    if (items.length > 8) return null;
+    return {
+      operator: operator === ts.SyntaxKind.AmpersandAmpersandToken ? 'all' : 'any',
+      negated,
+      items,
+    };
+  }
   private conditions(
     component: ComponentInfo,
     usage: Usage | null,
@@ -497,6 +564,7 @@ class ScreenDescriber {
         target: clip(target, 160),
         branch,
         expression: clip(text, 320),
+        parts: this.parts(expression, owner),
         notes: this.notes(expression, owner),
         source,
       };
@@ -703,7 +771,7 @@ class ScreenDescriber {
                   text: clip(literal(value) ?? codeOf(value), 320),
                   owner: null,
                   when: null,
-                  onError: false,
+                  moment: 'start',
                   response: null,
                   affects: [],
                   source: sourceOf(attribute),
@@ -766,16 +834,16 @@ class ScreenDescriber {
       node: ts.Node,
       type: ComponentEffect['type'],
       text: string,
-      context: { guards: readonly string[]; error: boolean },
+      context: Pick<Context, 'guards' | 'moment'>,
       extra: Partial<Pick<ComponentEffect, 'response' | 'affects'>> = {},
     ) => {
       const owner = this.tracer.placeOf(node);
-      const item = {
+      const item: (typeof result)[number] = {
         type,
         text: clip(text, 320),
         owner: owner === home ? null : owner,
         guards: context.guards,
-        onError: context.error,
+        moment: context.moment ?? settled ?? 'start',
         response: extra.response ?? null,
         affects: extra.affects ?? [],
         source: sourceOf(node),
@@ -786,7 +854,15 @@ class ScreenDescriber {
       )
         result.push(item);
     };
-    type Context = { guards: readonly string[]; error: boolean; depth: number };
+    type Context = {
+      guards: readonly string[];
+      /** Set inside error and finally branches, which outrank the position in the function. */
+      moment: 'error' | 'always' | null;
+      depth: number;
+    };
+    /** What the current function has waited for: a result, or a result or a handled error. */
+    let settled: 'after' | 'always' | null = null,
+      waits = 0;
     const guardsOf = (node: ts.Node, context: Context): Context => {
       const guards = [...context.guards];
       for (const condition of conditionsOf(node).reverse()) {
@@ -794,11 +870,18 @@ class ScreenDescriber {
         const guard = guardText(condition.expression, condition.branch === 'falsy');
         if (!guards.includes(guard) && guards.length < 4) guards.push(guard);
       }
-      let error = context.error;
-      for (let parent = node.parent; parent && !isFunction(parent); parent = parent.parent)
-        if (ts.isCatchClause(parent)) error = true;
-      return { guards, error, depth: context.depth };
+      let moment = context.moment;
+      for (
+        let child = node, parent = node.parent;
+        !moment && parent && !isFunction(parent);
+        child = parent, parent = parent.parent
+      )
+        if (ts.isCatchClause(parent)) moment = 'error';
+        else if (ts.isTryStatement(parent) && parent.finallyBlock === child) moment = 'always';
+      return { guards, moment, depth: context.depth };
     };
+    /** `settled` at the end of the local function that was followed last. */
+    let left: 'after' | 'always' | null = null;
     const seen = new Set<ts.Node>();
     const setter = (
       node: ts.Node,
@@ -826,7 +909,13 @@ class ScreenDescriber {
       }
       if (seen.has(resolved.fn) || context.depth > 8) return true;
       seen.add(resolved.fn);
-      if (resolved.fn.body) body(resolved.fn.body, { ...context, depth: context.depth + 1 });
+      if (resolved.fn.body) {
+        const before = settled;
+        body(resolved.fn.body, { ...context, depth: context.depth + 1 });
+        // Only a caller that awaits this function also waits for what happened inside it.
+        left = settled;
+        settled = before;
+      }
       return true;
     };
     const body = (root: ts.Node, context: Context): void => {
@@ -849,6 +938,23 @@ class ScreenDescriber {
         }
         if (ts.isCallExpression(node)) {
           call(node, context);
+          return;
+        }
+        if (ts.isAwaitExpression(node)) {
+          left = null;
+          visit(node.expression);
+          settled = left === 'always' ? 'always' : 'after';
+          waits++;
+          return;
+        }
+        if (ts.isTryStatement(node)) {
+          const before = waits;
+          visit(node.tryBlock);
+          if (node.catchClause) visit(node.catchClause);
+          if (node.finallyBlock) visit(node.finallyBlock);
+          // Code after a handled error runs on both outcomes.
+          if (waits > before && node.catchClause && !terminates(node.catchClause.block))
+            settled = 'always';
           return;
         }
         ts.forEachChild(node, visit);
@@ -899,19 +1005,42 @@ class ScreenDescriber {
         const known = invoke(callee, node, context);
         const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
         const listener = /^(?:addEventListener|removeEventListener)$/.test(method || name);
+        const callback = (argument: ts.Node): Context => ({
+          ...context,
+          moment:
+            context.moment ??
+            (method === 'catch' || (method === 'then' && argument !== node.arguments[0])
+              ? 'error'
+              : method === 'finally'
+                ? 'always'
+                : null),
+        });
+        /** Promise and timer callbacks run later; other callbacks run where they are called. */
+        const later = (argument: ts.Node, run: () => void): void => {
+          const before = settled;
+          if (
+            (method === 'then' && argument === node.arguments[0]) ||
+            /^(?:window\.)?(?:setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/.test(
+              name,
+            )
+          )
+            settled = 'after';
+          run();
+          settled = before;
+        };
         for (const argument of node.arguments) {
           const value = unwrap(argument);
           if (isFunction(value)) {
             if (known || listener || !value.body) continue;
-            const failure =
-              method === 'catch' || (method === 'then' && argument !== node.arguments[0]);
-            body(value.body, { ...context, error: context.error || failure });
+            later(argument, () => {
+              if (value.body) body(value.body, callback(argument));
+            });
           } else if (
             !known &&
             ['then', 'catch', 'finally'].includes(method) &&
             ts.isIdentifier(value)
           )
-            invoke(value, null, { ...context, error: context.error || method === 'catch' });
+            later(argument, () => invoke(value, null, callback(argument)));
           else visit(value);
         }
         if (known || this.tracer.inert(callee) || listener) return;
@@ -932,7 +1061,7 @@ class ScreenDescriber {
       if (ts.isCallExpression(root)) call(root, context);
       else visit(root);
     };
-    const start: Context = { guards: [], error: false, depth: 0 };
+    const start: Context = { guards: [], moment: null, depth: 0 };
     const value = unwrap(handler);
     if (isFunction(value)) {
       if (value.body) body(value.body, start);

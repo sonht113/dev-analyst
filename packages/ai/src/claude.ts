@@ -32,7 +32,6 @@ import {
   ClaudeStream,
   explanationContract,
   inferenceArguments,
-  translationContract,
   type Contract,
 } from './protocol.js';
 import {
@@ -352,7 +351,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
             rejected: context.rejected,
             usage: { inputTokens: 0, outputTokens: 0 },
           };
-        const result = await converse(translationContract, context, deadline, cwd);
+        const result = await converse(context.contract, context, deadline, cwd);
         const accepted = new Map<string, string>();
         for (const item of result.response.translations) {
           const source = context.sent.get(item.id);

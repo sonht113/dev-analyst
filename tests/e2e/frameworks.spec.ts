@@ -461,6 +461,22 @@ for (const entry of [
           .toBe(name);
         await page.keyboard.press('Escape');
       }
+      // A combined condition is listed, and a long handler is told by outcome.
+      await page.locator('.bulk').hover({ position: { x: 4, y: 4 } });
+      const view = page.locator('devanalyst-inspector .component-view');
+      await expect(view.locator('[data-section="conditions"] .requirements li')).toHaveText([
+        "role === 'reviewer'",
+        'selected.length > 0',
+        "selected.every((order) => order.status === 'pending')",
+        '!busy',
+      ]);
+      await expect(view.locator('[data-section="summary"]')).toContainText('all 4 conditions');
+      const phase = (moment: string) => view.locator(`.phase[data-moment="${moment}"]`);
+      await expect(phase('start')).toContainText(/POST \/api\//);
+      await expect(phase('after')).toContainText('setOrders(result.orders)');
+      await expect(phase('error')).toContainText('setError(');
+      await expect(phase('after')).not.toContainText('setBusy');
+      await page.keyboard.press('Escape');
       const approval = page.getByRole('button', { name: '選択した注文を承認', exact: true });
       await expect(approval).toBeDisabled();
       await page.getByLabel('注文を検索', { exact: true }).fill('no-matching-order');

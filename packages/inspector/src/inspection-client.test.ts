@@ -39,6 +39,7 @@ const metadata: ElementMetadata = {
   },
 };
 function fixture() {
+  const language: { current: 'vi' | 'en' } = { current: 'vi' };
   const send = vi.fn<
       (
         type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
@@ -51,6 +52,7 @@ function fixture() {
     changed,
     route: () => ({ pathname: '/orders' }),
     pageId: () => crypto.randomUUID(),
+    language: () => language.current,
   });
   client.inspect(metadata, true);
   const snapshot = client.getSnapshot();
@@ -81,7 +83,7 @@ function fixture() {
       },
     ],
   };
-  return { client, send, changed, update };
+  return { client, send, changed, update, language };
 }
 it('accepts every public inspector group at the browser transport boundary', () => {
   const { client, update } = fixture();
@@ -158,8 +160,31 @@ it('preserves bounded partial chunks and marks reused session results stale unti
 });
 it('uses only exact local glossary candidates', () => {
   expect(glossaryTranslation(' 保存 ')).toBe('Lưu');
+  expect(glossaryTranslation(' 保存 ', 'en')).toBe('Save');
   expect(glossaryTranslation('注文を保存すると何が起こる')).toBeNull();
   expect(glossaryTranslation('toString')).toBeNull();
+});
+
+it('asks again in the chosen language and keeps finished answers about the same element', async () => {
+  const { client, send, update, language } = fixture();
+  const requests = () =>
+    send.mock.calls.flatMap(([type, payload]) =>
+      type === 'inspector.request' ? [payload as { language: string }] : [],
+    );
+  await vi.waitFor(() => expect(requests()).toHaveLength(1));
+  client.accept(update);
+  expect(client.ask('いつ無効になりますか')).toBe('SENT');
+  const turn = client.getSnapshot()?.followups[0];
+  client.accept({ ...update, lane: 'followup', questionId: turn?.id, items: [] });
+  language.current = 'en';
+  client.inspect(metadata, true);
+  // A Vietnamese text must not be shown under the English heading.
+  expect(client.getSnapshot()?.translation.items).toEqual([]);
+  expect(client.getSnapshot()?.followups.map((item) => item.id)).toEqual([turn?.id]);
+  await vi.waitFor(() => expect(requests().map((item) => item.language)).toEqual(['vi', 'en']));
+  client.inspect({ ...metadata, text: '削除' }, true);
+  expect(client.getSnapshot()?.followups).toEqual([]);
+  client.stop();
 });
 
 it('sends explicit follow-up questions only for the current expanded selection', () => {

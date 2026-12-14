@@ -4,14 +4,14 @@ The floating inspector is shared across the [tested framework integrations](fram
 
 Use the single floating **DevAnalyst · Analysis on/off** button at the bottom right to disable or enable DevAnalyst for this tab. In Vietnamese its labels are **Phân tích bật / Phân tích tắt**. Off closes the panel and highlights, stops all hover/selection and page collection, and disconnects the tab's bridge so its pending analysis subscriptions are cancelled. Ordinary application cursors, clicks, typing, navigation and HMR continue. Only the floating switch remains visible; it works with mouse, Enter or Space. Turning it back on restores passive hover previews and reconnects to analyze the current route without reloading the app or requiring Inspect mode. The choice survives SPA navigation and connection/lifecycle events within this document; a full reload starts enabled again. The **Inspect** action under **More options** in the details view and configured shortcut still activate explicit element selection while analysis is on. See [ADR 0016](adr/0016-floating-analysis-toggle.md).
 
-- Hover text or a control to see how its **component** works, for child and parent components alike. A dashed outline marks the component. Empty layout areas show nothing. Move into the popup to scroll, select text, pin it or open the declaration. See [What the popup shows](#what-the-popup-shows).
-- Alt+hover (Option+hover) shows the same card and outlines the exact element that Alt+Click would select.
+- Rest the pointer anywhere on a component for 2 seconds to see how its **component** works, for child and parent components alike. A dashed outline marks the component. A small ring next to the pointer shows the wait; moving away, clicking or Escape cancels it, and `inspector.hoverDelayMs` changes it. A gap between components belongs to their parent. Move into the popup to scroll, select text, pin it or open the declaration. See [What the popup shows](#what-the-popup-shows).
+- Alt+hover (Option+hover) shows the same card at once and outlines the exact element that Alt+Click would select.
 - Alt+Click (Option+Click on macOS), or activate inspection with Alt+Shift+I and press Enter on the focused element, for pinned detailed analysis. The host handler does not run during this explicit inspection.
 - Use Show details / Compact view, Pin / Unpin and Escape / Close. Escape restores the previous focus when closing from inspector controls. Ordinary controls, navigation, forms and right-click work normally outside explicit inspection.
-- Expanded inspection leads with Japanese → Vietnamese translation and an **Element flow** summary: rendering conditions, displayed value sources, and events/outcomes (disabled conditions, handlers, navigation, API requests and state updates). Missing evidence is listed on one UNKNOWN line. Handler guards accompany their action outcomes rather than becoming rendering conditions.
+- Expanded inspection leads with the translation of the Japanese text and an **Element flow** summary: rendering conditions, displayed value sources, and events/outcomes (disabled conditions, handlers, navigation, API requests and state updates). Missing evidence is listed on one UNKNOWN line. Handler guards accompany their action outcomes rather than becoming rendering conditions.
 - Open **Source evidence and details** for the full findings, source call paths, search/confidence filters and DOM metadata. Empty technical categories are omitted. Click a file/range to reveal its attached source excerpt; use the separate guarded editor action to [open VS Code or Cursor](configuration.md). The host URL remains unchanged.
 - Open **More options** for copy actions, language, theme, the Inspect action and connection diagnostics. Copy original, translation and analysis independently. The legacy Copy / Alt+C action copies bounded local DOM metadata. Clipboard denial is reported and text remains selectable.
-- Choose English, Tiếng Việt or 日本語 chrome and a system/light/dark theme. Only these two preferences are stored in local storage. Provider explanations are currently Vietnamese and labeled accordingly.
+- Choose English, Tiếng Việt or 日本語 chrome and a system/light/dark theme. These two preferences and the translation language are stored in local storage. Provider explanations are currently Vietnamese and labeled accordingly.
 
 ## What the popup shows
 
@@ -19,12 +19,14 @@ Sections appear in this order, and a section without content is left out.
 
 | Section     | Content                                                                                             |
 | ----------- | --------------------------------------------------------------------------------------------------- |
-| Translation | Each Japanese text in the component and its children, next to its Vietnamese translation            |
+| Translation | Each Japanese text in the component and its children, next to its translation                       |
 | Structure   | Child components as a tree, with repetition and conditions                                          |
 | Data source | Where each value comes from: props, parent, state, API endpoint and declared response type          |
 | Conditions  | When the component or a part is shown, hidden or disabled, and how data is filtered                 |
 | Actions     | What a click, input or submit does: API call, state change, affected components, navigation, errors |
 
+- **Summary** comes first: where the data comes from, what each action does, what runs by itself and what is locked or hidden. Conditions on the same value are grouped, combined conditions are listed one by one, and long actions are split into right away, after it completes, on error and finally ([ADR 0031](adr/0031-popup-summary-and-grouping.md)).
+- **Translate to** at the top chooses Vietnamese (default) or English. With AI enabled, a new choice translates the open screen; each language is cached, so switching back is immediate. The choice is remembered and also applies to the details view. See [ADR 0029](adr/0029-translation-language.md).
 - Click a component name in the path or tree to show that component. **Back** returns.
 - The popup uses up to 60% of the viewport height and scrolls. Long text lists are grouped by component and collapsed. Texts that are not rendered at the moment are listed separately.
 - Everything except the translation comes from source analysis without AI. Parts that cannot be traced are labelled undetermined. API data is never shown, translated or sent.

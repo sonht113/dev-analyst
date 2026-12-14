@@ -8,6 +8,7 @@ import {
   componentRequestSchema,
   componentUpdateSchema,
   screenTranslationSchema,
+  translationLanguageSchema,
 } from './component-flow.js';
 
 /** Versioned local bridge protocol. */
@@ -96,6 +97,8 @@ export const clientEventSchema = z.discriminatedUnion('type', [
         .regex(/^[a-f0-9]{64}$/)
         .nullable(),
       mode: z.enum(['compact', 'expanded']),
+      /** Target language of the selected text. */
+      language: translationLanguageSchema,
     }),
   }),
   z.strictObject({
@@ -120,6 +123,12 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     ...envelope,
     type: z.literal('component.request'),
     payload: componentRequestSchema.safeExtend({ route: routePayloadSchema }),
+  }),
+  z.strictObject({
+    ...envelope,
+    /** Target language of this tab's prepared translations; sent on connection and on change. */
+    type: z.literal('translation.language'),
+    payload: z.strictObject({ language: translationLanguageSchema }),
   }),
   z.strictObject({
     ...envelope,

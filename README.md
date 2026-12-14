@@ -1,6 +1,6 @@
 # DevAnalyst
 
-**AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm đúng vị trí trong source, xem điều kiện hiển thị, handler, quan hệ gọi hàm, API và navigation có bằng chứng nguồn. Inspector hỗ trợ giao diện tiếng Việt/Anh/Nhật, dịch nhãn tiếng Nhật sang tiếng Việt, mở VS Code/Cursor và phân tích Claude Code khi người dùng chủ động bật.
+**AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm đúng vị trí trong source, xem điều kiện hiển thị, handler, quan hệ gọi hàm, API và navigation có bằng chứng nguồn. Inspector hỗ trợ giao diện tiếng Việt/Anh/Nhật, dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh, mở VS Code/Cursor và phân tích Claude Code khi người dùng chủ động bật.
 
 DevAnalyst hiện có tích hợp **React + Vite và Next.js + React** trong [phạm vi đã kiểm thử](docs/frameworks.md). Hỗ trợ Vue 3 + Vite và Nuxt 4 đã bị gỡ bỏ ngày 2026-12-01 theo [ADR 0020](docs/adr/0020-remove-vue-and-nuxt.md). Bản beta dùng scope npm **`@sonht113/*`**, license **MIT**; tên sản phẩm, binary `devanalyst` và file cấu hình vẫn giữ nguyên. Xem [trạng thái phát hành](docs/releasing.md) để xác nhận version/tag có trên registry.
 
@@ -14,7 +14,7 @@ Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license M
 - [4. Thao tác với inspector](#4-thao-tác-với-inspector)
 - [5. Thêm DevAnalyst vào ứng dụng](#5-thêm-devanalyst-vào-ứng-dụng)
 - [6. Cấu hình devanalyst.config.ts](#6-cấu-hình-devanalystconfigts)
-- [7. Setup VS Code hoặc Cursor](#7-setup-vs-code-hoặc-cursor)
+- [7. Setup VS Code hoặc Cursor](#7-setup-vs-code-cursor-hoặc-zed)
 - [8. Bật Claude Code khi cần](#8-bật-claude-code-khi-cần)
 - [9. CLI, diagnostics và cache](#9-cli-diagnostics-và-cache)
 - [10. Kiểm thử trình duyệt và Playwright MCP](#10-kiểm-thử-trình-duyệt-và-playwright-mcp)
@@ -31,7 +31,7 @@ Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license M
 | Git         | Có quyền truy cập repository                                                                                                                   |
 | Trình duyệt | Chromium là trình duyệt dùng trong kiểm thử hiện tại                                                                                           |
 | Mạng        | Cần khi tải dependencies, browser hoặc gọi Claude                                                                                              |
-| Editor      | VS Code/Cursor chỉ cần nếu muốn dùng nút mở source                                                                                             |
+| Editor      | VS Code/Cursor/Zed chỉ cần nếu muốn dùng nút mở source                                                                                         |
 | Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic                                                                                      |
 
 Phiên kiểm thử Phase 11 chạy trên **macOS arm64, Node 22.23.2**. Native compiler IPC của Next hướng tới macOS/Linux; Linux CI, Windows và Node 24 chưa được xác minh trong phiên này. Xem [validation](docs/phase-11-validation.md) trước khi suy rộng phạm vi hỗ trợ.
@@ -149,24 +149,26 @@ Snapshot inspector có thể chứa text đang hiển thị trong app; giữ d�
 
 Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](docs/playgrounds.md).
 
-| Thao tác                                     | Kết quả                                                                                                        |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Hover                                        | Popup giải thích component chứa phần tử: bản dịch, cấu trúc, nguồn dữ liệu, điều kiện, hành động; không gọi AI |
-| Alt+Hover                                    | Như Hover, nhưng khoanh đúng phần tử sẽ được chọn khi click                                                    |
-| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                          |
-| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                          |
-| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                   |
-| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                    |
-| Escape                                       | Đóng selection/menu                                                                                            |
-| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                   |
-| Alt+C trong inspector                        | Sao chép metadata                                                                                              |
-| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                                                                    |
+| Thao tác                                     | Kết quả                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hover                                        | Giữ chuột 2 giây (`inspector.hoverDelayMs`) để mở popup giải thích component chứa phần tử: tóm tắt, bản dịch, cấu trúc, nguồn dữ liệu, điều kiện, hành động; không gọi AI |
+| Alt+Hover                                    | Như Hover, nhưng hiện ngay và khoanh đúng phần tử sẽ được chọn khi click                                                                                                  |
+| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                                                                                     |
+| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                                                                                     |
+| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                                                                              |
+| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                                                                               |
+| Escape                                       | Đóng selection/menu                                                                                                                                                       |
+| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                                                                              |
+| Alt+C trong inspector                        | Sao chép metadata                                                                                                                                                         |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                                                                                                                               |
 
 Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
 
 Các phím tắt trong config dùng physical key code; bảng trên là cách nhấn mặc định. Inspector có lựa chọn ngôn ngữ `en`, `vi`, `ja` và theme `system`, `light`, `dark`. Lựa chọn hiển thị đã lưu trong browser ưu tiên hơn giá trị mặc định từ config.
 
-Nhấn link source để mở excerpt trong panel. Nút **Open source in editor / Mở mã nguồn trong editor** mở file trong editor khi đã [setup shell command](#7-setup-vs-code-hoặc-cursor). Hai thao tác này độc lập và không thay URL ứng dụng.
+Ô **Dịch sang / Translate to** ở đầu popup chọn ngôn ngữ dịch text tiếng Nhật: tiếng Việt (mặc định) hoặc tiếng Anh. Lựa chọn được lưu trong browser và không phụ thuộc ngôn ngữ giao diện. Khi AI bật, đổi ngôn ngữ sẽ dịch lại màn hình đang mở; mỗi ngôn ngữ có cache riêng ([ADR 0029](docs/adr/0029-translation-language.md)).
+
+Nhấn link source để mở excerpt trong panel. Nút **Open source in editor / Mở mã nguồn trong editor** mở file trong editor khi đã [setup shell command](#7-setup-vs-code-cursor-hoặc-zed). Hai thao tác này độc lập và không thay URL ứng dụng.
 
 Ý nghĩa confidence:
 
@@ -425,29 +427,22 @@ Source/cache/editor paths lúc này tính từ common workspace root. Host bundl
 
 Pre-analysis deterministic tự chạy sau khi bridge kết nối. `preanalysis.enabled`, `backgroundAI`, worker limits và resolver options là **integration options**, không phải keys của `devanalyst.config.ts`. Xem [configuration reference](docs/configuration.md) và [pre-analysis](docs/preanalysis.md).
 
-## 7. Setup VS Code hoặc Cursor
+## 7. Setup VS Code, Cursor hoặc Zed
 
-1. Cài editor và dùng Command Palette của editor để cài shell command `code` hoặc `cursor` vào PATH.
-2. Kiểm tra trong terminal dùng để chạy app:
-
-```sh
-command -v code
-code --version
-```
-
-Với Cursor, thay bằng `command -v cursor` và `cursor --version`.
-
-3. Chọn command trong config:
+Chọn editor trong config, mặc định là `code`:
 
 ```ts
-editor: { enabled: true, command: 'cursor' }
+editor: { enabled: true, command: 'zed' } // 'code' | 'cursor' | 'zed'
 ```
 
-4. Restart dev server để nhận PATH/config mới. Alt+Click phần tử có mapping hiện tại, rồi nhấn nút mở source trong inspector.
+Restart dev server để nhận config mới. Hover hoặc Alt+Click phần tử, rồi nhấn nút mở source trong popup.
 
-Node xác minh workspace/file/revision/line/column trước khi gọi executable cố định bằng argument array. Dòng/cột là **one-based**. File nằm ngoài allowlist, source cũ hoặc editor thiếu PATH sẽ có thông báo recovery; không mở file bằng URL handler hoặc shell interpolation.
+- **macOS:** chỉ cần app nằm trong `/Applications` hoặc `~/Applications`. Nếu đã cài shell command vào PATH thì command đó được dùng trước.
+- **Linux/Windows:** cài shell command `code`, `cursor` hoặc `zed` vào PATH, kiểm tra bằng `code --version` trong terminal chạy app. Windows chưa được kiểm chứng.
 
-Bộ test dùng owned executable fixtures để xác minh file/dòng/cột và arguments. Interactive editor GUI và Windows launch chưa được xác minh trong validation hiện tại. Xem [editor safeguards](docs/configuration.md#vs-code-and-cursor).
+Node xác minh workspace/file/revision/line/column trước khi gọi executable cố định bằng argument array. Dòng/cột là **one-based**. File nằm ngoài allowlist, source cũ hoặc không tìm thấy editor sẽ có thông báo recovery; không mở file bằng URL handler hoặc shell interpolation.
+
+Bộ test dùng owned executable fixtures để xác minh file/dòng/cột và arguments. VS Code và Zed thật đã được mở thử trên macOS; Cursor chỉ có fixture. Xem [editor safeguards](docs/configuration.md#vs-code-cursor-and-zed).
 
 ## 8. Bật Claude Code khi cần
 
@@ -494,6 +489,7 @@ node packages/cli/dist/bin.js doctor apps/playground-react
 - Hover không khởi chạy inference mới.
 - Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](docs/adr/0027-component-flow-popup.md)).
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
+- Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](docs/adr/0032-model-per-task.md)).
 - Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
 
 Ví dụ tùy chọn Vite, khi file config đã bật AI và giới hạn paths:
@@ -655,7 +651,7 @@ Next production dùng native `next build`/`next start`; không dùng `dev.mjs`. 
 | `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                                  |
 | Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                                               |
 | App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể                  |
-| Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                                 |
+| Editor không mở                              | Kiểm tra `editor.command` và app/shell command tương ứng, file/line/column và source hiện tại; restart sau sửa PATH                                       |
 | `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                                  |
 | Claude incompatible/auth unavailable         | Cập nhật Claude Code (`claude update`) nếu thiếu tùy chọn bắt buộc, rồi kiểm tra authentication/model entitlement. Không bỏ no-tools flags để ép CLI chạy |
 | Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                             |

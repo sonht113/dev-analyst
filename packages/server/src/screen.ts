@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
+import { claudeModels, createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
 import { componentKey, type ScreenAnalyzer } from '@sonht113/analyzer';
 import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@sonht113/cache';
 import {
@@ -12,6 +12,7 @@ import {
   type PageElement,
   type ScreenAnalysisResult,
   type ScreenTranslation,
+  type TranslationLanguage,
 } from '@sonht113/core';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 import type { createViteAnalysisCache } from './cache.js';
@@ -38,6 +39,19 @@ interface Translation {
   readonly text: string;
   readonly origin: 'glossary' | 'ai';
 }
+/** Everything known about one target language; languages never share results or failures. */
+interface Shelf {
+  readonly known: Map<string, Translation>;
+  readonly failures: Map<string, { attempts: number; at: number; code: string }>;
+  readonly loaded: Set<string>;
+  readonly saved: Map<string, string>;
+}
+const createShelf = (): Shelf => ({
+  known: new Map(),
+  failures: new Map(),
+  loaded: new Set(),
+  saved: new Map(),
+});
 const maxRuns = 8,
   maxRoots = 64,
   maxKnown = 5000,
@@ -86,10 +100,12 @@ export function createScreenService(options: {
       : null;
   const pages = new Map<string, Page>(),
     latest = new Map<string, string>(),
-    known = new Map<string, Translation>(),
-    failures = new Map<string, { attempts: number; at: number; code: string }>(),
-    loaded = new Set<string>(),
-    saved = new Map<string, string>(),
+    /** Chosen in the browser; kept while its tab moves between screens. */
+    languages = new Map<string, TranslationLanguage>(),
+    shelves: Readonly<Record<TranslationLanguage, Shelf>> = {
+      vi: createShelf(),
+      en: createShelf(),
+    },
     running = new Map<string, Promise<Run | null>>();
   let runs: Run[] = [],
     generation = 0,
@@ -138,36 +154,45 @@ export function createScreenService(options: {
   };
 
   // --- Translations -------------------------------------------------------------------------
-  function remember(id: string, value: Translation): void {
+  const languageOf = (client: string): TranslationLanguage => languages.get(client) ?? 'vi';
+  function remember(language: TranslationLanguage, id: string, value: Translation): void {
+    const { known } = shelves[language];
     known.delete(id);
     if (known.size >= maxKnown) known.delete(known.keys().next().value ?? '');
     known.set(id, value);
   }
-  function lookup(text: ComponentText): Translation | undefined {
-    const hit = known.get(text.id);
+  function lookup(language: TranslationLanguage, text: ComponentText): Translation | undefined {
+    const hit = shelves[language].known.get(text.id);
     if (hit) return hit;
-    const glossary = glossaryTranslation(text.text);
+    const glossary = glossaryTranslation(text.text, language);
     if (!glossary) return undefined;
     const value = { text: glossary, origin: 'glossary' } as const;
-    remember(text.id, value);
+    remember(language, text.id, value);
     return value;
   }
-  const retryable = (text: ComponentText): boolean => {
-    const failure = failures.get(text.id);
+  const retryable = (language: TranslationLanguage, text: ComponentText): boolean => {
+    const failure = shelves[language].failures.get(text.id);
     return !failure || (failure.attempts < maxAttempts && Date.now() - failure.at >= retryAfterMs);
   };
-  const waiting = (page: Page): ComponentText[] =>
-    provider && !blocked ? page.texts.filter((text) => !lookup(text) && retryable(text)) : [];
+  const waiting = (client: string, page: Page): ComponentText[] => {
+    const language = languageOf(client);
+    return provider && !blocked
+      ? page.texts.filter((text) => !lookup(language, text) && retryable(language, text))
+      : [];
+  };
   function publish(client: string, texts: readonly ComponentText[]): void {
     const page = pages.get(client);
     if (stopped || !page) return;
-    const missing = page.texts.filter((text) => !lookup(text));
+    const language = languageOf(client),
+      { failures } = shelves[language];
+    const missing = page.texts.filter((text) => !lookup(language, text));
     const status = {
+      language,
       state: !missing.length
         ? 'READY'
         : !provider
           ? 'AI_DISABLED'
-          : waiting(page).length || translating
+          : waiting(client, page).length || translating
             ? 'TRANSLATING'
             : 'FAILED',
       error:
@@ -180,7 +205,7 @@ export function createScreenService(options: {
       total: page.texts.length,
     } as const;
     const items = texts.flatMap((text) => {
-      const value = lookup(text);
+      const value = lookup(language, text);
       return value ? [{ id: text.id, ...value }] : [];
     });
     void send(items, 32, (batch) => options.sendTranslation(client, { ...status, items: batch }));
@@ -210,7 +235,12 @@ export function createScreenService(options: {
     }
     emit(batch, true);
   }
-  const identity = (file: string, revision: string, part: number): CacheIdentityInput => ({
+  const identity = (
+    language: TranslationLanguage,
+    file: string,
+    revision: string,
+    part: number,
+  ): CacheIdentityInput => ({
     scope: 'component',
     kind: 'translation',
     subject: cacheFingerprint({ screenTexts: file, part }),
@@ -218,15 +248,20 @@ export function createScreenService(options: {
     // A translation depends on the text and the model only, not on analysis settings.
     policy: cacheFingerprint('screen-translation-1'),
     provider: 'claude-code',
-    model: options.claude?.model ?? 'sonnet',
+    model: claudeModels(ai, options.claude?.model).translate,
     schemaVersion: 'screen-translation-1',
-    language: 'vi',
+    language,
   });
   /** An unchanged text keeps its translation after its file was edited, so stale records help. */
-  async function load(texts: readonly ComponentText[], hashes: Run['result']['hashes']) {
+  async function load(
+    language: TranslationLanguage,
+    texts: readonly ComponentText[],
+    hashes: Run['result']['hashes'],
+  ) {
+    const { loaded } = shelves[language];
     const files = new Map<string, ComponentText[]>();
     for (const text of texts)
-      if (!lookup(text))
+      if (!lookup(language, text))
         files.set(text.source.file, [...(files.get(text.source.file) ?? []), text]);
     const store = files.size ? await options.persistence.store() : null;
     if (!store) return;
@@ -234,23 +269,28 @@ export function createScreenService(options: {
       const revision = hashes[file];
       const stamp = `${file}:${revision}`;
       if (!revision || loaded.has(stamp)) continue;
-      loaded.add(stamp);
       const byText = new Map(wanted.map((text) => [text.text, text]));
       try {
         for (let part = 0; part < 4; part++) {
-          const hit = await store.get(identity(file, revision, part), { allowStale: true });
+          const hit = await store.get(identity(language, file, revision, part), {
+            allowStale: true,
+          });
           if (hit.status === 'miss' || hit.payload.type !== 'translation') break;
           for (const finding of hit.payload.findings) {
             const text = byText.get(finding.evidence?.code ?? '');
-            if (text) remember(text.id, { text: finding.explanation, origin: 'ai' });
+            if (text) remember(language, text.id, { text: finding.explanation, origin: 'ai' });
           }
         }
       } catch (error: unknown) {
         options.persistence.reportFailure(error);
       }
+      // Marked only now: a preparation running at the same time must not take an unread file for
+      // one without stored translations and send its texts again.
+      loaded.add(stamp);
     }
   }
-  async function save(run: Run): Promise<void> {
+  async function save(language: TranslationLanguage, run: Run): Promise<void> {
+    const { known, saved } = shelves[language];
     const store = await options.persistence.store();
     if (!store || stopped) return;
     const files = new Map<string, Map<string, Finding>>();
@@ -284,7 +324,7 @@ export function createScreenService(options: {
       const list = [...findings.values()];
       try {
         for (let part = 0; part * 64 < Math.min(list.length, 256); part++) {
-          const key = identity(file, revision, part);
+          const key = identity(language, file, revision, part);
           const { generation } = await store.get(key);
           await store.put({
             identity: key,
@@ -298,21 +338,33 @@ export function createScreenService(options: {
       }
     }
   }
-  function nextBatch(size: number): ComponentText[] {
+  /** One request has one target language; tabs with another target wait for the next request. */
+  function nextBatch(size: number): { language: TranslationLanguage; texts: ComponentText[] } {
     const batch = new Map<string, ComponentText>();
-    let characters = 0;
-    for (const page of pages.values())
-      for (const text of waiting(page)) {
+    let characters = 0,
+      language: TranslationLanguage | null = null;
+    for (const [client, page] of pages) {
+      const own = languageOf(client);
+      if (language && own !== language) continue;
+      for (const text of waiting(client, page)) {
         if (batch.has(text.id)) continue;
         if (batch.size >= size || characters + text.text.length > batchCharacters) {
-          if (batch.size) return [...batch.values()];
+          if (batch.size) return { language: own, texts: [...batch.values()] };
         }
+        language = own;
         batch.set(text.id, text);
         characters += text.text.length;
       }
-    return [...batch.values()];
+    }
+    return { language: language ?? 'vi', texts: [...batch.values()] };
   }
-  function fail(texts: readonly ComponentText[], code: string, final = false): void {
+  function fail(
+    language: TranslationLanguage,
+    texts: readonly ComponentText[],
+    code: string,
+    final = false,
+  ): void {
+    const { failures } = shelves[language];
     for (const { id } of texts) {
       const attempts = final ? maxAttempts : (failures.get(id)?.attempts ?? 0) + 1;
       failures.set(id, { attempts, at: Date.now(), code });
@@ -324,7 +376,8 @@ export function createScreenService(options: {
     const { signal } = demand;
     let size = batchTexts;
     for (;;) {
-      const batch = nextBatch(size);
+      const { language, texts: batch } = nextBatch(size);
+      const { failures } = shelves[language];
       const current = runs[0];
       if (!batch.length || signal.aborted || !current) return;
       const hashes = Object.assign({}, ...runs.map((item) => item.result.hashes).reverse());
@@ -333,6 +386,7 @@ export function createScreenService(options: {
           requestId: randomUUID(),
           texts: batch.map(({ id, text, source }) => ({ id, text, file: source.file })),
           sourceHashes: hashes,
+          language,
           signal,
         });
         if (signal.aborted) return;
@@ -340,10 +394,11 @@ export function createScreenService(options: {
         for (const item of result.translations) {
           answered.add(item.id);
           failures.delete(item.id);
-          remember(item.id, { text: item.text, origin: 'ai' });
+          remember(language, item.id, { text: item.text, origin: 'ai' });
         }
         const rejected = new Set(result.rejected);
         fail(
+          language,
           batch.filter((text) => rejected.has(text.id)),
           'AI_CONTEXT_REJECTED',
           true,
@@ -355,7 +410,7 @@ export function createScreenService(options: {
             failures.set(text.id, { attempts, at: 0, code: 'AI_INVALID_OUTPUT' });
           }
         for (const client of pages.keys()) publish(client, batch);
-        for (const item of runs.slice(0, 2)) await save(item);
+        for (const item of runs.slice(0, 2)) await save(language, item);
       } catch (error: unknown) {
         if (signal.aborted) return;
         const code = error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE';
@@ -369,12 +424,17 @@ export function createScreenService(options: {
           size = 10;
           continue;
         }
-        fail(batch, code);
+        fail(language, batch, code);
       }
     }
   }
   function startTranslating(): void {
-    if (translating || stopped || ![...pages.values()].some((page) => waiting(page).length)) return;
+    if (
+      translating ||
+      stopped ||
+      ![...pages].some(([client, page]) => waiting(client, page).length)
+    )
+      return;
     const { signal } = demand;
     translating = translate().finally(() => {
       translating = null;
@@ -384,11 +444,14 @@ export function createScreenService(options: {
         return;
       }
       for (const client of pages.keys()) publish(client, []);
-      const later = [...pages.values()].some((page) =>
-        page.texts.some(
-          (text) => !lookup(text) && (failures.get(text.id)?.attempts ?? maxAttempts) < maxAttempts,
-        ),
-      );
+      const later = [...pages].some(([client, page]) => {
+        const language = languageOf(client);
+        return page.texts.some(
+          (text) =>
+            !lookup(language, text) &&
+            (shelves[language].failures.get(text.id)?.attempts ?? maxAttempts) < maxAttempts,
+        );
+      });
       if (later && !blocked && !stopped) {
         clearTimeout(retry);
         retry = setTimeout(startTranslating, retryAfterMs);
@@ -406,8 +469,10 @@ export function createScreenService(options: {
       page.files.has(flow.reference.file),
     );
     const texts = screenTexts(prepared.index, roots);
-    await load(texts, prepared.result.hashes);
-    if (stopped || pages.get(client) !== page) return;
+    const language = languageOf(client);
+    await load(language, texts, prepared.result.hashes);
+    // Choosing another language schedules its own preparation, which reads that language's cache.
+    if (stopped || pages.get(client) !== page || languageOf(client) !== language) return;
     page.texts = texts;
     publish(client, texts);
     startTranslating();
@@ -430,6 +495,15 @@ export function createScreenService(options: {
     if (pages.size) return;
     demand.abort();
     demand = new AbortController();
+  }
+
+  /** Opening a screen or choosing a language is a natural moment to try again, e.g. after sign-in. */
+  function renew(): void {
+    if (blocked && Date.now() - blocked.at >= retryAfterMs) blocked = null;
+    for (const { failures } of Object.values(shelves))
+      for (const [id, failure] of failures)
+        if (failure.code !== 'AI_CONTEXT_REJECTED' && Date.now() - failure.at >= retryAfterMs)
+          failures.delete(id);
   }
 
   async function describe(client: string, request: Request): Promise<void> {
@@ -512,11 +586,7 @@ export function createScreenService(options: {
         remove(client);
         page = { id: pageId, files: new Set(), texts: [], timer: undefined };
         pages.set(client, page);
-        // Opening a screen is a natural moment to try again, for example after signing in.
-        if (blocked && Date.now() - blocked.at >= retryAfterMs) blocked = null;
-        for (const [id, failure] of failures)
-          if (failure.code !== 'AI_CONTEXT_REJECTED' && Date.now() - failure.at >= retryAfterMs)
-            failures.delete(id);
+        renew();
       }
       const before = page.files.size;
       for (const element of elements) if (page.files.size < maxRoots) page.files.add(element.file);
@@ -527,15 +597,31 @@ export function createScreenService(options: {
       latest.set(client, request.requestId);
       track(describe(client, request));
     },
+    /**
+     * Translates the open screen into the chosen language. A request that is already running
+     * finishes first; its answer is stored, so returning to that language sends nothing.
+     */
+    setLanguage(client: string, language: TranslationLanguage): void {
+      if (stopped || languageOf(client) === language) return;
+      languages.set(client, language);
+      const page = pages.get(client);
+      if (!page) return;
+      renew();
+      // Nothing is requested for this page until stored translations have been read.
+      page.texts = [];
+      schedule(client, page, 0);
+    },
     remove: leave,
+    disconnect(client: string): void {
+      leave(client);
+      languages.delete(client);
+    },
     invalidate(file: string): void {
       generation++;
       if (file === '*') {
         runs = [];
-        known.clear();
-        failures.clear();
-        loaded.clear();
-        saved.clear();
+        for (const shelf of Object.values(shelves))
+          for (const store of Object.values(shelf)) store.clear();
         blocked = null;
       } else {
         runs = runs.filter(

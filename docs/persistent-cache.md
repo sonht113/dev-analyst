@@ -104,7 +104,7 @@ A fresh hit rechecks every guarded source/config snapshot, unresolved import can
 
 Write with the generation returned by lookup. Invalidations/clears in another worker/process can make a later write return `{ stored: false }`, even if an unrelated source changed. Do not blindly retry with a new generation or treat that as a committed durable result. Recheck context before another attempt. A failed cache operation does not require failing the underlying source analysis.
 
-A fresh AI hit does not invoke Claude. Background AI still needs both AI enabled/permitted-path consent and `preanalysis.backgroundAI: true`. Optional `preanalysis.claude.model`/`executable` select the existing guarded provider; changing model alters the AI key. Source policy, no-tools permissions, secret checks and live-authentication limitations remain in force. No additional browser AI request API or translation UI is introduced.
+A fresh AI hit does not invoke Claude. Background AI still needs both AI enabled/permitted-path consent and `preanalysis.backgroundAI: true`. `ai.models` and the optional `preanalysis.claude.model`/`executable` select the existing guarded provider; changing a task's model alters the AI key of that task. Source policy, no-tools permissions, secret checks and live-authentication limitations remain in force. No additional browser AI request API or translation UI is introduced.
 
 ## Privacy, limits and recovery
 

@@ -263,7 +263,10 @@ test('privacy excludes all control values, editable/private/hidden content, URLs
       'inspector.request',
       'inspector.cancel',
       'component.request',
+      'translation.language',
     ]).toContain(message.type);
+    if (message.type === 'translation.language')
+      expect(message.payload).toEqual({ language: 'vi' });
   }
   expect(sent.join('')).not.toMatch(/secret|表示テキスト|password/);
   await page.keyboard.press('Escape');
@@ -596,7 +599,9 @@ test('bounds metadata and coalesces hover bursts; selected text remains copyable
     element.getClientRects = original;
     return { events: 1000, geometryReads: reads, dispatchMs };
   });
-  expect(measurement.geometryReads).toBeGreaterThan(0);
+  // The burst only restarts the wait; one popup opens after the pointer rests.
+  await expect(panel(page)).toBeHidden();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('Count: 0');
   expect(measurement.geometryReads).toBeLessThan(12);
   const artifact = test.info().outputPath('hover-measurement.json');
   await writeFile(artifact, JSON.stringify(measurement, null, 2));
@@ -719,7 +724,46 @@ test('hover panel keeps keyboard focus and selection while reading, then Escape 
   await expect(page.locator('#counter')).toHaveText('Count: 1');
 });
 
-test('hover describes and outlines the owning component, ignores empty layout, and leaves elements to explicit selection', async ({
+test('hover waits before the popup opens, shows progress, and can be abandoned', async ({
+  page,
+}) => {
+  const waiting = page.locator('devanalyst-inspector #waiting');
+  await page.locator('#counter').hover();
+  await expect(waiting).toBeVisible();
+  expect(await waiting.evaluate((node) => getComputedStyle(node).pointerEvents)).toBe('none');
+  // Leaving every component and Escape each drop the pending popup.
+  await page.mouse.move(2, 2);
+  await expect(waiting).toHaveCount(0);
+  await page.locator('#nested').hover();
+  await expect(waiting).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(waiting).toHaveCount(0);
+  await page.waitForTimeout(2300);
+  await expect(panel(page)).toBeHidden();
+  const started = Date.now();
+  await page.locator('#counter').hover();
+  await page.waitForTimeout(1000);
+  await expect(panel(page)).toBeHidden();
+  await expect(panel(page)).toBeVisible();
+  expect(Date.now() - started).toBeGreaterThanOrEqual(1900);
+  await expect(waiting).toHaveCount(0);
+  // Another component closes this popup and waits again; its own content does not.
+  const row = page.locator('.row').first();
+  await page.keyboard.press('Escape');
+  await row.locator('span').hover();
+  await expect(panel(page).locator('#heading')).toHaveText('Row');
+  await row.locator('button').hover();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.tag).toBe('button');
+  await expect(waiting).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // Alt+hover is deliberate and does not wait.
+  await page.keyboard.down('Alt');
+  await page.locator('#nested').hover();
+  await expect(panel(page)).toBeVisible({ timeout: 900 });
+  await page.keyboard.up('Alt');
+});
+
+test('hover describes and outlines the owning component from any of its areas and leaves elements to explicit selection', async ({
   page,
 }) => {
   const component = async () => (await snapshot(page))?.component?.name ?? null;
@@ -762,8 +806,13 @@ test('hover describes and outlines the owning component, ignores empty layout, a
   expect((await snapshot(page))?.metadata?.mapping.status).toBe('UNKNOWN');
   expect(await component()).toBe('App');
   await expect(section(page, 'actions')).toBeVisible();
-  // Empty layout closes the card instead of describing a container.
+  // Padding of the described component leaves the card where it is.
+  const settled = await panel(page).boundingBox();
   await page.locator('#blank').hover();
+  await page.waitForTimeout(400);
+  expect(await panel(page).boundingBox()).toEqual(settled);
+  // The page outside every component closes it.
+  await page.mouse.move(2, 2);
   await expect(panel(page)).toBeHidden();
   await expect(outline).toHaveCount(0);
   // Alt+hover outlines exactly what Alt+Click selects.
@@ -775,6 +824,44 @@ test('hover describes and outlines the owning component, ignores empty layout, a
   await page.keyboard.up('Alt');
   await expect(panel(page).locator('#heading')).toHaveText('<button> · Row · Pinned');
   await expect(panel(page).locator('.inspection-details')).toBeVisible();
+});
+
+test('resting on empty space inside a component opens its popup next to the pointer', async ({
+  page,
+}) => {
+  const heading = panel(page).locator('#heading');
+  // Padding of a small component, far from its only text and button.
+  const row = page.locator('.row').first();
+  await row.scrollIntoViewIfNeeded();
+  await row.hover({ position: { x: 350, y: 4 } });
+  await expect(heading).toHaveText('Row');
+  await page.keyboard.press('Escape');
+  // One wait covers the component: moving between its parts does not start over.
+  const started = Date.now();
+  const second = page.locator('.row').nth(1);
+  await second.hover({ position: { x: 350, y: 4 } });
+  await page.waitForTimeout(1200);
+  await second.locator('span').hover();
+  await expect(heading).toHaveText('Row');
+  expect(Date.now() - started).toBeLessThan(3000);
+  await page.keyboard.press('Escape');
+  // A large area places the card at the pointer, where it can be reached.
+  const spacer = page.locator('main > div').last();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const area = await spacer.boundingBox();
+  if (!area) throw new Error('Missing area');
+  const x = area.x + 500,
+    y = Math.max(area.y, 0) + 60;
+  await page.mouse.move(x, y);
+  await expect(heading).toHaveText('App');
+  const card = await panel(page).boundingBox();
+  if (!card) throw new Error('Missing card');
+  expect(Math.abs(card.x - x)).toBeLessThan(60);
+  expect(card.y > y ? card.y - y : y - card.y - card.height).toBeLessThan(40);
+  await page.mouse.move(card.x + 30, card.y > y ? card.y + 12 : card.y + card.height - 12, {
+    steps: 10,
+  });
+  await expect.poll(async () => (await snapshot(page))?.interacting).toBe(true);
 });
 
 test('hovering a form control shows its component without sending any control data', async ({
@@ -812,6 +899,7 @@ test('the card explains a component in order and follows component names to its 
   await row.scrollIntoViewIfNeeded();
   await row.locator('span').hover();
   await expect.poll(described).toBe('Row');
+  await expect(section(page, 'summary')).toContainText('POST /api/rows');
   // Row has neither children nor conditions, so those sections are absent.
   await expect(section(page, 'translation')).toContainText('確認');
   await expect(section(page, 'structure')).toHaveCount(0);
@@ -829,7 +917,7 @@ test('the card explains a component in order and follows component names to its 
     await panel(page)
       .locator('[data-section]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-section'))),
-  ).toEqual(['translation', 'structure', 'data', 'conditions', 'actions']);
+  ).toEqual(['summary', 'translation', 'structure', 'data', 'conditions', 'actions']);
   await expect(section(page, 'translation')).toContainText('表示テキスト');
   await expect(section(page, 'translation')).not.toContainText('secret-private');
   // The card stays within about 60% of the viewport and scrolls.

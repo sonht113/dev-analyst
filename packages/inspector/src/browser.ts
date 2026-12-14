@@ -1,4 +1,4 @@
-import type { DevAnalystConfig, SourceReference } from '@sonht113/core';
+import type { DevAnalystConfig, SourceReference, TranslationLanguage } from '@sonht113/core';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
 import type { AskResult, InspectionSnapshot } from './inspection-client.js';
 import type { createComponentClient } from './component-client.js';
@@ -17,6 +17,8 @@ export interface ElementInspectorOptions {
   readonly openSource?: (source: SourceReference, revision?: string) => Promise<string>;
   readonly theme?: 'system' | 'light' | 'dark';
   readonly language?: DisplayLanguage;
+  /** Time the pointer rests on an element before its popup opens. */
+  readonly hoverDelayMs?: number;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
   readonly getInspection?: () => InspectionSnapshot | null;
   /** Prepared component facts and translations; without it hover shows element facts only. */
@@ -24,6 +26,8 @@ export interface ElementInspectorOptions {
     ReturnType<typeof createComponentClient>,
     'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
   >;
+  /** Target language of translations: once at start with the saved choice, then on each change. */
+  readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
   /** Explicit follow-up question about the current expanded selection. */
   readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
@@ -45,6 +49,7 @@ export interface ElementInspectorHandle {
     readonly described: string | null;
     /** Progress of the translations prepared for this screen; null without a bridge. */
     readonly translations: {
+      readonly language: TranslationLanguage;
       readonly state: string;
       readonly completed: number;
       readonly total: number;
@@ -58,6 +63,11 @@ declare global {
     __DEVANALYST_INSPECTOR__?: ElementInspectorHandle;
   }
 }
+
+/** Pixels above which an element is too large to place the card beside it. */
+const LARGE_AREA = 240;
+const darkColors =
+  '--bg:#192335;--fg:#f2f5ff;--code-bg:#0f1726;--code-fg:#e6edf3;--code-line:#33415580;--code-muted:#9aa7b8;--tok-string:#a5d6ff;--tok-tag:#7ee787;--tok-constant:#79c0ff;--tok-keyword:#ff9492;--tok-function:#d2a8ff;--tok-type:#ffa657;--tok-variable:#f0d58c;--tok-operator:#ff8ac6';
 
 /** Development-only DOM inspector; delegates source analysis through explicit callbacks. */
 export function startElementInspector(
@@ -76,8 +86,8 @@ export function startElementInspector(
     *{box-sizing:border-box} [hidden]{display:none!important}
     button{font:inherit;cursor:pointer;border:1px solid #6d7890;border-radius:5px;padding:5px 9px;background:var(--bg);color:var(--fg)}
     button:focus-visible{outline:3px solid #db8a00;outline-offset:2px} button[aria-pressed=true]{background:#174ab5;color:white}
-    #surface{--bg:#fff;--fg:#172033;font:13px/1.45 system-ui,sans-serif;color:var(--fg)} #surface[data-theme=dark]{--bg:#192335;--fg:#f2f5ff}
-    @media(prefers-color-scheme:dark){#surface[data-theme=system]{--bg:#192335;--fg:#f2f5ff}}
+    #surface{--bg:#fff;--fg:#172033;--code-bg:#f6f8fa;--code-fg:#1f2328;--code-line:#d1d9e099;--code-muted:#59636e;--tok-string:#0a3069;--tok-tag:#116329;--tok-constant:#0550ae;--tok-keyword:#a40e26;--tok-function:#6639ba;--tok-type:#953800;--tok-variable:#0b6670;--tok-operator:#b0307c;font:13px/1.45 system-ui,sans-serif;color:var(--fg)} #surface[data-theme=dark]{${darkColors}}
+    @media(prefers-color-scheme:dark){#surface[data-theme=system]{${darkColors}}}
     #tools{position:fixed;bottom:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;max-width:calc(100vw - 24px)}
     #tools button{pointer-events:auto;background:var(--bg);color:var(--fg);box-shadow:0 2px 12px #0002}
     #tools button[aria-pressed=true]{background:#174ab5;color:white}
@@ -90,10 +100,21 @@ export function startElementInspector(
     #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input,#panel textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:5px;padding:6px;min-width:0}
     #panel a{color:#2563eb;overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
     .inspection-controls,.inspection-copy,.inspection-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.inspection-filters input{flex:1;width:100%}
-    .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.vietnamese{border-left:3px solid #14b8a6;padding-left:10px}
+    .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.translated-text{border-left:3px solid #14b8a6;padding-left:10px}
     .confidence{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:1px 6px;margin:4px;font-size:10px;font-weight:650}.verified{color:#047857}.inferred{color:#a16207}.unknown{color:#64748b}
     .finding{padding:8px;border:1px solid #8190a555;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}.finding-time,.cache-chip,.source-notice,.empty-evidence{font-size:11px;opacity:.85}
-    .source-code{font:11px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#8190a515;padding:8px;max-height:180px;overflow:auto;border-radius:5px}.call-trace{padding-left:22px;margin:6px 0}.call-trace li{padding:3px 0}
+    .source-code{font:11.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
+    .source-code.numbered{padding:6px 0} .code-line{display:block;position:relative;padding:0 10px 0 46px} .code-line:hover{background:var(--code-line)}
+    .code-line::before{content:attr(data-line);position:absolute;left:0;width:34px;text-align:right;color:var(--code-muted);font-size:10.5px}
+    .code-file{display:block;padding:1px 10px 3px;color:var(--code-muted);font:600 10.5px/1.6 system-ui,sans-serif;user-select:none} .code-file:not(:first-child){border-top:1px solid var(--code-line);margin-top:5px;padding-top:5px}
+    #panel .code-notes{margin:4px 0 8px;max-height:none;font-size:11px} .code-notes .code-line{padding-left:10px} .code-notes .code-line::before{content:none}
+    .tok-comment{color:var(--code-muted);font-style:italic} .tok-string{color:var(--tok-string)} .tok-tag{color:var(--tok-tag)} .tok-number,.tok-constant{color:var(--tok-constant)} .tok-keyword{color:var(--tok-keyword)} .tok-function{color:var(--tok-function)} .tok-type{color:var(--tok-type)} .tok-property{color:var(--tok-constant)} .tok-variable{color:var(--tok-variable)} .tok-operator{color:var(--tok-operator)}
+    .method{font-weight:700;color:var(--tok-constant)} .method[data-method=GET]{color:var(--tok-tag)} .method[data-method=DELETE]{color:var(--tok-keyword)} .method[data-method=PUT],.method[data-method=PATCH]{color:var(--tok-type)}
+    #waiting{position:fixed;width:26px;height:26px;border-radius:50%;background:var(--bg);box-shadow:0 1px 8px #0005;pointer-events:none;z-index:3;opacity:0;animation:waiting-in .15s .25s forwards}
+    #waiting svg{display:block;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:3;stroke-linecap:round} #waiting .track{stroke:#8190a540} #waiting .ring{stroke:#2563eb;stroke-dasharray:100;stroke-dashoffset:100;animation:waiting-ring linear forwards}
+    @keyframes waiting-in{to{opacity:1}} @keyframes waiting-ring{to{stroke-dashoffset:0}}
+    @media(prefers-reduced-motion:reduce){#waiting .ring{animation:none;stroke-dashoffset:30}}
+    .call-trace{padding-left:22px;margin:6px 0}.call-trace li{padding:3px 0}
     .advanced-metadata summary{cursor:pointer;padding:8px 0}.advanced-metadata pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
     .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:ui-monospace,monospace}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
     @media(max-width:480px){#panel,#panel.expanded{width:calc(100vw - 16px);max-height:72vh}.inspection-controls select{max-width:45%}}
@@ -108,13 +129,16 @@ export function startElementInspector(
     .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
     .component-view{font-size:12.5px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
     .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
-    .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85} #panel .section-note.code{font-family:ui-monospace,monospace;font-size:11px}
-    .component-view code{font:11.5px/1.5 ui-monospace,monospace;background:#8190a51f;border-radius:4px;padding:0 4px;overflow-wrap:anywhere} .component-view .source-code{margin:4px 0;max-height:130px}
+    .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85}
+    .component-view code{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);border-radius:5px;padding:0 4px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone} .component-view code.long{display:block;padding:4px 8px;margin:4px 0;border-radius:7px}
     .component-view summary{cursor:pointer;padding:3px 0;overflow-wrap:anywhere} .component-view details>:not(summary){margin-left:14px}
-    .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .vi{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
+    .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .translated{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
+    .translation-target{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:12px} #panel .translation-target select{padding:2px 4px}
     .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:#2563eb;text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
     .component-tree li{padding:1px 0;overflow-wrap:anywhere} .component-tree .branch{opacity:.5} .tree-root{font-weight:650} .tree-note{font-size:11.5px;opacity:.8} .on-error{color:#b45309;font-weight:600} #surface[data-theme=dark] .on-error{color:#fcd34d}
-    .condition{padding:2px 0}
+    .condition{padding:2px 0} .component-view .requirements,.component-view .consequences{list-style:disc;padding-left:18px} .component-view li{overflow-wrap:anywhere}
+    .component-view .summary{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:4px 0} .summary dt{font-size:11.5px;opacity:.75;line-height:1.7} .summary dd{margin:0;overflow-wrap:anywhere} .summary dd p{margin:0 0 3px}
+    .phase{border-left:2px solid #8190a555;padding-left:10px;margin-top:6px} .phase[data-moment=error]{border-color:#b45309} #surface[data-theme=dark] .phase[data-moment=error]{border-color:#fcd34d} .component-view .phase-title{font-weight:600;font-size:11.5px;margin:0} .phase-title .section-note{font-weight:400}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
     .box.component{background:transparent;border-style:dashed}
@@ -237,6 +261,15 @@ export function startElementInspector(
   let anchorOffset = 0;
   let ignored: Element | null = null;
   let candidate: Element | null = null;
+  let candidatePrecise = false;
+  const hoverDelay = options.hoverDelayMs ?? 2000;
+  /** Ring next to the pointer that fills while the popup is about to open. */
+  let waiting: HTMLElement | null = null;
+  let waitingOwner: Element | null = null;
+  /** Where the pointer rested, relative to the selected element; large areas place the card here. */
+  let restPoint: { x: number; y: number } | null = null;
+  /** Set while the card is placed at the pointer instead of beside an element. */
+  let atPointer: { x: number; y: number; width: number; height: number } | null = null;
   let metadata: ElementMetadata | null = null;
   let error: string | null = null;
   let notice = '';
@@ -252,6 +285,7 @@ export function startElementInspector(
   const observer = new ResizeObserver(() => schedule());
   let displayLanguage = options.language ?? 'en';
   let displayTheme = options.theme ?? 'system';
+  let translationLanguage: TranslationLanguage = 'vi';
   try {
     const stored: unknown = JSON.parse(localStorage.getItem('devanalyst.display.v1') ?? 'null');
     if (
@@ -270,10 +304,32 @@ export function startElementInspector(
       (stored.theme === 'system' || stored.theme === 'light' || stored.theme === 'dark')
     )
       displayTheme = stored.theme;
+    if (
+      stored &&
+      typeof stored === 'object' &&
+      'translation' in stored &&
+      (stored.translation === 'vi' || stored.translation === 'en')
+    )
+      translationLanguage = stored.translation;
   } catch {
     notice = 'Display preferences use session memory.';
   }
   surface.dataset['theme'] = displayTheme;
+  options.onTranslationLanguage?.(translationLanguage);
+  function savePreferences(): void {
+    try {
+      localStorage.setItem(
+        'devanalyst.display.v1',
+        JSON.stringify({
+          language: displayLanguage,
+          theme: displayTheme,
+          translation: translationLanguage,
+        }),
+      );
+    } catch {
+      notice = 'Display preferences use session memory.';
+    }
+  }
   const content = createInspectionPanel(panel, details, actions, {
     ...(options.openSource ? { openSource: options.openSource } : {}),
     language: displayLanguage,
@@ -289,11 +345,14 @@ export function startElementInspector(
       displayTheme = theme;
       surface.dataset['theme'] = theme;
       schedule();
-      try {
-        localStorage.setItem('devanalyst.display.v1', JSON.stringify({ language, theme }));
-      } catch {
-        notice = 'Display preferences use session memory.';
-      }
+      savePreferences();
+    },
+    translation: translationLanguage,
+    translate: (language) => {
+      translationLanguage = language;
+      savePreferences();
+      options.onTranslationLanguage?.(language);
+      schedule();
     },
     copy: (value) => {
       void copyValue(value);
@@ -373,6 +432,38 @@ export function startElementInspector(
       previousFocus.focus({ preventScroll: true });
     previousFocus = null;
   }
+  function cancelHover(): void {
+    clearTimeout(hoverTimer);
+    hoverTimer = undefined;
+    waiting?.remove();
+    waiting = null;
+    waitingOwner = null;
+  }
+  function placeWaiting(): void {
+    const point = waiting && lastPoint ? viewportPoint(lastPoint) : null;
+    if (!waiting || !point) return;
+    waiting.style.left = `${Math.max(4, Math.min(point.x + 14, window.innerWidth - 30))}px`;
+    waiting.style.top = `${Math.max(4, Math.min(point.y + 16, window.innerHeight - 30))}px`;
+  }
+  function startWaiting(): void {
+    waiting?.remove();
+    waiting = make('div', 'waiting');
+    waiting.setAttribute('aria-hidden', 'true');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 26 26');
+    for (const name of ['track', 'ring']) {
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('class', name);
+      circle.setAttribute('cx', '13');
+      circle.setAttribute('cy', '13');
+      circle.setAttribute('r', '8');
+      circle.setAttribute('pathLength', '100');
+      if (name === 'ring') circle.style.animationDuration = `${hoverDelay}ms`;
+      svg.append(circle);
+    }
+    waiting.append(svg);
+    placeWaiting();
+  }
   function close(): void {
     options.onClose?.();
     components?.cancel();
@@ -382,8 +473,7 @@ export function startElementInspector(
     panelEngaged = false;
     pointerInPanel = false;
     focusInPanel = false;
-    clearTimeout(hoverTimer);
-    hoverTimer = undefined;
+    cancelHover();
     clearTimeout(releaseTimer);
     releaseTimer = undefined;
     selected = null;
@@ -480,6 +570,9 @@ export function startElementInspector(
     }
     selected = element;
     boundary = resolveComponentBoundary(element);
+    const point = priority === 'hovered' && lastPoint ? viewportPoint(lastPoint) : null,
+      bounds = rects(element)[0];
+    restPoint = point && bounds ? { x: point.x - bounds.x, y: point.y - bounds.y } : null;
     hoverDismissed = false;
     detailed = full;
     metadata = null;
@@ -526,11 +619,13 @@ export function startElementInspector(
     return snapshot.lastError ? label(displayLanguage, 'bridgeError') : '';
   }
   /**
-   * Component facts are source facts, so a private or unmapped element can still be described
-   * through its component's own element. No text of either element is included.
+   * Component facts are source facts, so a private or unmapped element or an area without
+   * content of its own can still be described through its component's own element. No text of either element is included.
    */
   function componentRequest(value: ElementMetadata): ElementMetadata {
-    if (!boundary || (value.mapping.status === 'VERIFIED' && !value.redacted)) return value;
+    const area = !!selected && !describable(selected);
+    if (!boundary || (value.mapping.status === 'VERIFIED' && !value.redacted && !area))
+      return value;
     const mapping = resolveElementSource(boundary.element);
     if (mapping.status !== 'VERIFIED' || privateElement(boundary.element)) return value;
     return {
@@ -552,15 +647,23 @@ export function startElementInspector(
   ): DOMRect | { x: number; y: number; height: number } | undefined {
     const own = rects(element)[0];
     anchor = element;
-    if (detailed || exact || !boundary || !own) return own;
-    const area = rects(boundary.element)[0];
-    if (!area) return own;
+    atPointer = null;
+    if (detailed || exact || !own) return own;
+    // A card beside a large area could be far from the pointer, with other components between.
+    const rested = restPoint && { x: own.x + restPoint.x - 24, y: own.y + restPoint.y - 12 };
+    const near = () => {
+      if (!rested || own.height <= LARGE_AREA) return own;
+      atPointer = { ...rested, width: 48, height: 24 };
+      return atPointer;
+    };
+    const area = boundary && rects(boundary.element)[0];
+    if (!boundary || !area) return near();
     const room = Math.max(area.y - 16, window.innerHeight - area.y - area.height - 16);
-    if (area.height > window.innerHeight / 2 || room < 140) return own;
+    if (area.height > LARGE_AREA || room < 140) return near();
     anchor = boundary.element;
     if (anchored !== boundary.element) {
       anchored = boundary.element;
-      anchorOffset = own.x - area.x;
+      anchorOffset = (rested && own.width > LARGE_AREA ? rested.x : own.x) - area.x;
     }
     return { ...area, x: area.x + anchorOffset };
   }
@@ -780,7 +883,7 @@ export function startElementInspector(
       }
     });
   }
-  /** Empty layout areas stay quiet; only content and controls describe their component. */
+  /** Content and controls, as opposed to padding and layout areas. */
   function describable(element: Element): boolean {
     if (
       element.closest(
@@ -801,29 +904,67 @@ export function startElementInspector(
   function queueHover(element: Element, precise: boolean): void {
     if (!analysisEnabled) return;
     if (element === selected) {
-      clearTimeout(hoverTimer);
-      hoverTimer = undefined;
+      cancelHover();
       candidate = element;
       ignored = null;
       if (detailed || precise !== exact) select(element, false, 'hovered', precise);
       return;
     }
-    if (candidate === element && hoverTimer) return;
+    if (candidate === element && hoverTimer && candidatePrecise === precise) return;
     if (ignored === element && !precise) return;
     ignored = null;
+    const owner = resolveComponentBoundary(element)?.element ?? null;
+    if (waiting && !precise && owner && owner === waitingOwner) {
+      // One wait covers the whole component, so small movements inside it do not start over.
+      candidate = element;
+      return;
+    }
     candidate = element;
-    clearTimeout(hoverTimer);
+    candidatePrecise = precise;
+    cancelHover();
+    const content = describable(element);
     const commit = () => {
-      hoverTimer = undefined;
-      if (panelEngaged || pinned || !menu.hidden || candidate !== element) return;
-      if (precise || describable(element)) select(element, false, 'hovered', precise);
+      const next = candidate;
+      cancelHover();
+      if (panelEngaged || pinned || !menu.hidden || !next) return;
+      if (precise || content || owner) select(next, false, 'hovered', precise);
       else {
-        if (selected && !anchor?.contains(element)) close();
-        ignored = element;
+        // Nothing here belongs to a component, for example the page background.
+        if (selected && !anchor?.contains(next)) close();
+        ignored = next;
       }
     };
-    if (!selected || panel.hidden) commit();
-    else hoverTimer = setTimeout(commit, 180);
+    // Alt+hover and inspection mode are deliberate, so only ordinary hover waits.
+    const patient = !precise && hoverDelay > 0 && (content || !!owner);
+    const wait = () => {
+      hoverTimer = setTimeout(commit, hoverDelay);
+      startWaiting();
+      waitingOwner = owner;
+    };
+    if (!selected || panel.hidden) {
+      if (patient) wait();
+      else commit();
+    } else
+      hoverTimer = setTimeout(() => {
+        const same = !!owner && owner === boundary?.element;
+        if (same && !precise && !exact && !content) {
+          // The card already describes this component; padding gives no reason to move it.
+          cancelHover();
+          ignored = element;
+          return;
+        }
+        // Moving inside the described component needs no new wait.
+        if (!patient || panelEngaged || pinned || same) {
+          commit();
+          return;
+        }
+        const point = lastPoint;
+        close();
+        lastPoint = point;
+        candidate = element;
+        candidatePrecise = precise;
+        wait();
+      }, 180);
   }
   function viewportPoint(point: {
     x: number;
@@ -848,11 +989,12 @@ export function startElementInspector(
     return doc === document ? { x, y } : null;
   }
   function inTransit(element: Element, point: { x: number; y: number; doc: Document }): boolean {
-    if (!selected || !anchor || panel.hidden || anchor.contains(element)) return false;
+    if (!selected || !anchor || panel.hidden || (!atPointer && anchor.contains(element)))
+      return false;
     const topPoint = viewportPoint(point);
     if (!topPoint) return false;
     const { x, y } = topPoint;
-    const origin = rects(anchor)[0],
+    const origin = atPointer ?? rects(anchor)[0],
       card = panel.getBoundingClientRect();
     if (!origin) return false;
     // Only the narrow strip between the trigger and card is protected. Native clicks are never intercepted here.
@@ -897,9 +1039,9 @@ export function startElementInspector(
       engagePanel();
       return;
     }
+    placeWaiting();
     if (inTransit(element, lastPoint)) {
-      clearTimeout(hoverTimer);
-      hoverTimer = undefined;
+      cancelHover();
       candidate = selected;
       return;
     }
@@ -911,8 +1053,7 @@ export function startElementInspector(
     if (!selected || panel.hidden || disposed) return;
     clearTimeout(releaseTimer);
     releaseTimer = undefined;
-    clearTimeout(hoverTimer);
-    hoverTimer = undefined;
+    cancelHover();
     candidate = selected;
     lastPoint = null;
     if (!panelEngaged) {
@@ -994,6 +1135,11 @@ export function startElementInspector(
     const editing = element?.matches(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
+    if (event.key === 'Escape' && waiting) {
+      // Dismissed before it opened: stay quiet until the pointer reaches something else.
+      ignored = candidate;
+      cancelHover();
+    }
     if (event.key === 'Escape' && (inspecting || pinned || !panel.hidden || !menu.hidden)) {
       if (isOwned || inspecting || pinned || !menu.hidden) {
         event.preventDefault();
@@ -1118,8 +1264,7 @@ export function startElementInspector(
         if (event.target !== doc && event.target !== doc.documentElement) return;
         if (!pinned && !panelEngaged) {
           lastPoint = null;
-          clearTimeout(hoverTimer);
-          hoverTimer = undefined;
+          cancelHover();
           clearTimeout(releaseTimer);
           releaseTimer = setTimeout(() => {
             releaseTimer = undefined;
@@ -1267,7 +1412,7 @@ export function startElementInspector(
           : null,
         described: !detailed ? (view?.current()?.name ?? null) : null,
         translations: components
-          ? (({ state, completed, total }) => ({ state, completed, total }))(
+          ? (({ language, state, completed, total }) => ({ language, state, completed, total }))(
               components.getTranslations(),
             )
           : null,

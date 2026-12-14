@@ -63,7 +63,7 @@ export function isFunction(node: ts.Node): node is ts.FunctionLikeDeclaration {
 function contains(parent: ts.Node, child: ts.Node) {
   return parent.pos <= child.pos && parent.end >= child.end;
 }
-function terminates(statement: ts.Statement): boolean {
+export function terminates(statement: ts.Statement): boolean {
   if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
   if (ts.isBlock(statement)) {
     const last = statement.statements.at(-1);

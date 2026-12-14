@@ -9,4 +9,5 @@ export type {
   TranslationRequest,
   TranslationResult,
 } from './contracts.js';
-export type { ClaudeCodeOptions } from './options.js';
+export { claudeModels } from './options.js';
+export type { ClaudeCodeOptions, ClaudeTask } from './options.js';

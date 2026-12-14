@@ -4,6 +4,7 @@ import type {
   ComponentUpdate,
   RoutePayload,
   ScreenTranslation,
+  TranslationLanguage,
 } from '@sonht113/core';
 import {
   resolveComponentBoundary,
@@ -30,6 +31,7 @@ export interface ComponentSnapshot {
   readonly version: number;
 }
 export interface TranslationSnapshot {
+  readonly language: TranslationLanguage;
   readonly state: ScreenTranslation['state'] | 'WAITING';
   readonly error: string | null;
   readonly completed: number;
@@ -85,10 +87,17 @@ const effect = (value: unknown): boolean =>
   text(value['text'], 320) &&
   optional(value['owner'], 160) &&
   optional(value['when'], 320) &&
-  typeof value['onError'] === 'boolean' &&
+  ['start', 'after', 'error', 'always'].includes(String(value['moment'])) &&
   optional(value['response'], 320) &&
   list(value['affects'], 4, (item) => text(item, 160)) &&
   source(value['source']);
+const parts = (value: unknown): boolean =>
+  record(value) &&
+  ['all', 'any'].includes(String(value['operator'])) &&
+  typeof value['negated'] === 'boolean' &&
+  list(value['items'], 8, (item) => text(item, 320)) &&
+  Array.isArray(value['items']) &&
+  value['items'].length > 1;
 function item(value: unknown): value is ComponentItem {
   if (!record(value)) return false;
   switch (value['kind']) {
@@ -124,6 +133,7 @@ function item(value: unknown): value is ComponentItem {
         text(value['target'], 160) &&
         ['when', 'unless'].includes(String(value['branch'])) &&
         text(value['expression'], 320) &&
+        (value['parts'] === null || parts(value['parts'])) &&
         list(value['notes'], 3, (note) => text(note, 320)) &&
         source(value['source'])
       );
@@ -159,6 +169,7 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
 export function isScreenTranslation(value: unknown): value is ScreenTranslation {
   return (
     record(value) &&
+    ['vi', 'en'].includes(String(value['language'])) &&
     ['TRANSLATING', 'READY', 'FAILED', 'AI_DISABLED'].includes(String(value['state'])) &&
     errorCode(value['error']) &&
     count(value['completed'], 100_000) &&
@@ -248,8 +259,13 @@ export function createComponentClient(options: {
     attempted = 0,
     stopped = false;
   const cache = new Map<string, ComponentSnapshot>();
-  const texts = new Map<string, ScreenTranslation['items'][number]>();
+  /** Both languages are kept, so switching back shows known translations at once. */
+  const texts: Record<TranslationLanguage, Map<string, ScreenTranslation['items'][number]>> = {
+    vi: new Map(),
+    en: new Map(),
+  };
   let translation: Omit<TranslationSnapshot, 'texts'> = {
+    language: 'vi',
     state: 'WAITING',
     error: null,
     completed: 0,
@@ -318,12 +334,16 @@ export function createComponentClient(options: {
     },
     acceptTranslation(input: unknown): boolean {
       if (!isScreenTranslation(input)) return false;
+      const known = texts[input.language];
       for (const entry of input.items) {
-        if (texts.size >= 5000 && !texts.has(entry.id))
-          texts.delete(texts.keys().next().value ?? '');
-        texts.set(entry.id, entry);
+        if (known.size >= 5000 && !known.has(entry.id))
+          known.delete(known.keys().next().value ?? '');
+        known.set(entry.id, entry);
       }
+      // Sent before this tab's change of language was received.
+      if (input.language !== translation.language) return true;
       translation = {
+        language: input.language,
         state: input.state,
         error: input.error,
         completed: input.completed,
@@ -332,6 +352,19 @@ export function createComponentClient(options: {
       };
       options.changed();
       return true;
+    },
+    /** Shows another target language. The caller tells Node, which prepares the missing texts. */
+    setLanguage(language: TranslationLanguage): void {
+      if (stopped || language === translation.language) return;
+      translation = {
+        language,
+        state: 'WAITING',
+        error: null,
+        completed: 0,
+        total: 0,
+        version: translation.version + 1,
+      };
+      options.changed();
     },
     /** Source or route changed: prepared facts are requested again, translations stay valid. */
     invalidate(): void {
@@ -344,12 +377,16 @@ export function createComponentClient(options: {
       current = null;
     },
     getSnapshot: (): ComponentSnapshot | null => current,
-    getTranslations: (): TranslationSnapshot => ({ ...translation, texts }),
+    getTranslations: (): TranslationSnapshot => ({
+      ...translation,
+      texts: texts[translation.language],
+    }),
     stop(): void {
       stopped = true;
       current = null;
       cache.clear();
-      texts.clear();
+      texts.vi.clear();
+      texts.en.clear();
     },
   };
 }

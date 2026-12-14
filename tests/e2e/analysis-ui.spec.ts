@@ -136,11 +136,53 @@ test('hover shows prepared translations and component flow without starting AI a
   expect(await inferenceCount()).toBe(before);
 });
 
+test('choosing English in the popup translates the screen, applies to details and survives a reload', async ({
+  page,
+}, testInfo) => {
+  const row = (text: string) =>
+    panel(page).locator('[data-testid="translation-row"]').filter({ hasText: text });
+  const target = page.getByLabel('Translate to', { exact: true });
+  await page.locator('#save').hover();
+  await expect(target).toHaveValue('vi');
+  await expect(row('日本語の注文画面')).toContainText('VI 日本語の注文画面');
+  const bounds = await panel(page).boundingBox();
+  if (!bounds) throw new Error('Hover preview has no layout');
+  await page.mouse.move(bounds.x + 12, bounds.y + 12);
+  await target.selectOption('en');
+  await expect(row('保存')).toHaveText('保存Save');
+  await expect(row('日本語の注文画面')).toHaveText('日本語の注文画面EN 日本語の注文画面', {
+    timeout: 15000,
+  });
+  await expect(row('保存').locator('.translated')).toHaveAttribute('lang', 'en');
+  await page.screenshot({ path: testInfo.outputPath('popup-english.png') });
+  const before = await inferenceCount();
+  await target.selectOption('vi');
+  await expect(row('日本語の注文画面')).toContainText('VI 日本語の注文画面');
+  await target.selectOption('en');
+  await expect(row('日本語の注文画面')).toContainText('EN 日本語の注文画面');
+  await page.reload();
+  await page.locator('h1').hover();
+  await expect(target).toHaveValue('en');
+  await expect(panel(page)).toContainText('EN 日本語の注文画面');
+  expect(await inferenceCount()).toBe(before);
+  await page.keyboard.press('Escape');
+  await open(page, '#unknown');
+  await expect(page.getByRole('heading', { name: 'English translation' })).toBeVisible();
+  const text = panel(page).locator('[data-testid="translation-text"]');
+  await expect(text).toHaveText('EN 確認処理', { timeout: 15000 });
+  await target.selectOption('vi');
+  await expect(page.getByRole('heading', { name: 'Vietnamese translation' })).toBeVisible();
+  await expect(text).toHaveText('VI 確認処理', { timeout: 15000 });
+  await page.screenshot({ path: testInfo.outputPath('details-vietnamese.png') });
+});
+
 test('a screen is translated once from source texts only and reloads reuse the result', async ({
   page,
 }) => {
   const requests = (await cli.calls()).flatMap((call) =>
-    call.input?.includes('"texts"') ? [call.input] : [],
+    call.input?.includes('"to":"vi"') && call.input.includes('日本語の注文画面')
+      ? [call.input]
+      : [],
   );
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain('日本語の注文画面');

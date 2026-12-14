@@ -354,6 +354,7 @@ describe('real Vite and authenticated bridge', () => {
       },
       textDigest: null,
       mode: 'expanded',
+      language: 'vi',
     });
     await expect
       .poll(
@@ -431,6 +432,7 @@ describe('real Vite and authenticated bridge', () => {
       },
       textDigest: createHash('sha256').update('保存').digest('hex'),
       mode: 'expanded',
+      language: 'vi',
     };
     send('inspector.request', request);
     await expect

@@ -100,6 +100,17 @@ export const componentConditionSchema = z.strictObject({
   target: label,
   branch: z.enum(['when', 'unless']),
   expression: code,
+  /**
+   * The expression as a list, after following negations, props and local constants to a single
+   * `&&` or `||`. With `negated`, the effect applies when the list does not hold.
+   */
+  parts: z
+    .strictObject({
+      operator: z.enum(['all', 'any']),
+      negated: z.boolean(),
+      items: z.array(code).min(2).max(8),
+    })
+    .nullable(),
   /** Declarations that explain names used by the expression. */
   notes: z.array(code).max(3),
   source: sourceReferenceSchema,
@@ -112,7 +123,11 @@ export const componentEffectSchema = z.strictObject({
   /** Component or function whose source performs the effect. */
   owner: label.nullable(),
   when: code.nullable(),
-  onError: z.boolean(),
+  /**
+   * Position in the handler's source: at once, after something it waits for, in an error branch,
+   * or on both outcomes. Source order only; it does not claim that a path was executed.
+   */
+  moment: z.enum(['start', 'after', 'error', 'always']),
   response: code.nullable(),
   /** Components whose rendering depends on the changed state. */
   affects: z.array(label).max(4),
@@ -175,9 +190,15 @@ export const componentUpdateSchema = z.strictObject({
 });
 export type ComponentUpdate = z.infer<typeof componentUpdateSchema>;
 
+/** Languages that Japanese interface texts can be translated into. */
+export const translationLanguageSchema = z.enum(['vi', 'en']);
+export type TranslationLanguage = z.infer<typeof translationLanguageSchema>;
+
 /** Prepared translations, pushed before any hover and joined to texts by digest. */
 export const screenTranslationSchema = z
   .strictObject({
+    /** Progress and items belong to this target; a frame for another target may still arrive. */
+    language: translationLanguageSchema,
     state: z.enum(['TRANSLATING', 'READY', 'FAILED', 'AI_DISABLED']),
     error: errorCode,
     completed: z.number().int().min(0).max(100_000),

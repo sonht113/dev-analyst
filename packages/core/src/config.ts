@@ -53,6 +53,9 @@ const shortcutSchema = z
   .max(64)
   .regex(/^(?:(?:Alt|Control|Meta|Shift)\+)+(?:Key[A-Z]|F(?:[1-9]|1[0-2]))$/);
 
+/** A Claude Code model alias such as `haiku`, or a full model name. */
+export const claudeModelSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
+
 /** Validated defaults are local, bounded, and do not opt the developer into AI. */
 export const configSchema = z
   .strictObject({
@@ -85,7 +88,7 @@ export const configSchema = z
     editor: z
       .strictObject({
         enabled: z.boolean().default(true),
-        command: z.enum(['code', 'cursor']).default('code'),
+        command: z.enum(['code', 'cursor', 'zed']).default('code'),
       })
       .prefault({}),
     workspaceRoot: z.string().trim().min(1).max(4096).default('.'),
@@ -109,6 +112,16 @@ export const configSchema = z
          * any hover. Requires `enabled` and `permittedPaths`; only those texts are sent.
          */
         autoTranslate: z.boolean().default(true),
+        /**
+         * Model per task. Unset tasks use `preanalysis.claude.model` when given, otherwise `haiku`
+         * for translations and `sonnet` for explanations.
+         */
+        models: z
+          .strictObject({
+            translate: claudeModelSchema.optional(),
+            explain: claudeModelSchema.optional(),
+          })
+          .prefault({}),
         depth: z.enum(['shallow', 'standard', 'deep']).default('standard'),
         concurrency: z.number().int().min(1).max(4).default(1),
         timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
@@ -133,6 +146,8 @@ export const configSchema = z
           .prefault({}),
         theme: z.enum(['system', 'light', 'dark']).default('system'),
         language: z.enum(['ja', 'vi', 'en']).default('en'),
+        /** How long the pointer stays on an element before its popup opens; 0 opens it at once. */
+        hoverDelayMs: z.number().int().min(0).max(10_000).default(2000),
       })
       .prefault({}),
     logLevel: logLevelSchema.default('info'),

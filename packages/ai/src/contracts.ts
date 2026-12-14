@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import type { DevAnalystConfig, Finding, SerializedError } from '@sonht113/core';
+import { translationLanguageSchema } from '@sonht113/core';
+import type {
+  DevAnalystConfig,
+  Finding,
+  SerializedError,
+  TranslationLanguage,
+} from '@sonht113/core';
 
 export interface ExplanationRequest {
   readonly requestId: string;
@@ -47,6 +53,8 @@ export interface TranslationRequest {
   /** Texts written in application source. Only `id` and `text` are transmitted. */
   readonly texts: readonly { readonly id: string; readonly text: string; readonly file: string }[];
   readonly sourceHashes: Readonly<Record<string, string>>;
+  /** Target language; Vietnamese when omitted. */
+  readonly language?: TranslationLanguage;
   readonly signal?: AbortSignal;
 }
 export interface TranslationResult {
@@ -57,7 +65,7 @@ export interface TranslationResult {
   readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
 }
 export interface ClaudeCodeProvider extends AIProvider {
-  /** Translates Japanese source texts to Vietnamese. Sends no code, paths or runtime values. */
+  /** Translates Japanese source texts to Vietnamese or English. Sends no code, paths or runtime values. */
   translate(request: TranslationRequest): Promise<TranslationResult>;
   /** Version/capabilities/auth status by default; probe sends only a synthetic greeting. */
   checkReadiness(options?: {
@@ -84,7 +92,7 @@ export const modelResponseSchema = z.strictObject({
 });
 export type ModelResponse = z.infer<typeof modelResponseSchema>;
 export const translationResponseSchema = z.strictObject({
-  language: z.literal('vi'),
+  language: translationLanguageSchema,
   translations: z
     .array(
       z.strictObject({

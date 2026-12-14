@@ -40,6 +40,11 @@ export type BridgeLifecycleEvent =
       readonly event: Extract<ClientEvent, { type: 'component.request' }>;
     }
   | {
+      readonly type: 'translation';
+      readonly clientId: string;
+      readonly event: Extract<ClientEvent, { type: 'translation.language' }>;
+    }
+  | {
       readonly type: 'page';
       readonly clientId: string;
       readonly event: Extract<ClientEvent, { type: 'page.index' | 'page.priority' }>;
@@ -351,6 +356,8 @@ export async function startLocalBridge(options: {
           (peer.route.hashPath ?? null) === (route.hashPath ?? null)
         )
           options.onEvent({ type: 'component', clientId: peer.id, event: parsed.data });
+      } else if (parsed.data.type === 'translation.language') {
+        options.onEvent({ type: 'translation', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'page.index' || parsed.data.type === 'page.priority') {
         if (
           peer.route &&
