@@ -1,5 +1,15 @@
 # DevAnalyst progress
 
+## Blank page after an interrupted save — 2026-12-14
+
+CI failed twice on Node 22 in the floating-switch E2E test: page analysis stayed at 0. Randomized edit, undo and reload timing reproduced the same symptom locally and showed the application itself was blank. When no module imports `mapping-runtime.js` for a moment, for example while a file is truncated before it is written, Vite prunes it and adds `?t=<digits>` to later imports. The bridge refused every query with 403, so the instrumented module failed to load until the development server restarted. That exact timestamp query is now accepted for this one asset only.
+
+Undoing an edit before the page reported its elements again also left that file's analysis `STALE`. It is now queued again.
+
+Both have regression tests that failed before the fix. The randomized run failed within its first rounds before the fix (it had 0 failures in 40 rounds without the plugin) and had 0 failures in 180 rounds after it. The CI machine's own state was not available, so the link to that failure is inferred from the matching symptom.
+
+Validation on macOS arm64: `pnpm check` passed on Node 22.23.2 and 24.15.0 (431 tests). `pnpm test:e2e` passed 61/61 on Node 22.23.2. On Node 24.15.0 the first run failed one test: the first bridge test read the page during an unexpected navigation. The cause is unknown; it did not recur in 90 isolated runs.
+
 ## Owner-requested component hover and Claude version support — 2026-12-14
 
 - Plain hover explains the component around the pointer: prepared translations of its Japanese texts, child tree, data source down to the API and response type, conditions and actions. Opening a screen translates its source texts when AI is enabled; hover starts nothing. See [ADR 0025](adr/0025-component-hover-card.md) and [ADR 0027](adr/0027-component-flow-popup.md).

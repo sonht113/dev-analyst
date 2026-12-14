@@ -591,8 +591,19 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
             (!topologyChanged &&
               (entry.result?.dependencyHashes ?? entry.result?.sourceHashes)?.[file] ===
                 observedRevision))
-        )
+        ) {
+          // Undoing an edit makes this revision current again, and the page may have nothing to resend.
+          if (
+            entry.file === file &&
+            entry.revision === observedRevision &&
+            entry.state === 'STALE' &&
+            priority(entry) >= 0
+          ) {
+            entry.stage = 'static';
+            entry.state = 'QUEUED';
+          }
           continue;
+        }
         const affected =
           topologyChanged ||
           entry.file === file ||

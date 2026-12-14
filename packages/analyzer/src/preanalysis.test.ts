@@ -330,6 +330,22 @@ describe('page analysis queue', () => {
     expect(queue.getSnapshot('a')?.items[0]?.state).toBe('READY');
     expect(analyze).toHaveBeenCalledTimes(1);
   });
+  it('analyzes a revision again when an edit to its file is undone', async () => {
+    const { queue, analyze } = setup();
+    const target = element(1);
+    queue.index('a', 'p1', route, [target]);
+    await tick();
+    expect(queue.getSnapshot('a')).toMatchObject({ completed: 1, total: 1 });
+    queue.invalidate(target.file, false, 'c'.repeat(64));
+    await tick();
+    expect(queue.getSnapshot('a')?.items[0]?.state).toBe('STALE');
+    // The page still shows the same elements, so the browser has nothing new to report.
+    queue.invalidate(target.file, false, target.revision);
+    await tick();
+    expect(queue.getSnapshot('a')).toMatchObject({ completed: 1, total: 1 });
+    expect(queue.getSnapshot('a')?.items[0]).toMatchObject({ state: 'READY', error: null });
+    expect(analyze).toHaveBeenCalledTimes(2);
+  });
   it('evicts unused cached bytes to admit the next page without exceeding memory', async () => {
     const { queue } = setup({ limits: { maxBytes: 1024 } });
     queue.index('a', 'one', route, [element(1)]);
