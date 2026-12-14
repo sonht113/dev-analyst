@@ -104,6 +104,11 @@ export const configSchema = z
         enabled: z.boolean().default(false),
         provider: z.literal('claude-code').default('claude-code'),
         permittedPaths: z.array(workspacePathSchema).max(100).default([]),
+        /**
+         * Translate the Japanese texts written in a screen's source when the screen opens, before
+         * any hover. Requires `enabled` and `permittedPaths`; only those texts are sent.
+         */
+        autoTranslate: z.boolean().default(true),
         depth: z.enum(['shallow', 'standard', 'deep']).default('standard'),
         concurrency: z.number().int().min(1).max(4).default(1),
         timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),

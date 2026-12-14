@@ -28,6 +28,8 @@ export async function loadProject(
   roots: readonly SourceReference[],
   budget: AnalysisBudget,
   diagnostic: (value: AnalysisDiagnostic) => void,
+  /** Screen analysis keeps the sources nearest to its roots when a size limit is reached. */
+  mode: { readonly partial?: boolean } = {},
 ): Promise<StaticProject> {
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source).catch(
     (cause: unknown) => {
@@ -41,6 +43,19 @@ export async function loadProject(
   const texts = new Map<string, string>(),
     aliases = new Map<string, string>(),
     missed = new Set<string>();
+  const exhausted = new Set<string>();
+  function exhaust(code: string): null {
+    if (!mode.partial) throw new AnalysisStop(code);
+    if (!exhausted.has(code)) {
+      exhausted.add(code);
+      diagnostic({
+        code,
+        message: 'A source limit was reached; farther imports are omitted.',
+        source: null,
+      });
+    }
+    return null;
+  }
   const normalized = (file: string) => {
     const path = posix.normalize(file.replaceAll('\\', '/'));
     return path === '..' || path.startsWith('../') || path.startsWith('/') || path.includes(':')
@@ -55,7 +70,7 @@ export async function loadProject(
     if (previous) return texts.get(previous) ?? null;
     if (missed.has(path)) return null;
     if (++budget.resolutionAttempts > budget.limits.maxResolutionAttempts)
-      throw new AnalysisStop('RESOLUTION_LIMIT');
+      return exhaust('RESOLUTION_LIMIT');
     const canonical = await access.canonicalSourcePath(resolve(options.workspaceRoot, path));
     if (!canonical) {
       missed.add(path);
@@ -64,12 +79,12 @@ export async function loadProject(
     aliases.set(path, canonical);
     aliases.set(canonical, canonical);
     if (texts.has(canonical)) return texts.get(canonical) ?? null;
-    if (budget.files >= budget.limits.maxFiles) throw new AnalysisStop('FILE_LIMIT');
+    if (budget.files >= budget.limits.maxFiles) return exhaust('FILE_LIMIT');
     try {
       const code = await access.readSource(canonical);
       budget.check();
       const bytes = Buffer.byteLength(code);
-      if (budget.bytes + bytes > budget.limits.maxBytes) throw new AnalysisStop('BYTE_LIMIT');
+      if (budget.bytes + bytes > budget.limits.maxBytes) return exhaust('BYTE_LIMIT');
       budget.bytes += bytes;
       budget.files++;
       texts.set(canonical, code);

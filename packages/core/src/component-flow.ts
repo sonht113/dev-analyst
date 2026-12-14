@@ -1,0 +1,227 @@
+import { z } from 'zod';
+import { workspacePathSchema } from './config.js';
+import { sourcePositionSchema, sourceReferenceSchema } from './findings.js';
+
+/**
+ * What one component does, derived from source only: its texts, children, data origin, conditions
+ * and actions. Nothing here is a runtime value, and nothing claims that a path was executed.
+ */
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const label = z.string().max(160);
+const code = z.string().max(320);
+const errorCode = z
+  .string()
+  .regex(/^[A-Z_]{1,64}$/)
+  .nullable();
+
+/** Names a component by its declaration, exactly as compile-time mapping reports it. */
+export const componentReferenceSchema = z.strictObject({
+  name: z.string().min(1).max(160),
+  file: workspacePathSchema,
+  start: sourcePositionSchema,
+});
+export type ComponentReference = z.infer<typeof componentReferenceSchema>;
+
+export const componentApiSchema = z.strictObject({
+  method: z.string().max(16).nullable(),
+  /** Source literal, or the source expression when the endpoint is computed. */
+  endpoint: code,
+  /** Declared response type, never a response value. */
+  response: code.nullable(),
+  source: sourceReferenceSchema,
+});
+export type ComponentApi = z.infer<typeof componentApiSchema>;
+
+export const componentTextSchema = z.strictObject({
+  kind: z.literal('text'),
+  /** SHA-256 of `text`; joins a text to its prepared translation. */
+  id: digest,
+  /** Literal source text. Expressions are kept as `{name}` placeholders. */
+  text: z.string().min(1).max(500),
+  /** Component that shows the text: the described one or one of its descendants. */
+  component: label,
+  source: sourceReferenceSchema,
+});
+export type ComponentText = z.infer<typeof componentTextSchema>;
+
+const relation = z.strictObject({
+  type: z.enum(['always', 'when', 'unless', 'each']),
+  expression: code.nullable(),
+});
+export type ComponentRelation = z.infer<typeof relation>;
+
+export const componentNodeSchema = z.strictObject({
+  kind: z.literal('node'),
+  depth: z.number().int().min(0).max(8),
+  name: label,
+  count: z.number().int().min(1).max(999),
+  relation,
+  /** Null for components without analyzable source, such as library components. */
+  reference: componentReferenceSchema.nullable(),
+});
+export type ComponentNode = z.infer<typeof componentNodeSchema>;
+
+export const componentStepSchema = z.strictObject({
+  type: z.enum([
+    'prop',
+    'item',
+    'derived',
+    'state',
+    'initial',
+    'hook',
+    'context',
+    'call',
+    'constant',
+    'input',
+    'unknown',
+  ]),
+  name: label,
+  /** Component or function that holds this step. */
+  owner: label.nullable(),
+  code: code.nullable(),
+  source: sourceReferenceSchema.nullable(),
+});
+export type ComponentStep = z.infer<typeof componentStepSchema>;
+
+export const componentDataSchema = z.strictObject({
+  kind: z.literal('data'),
+  name: label,
+  steps: z.array(componentStepSchema).max(10),
+  apis: z.array(componentApiSchema).max(4),
+  /** Source calls that change the originating state, other than API results. */
+  updates: z.array(componentStepSchema).max(4),
+});
+export type ComponentData = z.infer<typeof componentDataSchema>;
+
+export const componentConditionSchema = z.strictObject({
+  kind: z.literal('condition'),
+  effect: z.enum(['component', 'part', 'text', 'disabled', 'filter']),
+  /** What the condition controls; empty for the component itself. */
+  target: label,
+  branch: z.enum(['when', 'unless']),
+  expression: code,
+  /** Declarations that explain names used by the expression. */
+  notes: z.array(code).max(3),
+  source: sourceReferenceSchema,
+});
+export type ComponentCondition = z.infer<typeof componentConditionSchema>;
+
+export const componentEffectSchema = z.strictObject({
+  type: z.enum(['api', 'state', 'navigation', 'side-effect', 'call', 'unknown']),
+  text: code,
+  /** Component or function whose source performs the effect. */
+  owner: label.nullable(),
+  when: code.nullable(),
+  onError: z.boolean(),
+  response: code.nullable(),
+  /** Components whose rendering depends on the changed state. */
+  affects: z.array(label).max(4),
+  source: sourceReferenceSchema,
+});
+export type ComponentEffect = z.infer<typeof componentEffectSchema>;
+
+export const componentActionSchema = z.strictObject({
+  kind: z.literal('action'),
+  event: label,
+  /** Element tag, or the dependency list for an effect hook. */
+  target: label,
+  label: label.nullable(),
+  handler: code,
+  /** Guards shared by every effect; each effect's own `when` adds to them. */
+  when: code.nullable(),
+  effects: z.array(componentEffectSchema).max(12),
+  limited: z.boolean(),
+  source: sourceReferenceSchema,
+});
+export type ComponentAction = z.infer<typeof componentActionSchema>;
+
+export const componentItemSchema = z.discriminatedUnion('kind', [
+  componentTextSchema,
+  componentNodeSchema,
+  componentDataSchema,
+  componentConditionSchema,
+  componentActionSchema,
+]);
+export type ComponentItem = z.infer<typeof componentItemSchema>;
+
+/** Structural request: which mapped component to describe and where it is mounted. */
+export const componentRequestSchema = z.strictObject({
+  requestId: z.uuid(),
+  component: componentReferenceSchema,
+  /** Mapped source revision; null when the component was chosen by name inside the panel. */
+  revision: digest.nullable(),
+  /** Enclosing components from the mapped DOM, nearest first. */
+  ancestors: z.array(componentReferenceSchema).max(8),
+  /** Position among the parent's mounted instances of this component; counts only. */
+  instance: z
+    .strictObject({
+      index: z.number().int().min(0).max(999),
+      total: z.number().int().min(1).max(1000),
+    })
+    .nullable(),
+});
+export type ComponentRequest = z.infer<typeof componentRequestSchema>;
+
+export const componentUpdateSchema = z.strictObject({
+  requestId: z.uuid(),
+  state: z.enum(['ANALYZING', 'READY', 'FAILED']),
+  error: errorCode,
+  completion: z.enum(['complete', 'partial']),
+  limited: z.boolean(),
+  /** Source places in the parent that could have mounted this instance; above one is ambiguous. */
+  candidates: z.number().int().min(0).max(999),
+  reset: z.boolean(),
+  items: z.array(componentItemSchema).max(32),
+});
+export type ComponentUpdate = z.infer<typeof componentUpdateSchema>;
+
+/** Prepared translations, pushed before any hover and joined to texts by digest. */
+export const screenTranslationSchema = z
+  .strictObject({
+    state: z.enum(['TRANSLATING', 'READY', 'FAILED', 'AI_DISABLED']),
+    error: errorCode,
+    completed: z.number().int().min(0).max(100_000),
+    total: z.number().int().min(0).max(100_000),
+    items: z
+      .array(
+        z.strictObject({
+          id: digest,
+          text: z.string().min(1).max(1500),
+          origin: z.enum(['glossary', 'ai']),
+        }),
+      )
+      .max(32),
+  })
+  .refine((value) => value.completed <= value.total);
+export type ScreenTranslation = z.infer<typeof screenTranslationSchema>;
+
+/** Analyzer output for one component before it is combined with its descendants. */
+export interface ComponentUsage {
+  readonly parent: ComponentReference;
+  /** Rendered exactly once where it is written, so source order equals mounted order. */
+  readonly single: boolean;
+  readonly data: readonly ComponentData[];
+  readonly conditions: readonly ComponentCondition[];
+  readonly actions: readonly ComponentAction[];
+}
+export interface ComponentFlow {
+  readonly reference: ComponentReference;
+  readonly texts: readonly ComponentText[];
+  readonly children: readonly Omit<ComponentNode, 'kind' | 'depth'>[];
+  /** Facts that do not need a parent. Used alone when no analyzed parent renders the component. */
+  readonly data: readonly ComponentData[];
+  readonly conditions: readonly ComponentCondition[];
+  readonly actions: readonly ComponentAction[];
+  /** The same facts resolved through each analyzed place that renders the component. */
+  readonly usages: readonly ComponentUsage[];
+  /** Components this one mounts only through a route table; they belong to another screen. */
+  readonly routed: readonly string[];
+}
+export interface ScreenAnalysisResult {
+  readonly completion: 'complete' | 'partial';
+  readonly components: readonly ComponentFlow[];
+  readonly hashes: Readonly<Record<string, string>>;
+  readonly missing: readonly string[];
+  readonly diagnostics: readonly string[];
+  readonly durationMs: number;
+}

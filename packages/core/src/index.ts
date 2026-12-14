@@ -65,3 +65,30 @@ export {
 } from './inspector.js';
 export type { InspectorItem, InspectorUpdate } from './inspector.js';
 export type { FrameworkId, FrameworkCapabilities, MappingStrategy } from './framework.js';
+
+export {
+  componentItemSchema,
+  componentReferenceSchema,
+  componentRequestSchema,
+  componentUpdateSchema,
+  screenTranslationSchema,
+} from './component-flow.js';
+export type {
+  ComponentAction,
+  ComponentApi,
+  ComponentCondition,
+  ComponentData,
+  ComponentEffect,
+  ComponentFlow,
+  ComponentItem,
+  ComponentNode,
+  ComponentReference,
+  ComponentRelation,
+  ComponentRequest,
+  ComponentStep,
+  ComponentText,
+  ComponentUpdate,
+  ComponentUsage,
+  ScreenAnalysisResult,
+  ScreenTranslation,
+} from './component-flow.js';

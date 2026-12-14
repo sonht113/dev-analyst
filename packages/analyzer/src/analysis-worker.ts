@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import { createStaticAnalyzer } from './engine.js';
 import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options.js';
+import { analyzeScreen } from './component-flow.js';
 
 // The parent stops this worker only after its modules are loaded.
 parentPort?.postMessage({ loaded: true });
@@ -20,12 +21,17 @@ parentPort?.on('message', async (input: unknown) => {
       !('sources' in input)
     )
       throw new Error('Invalid worker request');
-    const engine = createStaticAnalyzer(analyzerOptionsSchema.parse(input.options));
-    const result = await engine.analyzeDetailed({
-      requestId: 'page-worker',
-      sources: analysisSourcesSchema.parse(input.sources),
-    });
-    if (Buffer.byteLength(JSON.stringify(result)) > 2 * 1024 * 1024)
+    const options = analyzerOptionsSchema.parse(input.options),
+      sources = analysisSourcesSchema.parse(input.sources);
+    const result =
+      'screen' in input && input.screen === true
+        ? await analyzeScreen(options, sources)
+        : await createStaticAnalyzer(options).analyzeDetailed({
+            requestId: 'page-worker',
+            sources,
+          });
+    const limit = 'components' in result ? 8 : 2;
+    if (Buffer.byteLength(JSON.stringify(result)) > limit * 1024 * 1024)
       throw new Error('Result limit');
     parentPort?.postMessage({ id, result });
   } catch {

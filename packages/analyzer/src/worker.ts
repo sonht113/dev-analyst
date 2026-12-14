@@ -1,11 +1,18 @@
 import { Worker } from 'node:worker_threads';
-import { DevAnalystError, type StaticAnalysisResult } from '@sonht113/core';
+import {
+  DevAnalystError,
+  type ScreenAnalysisResult,
+  type SourceReference,
+  type StaticAnalysisResult,
+} from '@sonht113/core';
 import type { AnalysisRequest } from './index.js';
 import {
   analyzerOptionsSchema,
   analysisSourcesSchema,
+  type ResolvedAnalyzerOptions,
   type StaticAnalyzerOptions,
 } from './analysis-options.js';
+import { screenLimits } from './component-flow.js';
 
 /** Idle workers kept warm. Loading TypeScript costs ~200 ms of CPU per new worker, often more than the analysis itself. */
 const maxIdleWorkers = 1;
@@ -24,7 +31,10 @@ interface PooledWorker {
 interface WorkerReply {
   readonly loaded?: unknown;
   readonly id?: unknown;
-  readonly result?: StaticAnalysisResult;
+  readonly result?: unknown;
+}
+export interface ScreenAnalyzer {
+  (sources: readonly SourceReference[], signal?: AbortSignal): Promise<ScreenAnalysisResult>;
 }
 
 /**
@@ -96,64 +106,80 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
     idle.push(pooled);
   }
 
-  return {
-    analyzeDetailed(request: AnalysisRequest): Promise<StaticAnalysisResult> {
-      const sources = analysisSourcesSchema.parse(request.sources);
-      return new Promise((resolve, reject) => {
-        if (request.signal?.aborted || closed) {
-          reject(new DevAnalystError('CANCELLED', 'Page analysis cancelled.'));
+  // Trusted child executes only this package's entry point, never application modules, so its
+  // answer has the type its entry point declares.
+  function run<T>(
+    message: { readonly options: ResolvedAnalyzerOptions; readonly screen?: true },
+    input: readonly SourceReference[],
+    signal: AbortSignal | undefined,
+  ): Promise<T> {
+    const sources = analysisSourcesSchema.parse(input);
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted || closed) {
+        reject(new DevAnalystError('CANCELLED', 'Page analysis cancelled.'));
+        return;
+      }
+      const pooled = acquire();
+      const { worker } = pooled;
+      const id = ++nextId;
+      pooled.jobs++;
+      let settled = false;
+      const cleanup = () => {
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        worker.off('message', onMessage);
+        worker.off('error', onFailure);
+        worker.off('exit', onFailure);
+      };
+      const fail = (code: 'CANCELLED' | 'INTERNAL_ERROR' = 'INTERNAL_ERROR') => {
+        if (settled) return;
+        cleanup();
+        discard(pooled);
+        // Keep the scheduler slot until termination has released worker resources.
+        void terminate(pooled).then(
+          () =>
+            reject(
+              new DevAnalystError(
+                code,
+                'Page analysis stopped; retry after checking source and resource limits.',
+              ),
+            ),
+          () => reject(new DevAnalystError('INTERNAL_ERROR', 'Analysis worker cleanup failed.')),
+        );
+      };
+      const cancel = () => fail('CANCELLED');
+      const onFailure = () => fail();
+      const onMessage = (value: WorkerReply) => {
+        if (settled || value?.id !== id) return;
+        if (!value.result) {
+          fail();
           return;
         }
-        const pooled = acquire();
-        const { worker } = pooled;
-        const id = ++nextId;
-        pooled.jobs++;
-        let settled = false;
-        const cleanup = () => {
-          settled = true;
-          clearTimeout(timer);
-          request.signal?.removeEventListener('abort', cancel);
-          worker.off('message', onMessage);
-          worker.off('error', onFailure);
-          worker.off('exit', onFailure);
-        };
-        const fail = (code: 'CANCELLED' | 'INTERNAL_ERROR' = 'INTERNAL_ERROR') => {
-          if (settled) return;
-          cleanup();
-          discard(pooled);
-          // Keep the scheduler slot until termination has released worker resources.
-          void terminate(pooled).then(
-            () =>
-              reject(
-                new DevAnalystError(
-                  code,
-                  'Page analysis stopped; retry after checking source and resource limits.',
-                ),
-              ),
-            () => reject(new DevAnalystError('INTERNAL_ERROR', 'Analysis worker cleanup failed.')),
-          );
-        };
-        const cancel = () => fail('CANCELLED');
-        const onFailure = () => fail();
-        const onMessage = (value: WorkerReply) => {
-          // Trusted child executes only this package's entry point, never application modules.
-          if (settled || value?.id !== id) return;
-          if (!value.result) {
-            fail();
-            return;
-          }
-          cleanup();
-          release(pooled);
-          resolve({ ...value.result, requestId: request.requestId });
-        };
-        const timer = setTimeout(onFailure, options.limits.timeoutMs + 5000);
-        request.signal?.addEventListener('abort', cancel, { once: true });
-        worker.on('message', onMessage);
-        worker.once('error', onFailure);
-        worker.once('exit', onFailure);
-        worker.postMessage({ id, options, sources });
-      });
+        cleanup();
+        release(pooled);
+        resolve(value.result as T);
+      };
+      const timer = setTimeout(onFailure, message.options.limits.timeoutMs + 5000);
+      signal?.addEventListener('abort', cancel, { once: true });
+      worker.on('message', onMessage);
+      worker.once('error', onFailure);
+      worker.once('exit', onFailure);
+      worker.postMessage({ id, ...message, sources });
+    });
+  }
+  return {
+    async analyzeDetailed(request: AnalysisRequest): Promise<StaticAnalysisResult> {
+      const result = await run<StaticAnalysisResult>({ options }, request.sources, request.signal);
+      return { ...result, requestId: request.requestId };
     },
+    /** Describes every component reachable from a screen's files; see `analyzeScreen`. */
+    analyzeScreen: ((sources, signal) =>
+      run<ScreenAnalysisResult>(
+        { options: { ...options, limits: screenLimits }, screen: true },
+        sources,
+        signal,
+      )) satisfies ScreenAnalyzer as ScreenAnalyzer,
     /** Pool counters for diagnostics and tests. */
     stats(): { readonly spawned: number; readonly idle: number } {
       return { spawned, idle: idle.length };

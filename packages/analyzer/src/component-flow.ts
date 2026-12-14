@@ -1,0 +1,1045 @@
+import ts from 'typescript';
+import type {
+  ComponentAction,
+  ComponentCondition,
+  ComponentData,
+  ComponentEffect,
+  ComponentFlow,
+  ComponentReference,
+  ComponentRelation,
+  ComponentText,
+  ScreenAnalysisResult,
+  SourceReference,
+} from '@sonht113/core';
+import {
+  AnalysisBudget,
+  AnalysisStop,
+  analysisSourcesSchema,
+  analyzerOptionsSchema,
+  type StaticAnalyzerOptions,
+} from './analysis-options.js';
+import { loadProject } from './project.js';
+import { SemanticModel, type ComponentInfo } from './semantic.js';
+import { navigationOf } from './extract.js';
+import { conditionsOf, isFunction, literal, sourceOf, textOf, unwrap } from './syntax.js';
+import {
+  attributeName,
+  elementLabel,
+  isJapanese,
+  isPrivateElement,
+  sourceTexts,
+  textDigest,
+  type SourceText,
+} from './component-text.js';
+import { clip, codeOf, ComponentTracer, type Usage } from './component-trace.js';
+
+/** One screen reads more files than one element, so it has its own larger, still bounded, limits. */
+export const screenLimits = {
+  maxFiles: 128,
+  maxBytes: 4 * 1024 * 1024,
+  maxAstNodes: 200_000,
+  maxGraphNodes: 4096,
+  maxGraphEdges: 8192,
+  maxFindings: 2000,
+  maxDepth: 16,
+  maxResolutionAttempts: 4096,
+  timeoutMs: 8000,
+} as const;
+const maxComponents = 200;
+
+export const componentKey = (reference: ComponentReference): string =>
+  `${reference.file}:${reference.start.line}:${reference.start.column}`;
+
+interface Guard {
+  readonly branch: 'when' | 'unless' | 'each';
+  readonly expression: ts.Node | null;
+  readonly text: string;
+  readonly source: SourceReference;
+}
+type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
+
+/** A guard as a person would read it: simple comparisons are inverted instead of wrapped in `!()`. */
+function guardText(expression: string, negative: boolean): string {
+  const text = clip(expression.replace(/\s+/g, ' ').trim(), 120);
+  const compound = /&&|\|\||\?/.test(text);
+  if (!negative) return /\|\||\?/.test(text) ? `(${text})` : text;
+  if (!compound) {
+    if (/^![\w.(]/.test(text)) return text.slice(1);
+    if (/^[\w.]+$/.test(text)) return `!${text}`;
+    const comparison = /^([^=!<>]+?) (===|!==|==|!=) ([^=!<>]+)$/.exec(text);
+    if (comparison)
+      return `${comparison[1]} ${comparison[2]?.startsWith('!') ? '=' + comparison[2].slice(1) : '!' + comparison[2]?.slice(1)} ${comparison[3]}`;
+  }
+  return `!(${text})`;
+}
+
+class ScreenDescriber {
+  private readonly tracer: ComponentTracer;
+  constructor(private readonly model: SemanticModel) {
+    this.tracer = new ComponentTracer(model);
+  }
+  /** Emits components one by one, so a reached time limit keeps the ones already described. */
+  describe(emit: (flow: ComponentFlow) => void): void {
+    for (const component of this.tracer.components.slice(0, maxComponents)) {
+      const usages = this.tracer.usages.get(component) ?? [];
+      const { children, routed } = this.children(component);
+      emit({
+        reference: this.tracer.referenceOf(component),
+        texts: this.texts(component, usages),
+        children,
+        routed,
+        ...this.facts(component, null),
+        usages: usages.slice(0, 12).map((usage) => ({
+          parent: this.tracer.referenceOf(usage.parent),
+          single: this.guards(usage.element, usage.parent).length === 0,
+          ...this.facts(component, usage),
+        })),
+      });
+    }
+  }
+  private facts(component: ComponentInfo, usage: Usage | null) {
+    const { data, filters } = this.data(component, usage);
+    return {
+      data,
+      conditions: this.conditions(component, usage, filters),
+      actions: this.actions(component, usage),
+    };
+  }
+  /** Visits a component's own source, excluding components declared inside it. */
+  private own(component: ComponentInfo, visit: (node: ts.Node) => boolean | void): void {
+    const walk = (node: ts.Node): void => {
+      this.model.budget.check();
+      if (node !== component.node && this.model.components.get(node) !== undefined) {
+        if (this.model.components.get(node) !== component) return;
+      }
+      if (visit(node) === false) return;
+      ts.forEachChild(node, walk);
+    };
+    walk(component.node);
+  }
+
+  /** Conditions and iterations between a JSX node and its component, outermost last. */
+  private guards(node: ts.Node, component: ComponentInfo): Guard[] {
+    const result: Guard[] = [];
+    let current = node;
+    for (let depth = 0; depth < 8; depth++) {
+      for (const condition of conditionsOf(current)) {
+        const source = condition.evidence.source;
+        result.push({
+          branch:
+            condition.branch === 'truthy' || condition.branch === 'non-nullish'
+              ? 'when'
+              : condition.branch === 'iteration'
+                ? 'each'
+                : 'unless',
+          expression: this.nodeAt(source, condition.expression),
+          text: clip(condition.expression.replace(/\s+/g, ' '), 320),
+          source,
+        });
+      }
+      let fn: ts.Node | undefined = current.parent;
+      while (fn && !isFunction(fn)) fn = fn.parent;
+      if (!fn || fn === component.fn || this.model.components.get(fn) === component) break;
+      let call: ts.Node = fn.parent;
+      while (ts.isParenthesizedExpression(call)) call = call.parent;
+      if (!ts.isCallExpression(call)) break;
+      const callee = call.expression;
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        ['map', 'flatMap', 'forEach'].includes(callee.name.text)
+      )
+        result.push({
+          branch: 'each',
+          expression: callee.expression,
+          text: codeOf(callee.expression, 160),
+          source: sourceOf(callee.expression),
+        });
+      current = call;
+    }
+    return result;
+  }
+  private nodeAt(source: SourceReference, text: string): ts.Node | null {
+    const file = this.model.project.files.get(source.file);
+    if (!file || !source.start) return null;
+    const start = file.getPositionOfLineAndCharacter(
+      source.start.line - 1,
+      source.start.column - 1,
+    );
+    let found: ts.Node | null = null;
+    const visit = (node: ts.Node): void => {
+      if (found || node.end <= start || node.getStart(file) > start) return;
+      if (node.getStart(file) === start && textOf(node) === text) {
+        found = node;
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return found;
+  }
+  private relation(guards: readonly Guard[]): ComponentRelation {
+    const guard = guards.find((item) => item.branch !== 'each') ?? guards[0];
+    return guard
+      ? { type: guard.branch, expression: guard.text }
+      : { type: 'always', expression: null };
+  }
+  private children(component: ComponentInfo): {
+    children: ComponentFlow['children'];
+    routed: string[];
+  } {
+    const found = new Map<
+      string,
+      {
+        -readonly [
+          K in keyof ComponentFlow['children'][number]
+        ]: ComponentFlow['children'][number][K];
+      }
+    >();
+    const routed = new Set<string>();
+    this.own(component, (node) => {
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return;
+      const tag = codeOf(node.tagName, 160);
+      if (!/^[A-Z]/.test(tag) || /(?:^|\.)(?:Fragment|StrictMode|Suspense|Profiler)$/.test(tag))
+        return;
+      const child = this.model.componentFor(node.tagName);
+      const reference = child ? this.tracer.referenceOf(child) : null;
+      const relation = this.relation(this.guards(node, component));
+      if (reference && this.insideRoute(node)) routed.add(componentKey(reference));
+      const key = JSON.stringify([reference ?? tag, relation]);
+      const previous = found.get(key);
+      if (previous) previous.count = Math.min(previous.count + 1, 999);
+      else if (found.size < 40)
+        found.set(key, {
+          name: child ? this.tracer.nameOf(child).slice(0, 160) : tag,
+          count: 1,
+          relation,
+          reference,
+        });
+    });
+    return { children: [...found.values()], routed: [...routed] };
+  }
+  /** `<Route element={<Orders />} />` names another screen, not a part of this one. */
+  private insideRoute(node: ts.Node): boolean {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (isFunction(parent)) return false;
+      if (ts.isJsxSelfClosingElement(parent) || ts.isJsxOpeningElement(parent))
+        return /(?:^|\.)Route$/.test(textOf(parent.tagName));
+    }
+    return false;
+  }
+
+  private texts(component: ComponentInfo, usages: readonly Usage[]): ComponentText[] {
+    const found = new Map<string, SourceText>();
+    const add = (items: readonly SourceText[]) => {
+      for (const item of items)
+        if (found.size < 160 && !found.has(item.text)) found.set(item.text, item);
+    };
+    const check = () => this.model.budget.check();
+    const nested = (node: ts.Node) => {
+      const other = this.model.components.get(node);
+      return other !== undefined && other !== component;
+    };
+    add(sourceTexts(component.node, { check, skip: nested }));
+    // Label tables and formatters used by the component hold its texts in another declaration.
+    const referenced = new Set<ts.Node>();
+    this.own(component, (node) => {
+      if (isPrivateElement(node)) return false;
+      if (ts.isIdentifier(node) && referenced.size < 32) {
+        const declaration = this.literalDeclaration(node);
+        if (declaration) referenced.add(declaration);
+      }
+      if (ts.isCallExpression(node) && this.insideMarkup(node, component)) {
+        const target = this.model.target(node.expression);
+        if (target && !this.model.components.has(target.fn) && referenced.size < 32)
+          referenced.add(target.fn);
+      }
+      return undefined;
+    });
+    for (const declaration of referenced)
+      add(sourceTexts(declaration, { check, functions: isFunction(declaration), limit: 40 }));
+    // Texts handed in by parents are displayed here, so they belong to this component too.
+    for (const usage of usages)
+      for (const { expression } of usage.props.values()) add(this.passed(expression));
+    const name = clip(this.tracer.nameOf(component), 160);
+    return [...found.values()].map(({ text, node }) => ({
+      kind: 'text',
+      id: textDigest(text),
+      text,
+      component: name,
+      source: sourceOf(node),
+    }));
+  }
+  private insideMarkup(node: ts.Node, component: ComponentInfo): boolean {
+    for (let parent = node.parent; parent && parent !== component.node; parent = parent.parent) {
+      if (ts.isJsxAttribute(parent)) return !/^on[A-Z]/.test(attributeName(parent));
+      if (ts.isJsxExpression(parent))
+        return !ts.isJsxAttribute(parent.parent) || this.insideMarkup(parent, component);
+    }
+    return false;
+  }
+  /** Module-level literal tables only; functions that build data are never read as texts. */
+  private literalDeclaration(node: ts.Identifier): ts.Expression | null {
+    const symbol = this.model.symbol(node);
+    if (!symbol) return null;
+    for (const declaration of this.model.canonical(symbol).declarations ?? []) {
+      if (
+        !ts.isVariableDeclaration(declaration) ||
+        !declaration.initializer ||
+        !ts.isVariableStatement(declaration.parent.parent) ||
+        !ts.isSourceFile(declaration.parent.parent.parent)
+      )
+        continue;
+      const value = unwrap(declaration.initializer);
+      if (
+        ts.isObjectLiteralExpression(value) ||
+        ts.isArrayLiteralExpression(value) ||
+        ts.isStringLiteralLike(value)
+      )
+        return value;
+    }
+    return null;
+  }
+  private passed(expression: ts.Expression): SourceText[] {
+    const check = () => this.model.budget.check();
+    const value = unwrap(expression);
+    if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || isFunction(value)) return [];
+    const result = sourceTexts(value, { check, functions: false, limit: 40 });
+    if (!ts.isIdentifier(value)) return result;
+    const table = this.literalDeclaration(value);
+    if (table) return sourceTexts(table, { check, functions: false, limit: 40 });
+    const symbol = this.model.symbol(value);
+    const state = symbol ? this.tracer.states.get(symbol) : undefined;
+    if (!state || state.setter === symbol) return result;
+    if (state.initial && !ts.isIdentifier(unwrap(state.initial)))
+      result.push(...sourceTexts(state.initial, { check, functions: false, limit: 20 }));
+    for (const call of this.tracer.settersOf(state).slice(0, 12))
+      for (const argument of call.arguments)
+        result.push(...sourceTexts(argument, { check, functions: false, limit: 10 }));
+    return result;
+  }
+
+  private data(
+    component: ComponentInfo,
+    usage: Usage | null,
+  ): { data: ComponentData[]; filters: { target: string; expression: ts.Node }[] } {
+    const data: ComponentData[] = [],
+      filters: { target: string; expression: ts.Node }[] = [];
+    const add = (name: string, expression: ts.Node) => {
+      if (data.length >= 12 || data.some((item) => item.name === name)) return;
+      const trace = this.tracer.trace(expression, usage);
+      filters.push(...trace.filters);
+      const steps = trace.steps.filter(
+        (step, index, all) =>
+          all.findIndex(
+            (other) =>
+              other.type === step.type && other.name === step.name && other.code === step.code,
+          ) === index,
+      );
+      if (!steps.length && !trace.apis.length) return;
+      data.push({
+        kind: 'data',
+        name: clip(name, 160),
+        steps: steps.slice(0, 10),
+        apis: trace.apis.slice(0, 4),
+        updates: trace.updates.slice(0, 4),
+      });
+    };
+    for (const name of component.props) {
+      if (['children', 'className', 'style', 'key', 'ref', 'id'].includes(name)) continue;
+      const passed = usage?.props.get(name)?.expression;
+      if (/^(?:on|set|handle|render)[A-Z]/.test(name)) continue;
+      if (passed && this.tracer.callable(passed, usage)) continue;
+      if (passed && literal(passed) !== null) continue;
+      const use = this.propUse(component, name);
+      if (use) add(name, use);
+    }
+    this.own(component, (node) => {
+      if (
+        ts.isVariableDeclaration(node) &&
+        node.initializer &&
+        this.enclosingFunction(node) === component.fn
+      ) {
+        const value = unwrap(node.initializer);
+        const call = ts.isAwaitExpression(value) ? unwrap(value.expression) : value;
+        if (!ts.isCallExpression(call)) return;
+        const react = this.model.reactCall(call);
+        if (react === 'useRef' || react === 'useCallback' || react === 'useId') return;
+        const hook = /^use[A-Z]/.test(codeOf(call.expression).split('.').at(-1) ?? '') || !!react;
+        if (!hook && this.tracer.requestsIn(call).length === 0) return;
+        if (react === 'useMemo') return;
+        const navigation = /^use(?:Navigate|Router|History|Dispatch|Transition)$/.test(
+          codeOf(call.expression),
+        );
+        if (navigation) return;
+        if (ts.isIdentifier(node.name)) add(node.name.text, node.name);
+        else if (ts.isArrayBindingPattern(node.name)) {
+          const first = node.name.elements[0];
+          if (first && ts.isBindingElement(first) && ts.isIdentifier(first.name))
+            add(first.name.text, first.name);
+        } else
+          for (const element of node.name.elements.slice(0, 4))
+            if (
+              ts.isIdentifier(element.name) &&
+              !/^(?:set|on|handle|refetch|mutate|reload)/.test(element.name.text) &&
+              !this.tracer.callable(element.name, usage)
+            )
+              add(element.name.text, element.name);
+      }
+      return undefined;
+    });
+    // Requests and parent data explain the component best; flags that only toggle come last.
+    const toggled = (item: ComponentData) =>
+      item.updates.length > 0 &&
+      item.updates.every((update) => /\((?:true|false)\)$/.test(update.code ?? ''));
+    const weight = (item: ComponentData) =>
+      item.apis.length ? 0 : toggled(item) ? 3 : item.steps[0]?.type === 'prop' ? 1 : 2;
+    return { data: data.sort((a, b) => weight(a) - weight(b)), filters };
+  }
+  private enclosingFunction(node: ts.Node): ts.Node | null {
+    let parent: ts.Node | undefined = node.parent;
+    while (parent && !isFunction(parent)) parent = parent.parent;
+    return parent ?? null;
+  }
+  /** First expression in the component that reads one of its props. */
+  private propUse(component: ComponentInfo, name: string): ts.Node | null {
+    let found: ts.Node | null = null;
+    this.own(component, (node) => {
+      if (found) return false;
+      if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+        if (
+          ts.isBindingElement(node.parent) ||
+          (ts.isPropertyAssignment(node.parent) && node.parent.name === node)
+        )
+          return;
+        const prop = this.tracer.propOf(node);
+        if (prop?.component === component && prop.name === name) found = node;
+      }
+      return undefined;
+    });
+    return found;
+  }
+
+  private notes(expression: ts.Node | null, usage: Usage | null): string[] {
+    const notes = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (notes.size >= 3) return;
+      if (ts.isPropertyAccessExpression(node)) {
+        const prop = this.tracer.propOf(node);
+        if (prop) this.propNote(prop, usage, notes);
+        else visit(node.expression);
+        return;
+      }
+      if (ts.isIdentifier(node)) {
+        const prop = this.tracer.propOf(node);
+        if (prop) {
+          this.propNote(prop, usage, notes);
+          return;
+        }
+        const symbol = this.model.symbol(node);
+        for (const declaration of symbol?.declarations ?? []) {
+          if (
+            ts.isVariableDeclaration(declaration) &&
+            declaration.initializer &&
+            this.enclosingFunction(declaration)
+          )
+            notes.add(codeOf(declaration, 200));
+          else if (ts.isBindingElement(declaration)) {
+            const state = symbol ? this.tracer.states.get(symbol) : undefined;
+            if (state) notes.add(codeOf(state.declaration, 200));
+          }
+        }
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    if (expression) visit(expression);
+    return [...notes];
+  }
+  private propNote(
+    prop: { component: ComponentInfo; name: string },
+    usage: Usage | null,
+    notes: Set<string>,
+  ): void {
+    const passed = this.tracer.usageOf(prop.component, usage);
+    const value = passed?.props.get(prop.name);
+    if (!passed || !value) return;
+    const code = codeOf(value.attribute, 200);
+    // `busy={busy}` explains nothing; the declaration behind it does.
+    const inner = unwrap(value.expression);
+    if (ts.isIdentifier(inner) && inner.text === prop.name) {
+      const symbol = this.model.symbol(inner);
+      const state = symbol ? this.tracer.states.get(symbol) : undefined;
+      const declaration = symbol?.declarations?.find(ts.isVariableDeclaration);
+      if (state) notes.add(codeOf(state.declaration, 200));
+      else if (declaration) notes.add(codeOf(declaration, 200));
+      return;
+    }
+    notes.add(code);
+  }
+  private conditions(
+    component: ComponentInfo,
+    usage: Usage | null,
+    filters: readonly { target: string; expression: ts.Node }[],
+  ): ComponentCondition[] {
+    const result: ComponentCondition[] = [];
+    const add = (
+      effect: ComponentCondition['effect'],
+      target: string,
+      branch: 'when' | 'unless',
+      expression: ts.Node | null,
+      text: string,
+      source: SourceReference,
+      owner: Usage | null,
+    ) => {
+      const item: ComponentCondition = {
+        kind: 'condition',
+        effect,
+        target: clip(target, 160),
+        branch,
+        expression: clip(text, 320),
+        notes: this.notes(expression, owner),
+        source,
+      };
+      const key = (value: ComponentCondition) =>
+        JSON.stringify([value.effect, value.target, value.branch, value.expression]);
+      if (result.length < 24 && !result.some((other) => key(other) === key(item)))
+        result.push(item);
+    };
+    if (usage)
+      for (const guard of this.guards(usage.element, usage.parent))
+        if (guard.branch !== 'each')
+          add(
+            'component',
+            '',
+            guard.branch,
+            guard.expression,
+            guard.text,
+            guard.source,
+            this.tracer.usageOf(usage.parent, null),
+          );
+    this.own(component, (node) => {
+      if (isPrivateElement(node)) return false;
+      const opening: Opening | null =
+        ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) ? node : null;
+      if (opening) {
+        const parent = this.parentElement(opening, component);
+        const inherited = new Set(
+          parent ? this.guards(parent, component).map((guard) => JSON.stringify(guard.source)) : [],
+        );
+        for (const guard of this.guards(opening, component))
+          if (guard.branch !== 'each' && !inherited.has(JSON.stringify(guard.source)))
+            add(
+              'part',
+              this.partName(opening),
+              guard.branch,
+              guard.expression,
+              guard.text,
+              guard.source,
+              usage,
+            );
+        for (const attribute of opening.attributes.properties) {
+          if (!ts.isJsxAttribute(attribute)) continue;
+          const name = attributeName(attribute);
+          const value =
+            attribute.initializer && ts.isJsxExpression(attribute.initializer)
+              ? attribute.initializer.expression
+              : undefined;
+          if (!value || literal(value) !== null) continue;
+          const child = /^[A-Z]/.test(textOf(opening.tagName))
+            ? this.model.componentFor(opening.tagName)
+            : null;
+          // A flag handed to an analyzed child takes effect, and is explained, in that child.
+          if (!child && ['disabled', 'aria-disabled', 'readOnly'].includes(name))
+            add(
+              'disabled',
+              this.partName(opening),
+              'when',
+              value,
+              codeOf(value, 320),
+              sourceOf(attribute),
+              usage,
+            );
+          if (name === 'hidden')
+            add(
+              'part',
+              this.partName(opening),
+              'unless',
+              value,
+              codeOf(value, 320),
+              sourceOf(attribute),
+              usage,
+            );
+        }
+      }
+      if (ts.isConditionalExpression(node)) {
+        const text = [node.whenTrue, node.whenFalse].map((branch) => {
+          const value = literal(branch);
+          return value && isJapanese(value) ? value : null;
+        });
+        text.forEach((value, index) => {
+          if (value)
+            add(
+              'text',
+              value,
+              index ? 'unless' : 'when',
+              node.condition,
+              codeOf(node.condition, 320),
+              sourceOf(node.condition),
+              usage,
+            );
+        });
+      }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'filter' &&
+        this.rendering(node, component)
+      ) {
+        const predicate = node.arguments[0];
+        if (predicate && isFunction(predicate) && predicate.body)
+          add(
+            'filter',
+            this.filterTarget(node) ?? codeOf(node.expression.expression, 80),
+            'when',
+            predicate.body,
+            codeOf(predicate.body, 320),
+            sourceOf(node),
+            usage,
+          );
+      }
+      return undefined;
+    });
+    for (const filter of filters)
+      if (
+        !result.some(
+          (item) =>
+            item.source.file === sourceOf(filter.expression).file &&
+            item.effect === 'filter' &&
+            item.expression === codeOf(filter.expression, 320),
+        )
+      )
+        add(
+          'filter',
+          filter.target,
+          'when',
+          filter.expression,
+          codeOf(filter.expression, 320),
+          sourceOf(filter.expression),
+          usage,
+        );
+    return result;
+  }
+  /** Filters run while rendering; the ones inside handlers belong to actions. */
+  private rendering(node: ts.Node, component: ComponentInfo): boolean {
+    for (let fn = this.enclosingFunction(node); fn && fn !== component.fn;) {
+      let outer: ts.Node = fn.parent;
+      while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
+      if (!ts.isCallExpression(outer)) return false;
+      const react = this.model.reactCall(outer);
+      if (react ? react !== 'useMemo' : !ts.isPropertyAccessExpression(outer.expression))
+        return false;
+      fn = this.enclosingFunction(outer);
+    }
+    return true;
+  }
+  private filterTarget(node: ts.Node): string | null {
+    for (let parent = node.parent; parent && !isFunction(parent); parent = parent.parent)
+      if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
+    return null;
+  }
+  private parentElement(opening: Opening, component: ComponentInfo): Opening | null {
+    const self: ts.Node = ts.isJsxOpeningElement(opening) ? opening.parent : opening;
+    for (let parent = self.parent; parent && parent !== component.node; parent = parent.parent)
+      if (ts.isJsxElement(parent)) return parent.openingElement;
+    return null;
+  }
+  private partName(opening: Opening): string {
+    const tag = codeOf(opening.tagName, 60),
+      label = elementLabel(opening);
+    return label ? `<${tag}> ${label}` : `<${tag}>`;
+  }
+
+  private actions(component: ComponentInfo, usage: Usage | null): ComponentAction[] {
+    const result: ComponentAction[] = [];
+    const add = (item: ComponentAction) => {
+      const key = (value: ComponentAction) =>
+        JSON.stringify([value.event, value.target, value.label, value.handler]);
+      if (result.length < 24 && !result.some((other) => key(other) === key(item)))
+        result.push(item);
+    };
+    const automatic: ComponentAction[] = [];
+    this.own(component, (node) => {
+      if (isPrivateElement(node)) return false;
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tag = codeOf(node.tagName, 120);
+        const child = /^[A-Z]/.test(tag) ? this.model.componentFor(node.tagName) : null;
+        // A callback handed to an analyzed child is that child's action.
+        if (child) return;
+        const label = elementLabel(node);
+        let navigates = false;
+        for (const attribute of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attribute) || !attribute.initializer) continue;
+          const name = attributeName(attribute);
+          const value = ts.isJsxExpression(attribute.initializer)
+            ? attribute.initializer.expression
+            : attribute.initializer;
+          if (!value) continue;
+          if (
+            !navigates &&
+            ((name === 'href' && (tag === 'a' || tag === 'Link')) ||
+              (name === 'to' && /^(?:Nav)?Link$/.test(tag)))
+          ) {
+            navigates = true;
+            add({
+              kind: 'action',
+              event: 'onClick',
+              target: tag,
+              label,
+              handler: codeOf(attribute, 320),
+              when: null,
+              effects: [
+                {
+                  type: 'navigation',
+                  text: clip(literal(value) ?? codeOf(value), 320),
+                  owner: null,
+                  when: null,
+                  onError: false,
+                  response: null,
+                  affects: [],
+                  source: sourceOf(attribute),
+                },
+              ],
+              limited: false,
+              source: sourceOf(attribute),
+            });
+          }
+          if (!/^on[A-Z]/.test(name)) continue;
+          const effects = this.effects(value, usage, component);
+          add({
+            kind: 'action',
+            event: name.slice(0, 160),
+            target: tag,
+            label,
+            handler: codeOf(value, 200),
+            ...effects,
+            source: sourceOf(attribute),
+          });
+        }
+      }
+      if (ts.isCallExpression(node)) {
+        const hook = this.model.reactCall(node);
+        const callback = node.arguments[0];
+        if (
+          callback &&
+          ['useEffect', 'useLayoutEffect'].includes(hook ?? '') &&
+          this.enclosingFunction(node) === component.fn
+        ) {
+          const effects = this.effects(callback, usage, component);
+          const dependencies = node.arguments[1];
+          if (effects.effects.length)
+            automatic.push({
+              kind: 'action',
+              event: hook ?? 'useEffect',
+              target: dependencies ? codeOf(dependencies, 160) : '',
+              label: null,
+              handler: codeOf(callback, 200),
+              ...effects,
+              source: sourceOf(node),
+            });
+          return false;
+        }
+      }
+      return undefined;
+    });
+    for (const item of automatic.slice(0, 6)) add(item);
+    return result;
+  }
+  /** Ordered source effects of one handler, followed through local calls and parent callbacks. */
+  private effects(
+    handler: ts.Node,
+    usage: Usage | null,
+    component: ComponentInfo,
+  ): Pick<ComponentAction, 'when' | 'effects' | 'limited'> {
+    const result: (Omit<ComponentEffect, 'when'> & { readonly guards: readonly string[] })[] = [];
+    const home = clip(this.tracer.nameOf(component), 160);
+    const add = (
+      node: ts.Node,
+      type: ComponentEffect['type'],
+      text: string,
+      context: { guards: readonly string[]; error: boolean },
+      extra: Partial<Pick<ComponentEffect, 'response' | 'affects'>> = {},
+    ) => {
+      const owner = this.tracer.placeOf(node);
+      const item = {
+        type,
+        text: clip(text, 320),
+        owner: owner === home ? null : owner,
+        guards: context.guards,
+        onError: context.error,
+        response: extra.response ?? null,
+        affects: extra.affects ?? [],
+        source: sourceOf(node),
+      };
+      if (
+        result.length < 24 &&
+        !result.some((other) => other.type === item.type && other.text === item.text)
+      )
+        result.push(item);
+    };
+    type Context = { guards: readonly string[]; error: boolean; depth: number };
+    const guardsOf = (node: ts.Node, context: Context): Context => {
+      const guards = [...context.guards];
+      for (const condition of conditionsOf(node).reverse()) {
+        if (condition.branch === 'iteration' || condition.branch === 'unknown') continue;
+        const guard = guardText(condition.expression, condition.branch === 'falsy');
+        if (!guards.includes(guard) && guards.length < 4) guards.push(guard);
+      }
+      let error = context.error;
+      for (let parent = node.parent; parent && !isFunction(parent); parent = parent.parent)
+        if (ts.isCatchClause(parent)) error = true;
+      return { guards, error, depth: context.depth };
+    };
+    const seen = new Set<ts.Node>();
+    const setter = (
+      node: ts.Node,
+      name: string,
+      argument: string,
+      state: NonNullable<ReturnType<ComponentTracer['stateOf']>>,
+      context: Context,
+    ) => add(node, 'state', `${name}(${argument})`, context, { affects: this.affected(state) });
+    const invoke = (
+      expression: ts.Node,
+      call: ts.CallExpression | null,
+      context: Context,
+    ): boolean => {
+      const resolved = this.tracer.callable(expression, usage);
+      if (!resolved) return false;
+      if (resolved.kind === 'setter') {
+        setter(
+          call ?? expression,
+          resolved.name,
+          call ? call.arguments.map((value) => codeOf(value, 120)).join(', ') : '…',
+          resolved.state,
+          context,
+        );
+        return true;
+      }
+      if (seen.has(resolved.fn) || context.depth > 8) return true;
+      seen.add(resolved.fn);
+      if (resolved.fn.body) body(resolved.fn.body, { ...context, depth: context.depth + 1 });
+      return true;
+    };
+    const body = (root: ts.Node, context: Context): void => {
+      const visit = (node: ts.Node): void => {
+        this.model.budget.check();
+        if (result.length >= 24) return;
+        // Functions run only when something calls them; callbacks are entered at their call below.
+        if (isFunction(node) && node !== root) return;
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          const left = codeOf(node.left, 160);
+          if (/^(?:window\.)?location(?:\.(?:href|pathname))?$/.test(left))
+            add(
+              node,
+              'navigation',
+              literal(node.right) ?? codeOf(node.right),
+              guardsOf(node, context),
+            );
+          else if (/^document\.title$|\.download$/.test(left))
+            add(node, 'side-effect', codeOf(node), guardsOf(node, context));
+        }
+        if (ts.isCallExpression(node)) {
+          call(node, context);
+          return;
+        }
+        ts.forEachChild(node, visit);
+      };
+      const call = (node: ts.CallExpression, outer: Context): void => {
+        const context = guardsOf(node, outer),
+          callee = unwrap(node.expression);
+        const request = this.tracer.request(node);
+        if (request) {
+          add(node, 'api', `${request.method ?? '?'} ${request.endpoint}`, context, {
+            response: request.response,
+          });
+          return;
+        }
+        const state = this.tracer.stateOf(callee);
+        if (state) {
+          setter(
+            node,
+            codeOf(callee, 80),
+            node.arguments.map((value) => codeOf(value, 160)).join(', '),
+            state,
+            context,
+          );
+          return;
+        }
+        const navigation = navigationOf(this.model, node);
+        if (navigation) {
+          add(
+            node,
+            'navigation',
+            navigation.destination ?? navigation.expression.replace(/\s+/g, ' '),
+            context,
+          );
+          return;
+        }
+        const name = codeOf(callee, 160);
+        // `promise.then(callback)`: the receiver runs first, then its callbacks.
+        if (ts.isPropertyAccessExpression(callee)) visit(callee.expression);
+        if (
+          /^(?:window\.|globalThis\.)?(?:alert|confirm|prompt|open|print)$|^(?:localStorage|sessionStorage)\.(?:setItem|removeItem|clear)$|^navigator\.clipboard\.writeText$|\.(?:focus|scrollIntoView|showModal|reset)$/.test(
+            name,
+          ) &&
+          (!ts.isIdentifier(callee) || this.model.global(callee))
+        ) {
+          add(node, 'side-effect', codeOf(node), context);
+          return;
+        }
+        const known = invoke(callee, node, context);
+        const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
+        const listener = /^(?:addEventListener|removeEventListener)$/.test(method || name);
+        for (const argument of node.arguments) {
+          const value = unwrap(argument);
+          if (isFunction(value)) {
+            if (known || listener || !value.body) continue;
+            const failure =
+              method === 'catch' || (method === 'then' && argument !== node.arguments[0]);
+            body(value.body, { ...context, error: context.error || failure });
+          } else if (
+            !known &&
+            ['then', 'catch', 'finally'].includes(method) &&
+            ts.isIdentifier(value)
+          )
+            invoke(value, null, { ...context, error: context.error || method === 'catch' });
+          else visit(value);
+        }
+        if (known || this.tracer.inert(callee) || listener) return;
+        const prop = this.tracer.propOf(callee);
+        const root = this.tracer.rootOf(callee);
+        const imported = this.model.external(callee);
+        if (prop || imported || (ts.isIdentifier(callee) && !this.model.symbol(callee))) {
+          if (!imported || !/^(?:react|react-dom)$/.test(imported.module))
+            if (
+              !/^(?:setTimeout|setInterval|clearTimeout|clearInterval|queueMicrotask|requestAnimationFrame)$/.test(
+                name,
+              )
+            )
+              add(node, prop ? 'unknown' : 'call', codeOf(node), context);
+        } else if (root && ts.isIdentifier(root) && !method && !this.model.target(root))
+          add(node, 'unknown', codeOf(node), context);
+      };
+      if (ts.isCallExpression(root)) call(root, context);
+      else visit(root);
+    };
+    const start: Context = { guards: [], error: false, depth: 0 };
+    const value = unwrap(handler);
+    if (isFunction(value)) {
+      if (value.body) body(value.body, start);
+    } else if (!invoke(value, null, start)) {
+      if (ts.isConditionalExpression(value) || ts.isBinaryExpression(value)) {
+        const branches = ts.isConditionalExpression(value)
+          ? [value.whenTrue, value.whenFalse]
+          : [value.right];
+        for (const branch of branches) {
+          const next = guardsOf(branch, start);
+          const fn = unwrap(branch);
+          if (isFunction(fn) && fn.body) body(fn.body, next);
+          else invoke(fn, null, next);
+        }
+      } else if (this.tracer.propOf(value)) add(value, 'unknown', codeOf(value), start);
+    }
+    const shown = result.slice(0, 12);
+    const common = (shown[0]?.guards ?? []).filter((guard) =>
+      shown.every((item) => item.guards.includes(guard)),
+    );
+    const join = (guards: readonly string[]) =>
+      guards.length ? clip(guards.join(' && '), 320) : null;
+    return {
+      when: join(common),
+      limited: result.length > shown.length,
+      effects: shown.map(({ guards, ...item }) => ({
+        ...item,
+        when: join(guards.filter((guard) => !common.includes(guard))),
+      })),
+    };
+  }
+  /** Components and parts shown or hidden by conditions that read this state. */
+  private affected(state: NonNullable<ReturnType<ComponentTracer['stateOf']>>): string[] {
+    const owner = state.owner;
+    if (!owner) return [];
+    const found = new Set<string>();
+    const reads = (node: ts.Node, depth = 0): boolean => {
+      if (ts.isIdentifier(node)) {
+        const symbol = this.model.symbol(node);
+        if (symbol && symbol !== state.setter && this.tracer.states.get(symbol) === state)
+          return true;
+        const declaration = symbol?.declarations?.find(ts.isVariableDeclaration);
+        return (
+          depth < 2 &&
+          !!declaration?.initializer &&
+          this.enclosingFunction(declaration) === owner.fn &&
+          reads(declaration.initializer, depth + 1)
+        );
+      }
+      return ts.forEachChild(node, (child) => reads(child, depth) || undefined) ?? false;
+    };
+    this.own(owner, (node) => {
+      if (found.size >= 4) return false;
+      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return;
+      if (!/^[A-Z]/.test(textOf(node.tagName))) return;
+      for (const guard of this.guards(node, owner))
+        if (guard.branch !== 'each' && guard.expression && reads(guard.expression))
+          found.add(codeOf(node.tagName, 160));
+      return undefined;
+    });
+    return [...found];
+  }
+}
+
+/** Describes every component reachable from a screen's source files. Executes no application code. */
+export async function analyzeScreen(
+  input: StaticAnalyzerOptions,
+  sources: readonly SourceReference[],
+  signal?: AbortSignal,
+): Promise<ScreenAnalysisResult> {
+  const options = analyzerOptionsSchema.parse(input);
+  const roots = analysisSourcesSchema.parse(sources);
+  const budget = new AnalysisBudget(options.limits, signal);
+  const diagnostics = new Set<string>();
+  let completion: ScreenAnalysisResult['completion'] = 'complete';
+  let hashes: Readonly<Record<string, string>> = {},
+    missing: readonly string[] = [];
+  const components: ComponentFlow[] = [];
+  try {
+    const project = await loadProject(
+      options,
+      roots,
+      budget,
+      (value) => {
+        // Type-only, style and library gaps are normal; only exhausted limits shorten the result.
+        if (/LIMIT$/.test(value.code)) completion = 'partial';
+        if (diagnostics.size < 32) diagnostics.add(value.code);
+      },
+      { partial: true },
+    );
+    hashes = project.dependencyHashes;
+    missing = project.missingDependencies;
+    const model = new SemanticModel(project, budget, []);
+    model.index();
+    new ScreenDescriber(model).describe((flow) => components.push(flow));
+    if (new Set(model.components.values()).size > maxComponents) completion = 'partial';
+  } catch (error: unknown) {
+    if (!(error instanceof AnalysisStop)) throw error;
+    completion = 'partial';
+    diagnostics.add(error.code);
+  }
+  return {
+    completion,
+    components,
+    hashes,
+    missing,
+    diagnostics: [...diagnostics],
+    durationMs: performance.now() - budget.started,
+  };
+}

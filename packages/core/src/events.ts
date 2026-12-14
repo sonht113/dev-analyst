@@ -4,6 +4,11 @@ import { findingSchema, sourceReferenceSchema } from './findings.js';
 import { workspacePathSchema } from './config.js';
 import { inspectorQuestionSchema, inspectorUpdateSchema } from './inspector.js';
 import { pageElementSchema, pageProgressSchema } from './preanalysis.js';
+import {
+  componentRequestSchema,
+  componentUpdateSchema,
+  screenTranslationSchema,
+} from './component-flow.js';
 
 /** Versioned local bridge protocol. */
 export const PROTOCOL_VERSION = 1;
@@ -113,6 +118,11 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...envelope,
+    type: z.literal('component.request'),
+    payload: componentRequestSchema.safeExtend({ route: routePayloadSchema }),
+  }),
+  z.strictObject({
+    ...envelope,
     type: z.literal('page.index'),
     payload: z.strictObject({
       requestId: z.uuid(),
@@ -172,6 +182,16 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     payload: inspectorUpdateSchema,
   }),
   z.strictObject({ ...envelope, type: z.literal('page.progress'), payload: pageProgressSchema }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('component.update'),
+    payload: componentUpdateSchema,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('screen.translation'),
+    payload: screenTranslationSchema,
+  }),
   z.strictObject({
     ...envelope,
     type: z.literal('bridge.ready'),

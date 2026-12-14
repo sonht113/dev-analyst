@@ -1,0 +1,181 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { componentItemSchema, type ComponentFlow } from '@sonht113/core';
+import { analyzeScreen, screenLimits } from './index.js';
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+async function project(files: Readonly<Record<string, string>>) {
+  const root = await mkdtemp(join(tmpdir(), 'devanalyst-flow-'));
+  roots.push(root);
+  for (const [file, code] of Object.entries(files)) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), code);
+  }
+  return root;
+}
+async function analyze(
+  files: Readonly<Record<string, string>>,
+  limits: Partial<Record<keyof typeof screenLimits, number>> = {},
+  entry = 'src/App.tsx',
+) {
+  const root = await project(files);
+  const result = await analyzeScreen(
+    {
+      workspaceRoot: root,
+      framework: 'react-vite',
+      source: { include: ['src/**'], exclude: [] },
+      limits: { ...screenLimits, ...limits },
+    },
+    [{ file: entry, start: null, end: null }],
+  );
+  const flow = (name: string): ComponentFlow => {
+    const found = result.components.find((item) => item.reference.name === name);
+    if (!found) throw new Error(`Missing ${name}`);
+    return found;
+  };
+  return { result, flow };
+}
+const page = {
+  'src/api.ts': `export interface Order {id:number;name:string;status:string}
+export interface Payload {orders: Order[]}
+export async function getOrders(signal?:AbortSignal):Promise<Payload>{
+  const response=await fetch('/api/orders',{...(signal?{signal}:{})});return response.json();}
+export async function saveOrder(id:number):Promise<Payload>{
+  const response=await fetch('/api/orders',{method:'POST',body:JSON.stringify({id})});return response.json();}`,
+  'src/Row.tsx': `import type {Order} from './api';
+export function Row({order,busy,onSave}:{order:Order;busy:boolean;onSave:(id:number)=>void}){
+  return <li><b>{order.name}</b>{order.status === 'vip'&&<em>優先</em>}
+    <button disabled={busy} onClick={()=>onSave(order.id)}>保存</button><span>数量: {order.id} 点</span></li>;}`,
+  'src/App.tsx': `import {useEffect,useState} from 'react';
+import {getOrders,saveOrder,type Order} from './api';import {Row} from './Row';
+function Empty(){return <p>注文がありません</p>}
+function Dialog({onClose}:{onClose:()=>void}){return <div><button onClick={onClose}>閉じる</button></div>}
+export default function App(){
+  const [orders,setOrders]=useState<Order[]>([]);const [query,setQuery]=useState('');
+  const [busy,setBusy]=useState(false);const [open,setOpen]=useState(false);const [error,setError]=useState('');
+  const visible=orders.filter(order=>order.name.includes(query));
+  useEffect(()=>{void getOrders().then(result=>setOrders(result.orders))},[]);
+  async function save(id:number){
+    if(busy)return;setBusy(true);
+    try{const result=await saveOrder(id);setOrders(result.orders);setOpen(false)}
+    catch{setError('保存できませんでした')}finally{setBusy(false)}}
+  return <main><h1>注文一覧</h1><input aria-label="検索" onChange={event=>setQuery(event.target.value)}/>
+    <section data-private><p>秘密のメモ</p></section>{error&&<p>{error}</p>}
+    <ul>{visible.map(order=><Row key={order.id} order={order} busy={busy} onSave={save}/>)}</ul>
+    {!visible.length&&<Empty/>}<button onClick={()=>setOpen(true)}>詳細</button>
+    <a href="/settings">設定</a>{open&&<Dialog onClose={()=>setOpen(false)}/>}</main>;}`,
+};
+
+describe('component flow analysis', () => {
+  it('lists source texts with placeholders and leaves out private content and data', async () => {
+    const { flow } = await analyze(page);
+    const texts = (name: string) => flow(name).texts.map((item) => item.text);
+    expect(texts('App')).toEqual(
+      expect.arrayContaining(['注文一覧', '検索', '詳細', '設定', '保存できませんでした']),
+    );
+    expect(texts('App')).not.toContain('秘密のメモ');
+    expect(texts('Row')).toEqual(expect.arrayContaining(['優先', '保存']));
+    expect(texts('Row').some((text) => /^数量: \{.+\} 点$/.test(text))).toBe(true);
+    expect(flow('Row').texts.every((item) => /^[a-f0-9]{64}$/.test(item.id))).toBe(true);
+  });
+  it('describes children with repetition and conditions', async () => {
+    const { flow } = await analyze(page);
+    expect(
+      flow('App').children.map(({ name, relation }) => [name, relation.type, relation.expression]),
+    ).toEqual([
+      ['Row', 'each', 'visible'],
+      ['Empty', 'when', '!visible.length'],
+      ['Dialog', 'when', 'open'],
+    ]);
+    expect(flow('Row').children).toEqual([]);
+  });
+  it('traces a prop through its parent and state to the API and its response type', async () => {
+    const { flow } = await analyze(page);
+    const order = flow('Row').usages[0]?.data.find((item) => item.name === 'order');
+    expect(order?.steps.map((step) => step.type)).toEqual(
+      expect.arrayContaining(['prop', 'item', 'derived', 'state']),
+    );
+    expect(order?.apis.map(({ method, endpoint }) => [method, endpoint])).toEqual(
+      expect.arrayContaining([
+        ['GET', '/api/orders'],
+        ['POST', '/api/orders'],
+      ]),
+    );
+    expect(order?.apis[0]?.response).toContain('orders: Order[]');
+    const busy = flow('Row').usages[0]?.data.find((item) => item.name === 'busy');
+    expect(busy?.apis).toEqual([]);
+  });
+  it('reports visibility, disabled and filter conditions, and none without conditional logic', async () => {
+    const { flow } = await analyze(page);
+    const row = flow('Row').usages[0]?.conditions ?? [];
+    expect(row).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ effect: 'disabled', expression: 'busy' }),
+        expect.objectContaining({ effect: 'part', expression: "order.status === 'vip'" }),
+      ]),
+    );
+    expect(flow('App').conditions.some((item) => item.effect === 'filter')).toBe(true);
+    expect(flow('Dialog').usages[0]?.conditions).toEqual([
+      expect.objectContaining({ effect: 'component', branch: 'when', expression: 'open' }),
+    ]);
+    const plain = await analyze({
+      'src/App.tsx': 'export default function App(){return <p>こんにちは</p>}',
+    });
+    expect(plain.flow('App')).toMatchObject({ conditions: [], data: [], actions: [] });
+  });
+  it('follows an action through props to its API call, state changes and error branch', async () => {
+    const { flow } = await analyze(page);
+    const save = flow('Row').usages[0]?.actions.find((item) => item.event === 'onClick');
+    expect(save).toMatchObject({ label: '保存', target: 'button' });
+    const effects = save?.effects ?? [];
+    expect(effects.map((item) => item.text)).toEqual(
+      expect.arrayContaining(['setBusy(true)', 'POST /api/orders', 'setOpen(false)']),
+    );
+    expect(effects.find((item) => item.type === 'api')?.response).toContain('orders: Order[]');
+    expect(effects.find((item) => item.text === 'setOpen(false)')?.affects).toEqual(['Dialog']);
+    expect(effects.find((item) => item.text.startsWith('setError'))?.onError).toBe(true);
+    expect(`${save?.when}`).toContain('!busy');
+    const app = flow('App').actions;
+    expect(app.flatMap((item) => item.effects)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'navigation', text: '/settings' })]),
+    );
+    expect(app.some((item) => item.event === 'useEffect' && item.target === '[]')).toBe(true);
+  });
+  it('marks untraceable handlers and methods as undetermined instead of guessing', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `declare const options: RequestInit; declare const external: () => void;
+        export default function App({onPick}:{onPick:()=>void}){
+        return <p><button onClick={onPick}>選択</button><button onClick={()=>fetch('/api/x',options)}>送信</button>
+        <button onClick={external}>外部</button></p>}`,
+    });
+    const effects = flow('App').actions.flatMap((item) => item.effects);
+    const request = effects.find((item) => item.type === 'api');
+    expect(request?.text).toContain('/api/x');
+    expect(request?.text).not.toMatch(/GET|POST/);
+    expect(effects.filter((item) => item.type === 'unknown').length).toBeGreaterThanOrEqual(1);
+  });
+  it('emits only items that satisfy the shared contract', async () => {
+    const { result } = await analyze(page);
+    for (const flow of result.components)
+      for (const item of [
+        ...flow.texts,
+        ...flow.children.map((child) => ({ kind: 'node', depth: 1, ...child })),
+        ...[flow, ...flow.usages].flatMap((facts) => [
+          ...facts.data,
+          ...facts.conditions,
+          ...facts.actions,
+        ]),
+      ])
+        expect(componentItemSchema.safeParse(item).error).toBeUndefined();
+  });
+  it('keeps the requested component when imports exceed the file limit', async () => {
+    const { result, flow } = await analyze(page, { maxFiles: 1 });
+    expect(result.completion).toBe('partial');
+    expect(flow('App').texts.length).toBeGreaterThan(0);
+  });
+});

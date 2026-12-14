@@ -318,13 +318,120 @@ function navigator(model: SemanticModel, node: ts.Node): string | null {
       const origin = model.external(decl.initializer.expression);
       if (
         origin &&
-        ['react-router', 'react-router-dom', '@tanstack/react-router'].includes(origin.module) &&
-        ['useNavigate', 'useHistory'].includes(origin.member ?? origin.name)
+        ((['react-router', 'react-router-dom', '@tanstack/react-router'].includes(origin.module) &&
+          ['useNavigate', 'useHistory'].includes(origin.member ?? origin.name)) ||
+          (['next/navigation', 'next/router'].includes(origin.module) &&
+            (origin.member ?? origin.name) === 'useRouter'))
       )
         return origin.module + ':' + (origin.member ?? origin.name);
     }
   }
   return null;
+}
+export interface RequestReference {
+  readonly client: 'fetch' | 'axios';
+  readonly method: string | null;
+  readonly endpoint: string | null;
+  readonly expression: string;
+  readonly baseURL: string | null;
+}
+/** `...(signal ? { signal } : {})` cannot change the method; any other spread might. */
+function keepsMethod(expression: ts.Expression): boolean {
+  const node = unwrap(expression);
+  if (ts.isConditionalExpression(node))
+    return keepsMethod(node.whenTrue) && keepsMethod(node.whenFalse);
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  )
+    return keepsMethod(node.right);
+  return (
+    ts.isObjectLiteralExpression(node) &&
+    node.properties.every((item) =>
+      ts.isSpreadAssignment(item)
+        ? keepsMethod(item.expression)
+        : !!item.name &&
+          !ts.isComputedPropertyName(item.name) &&
+          item.name.getText().replace(/^['"]|['"]$/g, '') !== 'method',
+    )
+  );
+}
+/** Recognizes global fetch and Axios clients from symbols, never from names alone. */
+export function requestOf(model: SemanticModel, call: ts.CallExpression): RequestReference | null {
+  const expression = unwrap(call.expression),
+    name = textOf(expression),
+    args = call.arguments;
+  if (
+    (name === 'fetch' || name === 'window.fetch' || name === 'globalThis.fetch') &&
+    model.global(expression)
+  ) {
+    const endpoint = literal(args[0]),
+      options = args[1];
+    const methodNode = property(options, 'method');
+    const simpleOptions = !options || keepsMethod(options);
+    const method = methodNode
+      ? (literal(methodNode)?.toUpperCase() ?? null)
+      : endpoint !== null && simpleOptions
+        ? 'GET'
+        : null;
+    return {
+      client: 'fetch',
+      method,
+      endpoint,
+      expression: args[0] ? textOf(args[0]) : '<missing>',
+      baseURL: null,
+    };
+  }
+  const axios = ts.isPropertyAccessExpression(expression)
+    ? axiosClient(model, expression.expression)
+    : axiosClient(model, expression);
+  if (!axios) return null;
+  const operation = ts.isPropertyAccessExpression(expression) ? expression.name.text : 'request';
+  if (!['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request'].includes(operation))
+    return null;
+  const config = operation === 'request' ? args[0] : undefined;
+  return {
+    client: 'axios',
+    method:
+      operation === 'request'
+        ? (literal(property(config, 'method'))?.toUpperCase() ?? null)
+        : operation.toUpperCase(),
+    endpoint: literal(config ? property(config, 'url') : args[0]),
+    expression: config ? textOf(config) : args[0] ? textOf(args[0]) : '<missing>',
+    baseURL: axios.baseURL,
+  };
+}
+/** Recognizes router and native navigation calls; destinations stay source expressions. */
+export function navigationOf(
+  model: SemanticModel,
+  call: ts.CallExpression,
+): {
+  readonly mechanism: string;
+  readonly destination: string | null;
+  readonly expression: string;
+} | null {
+  const expression = unwrap(call.expression),
+    name = textOf(expression),
+    args = call.arguments;
+  const origin = model.external(expression),
+    router =
+      navigator(model, expression) ??
+      (origin &&
+      ['react-router', 'react-router-dom', '@tanstack/react-router'].includes(origin.module) &&
+      ['redirect', 'navigate'].includes(origin.member ?? origin.name)
+        ? origin.module + ':' + (origin.member ?? origin.name)
+        : null);
+  const native =
+    /^(?:window\.)?(?:location\.(?:assign|replace)|history\.(?:pushState|replaceState))$/.test(
+      name,
+    ) && model.global(expression);
+  if (!router && !native) return null;
+  const argument = native && name.includes('State') ? args[2] : args[0];
+  return {
+    mechanism: router ?? name,
+    destination: literal(argument) ?? literal(property(argument, 'to')),
+    expression: argument ? textOf(argument) : '<missing>',
+  };
 }
 export function classifyCall(
   model: SemanticModel,
@@ -411,98 +518,26 @@ export function classifyCall(
         'Source references the inherited React class state API; resulting state is not evaluated.',
       );
   }
-  const globalFetch =
-    (name === 'fetch' || name === 'window.fetch' || name === 'globalThis.fetch') &&
-    model.global(expression);
-  if (globalFetch) {
-    const endpoint = literal(args[0]),
-      options = args[1];
-    const methodNode = property(options, 'method');
-    const simpleOptions =
-      !options ||
-      (ts.isObjectLiteralExpression(options) &&
-        !options.properties.some(
-          (item) =>
-            ts.isSpreadAssignment(item) ||
-            (!!item.name &&
-              (ts.isComputedPropertyName(item.name) ||
-                item.name.getText().replace(/^['"]|['"]$/g, '') === 'method')),
-        ));
-    const method = methodNode
-      ? (literal(methodNode)?.toUpperCase() ?? null)
-      : endpoint !== null && simpleOptions
-        ? 'GET'
-        : null;
+  const request = requestOf(model, call);
+  if (request) {
+    const { client, method, endpoint, expression, baseURL } = request;
     report(
       call,
-      {
-        kind: 'api',
-        client: 'fetch',
-        method,
-        endpoint,
-        expression: args[0] ? textOf(args[0]) : '<missing>',
-        baseURL: null,
-      },
+      { kind: 'api', client, method, endpoint, expression, baseURL },
       endpoint !== null && method !== null ? 'VERIFIED' : 'INFERRED',
-      'Source references fetch with this request expression; endpoint evaluation, interception and network execution are not proven.',
+      client === 'fetch'
+        ? 'Source references fetch with this request expression; endpoint evaluation, interception and network execution are not proven.'
+        : 'Source references Axios or an Axios-created client; baseURL and path are separate source literals, not a guaranteed runtime URL.',
     );
   }
-  const axios = ts.isPropertyAccessExpression(expression)
-    ? axiosClient(model, expression.expression)
-    : axiosClient(model, expression);
-  if (axios) {
-    const operation = ts.isPropertyAccessExpression(expression) ? expression.name.text : 'request';
-    if (
-      ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request'].includes(operation)
-    ) {
-      const config = operation === 'request' ? args[0] : undefined;
-      const endpoint = literal(config ? property(config, 'url') : args[0]);
-      const method =
-        operation === 'request'
-          ? (literal(property(config, 'method'))?.toUpperCase() ?? null)
-          : operation.toUpperCase();
-      report(
-        call,
-        {
-          kind: 'api',
-          client: 'axios',
-          method,
-          endpoint,
-          expression: config ? textOf(config) : args[0] ? textOf(args[0]) : '<missing>',
-          baseURL: axios.baseURL,
-        },
-        endpoint !== null && method !== null ? 'VERIFIED' : 'INFERRED',
-        'Source references Axios or an Axios-created client; baseURL and path are separate source literals, not a guaranteed runtime URL.',
-      );
-    }
-  }
-  const origin = model.external(expression),
-    router =
-      navigator(model, expression) ??
-      (origin &&
-      ['react-router', 'react-router-dom', '@tanstack/react-router'].includes(origin.module) &&
-      ['redirect', 'navigate'].includes(origin.member ?? origin.name)
-        ? origin.module + ':' + (origin.member ?? origin.name)
-        : null);
-  const native =
-    /^(?:window\.)?(?:location\.(?:assign|replace)|history\.(?:pushState|replaceState))$/.test(
-      name,
-    ) && model.global(expression);
-  if (router || native) {
-    const argument = native && name.includes('State') ? args[2] : args[0];
-    const destination = literal(argument) ?? literal(property(argument, 'to'));
+  const navigation = navigationOf(model, call);
+  if (navigation)
     report(
       call,
-      {
-        kind: 'navigation',
-        mechanism: router ?? name,
-        destination,
-        expression: argument ? textOf(argument) : '<missing>',
-      },
-      destination !== null ? 'VERIFIED' : 'INFERRED',
+      { kind: 'navigation', ...navigation },
+      navigation.destination !== null ? 'VERIFIED' : 'INFERRED',
       'Source declares this navigation request; dynamic destinations, router guards and runtime navigation are not evaluated.',
     );
-  }
   if (
     /^(?:(?:window\.|globalThis\.)?(?:setTimeout|setInterval|queueMicrotask)|(?:window|document)\.addEventListener|(?:localStorage|sessionStorage)\.(?:setItem|removeItem|clear))$/.test(
       name,

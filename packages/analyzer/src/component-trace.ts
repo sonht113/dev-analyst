@@ -1,0 +1,840 @@
+import ts from 'typescript';
+import type { ComponentApi, ComponentReference, ComponentStep } from '@sonht113/core';
+import type { ComponentInfo, SemanticModel } from './semantic.js';
+import { requestOf } from './extract.js';
+import { isFunction, literal, sourceOf, textOf, unwrap } from './syntax.js';
+import { attributeName } from './component-text.js';
+
+type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
+/** One JSX place that renders a component, with the props it passes. */
+export interface Usage {
+  readonly component: ComponentInfo;
+  readonly parent: ComponentInfo;
+  readonly element: Opening;
+  readonly props: ReadonlyMap<string, { expression: ts.Expression; attribute: ts.JsxAttribute }>;
+}
+interface StateInfo {
+  readonly name: string;
+  readonly declaration: ts.VariableDeclaration;
+  readonly initial: ts.Expression | undefined;
+  readonly setter: ts.Symbol | null;
+  readonly owner: ComponentInfo | null;
+}
+export interface Filter {
+  readonly target: string;
+  readonly expression: ts.Node;
+}
+export interface Trace {
+  readonly steps: ComponentStep[];
+  readonly apis: ComponentApi[];
+  readonly updates: ComponentStep[];
+  readonly filters: Filter[];
+}
+export const clip = (value: string, length: number): string =>
+  value.length > length ? value.slice(0, length - 1) + '…' : value;
+/** One readable line of source; comments and formatting do not help a hover. */
+export function codeOf(node: ts.Node, length = 160): string {
+  return clip(
+    textOf(node)
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/(^|[^:'"])\/\/[^\n]*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .replace(/,\s*([)\]}])/g, '$1')
+      .replace(/([([]) /g, '$1')
+      .replace(/ ([)\]])/g, '$1')
+      .replace(/([\w)\]`]) (\??\.[A-Za-z])/g, '$1$2')
+      .trim(),
+    length,
+  );
+}
+const emptyTrace = (): Trace => ({ steps: [], apis: [], updates: [], filters: [] });
+const itemMethods = new Set([
+  'map',
+  'flatMap',
+  'forEach',
+  'filter',
+  'find',
+  'findLast',
+  'some',
+  'every',
+  'sort',
+  'toSorted',
+]);
+const eventValue = /\b(?:e|ev|evt|event)\.(?:currentTarget|target|nativeEvent|key)\b/;
+const inertGlobals = new Set([
+  'Object',
+  'Array',
+  'Math',
+  'Number',
+  'String',
+  'Boolean',
+  'JSON',
+  'Date',
+  'Set',
+  'Map',
+  'Promise',
+  'Intl',
+  'parseInt',
+  'parseFloat',
+  'console',
+  'Error',
+  'Symbol',
+  'structuredClone',
+  'AbortController',
+  'URL',
+  'Blob',
+]);
+
+/** Resolves where values and callbacks come from across components. Source relations only. */
+export class ComponentTracer {
+  readonly components: readonly ComponentInfo[];
+  readonly usages = new Map<ComponentInfo, Usage[]>();
+  readonly states = new Map<ts.Symbol, StateInfo>();
+  private readonly setterCalls = new Map<ts.Symbol, ts.CallExpression[]>();
+  private readonly allSetterCalls = new Map<ts.Symbol, readonly ts.CallExpression[]>();
+  private readonly calls = new Map<ts.FunctionLikeDeclaration, ts.CallExpression[]>();
+  private readonly handlers = new Map<ts.FunctionLikeDeclaration, ts.JsxAttribute[]>();
+  private readonly requests = new Map<ts.Node, ComponentApi[]>();
+  private work = 0;
+  constructor(readonly model: SemanticModel) {
+    this.components = [...new Set(model.components.values())];
+    for (const file of model.project.files.values()) this.collect(file);
+    for (const call of model.calls) {
+      const symbol = ts.isIdentifier(call.expression) ? model.symbol(call.expression) : undefined;
+      if (symbol && this.states.has(symbol)) {
+        const list = this.setterCalls.get(symbol) ?? [];
+        list.push(call);
+        this.setterCalls.set(symbol, list);
+        continue;
+      }
+      const target = model.target(call.expression);
+      if (!target) continue;
+      const list = this.calls.get(target.fn) ?? [];
+      if (list.length < 8) list.push(call);
+      this.calls.set(target.fn, list);
+    }
+  }
+  private collect(file: ts.SourceFile): void {
+    const { model } = this;
+    const visit = (node: ts.Node): void => {
+      model.budget.check();
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isArrayBindingPattern(node.name) &&
+        node.initializer &&
+        ts.isCallExpression(node.initializer) &&
+        ['useState', 'useReducer'].includes(model.reactCall(node.initializer) ?? '')
+      ) {
+        const [value, setter] = node.name.elements;
+        const call = node.initializer;
+        const state: StateInfo = {
+          name: value && ts.isBindingElement(value) ? textOf(value.name) : textOf(node.name),
+          declaration: node,
+          initial: call.arguments[model.reactCall(call) === 'useReducer' ? 1 : 0],
+          setter:
+            setter && ts.isBindingElement(setter) ? (model.symbol(setter.name) ?? null) : null,
+          owner: model.owner(node),
+        };
+        if (value && ts.isBindingElement(value)) {
+          const symbol = model.symbol(value.name);
+          if (symbol) this.states.set(symbol, state);
+        }
+        if (state.setter) this.states.set(state.setter, state);
+      }
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const component = /^[A-Z]/.test(textOf(node.tagName))
+          ? model.componentFor(node.tagName)
+          : null;
+        const parent = model.owner(node);
+        const props = new Map<string, { expression: ts.Expression; attribute: ts.JsxAttribute }>();
+        for (const attribute of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attribute) || !attribute.initializer) continue;
+          const expression = ts.isJsxExpression(attribute.initializer)
+            ? attribute.initializer.expression
+            : attribute.initializer;
+          if (!expression) continue;
+          props.set(attributeName(attribute), { expression, attribute });
+          if (/^on[A-Z]/.test(attributeName(attribute))) {
+            const target = model.target(expression);
+            if (target) {
+              const list = this.handlers.get(target.fn) ?? [];
+              if (list.length < 8) list.push(attribute);
+              this.handlers.set(target.fn, list);
+            }
+          }
+        }
+        if (component && parent) {
+          const list = this.usages.get(component) ?? [];
+          if (list.length < 32) list.push({ component, parent, element: node, props });
+          this.usages.set(component, list);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  nameOf(component: ComponentInfo): string {
+    if (component.name !== 'default') return component.name;
+    const file = component.node.getSourceFile().fileName;
+    return (
+      file
+        .split('/')
+        .at(-1)
+        ?.replace(/\.[^.]+$/, '') ?? component.name
+    );
+  }
+  referenceOf(component: ComponentInfo): ComponentReference {
+    // Mapping names `const Name = () => …` by its variable declaration.
+    const parent = component.node.parent;
+    const node =
+      isFunction(component.node) &&
+      parent &&
+      ts.isVariableDeclaration(parent) &&
+      parent.initializer === component.node
+        ? parent
+        : component.node;
+    const source = sourceOf(node);
+    return {
+      name: clip(this.nameOf(component), 160),
+      file: source.file,
+      start: source.start ?? { line: 1, column: 1 },
+    };
+  }
+  /** Nearest named function or component around a node, used as "where" in explanations. */
+  placeOf(node: ts.Node): string | null {
+    for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {
+      const component = this.model.components.get(parent);
+      if (component) return clip(this.nameOf(component), 160);
+      if (isFunction(parent)) {
+        const name = this.model.functionName(parent);
+        if (name !== '<anonymous>') return clip(name, 160);
+      }
+    }
+    return null;
+  }
+  step(
+    type: ComponentStep['type'],
+    name: string,
+    node: ts.Node | null,
+    code = node ? codeOf(node) : null,
+  ): ComponentStep {
+    return {
+      type,
+      name: clip(name, 160),
+      owner: node ? this.placeOf(node) : null,
+      code,
+      source: node ? sourceOf(node) : null,
+    };
+  }
+  /** Prop name when an expression reads a component prop, destructured or through `props.x`. */
+  propOf(expression: ts.Node): { component: ComponentInfo; name: string } | null {
+    const node = unwrap(expression);
+    if (ts.isPropertyAccessExpression(node)) {
+      const root = unwrap(node.expression);
+      const parameter = ts.isIdentifier(root)
+        ? this.model.symbol(root)?.declarations?.find(ts.isParameter)
+        : undefined;
+      const component = parameter ? this.parameterOwner(parameter) : null;
+      return component ? { component, name: node.name.text } : null;
+    }
+    if (!ts.isIdentifier(node)) return null;
+    const binding = this.model.symbol(node)?.declarations?.find(ts.isBindingElement);
+    if (!binding || !ts.isParameter(binding.parent.parent)) return null;
+    const component = this.parameterOwner(binding.parent.parent);
+    return component ? { component, name: textOf(binding.propertyName ?? binding.name) } : null;
+  }
+  private parameterOwner(parameter: ts.ParameterDeclaration): ComponentInfo | null {
+    const fn = parameter.parent;
+    if (!isFunction(fn) || fn.parameters[0] !== parameter) return null;
+    return this.model.components.get(fn) ?? null;
+  }
+  usageOf(component: ComponentInfo, selected: Usage | null): Usage | null {
+    return selected?.component === component ? selected : (this.usages.get(component)?.[0] ?? null);
+  }
+  /** Member of an object returned by a local hook, for `const { orders } = useOrders()`. */
+  private hookMember(binding: ts.BindingElement): ts.Expression | null {
+    const declaration = binding.parent.parent;
+    if (
+      !ts.isObjectBindingPattern(binding.parent) ||
+      !ts.isVariableDeclaration(declaration) ||
+      !declaration.initializer
+    )
+      return null;
+    const call = unwrap(declaration.initializer);
+    if (!ts.isCallExpression(call)) return null;
+    const target = this.model.target(call.expression);
+    if (!target) return null;
+    const name = textOf(binding.propertyName ?? binding.name);
+    const value = this.returned(target.fn);
+    const object = value ? unwrap(value) : null;
+    if (!object || !ts.isObjectLiteralExpression(object)) return null;
+    for (const property of object.properties) {
+      if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) {
+        return property.name;
+      }
+      if (ts.isPropertyAssignment(property) && textOf(property.name) === name)
+        return property.initializer;
+    }
+    return null;
+  }
+  private returned(fn: ts.FunctionLikeDeclaration): ts.Expression | null {
+    if (!fn.body) return null;
+    if (!ts.isBlock(fn.body)) return fn.body;
+    let found: ts.Expression | null = null;
+    const visit = (node: ts.Node): void => {
+      if (isFunction(node)) return;
+      if (ts.isReturnStatement(node) && node.expression) found = node.expression;
+      ts.forEachChild(node, visit);
+    };
+    visit(fn.body);
+    return found;
+  }
+  /** Symbol of a shorthand property's value, not of the property itself. */
+  private valueSymbol(node: ts.Identifier): ts.Symbol | undefined {
+    return ts.isShorthandPropertyAssignment(node.parent)
+      ? this.model.project.checker.getShorthandAssignmentValueSymbol(node.parent)
+      : this.model.symbol(node);
+  }
+  /** Function behind a callback expression, following props through the parent that passes them. */
+  callable(
+    expression: ts.Node,
+    selected: Usage | null,
+    depth = 0,
+  ):
+    | { readonly kind: 'function'; readonly fn: ts.FunctionLikeDeclaration; readonly node: ts.Node }
+    | { readonly kind: 'setter'; readonly state: StateInfo; readonly name: string }
+    | null {
+    if (depth > 8) return null;
+    const node = unwrap(expression);
+    if (ts.isIdentifier(node)) {
+      const symbol = this.valueSymbol(node);
+      const state = symbol ? this.states.get(symbol) : undefined;
+      if (state?.setter === symbol && state) return { kind: 'setter', state, name: node.text };
+      const binding = symbol?.declarations?.find(ts.isBindingElement);
+      const member = binding ? this.hookMember(binding) : null;
+      if (member) return this.callable(member, selected, depth + 1);
+    }
+    const target = this.model.target(node);
+    if (target) return { kind: 'function', fn: target.fn, node };
+    const prop = this.propOf(node);
+    const usage = prop ? this.usageOf(prop.component, selected) : null;
+    const value = prop ? usage?.props.get(prop.name)?.expression : undefined;
+    return value ? this.callable(value, selected, depth + 1) : null;
+  }
+  stateOf(setter: ts.Node): StateInfo | null {
+    const node = unwrap(setter);
+    const symbol = ts.isIdentifier(node) ? this.valueSymbol(node) : undefined;
+    const state = symbol ? this.states.get(symbol) : undefined;
+    return state && state.setter === symbol ? state : null;
+  }
+  /** Direct setter calls, then calls made by children that receive the setter as a prop. */
+  settersOf(state: StateInfo): readonly ts.CallExpression[] {
+    if (!state.setter) return [];
+    const known = this.allSetterCalls.get(state.setter);
+    if (known) return known;
+    const result = [...(this.setterCalls.get(state.setter) ?? [])];
+    const usages = [...this.usages.values()].flat();
+    const queue: { component: ComponentInfo; name: string }[] = [];
+    const queued = new Set<string>();
+    const push = (component: ComponentInfo, name: string) => {
+      const key = `${component.id}:${name}`;
+      if (queued.has(key) || queue.length >= 16) return;
+      queued.add(key);
+      queue.push({ component, name });
+    };
+    for (const usage of usages)
+      for (const [name, { expression }] of usage.props)
+        if (this.stateOf(expression) === state) push(usage.component, name);
+    for (const item of queue) {
+      result.push(...this.propCalls(item.component, item.name));
+      for (const usage of usages)
+        if (usage.parent === item.component)
+          for (const [name, { expression }] of usage.props) {
+            const prop = this.propOf(expression);
+            if (prop?.component === item.component && prop.name === item.name)
+              push(usage.component, name);
+          }
+    }
+    this.allSetterCalls.set(state.setter, result);
+    return result;
+  }
+
+  /** Requests reachable from a function body through statically resolved calls. */
+  requestsIn(root: ts.Node, depth = 0, seen = new Set<ts.Node>()): ComponentApi[] {
+    const known = this.requests.get(root);
+    if (known) return known;
+    if (depth > 5 || seen.has(root)) return [];
+    seen.add(root);
+    const found: ComponentApi[] = [];
+    const visit = (node: ts.Node): void => {
+      this.model.budget.check();
+      if (found.length >= 4) return;
+      if (ts.isCallExpression(node)) {
+        const request = this.request(node);
+        if (request) found.push(request);
+        else {
+          const target = this.model.target(node.expression);
+          if (target && target.fn !== root)
+            for (const api of this.requestsIn(target.fn, depth + 1, seen)) found.push(api);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(isFunction(root) ? (root.body ?? root) : root);
+    const declared = isFunction(root) ? this.responseOf(root.type) : null;
+    const unique = new Map<string, ComponentApi>();
+    for (const api of found)
+      unique.set(`${api.method} ${api.endpoint} ${api.source.file}:${api.source.start?.line}`, {
+        ...api,
+        response: api.response ?? declared,
+      });
+    const result = [...unique.values()].slice(0, 4);
+    if (depth === 0) this.requests.set(root, result);
+    return result;
+  }
+  request(call: ts.CallExpression): ComponentApi | null {
+    const request = requestOf(this.model, call);
+    if (!request) return null;
+    const generic = call.typeArguments?.[0];
+    const path = request.endpoint ?? codeOf(call.arguments[0] ?? call, 200);
+    const base = request.baseURL && request.endpoint?.startsWith('/') ? request.baseURL : '';
+    return {
+      method: request.method?.slice(0, 16) ?? null,
+      endpoint: clip(base.replace(/\/$/, '') + path, 320),
+      response: this.responseOf(generic) ?? this.decodedResponse(call),
+      source: sourceOf(call),
+    };
+  }
+  /** `(await response.json()) as Orders`, `const data: Orders = …` or `.then((data: Orders) => …)`. */
+  private decodedResponse(call: ts.CallExpression): string | null {
+    let scope: ts.Node = call;
+    while (scope.parent && !isFunction(scope)) scope = scope.parent;
+    let found: string | null = null;
+    const visit = (node: ts.Node): void => {
+      if (found) return;
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'json'
+      ) {
+        let value: ts.Node = node;
+        while (
+          value.parent &&
+          (ts.isAwaitExpression(value.parent) || ts.isParenthesizedExpression(value.parent))
+        )
+          value = value.parent;
+        const holder = value.parent;
+        if (holder && ts.isAsExpression(holder)) found = this.responseOf(holder.type);
+        else if (holder && ts.isReturnStatement(holder) && isFunction(scope))
+          found = this.responseOf(scope.type);
+        else if (holder && ts.isVariableDeclaration(holder)) found = this.responseOf(holder.type);
+      }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'then'
+      ) {
+        const callback = node.arguments[0];
+        const parameter = callback && isFunction(callback) ? callback.parameters[0] : undefined;
+        found ??= this.responseOf(parameter?.type);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(scope);
+    return found;
+  }
+  /** Declared type with its first level of fields, for example `Orders { orders: Order[] }`. */
+  responseOf(type: ts.TypeNode | undefined): string | null {
+    let node = type;
+    for (let depth = 0; node && depth < 4; depth++) {
+      if (
+        ts.isTypeReferenceNode(node) &&
+        /^(?:Promise|AxiosResponse|Awaited|Readonly)$/.test(textOf(node.typeName))
+      )
+        node = node.typeArguments?.[0];
+      else break;
+    }
+    if (!node) return null;
+    const name = codeOf(node, 120);
+    if (/^(?:void|unknown|any|never|undefined|null|Response|object)$/.test(name)) return null;
+    const array = ts.isArrayTypeNode(node) ? node.elementType : node;
+    if (!ts.isTypeReferenceNode(array)) return clip(name, 320);
+    const symbol = this.model.symbol(array.typeName);
+    for (const declaration of symbol ? (this.model.canonical(symbol).declarations ?? []) : []) {
+      const members = ts.isInterfaceDeclaration(declaration)
+        ? declaration.members
+        : ts.isTypeAliasDeclaration(declaration) && ts.isTypeLiteralNode(declaration.type)
+          ? declaration.type.members
+          : null;
+      if (members?.length) {
+        const fields = members.slice(0, 8).map((member) => codeOf(member, 60).replace(/[;,]$/, ''));
+        return clip(`${name} { ${fields.join('; ')}${members.length > 8 ? '; …' : ''} }`, 320);
+      }
+    }
+    return clip(name, 320);
+  }
+
+  /** Follows a value back to a request, a state, a prop nobody supplies, or an explicit UNKNOWN. */
+  trace(
+    expression: ts.Node,
+    selected: Usage | null,
+    seen: ReadonlySet<ts.Node> = new Set(),
+  ): Trace {
+    this.model.budget.check();
+    const node = unwrap(expression);
+    if (seen.has(node) || seen.size > 24 || ++this.work > 20_000) return emptyTrace();
+    const next = new Set(seen).add(node);
+    const follow = (value: ts.Node): Trace => this.trace(value, selected, next);
+    if (ts.isAwaitExpression(node) || ts.isSpreadElement(node)) return follow(node.expression);
+    if (ts.isIdentifier(node)) return this.identifier(node, selected, next);
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const prop = this.propOf(node);
+      return prop ? this.prop(prop, node, selected, next) : follow(node.expression);
+    }
+    if (ts.isCallExpression(node)) return this.call(node, selected, next);
+    if (isFunction(node)) {
+      const value = this.returned(node);
+      return value ? follow(value) : emptyTrace();
+    }
+    const operands: ts.Node[] = [];
+    if (ts.isBinaryExpression(node)) operands.push(node.left, node.right);
+    else if (ts.isConditionalExpression(node))
+      operands.push(node.condition, node.whenTrue, node.whenFalse);
+    else if (ts.isTemplateExpression(node))
+      operands.push(...node.templateSpans.map((span) => span.expression));
+    else if (ts.isPrefixUnaryExpression(node)) operands.push(node.operand);
+    else if (ts.isArrayLiteralExpression(node)) operands.push(...node.elements);
+    else if (ts.isNewExpression(node)) operands.push(...(node.arguments ?? []));
+    else if (ts.isObjectLiteralExpression(node))
+      for (const property of node.properties) {
+        if (ts.isSpreadAssignment(property)) operands.push(property.expression);
+        else if (ts.isPropertyAssignment(property)) operands.push(property.initializer);
+        else if (ts.isShorthandPropertyAssignment(property)) operands.push(property.name);
+      }
+    return this.best(operands.slice(0, 6).map(follow));
+  }
+  private best(candidates: readonly Trace[]): Trace {
+    const score = (trace: Trace) =>
+      trace.apis.length
+        ? 4
+        : trace.steps.some((step) => ['state', 'prop', 'hook', 'context'].includes(step.type))
+          ? 3
+          : trace.steps.some((step) => step.type === 'input')
+            ? 2
+            : trace.steps.length
+              ? 1
+              : 0;
+    return candidates.reduce(
+      (found, candidate) => (score(candidate) > score(found) ? candidate : found),
+      emptyTrace(),
+    );
+  }
+  private prepend(step: ComponentStep, rest: Trace): Trace {
+    return { ...rest, steps: [step, ...rest.steps] };
+  }
+  private prop(
+    prop: { component: ComponentInfo; name: string },
+    node: ts.Node,
+    selected: Usage | null,
+    seen: ReadonlySet<ts.Node>,
+  ): Trace {
+    const usage = this.usageOf(prop.component, selected);
+    const value = usage?.props.get(prop.name);
+    if (!usage || !value) {
+      return {
+        ...emptyTrace(),
+        steps: [this.step('prop', prop.name, node, null)],
+      };
+    }
+    return this.prepend(
+      {
+        ...this.step('prop', prop.name, value.attribute),
+        owner: clip(this.nameOf(usage.parent), 160),
+      },
+      this.trace(value.expression, selected, seen),
+    );
+  }
+  private identifier(
+    node: ts.Identifier,
+    selected: Usage | null,
+    seen: ReadonlySet<ts.Node>,
+  ): Trace {
+    const symbol = this.valueSymbol(node);
+    const prop = this.propOf(node);
+    if (prop) return this.prop(prop, node, selected, seen);
+    if (!symbol) return emptyTrace();
+    const state = this.states.get(symbol);
+    if (state) return this.state(state, selected, seen);
+    const canonical = this.model.canonical(symbol);
+    for (const declaration of canonical.declarations ?? []) {
+      if (seen.has(declaration)) return emptyTrace();
+      const next = new Set(seen).add(declaration);
+      if (ts.isBindingElement(declaration)) {
+        const member = this.hookMember(declaration);
+        let holder: ts.Node = declaration;
+        while (!ts.isVariableDeclaration(holder) && !ts.isParameter(holder) && holder.parent)
+          holder = holder.parent;
+        if (member && ts.isVariableDeclaration(holder))
+          return this.prepend(
+            this.step('hook', node.text, holder),
+            this.trace(member, selected, next),
+          );
+        if (ts.isParameter(holder)) return this.parameter(holder, selected, next);
+        if (ts.isVariableDeclaration(holder) && holder.initializer)
+          return this.declared(node.text, holder, holder.initializer, selected, next);
+      }
+      if (ts.isParameter(declaration)) return this.parameter(declaration, selected, next);
+      if (ts.isVariableDeclaration(declaration)) {
+        if (!this.insideFunction(declaration))
+          return { ...emptyTrace(), steps: [this.step('constant', node.text, declaration)] };
+        if (declaration.initializer)
+          return this.declared(node.text, declaration, declaration.initializer, selected, next);
+        return { ...emptyTrace(), steps: [this.step('unknown', node.text, declaration)] };
+      }
+      if (ts.isFunctionDeclaration(declaration)) {
+        const apis = this.requestsIn(declaration);
+        return {
+          ...emptyTrace(),
+          apis,
+          steps: [this.step('call', node.text, declaration, `${node.text}()`)],
+        };
+      }
+      if (ts.isEnumDeclaration(declaration))
+        return { ...emptyTrace(), steps: [this.step('constant', node.text, declaration)] };
+      if (
+        ts.isImportSpecifier(declaration) ||
+        ts.isImportClause(declaration) ||
+        ts.isNamespaceImport(declaration)
+      )
+        return { ...emptyTrace(), steps: [this.step('unknown', node.text, declaration.parent)] };
+    }
+    return emptyTrace();
+  }
+  private insideFunction(node: ts.Node): boolean {
+    for (let parent = node.parent; parent; parent = parent.parent)
+      if (isFunction(parent)) return true;
+    return false;
+  }
+  private declared(
+    name: string,
+    declaration: ts.VariableDeclaration,
+    initializer: ts.Expression,
+    selected: Usage | null,
+    seen: ReadonlySet<ts.Node>,
+  ): Trace {
+    const rest = this.trace(initializer, selected, seen);
+    const value = unwrap(initializer);
+    const call = ts.isAwaitExpression(value) ? unwrap(value.expression) : value;
+    // A hook or request call already explains itself; do not repeat the same line as "derived".
+    const hook =
+      ts.isCallExpression(call) && ['hook', 'context'].includes(rest.steps[0]?.type ?? '');
+    return hook
+      ? { ...rest, steps: [this.step('hook', name, declaration), ...rest.steps.slice(1)] }
+      : this.prepend(this.step('derived', name, declaration), rest);
+  }
+  private state(state: StateInfo, selected: Usage | null, seen: ReadonlySet<ts.Node>): Trace {
+    if (seen.has(state.declaration)) return emptyTrace();
+    const next = new Set(seen).add(state.declaration);
+    const step = this.step('state', state.name, state.declaration);
+    const apis: ComponentApi[] = [],
+      updates: { step: ComponentStep; rank: number }[] = [];
+    for (const call of this.settersOf(state).slice(0, 12)) {
+      const argument = call.arguments[0];
+      if (!argument) continue;
+      const value = unwrap(argument);
+      const from = this.trace(value, selected, next);
+      // A value computed from another state is this state's update, not a new request result.
+      if (from.apis.length && !from.steps.some((item) => item.type === 'state')) {
+        for (const api of from.apis)
+          if (
+            apis.length < 4 &&
+            !apis.some((item) => item.method === api.method && item.endpoint === api.endpoint)
+          )
+            apis.push(api);
+        continue;
+      }
+      const input =
+        eventValue.test(textOf(value)) || from.steps.some((item) => item.type === 'input');
+      const constant =
+        literal(value) !== null || /^(?:null|true|false|-?\d|\[\]|\{\})/.test(textOf(value));
+      updates.push({
+        step: this.step(input ? 'input' : 'call', state.name, call),
+        rank: input ? 0 : constant ? 2 : 1,
+      });
+    }
+    const initial = state.initial ? unwrap(state.initial) : null;
+    const origin =
+      initial && literal(initial) === null ? this.trace(initial, selected, next) : emptyTrace();
+    const useful = origin.steps.some((item) =>
+      ['prop', 'state', 'hook', 'item'].includes(item.type),
+    );
+    const distinct = new Map(
+      updates.sort((a, b) => a.rank - b.rank).map((item) => [item.step.code, item.step]),
+    );
+    return {
+      steps: useful
+        ? [step, ...origin.steps]
+        : initial &&
+            (isFunction(initial) || ts.isIdentifier(initial) || ts.isCallExpression(initial))
+          ? [step, this.step('initial', state.name, initial)]
+          : [step],
+      apis: apis.length ? apis : useful ? origin.apis : [],
+      updates: [...distinct.values()].slice(0, 4),
+      filters: origin.filters,
+    };
+  }
+  private parameter(
+    parameter: ts.ParameterDeclaration,
+    selected: Usage | null,
+    seen: ReadonlySet<ts.Node>,
+  ): Trace {
+    const fn = parameter.parent;
+    if (!isFunction(fn)) return emptyTrace();
+    const index = fn.parameters.indexOf(parameter);
+    let outer: ts.Node = fn.parent;
+    while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
+    if (ts.isCallExpression(outer) && ts.isPropertyAccessExpression(outer.expression)) {
+      const method = outer.expression.name.text,
+        receiver = outer.expression.expression;
+      if (method === 'then') return this.trace(receiver, selected, seen);
+      if (method === 'catch')
+        return { ...emptyTrace(), steps: [this.step('unknown', textOf(parameter.name), outer)] };
+      if (itemMethods.has(method) || (method === 'reduce' && index === 1))
+        return this.prepend(
+          this.step(
+            'item',
+            textOf(parameter.name),
+            receiver,
+            `${codeOf(receiver, 120)}.${method}(…)`,
+          ),
+          this.trace(receiver, selected, seen),
+        );
+    }
+    // A state updater receives the previous state; it is not a new origin.
+    if (ts.isCallExpression(outer) && this.stateOf(outer.expression)) return emptyTrace();
+    const attributes = [
+      ...(outer.parent && ts.isJsxExpression(outer) && ts.isJsxAttribute(outer.parent)
+        ? [outer.parent]
+        : []),
+      ...(this.handlers.get(fn) ?? []),
+    ];
+    const candidates: Trace[] = [];
+    for (const attribute of new Set(attributes)) {
+      const opening = attribute.parent.parent;
+      const component = /^[A-Z]/.test(textOf(opening.tagName))
+        ? this.model.componentFor(opening.tagName)
+        : null;
+      if (!component) {
+        candidates.push({
+          ...emptyTrace(),
+          steps: [this.step('input', attributeName(attribute), attribute)],
+        });
+        continue;
+      }
+      for (const call of this.propCalls(component, attributeName(attribute))) {
+        const argument = call.arguments[index];
+        if (!argument) continue;
+        candidates.push(
+          eventValue.test(textOf(argument))
+            ? { ...emptyTrace(), steps: [this.step('input', attributeName(attribute), call)] }
+            : this.trace(argument, selected, seen),
+        );
+      }
+    }
+    for (const call of (this.calls.get(fn) ?? []).slice(0, 4)) {
+      const argument = call.arguments[index];
+      if (argument) candidates.push(this.trace(argument, selected, seen));
+    }
+    return this.best(candidates);
+  }
+  /** Calls inside a component to one of its own callback props. */
+  private propCalls(component: ComponentInfo, name: string): ts.CallExpression[] {
+    const found: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (found.length >= 4) return;
+      if (ts.isCallExpression(node)) {
+        const prop = this.propOf(node.expression);
+        if (prop?.component === component && prop.name === name) found.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(component.node);
+    return found;
+  }
+  private call(node: ts.CallExpression, selected: Usage | null, seen: ReadonlySet<ts.Node>): Trace {
+    const request = this.request(node);
+    if (request) return { ...emptyTrace(), apis: [request] };
+    const callee = unwrap(node.expression),
+      react = this.model.reactCall(node);
+    if (react === 'useMemo' || react === 'useDeferredValue')
+      return node.arguments[0] ? this.trace(node.arguments[0], selected, seen) : emptyTrace();
+    if (react === 'useContext' || react === 'use')
+      return {
+        ...emptyTrace(),
+        steps: [this.step('context', node.arguments[0] ? textOf(node.arguments[0]) : react, node)],
+      };
+    const target = this.model.target(callee);
+    if (target) {
+      const name = this.model.functionName(target.fn),
+        apis = this.requestsIn(target.fn);
+      const hook = /^use[A-Z]/.test(name);
+      const rest = apis.length
+        ? emptyTrace()
+        : this.best(node.arguments.slice(0, 4).map((value) => this.trace(value, selected, seen)));
+      return {
+        ...rest,
+        apis: apis.length ? apis : rest.apis,
+        steps: [this.step(hook ? 'hook' : 'call', name, node), ...rest.steps],
+      };
+    }
+    if (ts.isPropertyAccessExpression(callee)) {
+      const receiver = unwrap(callee.expression);
+      const root = this.rootOf(receiver);
+      const global = root !== null && this.model.global(root);
+      if (!global && !this.model.external(receiver)) {
+        const rest = this.trace(receiver, selected, seen);
+        const predicate = node.arguments[0];
+        if (callee.name.text === 'filter' && predicate && isFunction(predicate) && predicate.body)
+          return {
+            ...rest,
+            filters: [
+              ...rest.filters,
+              { target: codeOf(receiver, 80), expression: predicate.body },
+            ],
+          };
+        return rest;
+      }
+      if (root && ts.isIdentifier(root) && inertGlobals.has(root.text))
+        return this.best(
+          node.arguments.slice(0, 3).map((value) => this.trace(value, selected, seen)),
+        );
+    }
+    if (ts.isIdentifier(callee) && inertGlobals.has(callee.text) && this.model.global(callee))
+      return this.best(
+        node.arguments.slice(0, 3).map((value) => this.trace(value, selected, seen)),
+      );
+    const origin = this.model.external(callee),
+      name = origin?.member ?? origin?.name ?? codeOf(callee, 80);
+    // Library hooks such as useQuery receive the request as a callback.
+    const apis = node.arguments.slice(0, 3).flatMap((value) => this.requestsIn(value, 1));
+    return {
+      ...emptyTrace(),
+      apis: apis.slice(0, 4),
+      steps: [this.step(/^use[A-Z]/.test(name) ? 'hook' : 'unknown', name, node)],
+    };
+  }
+  rootOf(node: ts.Node): ts.Node | null {
+    node = unwrap(node);
+    while (
+      ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node) ||
+      ts.isCallExpression(node)
+    )
+      node = unwrap(node.expression);
+    return node;
+  }
+  inert(node: ts.Node): boolean {
+    const root = this.rootOf(node);
+    return !!root && ts.isIdentifier(root) && inertGlobals.has(root.text);
+  }
+}
