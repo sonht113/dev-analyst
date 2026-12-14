@@ -4,6 +4,8 @@ Run an existing command from the repository root: `pnpm dev:react` or `pnpm dev:
 
 Both playground applications display Japanese UI (`lang="ja"`), including navigation, order/status labels, forms, sample customer/product data, loading/error messages and detail routes. Text remains literal in JSX where possible so Japanese-to-Vietnamese inspection can match original source evidence. The inspector's own display language remains independently configurable; choose **Tiếng Việt** for Vietnamese analysis. Private fixture sentinel values and application/API identifiers remain stable.
 
+Each dashboard is split into small components (`Sidebar`, `PageHeading`, `InspectorLab`, `StatsCards`, `OrderFilters`, `BulkActions`, `OrderTable`, `OrderRow`, `Pagination`, `DemoOptions`, `StatusBreakdown`, `ActivityPanel` and `OrderDrawer`), so hovering an area describes the component that owns it. State stays in `Home`. Only the Next page declares `'use client'`; its children need no directive. A handler received as a prop is shown as UNKNOWN in the child, since its body belongs to the parent.
+
 ## A realistic source-analysis journey
 
 Each dashboard starts with 36 synthetic orders and derived KPI/pipeline counts. The same-origin API keeps data only in the server process; restarting the server or using **デモをリセット** resets the dataset. Vite provides the demo API in development and local preview. Next uses its native application API routes. This is demo infrastructure, not a production commerce/authentication backend.

@@ -167,7 +167,7 @@ for (const entry of [
       await expect(page.locator('#counter')).toContainText('1');
       const analysisStarted = performance.now();
       const mapping = await select(page, '#save');
-      expect(mapping?.source?.file).toContain('app/page.tsx');
+      expect(mapping?.source?.file).toContain('app/components/InspectorLab.tsx');
       if (mapping?.status !== 'VERIFIED') throw new Error('No mapping');
       expect(mapping.strategy).toBe('compile-time-ref-v1');
       await expect
