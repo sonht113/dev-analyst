@@ -2,7 +2,7 @@
 
 Worker-owned SQLite persistence for source-hash-validated DevAnalyst analysis. Raw runtime values are not persisted.
 
-Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.22.3 || ^24.15.0`.
+Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@sonht113/vite-plugin` or `@sonht113/next-plugin` integration. Use public exports only; private source imports are unsupported.
 

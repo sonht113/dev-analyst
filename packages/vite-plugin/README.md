@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for React + Vite.
 
-Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.22.3 || ^24.15.0`.
+Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 ```sh
 pnpm add -D @sonht113/vite-plugin@beta

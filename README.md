@@ -24,15 +24,15 @@ Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license M
 
 ## 1. Yêu cầu môi trường
 
-| Thành phần  | Yêu cầu                                                     |
-| ----------- | ----------------------------------------------------------- |
-| Node.js     | `^22.22.3` hoặc `^24.15.0`; `.nvmrc` pin **22.23.2**        |
-| pnpm        | **10.33.0**, đúng với `packageManager` trong `package.json` |
-| Git         | Có quyền truy cập repository                                |
-| Trình duyệt | Chromium là trình duyệt dùng trong kiểm thử hiện tại        |
-| Mạng        | Cần khi tải dependencies, browser hoặc gọi Claude           |
-| Editor      | VS Code/Cursor chỉ cần nếu muốn dùng nút mở source          |
-| Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic   |
+| Thành phần  | Yêu cầu                                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js     | Từ `22.13` trong dòng 22, hoặc từ `24.0` trở lên ([ADR 0028](docs/adr/0028-node-version-range.md)). Bản beta trên npm vẫn khai báo dải hẹp hơn |
+| pnpm        | **10.33.0**, đúng với `packageManager` trong `package.json`                                                                                    |
+| Git         | Có quyền truy cập repository                                                                                                                   |
+| Trình duyệt | Chromium là trình duyệt dùng trong kiểm thử hiện tại                                                                                           |
+| Mạng        | Cần khi tải dependencies, browser hoặc gọi Claude                                                                                              |
+| Editor      | VS Code/Cursor chỉ cần nếu muốn dùng nút mở source                                                                                             |
+| Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic                                                                                      |
 
 Phiên kiểm thử Phase 11 chạy trên **macOS arm64, Node 22.23.2**. Native compiler IPC của Next hướng tới macOS/Linux; Linux CI, Windows và Node 24 chưa được xác minh trong phiên này. Xem [validation](docs/phase-11-validation.md) trước khi suy rộng phạm vi hỗ trợ.
 

@@ -32,7 +32,7 @@ Read the constitution, architecture, implementation plan, progress and testing p
 ## Workspace conventions
 
 - The user explicitly confirmed DevAnalyst and `@devanalyst/*` for Phase 01.
-- Use Node.js `^22.22.3 || ^24.15.0` and the pinned `pnpm@10.33.0`.
+- Use Node.js `^22.13.0 || >=24.0.0` and the pinned `pnpm@10.33.0`.
 - The active packages are `core`, `vite-plugin`, `inspector`, `analyzer`, `ai`, `cache`, `cli`, `server`, and `next-plugin`. Active apps are `playground-react` and `playground-next`.
 - Phase 11 reactivated the existing Next directories without deleting their prior source; the Vue/Nuxt packages and playgrounds were removed per ADR 0020. Other historical/out-of-scope work stays excluded. Integration files alone do not establish support.
 - Packages are ESM-only. Use `.js` extensions for relative TypeScript imports in library packages, public names for cross-package imports, and `workspace:*` for internal dependencies. Native Next application sources use extensionless TypeScript imports for the tested bundlers; see ADR 0014. Never import another package's source or private subpaths.
