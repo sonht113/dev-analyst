@@ -7,6 +7,52 @@ export interface FrameworkAdapter extends FrameworkCapabilities {
   accepts(file: string): boolean;
   instrument(code: string, file: string, runtimeUrl: string): InstrumentationResult;
 }
+const pagesDataExports = new Set([
+  'getServerSideProps',
+  'getStaticProps',
+  'getStaticPaths',
+  'getInitialProps',
+]);
+/**
+ * Second check behind the bundler's browser graph: syntax that only server modules can contain.
+ * Absence of these markers does not prove that a module is client code.
+ */
+function serverSource(ast: ts.SourceFile): boolean {
+  const modifier = (node: ts.Node, kind: ts.SyntaxKind) =>
+    ts.canHaveModifiers(node) &&
+    !!ts.getModifiers(node)?.some((candidate) => candidate.kind === kind);
+  const component = (name: ts.Node | undefined) =>
+    !!name && ts.isIdentifier(name) && /^[A-Z]/.test(name.text);
+  const asyncFunction = (node: ts.Node | undefined) =>
+    !!node &&
+    (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+    modifier(node, ts.SyntaxKind.AsyncKeyword);
+  return ast.statements.some((statement) => {
+    if (ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression))
+      return statement.expression.text === 'use server';
+    if (ts.isImportDeclaration(statement))
+      return (
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text === 'server-only'
+      );
+    if (ts.isExportAssignment(statement)) return asyncFunction(statement.expression);
+    if (ts.isFunctionDeclaration(statement)) {
+      if (statement.name && pagesDataExports.has(statement.name.text)) return true;
+      return (
+        modifier(statement, ts.SyntaxKind.AsyncKeyword) &&
+        (component(statement.name) || modifier(statement, ts.SyntaxKind.DefaultKeyword))
+      );
+    }
+    if (ts.isVariableStatement(statement))
+      return statement.declarationList.declarations.some(
+        (declaration) =>
+          (ts.isIdentifier(declaration.name) && pagesDataExports.has(declaration.name.text)) ||
+          (component(declaration.name) && asyncFunction(declaration.initializer)),
+      );
+    return false;
+  });
+}
+/** For Next, callers must pass only modules that the bundler compiles for the browser. */
 export function createFrameworkAdapter(id: FrameworkId): FrameworkAdapter {
   return {
     id,
@@ -23,13 +69,7 @@ export function createFrameworkAdapter(id: FrameworkId): FrameworkAdapter {
           true,
           ts.ScriptKind.TSX,
         );
-        let client = false;
-        for (const statement of ast.statements) {
-          if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression))
-            break;
-          if (statement.expression.text === 'use client') client = true;
-        }
-        if (!client)
+        if (serverSource(ast))
           return {
             code,
             map: null,

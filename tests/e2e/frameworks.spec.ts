@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve, join } from 'node:path';
 import process from 'node:process';
@@ -276,6 +276,98 @@ for (const entry of [
       });
     } catch (error) {
       throw new Error(String(error) + '\n' + app.logs(), { cause: error });
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+for (const bundler of ['webpack', 'turbopack']) {
+  test(`next ${bundler}: client children need no directive and server output stays UNKNOWN`, async ({
+    page,
+  }) => {
+    test.setTimeout(150000);
+    const app = await fixture('next', bundler);
+    try {
+      const files = {
+        'Shared.tsx': `export function Shared({ id }: { id: string }) {
+  return <p id={id}>{id}</p>;
+}
+`,
+        'Panel.tsx': `'use client';
+import { useState, type ReactNode } from 'react';
+import { Shared } from './Shared';
+import { Counter } from './Counter';
+export function Panel({ children }: { children: ReactNode }) {
+  const [open] = useState(true);
+  return <section id="panel-root">{open && <Shared id="client-shared" />}<Counter />{children}</section>;
+}
+`,
+        'Counter.tsx': `import { useState } from 'react';
+export function Counter() {
+  const [value, setValue] = useState(0);
+  return <button id="nested" onClick={() => setValue(value + 1)}>count {value}</button>;
+}
+`,
+        'page.tsx': `import { Panel } from './Panel';
+import { Shared } from './Shared';
+export default async function BoundaryPage() {
+  return <main><h2 id="server-title">server-title</h2><Shared id="server-shared" /><Panel><em id="server-slot">server-slot</em></Panel></main>;
+}
+`,
+      };
+      await mkdir(join(app.root, 'app/boundary'));
+      for (const [name, code] of Object.entries(files))
+        await writeFile(join(app.root, 'app/boundary', name), code);
+      // Next discovers a route added while it runs asynchronously.
+      await expect
+        .poll(async () => (await fetch(app.url + '/boundary')).status, { timeout: 30000 })
+        .toBe(200);
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      page.on('console', (message) => {
+        if (message.type() === 'error') problems.push(message.text());
+      });
+      await page.goto(app.url + '/boundary');
+      await connected(page);
+      const mapping = async (selector: string, text = selector.slice(1)) => {
+        await page.keyboard.press('Escape');
+        await page.locator(selector).click({ modifiers: ['Alt'], position: { x: 2, y: 2 } });
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.text ?? null,
+            ),
+          )
+          .toBe(text);
+        return page.evaluate(
+          () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping ?? null,
+        );
+      };
+      const shared = await mapping('#client-shared');
+      if (shared?.status !== 'VERIFIED') throw new Error('Shared client child is not mapped');
+      expect(shared.source.file).toBe('app/boundary/Shared.tsx');
+      expect(shared.component?.name).toBe('Shared');
+      const nested = await mapping('#nested', 'count 0');
+      expect(nested?.source?.file).toBe('app/boundary/Counter.tsx');
+      // The same module rendered by a Server Component has no browser instance to map.
+      for (const selector of ['#server-shared', '#server-title', '#server-slot'])
+        expect((await mapping(selector))?.status, selector).toBe('UNKNOWN');
+      await page.keyboard.press('Escape');
+      await page.locator('#nested').click();
+      await expect(page.locator('#nested')).toHaveText('count 1');
+      await writeFile(
+        join(app.root, 'app/boundary/Counter.tsx'),
+        files['Counter.tsx'].replace('count {value}', 'total {value}'),
+      );
+      await expect(page.locator('#nested')).toHaveText('total 1', { timeout: 20000 });
+      const updated = await mapping('#nested', 'total 1');
+      if (updated?.status !== 'VERIFIED' || nested?.status !== 'VERIFIED')
+        throw new Error('Missing mapping after HMR');
+      expect(updated.revision).not.toBe(nested.revision);
+      expect(problems).toEqual([]);
+    } catch (error) {
+      throw new Error('Client boundary journey failed.\n' + app.logs(), { cause: error });
     } finally {
       await app.close();
     }

@@ -46,6 +46,7 @@ if (!isFactory(nextModule))
   );
 const next: NextFactory = nextModule;
 interface LoaderRule {
+  readonly condition: 'browser';
   readonly loaders: readonly {
     readonly loader: string;
     readonly options: { readonly socket: string; readonly workspaceRoot: string };
@@ -86,8 +87,8 @@ export function withDevAnalyst<T extends object>(
     const options = { socket, workspaceRoot };
     const turbo = 'turbopack' in config && record(config.turbopack) ? config.turbopack : {};
     const rules: Record<string, LoaderRule> = {
-      '*.tsx': { loaders: [{ loader, options }] },
-      '*.jsx': { loaders: [{ loader, options }] },
+      '*.tsx': { condition: 'browser', loaders: [{ loader, options }] },
+      '*.jsx': { condition: 'browser', loaders: [{ loader, options }] },
     };
     const existingRules = record(turbo['rules']) ? turbo['rules'] : {};
     if (Object.keys(rules).some((key) => Object.hasOwn(existingRules, key))) {

@@ -4,10 +4,10 @@ DevAnalyst supports React + Vite and Next.js + React. Phase 11 added Next.js + R
 
 ## Verified envelope
 
-| Target          | Tested versions                                  | Development startup                            | Source mapping                       |
-| --------------- | ------------------------------------------------ | ---------------------------------------------- | ------------------------------------ |
-| React + Vite    | Vite 8.3.5, React 19.3.1                         | Existing `devanalyst()` Vite plugin            | Safe intrinsic JSX public refs       |
-| Next.js + React | Next 16.4.6, React 19.3.1; Webpack and Turbopack | Public custom development server wrapper below | Explicit `'use client'` JSX/TSX only |
+| Target          | Tested versions                                  | Development startup                            | Source mapping                   |
+| --------------- | ------------------------------------------------ | ---------------------------------------------- | -------------------------------- |
+| React + Vite    | Vite 8.3.5, React 19.3.1                         | Existing `devanalyst()` Vite plugin            | Safe intrinsic JSX public refs   |
+| Next.js + React | Next 16.4.6, React 19.3.1; Webpack and Turbopack | Public custom development server wrapper below | JSX/TSX compiled for the browser |
 
 Verification uses native compilers/servers, Chromium, source evidence, HMR and route-aware workers, plus native production builds and servers. See [executed checks](phase-11-validation.md). Compatibility beyond the tested version envelope is unverified. Current Next peer ranges intentionally stay within their tested minor. No server-only execution or full framework semantic coverage is claimed.
 
@@ -60,7 +60,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 Set `dev` to `node dev.mjs`; retain native `next build` and `next start` for production. No manual bridge process, token, socket path or port coordination is needed. The wrapper owns and removes its private compiler channel; it uses fixed loopback HTTP and one instance per process. Native `next dev` without the wrapper is deliberately uninstrumented. Never use the development wrapper as a production server.
 
-Only explicit `'use client'` `.tsx`/`.jsx` files receive safe React instrumentation. A Server Component's DOM remains UNKNOWN; putting a client child beneath a server page does not expose the server page. Transitive client modules without an explicit directive remain uninstrumented. `'use server'` and `server-only` modules are excluded from browser-origin behavior tracing; their dependency hashes can invalidate caches without publishing their bodies as client facts. Shared source references still establish only static relationships.
+Workspace `.tsx`/`.jsx` files that Next compiles for the browser receive safe React instrumentation. `'use client'` is needed only where Next itself needs it ([ADR 0026](adr/0026-next-browser-module-graph.md)). A Server Component's DOM remains UNKNOWN; putting a client child beneath a server page does not expose the server page. A module used by both sides is mapped only where the client renders it. `'use server'` and `server-only` modules are excluded from browser-origin behavior tracing; their dependency hashes can invalidate caches without publishing their bodies as client facts. Shared source references still establish only static relationships.
 
 The tested setup uses App Router, root base path, local HTTP, native macOS and the listed bundlers. Compiler IPC targets native macOS/Linux; Linux execution awaits CI. Pages Router, Edge runtime, Windows compiler IPC, HTTPS/proxy/remote hosting, custom `basePath`/`assetPrefix`/`distDir`, static export, standalone output and third-party compiler pipelines are unverified. Existing conflicting Turbopack TSX/JSX rules are preserved with a fixed warning and mapping disabled; use an unmodified loader configuration. Production Webpack and Turbopack builds remain native and exclude instrumentation.
 
@@ -70,7 +70,7 @@ Both integrations share [typed configuration, consent, shortcuts, depth, exclusi
 
 `devanalyst status --url http://127.0.0.1:<app-port>` reads the same credential-free diagnostics for every target. `devanalyst dev` and its project/plugin `doctor` checks remain Vite-specific; start Next through its documented integration. Offline `analyze` currently defaults to React; use the public analyzer API with `framework: 'next-react'` for explicit framework analysis. Do not interpret a Vite-only doctor result as evidence that a Next integration is broken.
 
-If mapping is UNKNOWN, check the source boundary (`'use client'`), source allowlist, current revision and dev startup first. Invalid configuration leaves the host usable and reports `INVALID_CONFIG` through diagnostics. If the bridge cannot bind, use a free loopback port and restart. If Next compiler IPC is unavailable, check native OS/temp-directory permissions; the host runs with mapping unavailable. Correct syntax and reload after failed compilation. Source links still require a current registry identity, allowed canonical file and exact one-based position before `code` or `cursor` is invoked; no browser file-read RPC is introduced.
+If mapping is UNKNOWN, check whether a Server Component renders the element, source allowlist, current revision and dev startup first. Invalid configuration leaves the host usable and reports `INVALID_CONFIG` through diagnostics. If the bridge cannot bind, use a free loopback port and restart. If Next compiler IPC is unavailable, check native OS/temp-directory permissions; the host runs with mapping unavailable. Correct syntax and reload after failed compilation. Source links still require a current registry identity, allowed canonical file and exact one-based position before `code` or `cursor` is invoked; no browser file-read RPC is introduced.
 
 Claude remains opt-in, with path consent, source/hash checks, no-tools subprocess enforcement, secret filtering and bounded context. Shared SQLite cache policy includes the selected framework so incompatible adapter results cannot be reused. Live authenticated model success remains unverified.
 

@@ -45,4 +45,56 @@ describe('owner-only compiler channel', () => {
     }
     await expect(stat(service.path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('queues a burst of compiler requests instead of leaving files unmapped', async () => {
+    let active = 0,
+      peak = 0;
+    const service = await startCompilerService(async (file) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((done) => setTimeout(done, 5));
+      active--;
+      return { code: file, map: null };
+    });
+    try {
+      const files = Array.from({ length: 100 }, (_, index) => `src/Client${index}.tsx`);
+      const results = await Promise.all(
+        files.map((file) => requestCompiler(service.path, file, 'a'.repeat(64))),
+      );
+      expect(results.map((result) => result?.code)).toEqual(files);
+      expect(peak).toBe(8);
+    } finally {
+      await service.close();
+    }
+  });
+  it('drops waiting requests whose compiler disconnected', async () => {
+    const calls: string[] = [];
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    const service = await startCompilerService(async (file) => {
+      calls.push(file);
+      await gate;
+      return { code: file, map: null };
+    });
+    try {
+      const running = Array.from({ length: 8 }, (_, index) =>
+        requestCompiler(service.path, `src/Running${index}.tsx`, 'a'.repeat(64)),
+      );
+      await expect.poll(() => calls.length).toBe(8);
+      const abandoned = createConnection(service.path);
+      await new Promise<void>((done) => abandoned.once('connect', () => done()));
+      abandoned.write(JSON.stringify({ file: 'src/Gone.tsx', revision: 'a'.repeat(64) }) + '\n');
+      await new Promise((done) => setTimeout(done, 30));
+      abandoned.destroy();
+      await new Promise((done) => setTimeout(done, 30));
+      const last = requestCompiler(service.path, 'src/Last.tsx', 'a'.repeat(64));
+      release();
+      expect((await Promise.all(running)).every((result) => result !== null)).toBe(true);
+      expect((await last)?.code).toBe('src/Last.tsx');
+      expect(calls).not.toContain('src/Gone.tsx');
+    } finally {
+      release();
+      await service.close();
+    }
+  });
 });

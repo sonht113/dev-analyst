@@ -7,6 +7,11 @@ export interface CompilerResult {
   readonly code: string;
   readonly map: object | null;
 }
+// Bundlers compile many files at once; a refused request would leave its file unmapped.
+const concurrentTransforms = 8;
+const waitingTransforms = 256;
+const requestTimeoutMs = 5000;
+const transformTimeoutMs = 15000;
 /** Owner-only Unix socket for compiler workers. Separate from the browser bridge; no TCP/file RPC. */
 export async function startCompilerService(
   transform: (file: string, revision: string) => Promise<CompilerResult>,
@@ -19,12 +24,22 @@ export async function startCompilerService(
   const directory = await mkdtemp(join(tmpdir(), 'devanalyst-compiler-'));
   await chmod(directory, 0o700);
   const path = join(directory, 'compiler.sock');
-  let pending = 0;
+  let active = 0;
+  const waiting: { readonly socket: Socket; readonly run: () => void }[] = [];
+  function next(): void {
+    while (active < concurrentTransforms) {
+      const entry = waiting.shift();
+      if (!entry) return;
+      if (entry.socket.destroyed) continue;
+      active++;
+      entry.run();
+    }
+  }
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
-    socket.setTimeout(5000, () => socket.destroy());
+    socket.setTimeout(requestTimeoutMs, () => socket.destroy());
     let buffer = '',
       started = false;
     socket.on('data', (chunk) => {
@@ -39,7 +54,7 @@ export async function startCompilerService(
       }
       if (!buffer.endsWith('\n')) return;
       started = true;
-      if (pending >= 8) {
+      if (waiting.length >= waitingTransforms) {
         socket.end('{"error":"COMPILER_BUSY"}\n');
         return;
       }
@@ -62,24 +77,29 @@ export async function startCompilerService(
         socket.end('{"error":"INVALID_COMPILER_REQUEST"}\n');
         return;
       }
-      pending++;
-      void transform(file, revision)
-        .then(
-          (result) => {
-            const data = JSON.stringify(result);
-            if (Buffer.byteLength(data) > 4 * 1024 * 1024)
-              socket.end('{"error":"COMPILER_LIMIT"}\n');
-            else socket.end(data + '\n');
-          },
-          () => socket.end('{"error":"SOURCE_MAPPING_UNAVAILABLE"}\n'),
-        )
-        .finally(() => {
-          pending--;
-        });
+      socket.setTimeout(transformTimeoutMs, () => socket.destroy());
+      const run = () => {
+        void transform(file, revision)
+          .then(
+            (result) => {
+              const data = JSON.stringify(result);
+              if (Buffer.byteLength(data) > 4 * 1024 * 1024)
+                socket.end('{"error":"COMPILER_LIMIT"}\n');
+              else socket.end(data + '\n');
+            },
+            () => socket.end('{"error":"SOURCE_MAPPING_UNAVAILABLE"}\n'),
+          )
+          .finally(() => {
+            active--;
+            next();
+          });
+      };
+      waiting.push({ socket, run });
+      next();
     });
     socket.on('error', () => socket.destroy());
   });
-  server.maxConnections = 16;
+  server.maxConnections = concurrentTransforms + waitingTransforms;
   try {
     await new Promise<void>((done, reject) => {
       server.once('error', reject);
@@ -96,6 +116,7 @@ export async function startCompilerService(
   return {
     path,
     async close() {
+      waiting.length = 0;
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((done) => server.close(() => done()));
       await rm(directory, { recursive: true, force: true });
@@ -117,7 +138,7 @@ export function requestCompiler(
       socket.destroy();
       resolve(value);
     };
-    socket.setTimeout(5000, () => finish(null));
+    socket.setTimeout(transformTimeoutMs, () => finish(null));
     socket.once('error', () => finish(null));
     socket.once('connect', () => socket.write(JSON.stringify({ file, revision }) + '\n'));
     socket.on('data', (chunk) => {

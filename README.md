@@ -300,7 +300,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 Chạy `pnpm dev` tại root app. Wrapper tự quản lý bridge và compiler IPC. Chạy `next dev` trực tiếp sẽ không kích hoạt instrumentation này. Với playground có sẵn trong repository, dùng `pnpm dev:next` từ root repository.
 
-Chỉ `.tsx`/`.jsx` có explicit **`'use client'`** được map. Không thêm directive vào mọi file chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
+Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](docs/adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
 Đã kiểm thử cả Webpack và Turbopack với Next 16.4.6. Pages Router, Edge runtime, Windows IPC, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và compiler pipelines khác chưa được xác minh. Turbopack rules `*.tsx`/`*.jsx` xung đột được giữ nguyên, kèm warning và mapping tắt. Xem [giới hạn Next](docs/frameworks.md#nextjs).
 

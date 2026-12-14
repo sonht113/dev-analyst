@@ -37,7 +37,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 Set the application `dev` script to `node dev.mjs`. Keep native `next build` and `next start` for production. Plain `next dev` does not start this instrumentation.
 
-The verified baseline is Next 16.4.6 with React 19.3.1, App Router and Webpack/Turbopack on local HTTP. Mapping applies to explicit `'use client'` JSX/TSX; Server Components and Server Actions remain UNKNOWN. Read the complete framework guide before adopting a custom Next configuration.
+The verified baseline is Next 16.4.6 with React 19.3.1, App Router and Webpack/Turbopack on local HTTP. Mapping applies to JSX/TSX that Next compiles for the browser, including children without their own `'use client'`; Server Components and Server Actions remain UNKNOWN. Read the complete framework guide before adopting a custom Next configuration.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
 

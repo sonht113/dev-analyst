@@ -6,7 +6,11 @@ interface LoaderContext {
   getOptions(): unknown;
   async(): (error: Error | null, code?: string, map?: object) => void;
 }
-/** Public Webpack/Turbopack loader subset only; application source never executes in this process. */
+/**
+ * Public Webpack/Turbopack loader subset only; application source never executes in this process.
+ * Registered for browser compilations alone, so the bundler's module graph decides what is client
+ * code. A `'use client'` directive is needed only at the boundary, not in the modules below it.
+ */
 export default function loader(this: LoaderContext, code: string, inputMap?: object): void {
   const done = this.async();
   const options = this.getOptions();
@@ -22,7 +26,7 @@ export default function loader(this: LoaderContext, code: string, inputMap?: obj
     return;
   }
   const file = relative(options.workspaceRoot, this.resourcePath).replaceAll('\\', '/');
-  if (isAbsolute(file) || file.startsWith('../') || !file || !code.includes('use client')) {
+  if (isAbsolute(file) || file.startsWith('../') || !file || /(?:^|\/)node_modules\//.test(file)) {
     done(null, code, inputMap);
     return;
   }

@@ -41,7 +41,7 @@ flowchart BT
 
 Source adapters are pure bounded compiler functions. React + Vite and Next.js share the public-ref JSX mapping strategy. Watcher notifications demote obsolete provenance through the shared authenticated protocol.
 
-Next maps explicit client JSX only. Its compiler subprocesses ask an owner-only Unix socket for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Server Components and Server Actions never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
+Next maps the JSX it compiles for the browser ([ADR 0026](adr/0026-next-browser-module-graph.md)). Its compiler subprocesses ask an owner-only Unix socket for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Server Components and Server Actions never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
 
 ## Phase 02 local bridge
 
