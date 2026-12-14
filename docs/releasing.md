@@ -47,8 +47,9 @@ Configure every package that a release will publish: currently `core`, `inspecto
 **Releasing:**
 
 1. Bump the versions of the packages to release, commit, and get the change onto `master` with passing CI.
-2. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
-3. Tag that `master` commit and push the tag:
+2. Required: Actions → Full verification → Run workflow on `master`, and wait until every Node version passes. It is the only hosted run of the browser E2E and independent-build checks. Neither CI nor the Release workflow runs them or waits for this result.
+3. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
+4. Tag that `master` commit and push the tag:
 
    ```sh
    git tag v0.1.0-beta.2
@@ -76,7 +77,7 @@ This is a compatibility-limited beta. The published betas do not include convers
 
 ## Validation and publication
 
-Use Node.js `^22.22.3 || ^24.15.0` and pnpm `10.33.0`. Run these checks sequentially; the independence checker deletes generated package outputs:
+Use Node.js `^22.13.0 || >=24.0.0` and pnpm `10.33.0`. Run these checks sequentially; the independence checker deletes generated package outputs:
 
 ```sh
 pnpm install --frozen-lockfile

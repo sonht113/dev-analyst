@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Wider Node.js range and shorter CI — 2026-12-14
+
+The supported range is now `^22.13.0 || >=24.0.0`, which adds Node 26 and older Node 22/24 releases. Pushes run quick checks on Node 24 only; the manual **Full verification** workflow runs everything on Node 22.13.0, 24 and 26 and is required before a release. See [ADR 0028](adr/0028-node-version-range.md) for the per-version results. Nothing was published; the published betas keep their original range.
+
 ## Blank page after an interrupted save — 2026-12-14
 
 CI failed twice on Node 22 in the floating-switch E2E test: page analysis stayed at 0. Randomized edit, undo and reload timing reproduced the same symptom locally and showed the application itself was blank. When no module imports `mapping-runtime.js` for a moment, for example while a file is truncated before it is written, Vite prunes it and adds `?t=<digits>` to later imports. The bridge refused every query with 403, so the instrumented module failed to load until the development server restarted. That exact timestamp query is now accepted for this one asset only.
