@@ -428,3 +428,103 @@ describe('bounded primitives', () => {
     expect(sensitiveText(value)).toBe(true);
   });
 });
+
+describe('Claude CLI translation', () => {
+  const texts = (file: string) => [
+    { id: 'a', text: '注文一覧', file },
+    { id: 'b', text: '残り {count} 件', file },
+  ];
+  it('sends only texts under transport ids with the no-tools controls', async () => {
+    const f = await fixture();
+    const result = await createClaudeCodeProvider(f.options).translate({
+      requestId: 'screen',
+      texts: texts(f.file),
+      sourceHashes: f.request.sourceHashes,
+    });
+    expect(result.translations).toEqual([
+      { id: 'a', text: 'VI 注文一覧' },
+      { id: 'b', text: 'VI 残り {count} 件' },
+    ]);
+    const inference = (await f.calls()).find((call) => call.input);
+    expect(JSON.parse(inference?.input ?? '')).toEqual({
+      from: 'ja',
+      to: 'vi',
+      texts: [
+        { id: 't1', text: '注文一覧' },
+        { id: 't2', text: '残り {count} 件' },
+      ],
+    });
+    expect(inference?.args).toEqual(
+      expect.arrayContaining(['--restricted', '--safe-mode', '--tools', '', 'dontAsk']),
+    );
+  });
+  it('never transmits texts from unpermitted or changed files, or texts that look secret', async () => {
+    const f = await fixture();
+    await writeFile(join(f.root, 'other.tsx'), 'export {}');
+    const provider = createClaudeCodeProvider(f.options);
+    const request = {
+      requestId: 'screen',
+      texts: [
+        { id: 'outside', text: '外部', file: 'other.tsx' },
+        { id: 'secret', text: 'パスワード sk-ant-hunter2hunter2hunter2', file: f.file },
+        { id: 'fine', text: '保存', file: f.file },
+      ],
+      sourceHashes: {
+        ...f.request.sourceHashes,
+        'other.tsx': createHash('sha256').update('export {}').digest('hex'),
+      },
+    };
+    const result = await provider.translate(request);
+    expect([...result.rejected].sort()).toEqual(['outside', 'secret']);
+    expect(result.translations.map((item) => item.id)).toEqual(['fine']);
+    expect(JSON.stringify((await f.calls()).map((call) => call.input))).not.toMatch(/外部|hunter2/);
+    const changed = await provider.translate({
+      ...request,
+      texts: [{ id: 'fine', text: '保存', file: f.file }],
+      sourceHashes: { [f.file]: '0'.repeat(64) },
+    });
+    expect(changed).toMatchObject({ translations: [], rejected: ['fine'] });
+    expect((await f.calls()).filter((call) => call.input)).toHaveLength(1);
+  });
+  it('drops missing or placeholder-breaking answers and rejects invented ids', async () => {
+    const run = async (mode: string, order: 1 | -1) => {
+      const f = await fixture({ mode });
+      const items = texts(f.file);
+      return createClaudeCodeProvider(f.options).translate({
+        requestId: 'screen',
+        texts: order === 1 ? items : items.reverse(),
+        sourceHashes: f.request.sourceHashes,
+      });
+    };
+    expect((await run('translation-missing', 1)).translations.map((item) => item.id)).toEqual([
+      'a',
+    ]);
+    // The mock breaks the first answer, which here belongs to the text with a placeholder.
+    expect((await run('translation-placeholder', -1)).translations.map((item) => item.id)).toEqual([
+      'a',
+    ]);
+    await expect(run('translation-invented', 1)).rejects.toMatchObject({
+      code: 'AI_INVALID_OUTPUT',
+    });
+  });
+  it('requires explicit consent and valid input', async () => {
+    const f = await fixture();
+    const disabled = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...f.options.ai, enabled: false },
+    });
+    const request = {
+      requestId: 'screen',
+      texts: texts(f.file),
+      sourceHashes: f.request.sourceHashes,
+    };
+    await expect(disabled.translate(request)).rejects.toMatchObject({ code: 'AI_DISABLED' });
+    await expect(
+      createClaudeCodeProvider(f.options).translate({
+        ...request,
+        texts: [...request.texts, ...request.texts],
+      }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    expect(await f.calls()).toEqual([]);
+  });
+});

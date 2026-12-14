@@ -9,6 +9,9 @@ import type {
   ClaudeReadiness,
   ExplanationRequest,
   ExplanationResult,
+  ModelResponse,
+  TranslationRequest,
+  TranslationResult,
 } from './contracts.js';
 import {
   aiError,
@@ -25,9 +28,26 @@ import {
   runProcess,
   type Executable,
 } from './process.js';
-import { ClaudeStream, inferenceArguments, responseJsonSchema, systemPrompt } from './protocol.js';
-import { prepareContext, sensitiveText, verifySnapshots, type PreparedContext } from './context.js';
+import {
+  ClaudeStream,
+  explanationContract,
+  inferenceArguments,
+  translationContract,
+  type Contract,
+} from './protocol.js';
+import {
+  prepareContext,
+  prepareTranslation,
+  sensitiveText,
+  verifySnapshots,
+  type PreparedContext,
+} from './context.js';
 
+/** Placeholders stand for runtime values; a translation that loses one would misreport the text. */
+function samePlaceholders(source: string, translation: string): boolean {
+  const list = (text: string) => JSON.stringify([...(text.match(/\{[^{}]*\}/g) ?? [])].sort());
+  return list(source) === list(translation);
+}
 const globalGate = new RequestGate(4, 32);
 const authSchema = z.looseObject({ loggedIn: z.boolean() });
 /** No side effects at import/factory time. AI context transmission requires explicit enabled + permitted paths. */
@@ -106,7 +126,8 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
     if (!auth.success) throw aiError('AI_AUTH_UNAVAILABLE');
     return { executable, version: release, authenticated: status.code === 0 && auth.data.loggedIn };
   }
-  async function invoke(
+  async function invoke<T>(
+    contract: Contract<T>,
     executable: Executable,
     release: string,
     cwd: string,
@@ -115,7 +136,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
     account?: (usage: { inputTokens: number; outputTokens: number }) => void,
   ) {
     deadline.check();
-    const supplied = Buffer.byteLength(prompt + systemPrompt + responseJsonSchema);
+    const supplied = Buffer.byteLength(prompt + contract.systemPrompt + contract.jsonSchema);
     if (
       Buffer.byteLength(prompt) > options.maxContextBytes ||
       supplied > options.maxInputTokens ||
@@ -125,7 +146,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
     const stream = new ClaudeStream(release);
     const process = await runProcess(
       executable,
-      inferenceArguments(options),
+      inferenceArguments(options, contract),
       cwd,
       options,
       deadline.signal,
@@ -139,12 +160,59 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
       usage.outputTokens > options.maxOutputTokens
     )
       throw aiError('AI_BUDGET_EXCEEDED');
-    return stream.finish(process);
+    return stream.finish(process, contract.schema);
   }
-  function convert(
-    context: PreparedContext,
-    response: Awaited<ReturnType<typeof invoke>>['response'],
-  ) {
+  /** One prepared request with bounded retries, total budgets and a source recheck per attempt. */
+  async function converse<T>(
+    contract: Contract<T>,
+    context: Pick<PreparedContext, 'prompt' | 'tokenUpperBound' | 'snapshots' | 'access'>,
+    deadline: Deadline,
+    cwd: string,
+  ): Promise<{ response: T; attempts: number; inputTokens: number; outputTokens: number }> {
+    const found = await discover(deadline, cwd);
+    if (!found.authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
+    let attempts = 0,
+      inputTokens = 0,
+      outputTokens = 0;
+    while (attempts <= options.retries) {
+      deadline.check();
+      if (
+        (attempts + 1) * (context.tokenUpperBound + options.maxOutputTokens) >
+        options.maxTotalTokens
+      )
+        throw aiError('AI_BUDGET_EXCEEDED');
+      attempts++;
+      try {
+        const result = await invoke(
+          contract,
+          found.executable,
+          found.version,
+          cwd,
+          deadline,
+          context.prompt,
+          (usage) => {
+            inputTokens += usage.inputTokens;
+            outputTokens += usage.outputTokens;
+            if (inputTokens + outputTokens > options.maxTotalTokens)
+              throw aiError('AI_BUDGET_EXCEEDED');
+          },
+        );
+        await verifySnapshots(context, deadline);
+        return { response: result.response, attempts, inputTokens, outputTokens };
+      } catch (error: unknown) {
+        if (
+          !(error instanceof DevAnalystError) ||
+          !['AI_RATE_LIMITED', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code) ||
+          attempts > options.retries
+        )
+          throw error;
+        await pause(Math.min(options.retryDelayMs * 2 ** (attempts - 1), 5000), deadline.signal);
+        await verifySnapshots(context, deadline);
+      }
+    }
+    throw aiError('AI_PROVIDER_UNAVAILABLE');
+  }
+  function convert(context: PreparedContext, response: ModelResponse) {
     const findings: ExplanationResult['findings'][number][] = [],
       citations: ExplanationResult['citations'][number][] = [];
     for (const item of response.explanations) {
@@ -208,6 +276,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
           if (!authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
           if (input.probe) {
             const result = await invoke(
+              explanationContract,
               found.executable,
               found.version,
               cwd,
@@ -255,68 +324,49 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
       if (typeof request !== 'object' || request === null) throw aiError('AI_CONTEXT_REJECTED');
       return job(request.signal, async (deadline, cwd) => {
         const context = await prepareContext(options, request, deadline);
-        const found = await discover(deadline, cwd);
-        if (!found.authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
-        let attempts = 0,
-          inputTokens = 0,
-          outputTokens = 0;
-        while (attempts <= options.retries) {
-          deadline.check();
-          if (
-            (attempts + 1) * (context.tokenUpperBound + options.maxOutputTokens) >
-            options.maxTotalTokens
-          )
-            throw aiError('AI_BUDGET_EXCEEDED');
-          attempts++;
-          try {
-            const result = await invoke(
-              found.executable,
-              found.version,
-              cwd,
-              deadline,
-              context.prompt,
-              (usage) => {
-                inputTokens += usage.inputTokens;
-                outputTokens += usage.outputTokens;
-                if (inputTokens + outputTokens > options.maxTotalTokens)
-                  throw aiError('AI_BUDGET_EXCEEDED');
-              },
-            );
-            if (
-              result.inputTokens + result.outputTokens > options.maxTotalTokens ||
-              result.outputTokens > options.maxOutputTokens
-            )
-              throw aiError('AI_BUDGET_EXCEEDED');
-            await verifySnapshots(context, deadline);
-            const converted = convert(context, result.response);
-            return {
-              requestId: request.requestId,
-              provider: 'claude-code',
-              language: 'vi',
-              ...converted,
-              usage: {
-                attempts,
-                inputTokens,
-                outputTokens,
-                suppliedTokenUpperBound: context.tokenUpperBound,
-                durationMs: performance.now() - deadline.started,
-              },
-            };
-          } catch (error: unknown) {
-            if (
-              !(error instanceof DevAnalystError) ||
-              !['AI_RATE_LIMITED', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code) ||
-              attempts > options.retries
-            )
-              throw error;
-            await pause(
-              Math.min(options.retryDelayMs * 2 ** (attempts - 1), 5000),
-              deadline.signal,
-            );
-            await verifySnapshots(context, deadline);
-          }
+        const result = await converse(explanationContract, context, deadline, cwd);
+        return {
+          requestId: request.requestId,
+          provider: 'claude-code',
+          language: 'vi',
+          ...convert(context, result.response),
+          usage: {
+            attempts: result.attempts,
+            inputTokens: result.inputTokens,
+            outputTokens: result.outputTokens,
+            suppliedTokenUpperBound: context.tokenUpperBound,
+            durationMs: performance.now() - deadline.started,
+          },
+        };
+      });
+    },
+    async translate(request: TranslationRequest): Promise<TranslationResult> {
+      guard(true);
+      if (typeof request !== 'object' || request === null) throw aiError('AI_CONTEXT_REJECTED');
+      return job(request.signal, async (deadline, cwd) => {
+        const context = await prepareTranslation(options, request, deadline);
+        if (!context.sent.size)
+          return {
+            requestId: request.requestId,
+            translations: [],
+            rejected: context.rejected,
+            usage: { inputTokens: 0, outputTokens: 0 },
+          };
+        const result = await converse(translationContract, context, deadline, cwd);
+        const accepted = new Map<string, string>();
+        for (const item of result.response.translations) {
+          const source = context.sent.get(item.id);
+          // An invented or repeated id means the answer cannot be matched to its texts safely.
+          if (!source || accepted.has(source.id)) throw aiError('AI_INVALID_OUTPUT');
+          if (!sensitiveText(item.text) && samePlaceholders(source.text, item.text))
+            accepted.set(source.id, item.text);
         }
-        throw aiError('AI_PROVIDER_UNAVAILABLE');
+        return {
+          requestId: request.requestId,
+          translations: [...accepted].map(([id, text]) => ({ id, text })),
+          rejected: context.rejected,
+          usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens },
+        };
       });
     },
     async explain(request) {

@@ -3,10 +3,10 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { createWorkspaceAccess, type WorkspaceAccess } from '@sonht113/analyzer';
 import { evidenceSchema, findingSchema, type Finding } from '@sonht113/core';
-import type { ExplanationRequest } from './contracts.js';
+import type { ExplanationRequest, TranslationRequest } from './contracts.js';
 import { aiError, type Options } from './options.js';
 import type { Deadline } from './process.js';
-import { responseJsonSchema, systemPrompt } from './protocol.js';
+import { responseJsonSchema, systemPrompt, translationContract } from './protocol.js';
 
 const uiTextSchema = z
   .array(
@@ -236,7 +236,91 @@ export async function prepareContext(
     uiText: new Map(ui.data.map((item) => [item.id, item.text])),
   };
 }
-export async function verifySnapshots(context: PreparedContext, deadline: Deadline): Promise<void> {
+export interface PreparedTranslation {
+  readonly prompt: string;
+  readonly tokenUpperBound: number;
+  /** Short transport ids, so neither digests nor paths are transmitted. */
+  readonly sent: ReadonlyMap<string, { readonly id: string; readonly text: string }>;
+  readonly rejected: readonly string[];
+  readonly snapshots: ReadonlyMap<string, string>;
+  readonly access: WorkspaceAccess;
+}
+const translationTextsSchema = z
+  .array(
+    z.strictObject({
+      id: z.string().min(1).max(128),
+      text: z.string().trim().min(1).max(500),
+      file: z.string().min(1).max(1024),
+    }),
+  )
+  .min(1)
+  .max(64);
+/** Applies the same source and consent policy as explanations, then keeps only the texts. */
+export async function prepareTranslation(
+  options: Options,
+  request: TranslationRequest,
+  deadline: Deadline,
+): Promise<PreparedTranslation> {
+  const texts = translationTextsSchema.safeParse(request.texts);
+  if (
+    !texts.success ||
+    typeof request.requestId !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(request.requestId) ||
+    new Set(texts.data.map((item) => item.id)).size !== texts.data.length
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  deadline.check();
+  const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
+  const aiAccess = await createWorkspaceAccess(options.workspaceRoot, {
+    include: options.ai.permittedPaths,
+    exclude: options.source.exclude,
+  });
+  const snapshots = new Map<string, string>(),
+    permitted = new Map<string, boolean>();
+  async function permit(file: string): Promise<boolean> {
+    const known = permitted.get(file);
+    if (known !== undefined) return known;
+    deadline.check();
+    let allowed = false;
+    try {
+      const canonical = await aiAccess.canonicalSourcePath(resolve(options.workspaceRoot, file));
+      if (canonical && !sensitivePath(file) && !sensitivePath(canonical)) {
+        const source = await access.readSource(file);
+        allowed = hash(source) === request.sourceHashes[file];
+        if (allowed) snapshots.set(file, source);
+      }
+    } catch {
+      allowed = false;
+    }
+    permitted.set(file, allowed);
+    return allowed;
+  }
+  const sent = new Map<string, { id: string; text: string }>(),
+    rejected: string[] = [];
+  for (const item of texts.data) {
+    if (sensitiveText(item.text) || !(await permit(item.file))) rejected.push(item.id);
+    else sent.set(`t${sent.size + 1}`, { id: item.id, text: item.text });
+  }
+  const prompt = JSON.stringify({
+    from: 'ja',
+    to: 'vi',
+    texts: [...sent].map(([id, item]) => ({ id, text: item.text })),
+  });
+  const tokenUpperBound = Buffer.byteLength(
+    prompt + translationContract.systemPrompt + translationContract.jsonSchema,
+  );
+  if (
+    Buffer.byteLength(prompt) > options.maxContextBytes ||
+    tokenUpperBound > options.maxInputTokens ||
+    tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
+  )
+    throw aiError('AI_BUDGET_EXCEEDED');
+  return { prompt, tokenUpperBound, sent, rejected, snapshots, access };
+}
+export async function verifySnapshots(
+  context: Pick<PreparedContext, 'snapshots' | 'access'>,
+  deadline: Deadline,
+): Promise<void> {
   for (const [file, text] of context.snapshots) {
     deadline.check();
     if (hash(await context.access.readSource(file)) !== hash(text)) throw aiError('SOURCE_CHANGED');

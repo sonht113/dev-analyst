@@ -42,7 +42,23 @@ export interface ExplanationResult {
     readonly durationMs: number;
   };
 }
+export interface TranslationRequest {
+  readonly requestId: string;
+  /** Texts written in application source. Only `id` and `text` are transmitted. */
+  readonly texts: readonly { readonly id: string; readonly text: string; readonly file: string }[];
+  readonly sourceHashes: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+}
+export interface TranslationResult {
+  readonly requestId: string;
+  readonly translations: readonly { readonly id: string; readonly text: string }[];
+  /** Texts that were never sent: their file is not permitted, changed, or the text looks secret. */
+  readonly rejected: readonly string[];
+  readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
+}
 export interface ClaudeCodeProvider extends AIProvider {
+  /** Translates Japanese source texts to Vietnamese. Sends no code, paths or runtime values. */
+  translate(request: TranslationRequest): Promise<TranslationResult>;
   /** Version/capabilities/auth status by default; probe sends only a synthetic greeting. */
   checkReadiness(options?: {
     readonly probe?: boolean;
@@ -67,3 +83,16 @@ export const modelResponseSchema = z.strictObject({
     .max(20),
 });
 export type ModelResponse = z.infer<typeof modelResponseSchema>;
+export const translationResponseSchema = z.strictObject({
+  language: z.literal('vi'),
+  translations: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1).max(16),
+        text: z.string().trim().min(1).max(1500),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export type TranslationResponse = z.infer<typeof translationResponseSchema>;

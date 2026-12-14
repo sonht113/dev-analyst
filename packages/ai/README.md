@@ -6,7 +6,7 @@ Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may ch
 
 Install a native Claude Code executable on macOS/Linux and authenticate it separately. The provider starts its own bounded CLI subprocess and does not attach to an existing conversation.
 
-AI is disabled by default. Explicit `ai.enabled` and nonempty `ai.permittedPaths` are required before inference. Permitted source evidence may be transmitted to the provider. Hover does not start inference; automatic background AI needs separate consent. CLI authentication alone does not prove model entitlement, available quota or successful live inference. Live authenticated model quality has not been verified for this beta.
+AI is disabled by default. Explicit `ai.enabled` and nonempty `ai.permittedPaths` are required before inference. Permitted source evidence may be transmitted to the provider. Hover does not start inference. The development server translates a screen's Japanese source texts when it opens unless `ai.autoTranslate` is `false`; automatic background explanations need separate consent. `provider.translate()` sends only texts, never code or paths. CLI authentication alone does not prove model entitlement, available quota or successful live inference. Live authenticated model quality has not been verified for this beta.
 
 Use the integration packages for browser inspection, or follow the Node provider examples in the Claude guide. The adapter does not expose arbitrary repository-reading, editing or shell tools.
 

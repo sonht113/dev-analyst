@@ -50,7 +50,11 @@ process.stdin.on('end',()=>{
  if(!items.length)items.push({kind:'limitation',text:'Chưa đủ bằng chứng để xác định hành vi.',confidence:'UNKNOWN',evidenceIds:[],uiTextId:null});
  if(scenario.mode==='citation')items[0].evidenceIds=['00000000-0000-4000-8000-000000000001'];
  if(scenario.mode==='ui-id')items.at(-1).uiTextId='invented';
- const response={language:'vi',explanations:items};
+ const translations=context.texts?.map(({id,text})=>({id,text:'VI '+text}));
+ if(scenario.mode==='translation-missing')translations.pop();
+ if(scenario.mode==='translation-invented')translations[0].id='t99';
+ if(scenario.mode==='translation-placeholder')translations[0].text='VI mất biến';
+ const response=translations?{language:'vi',translations}:{language:'vi',explanations:items};
  if(scenario.mode==='schema')response.extra='invalid';
  if(scenario.mode==='language')response.language='ja';
  const finish=()=>emit({type:'result',subtype:'success',is_error:false,structured_output:scenario.mode==='missing'?undefined:response,permission_denials:[],usage:{input_tokens:scenario.inputTokens??100,cache_read_input_tokens:10,cache_creation_input_tokens:0,output_tokens:scenario.outputTokens??40}});
