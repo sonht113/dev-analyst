@@ -33,7 +33,7 @@
   "dependencies": {
     "@sonht113/core": "workspace:*",
     "@sonht113/inspector": "workspace:*",
-    "ws": "^8.22.2",
+    "ws": "^8.23.0",
     "@sonht113/analyzer": "workspace:*",
     "@sonht113/ai": "workspace:*",
     "@sonht113/cache": "workspace:*",
