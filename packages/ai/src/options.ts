@@ -42,7 +42,7 @@ export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]):
       'Enable AI explicitly with permitted paths before sending context to the Claude provider.',
     CLI_NOT_INSTALLED: 'Install the native Claude Code CLI or configure its executable path.',
     AI_CLI_INCOMPATIBLE:
-      'This adapter requires a verified Claude Code release (2.1.323 or 2.1.337) and its restricted structured-output capabilities.',
+      'This Claude Code CLI does not provide the restricted no-tools and structured-output options this adapter requires. Update Claude Code, then retry.',
     AI_AUTH_UNAVAILABLE:
       'Claude CLI authentication is unavailable. Authenticate the CLI separately; SDK access is not assumed.',
     AI_QUOTA_EXHAUSTED:
@@ -70,10 +70,26 @@ export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]):
   );
 }
 /**
- * Native CLI releases whose flag surface, structured output and no-tools stream metadata were
- * verified against a real installation. Other releases fail closed.
+ * Options a Claude Code release must advertise before any context is sent. Compatibility is decided
+ * by these capabilities and by the validated stream, never by a list of release numbers.
  */
-export const compatibleVersions: readonly string[] = Object.freeze(['2.1.323', '2.1.337']);
+export const requiredFlags: readonly string[] = Object.freeze([
+  '--safe-mode',
+  '--restricted',
+  '--settings',
+  '--setting-sources',
+  '--tools',
+  '--strict-mcp-config',
+  '--mcp-config',
+  '--permission-mode',
+  '--disable-slash-commands',
+  '--no-chrome',
+  '--no-session-persistence',
+  '--max-budget-usd',
+  '--effort',
+  '--json-schema',
+  '--system-prompt',
+]);
 export const safetyArguments: readonly string[] = Object.freeze([
   '--safe-mode',
   '--restricted',

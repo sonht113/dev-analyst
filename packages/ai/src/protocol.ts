@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiError, compatibleVersions, safetyArguments, type Options } from './options.js';
+import { aiError, safetyArguments, type Options } from './options.js';
 import { modelResponseSchema, type ModelResponse } from './contracts.js';
 import type { ProcessResult } from './process.js';
 
@@ -44,19 +44,13 @@ export function inferenceArguments(options: Options): readonly string[] {
   ];
 }
 const objectSchema = z.looseObject({ type: z.string() });
-const builtinPlugins = new Set([
-  'cc-plugin-agents-md',
-  'cc-plugin-privacy',
-  'cc-plugin-plugin-authoring',
-  'cc-plugin-verbs',
-]);
 const initSchema = z.looseObject({
   type: z.literal('system'),
   subtype: z.literal('init'),
   tools: z.array(z.string()),
   mcp_servers: z.array(z.unknown()),
   permissionMode: z.literal('dontAsk'),
-  claude_code_version: z.string().refine((value) => compatibleVersions.includes(value)),
+  claude_code_version: z.string(),
   skills: z.array(z.unknown()),
   plugins: z.array(z.looseObject({ name: z.string(), path: z.string(), source: z.string() })),
 });
@@ -81,7 +75,7 @@ export class ClaudeStream {
   private count = 0;
   private initialized = false;
   private result: z.infer<typeof resultSchema> | undefined;
-  /** The stream must report the same verified release as `--version`. */
+  /** The stream must report the same release as `--version`. */
   constructor(private readonly version: string) {}
   usage(): { inputTokens: number; outputTokens: number } {
     const value = this.result?.usage;
@@ -131,9 +125,8 @@ export class ClaudeStream {
           init.data.skills.length ||
           init.data.plugins.some(
             (plugin) =>
-              !builtinPlugins.has(plugin.name) ||
-              plugin.path !== 'builtin' ||
-              plugin.source !== `${plugin.name}@builtin`,
+              // Releases ship different built-ins; anything installed from elsewhere is rejected.
+              plugin.path !== 'builtin' || plugin.source !== `${plugin.name}@builtin`,
           )
         )
           throw aiError('AI_PERMISSION_DENIED');
@@ -163,8 +156,9 @@ export class ClaudeStream {
         )
       )
         throw aiError('AI_PERMISSION_DENIED');
-    } else if (item.type !== 'user' && item.type !== 'rate_limit_event')
-      throw aiError('AI_INVALID_OUTPUT');
+    } else if (/hook|task|agent|tool|permission|control/i.test(item.type))
+      throw aiError('AI_PERMISSION_DENIED');
+    // Other message types are informational additions in newer releases and carry no accepted output.
   }
   finish(process: ProcessResult): {
     response: ModelResponse;

@@ -455,7 +455,7 @@ Mapping, source facts và inspector hoạt động khi AI tắt. Chỉ thực hi
 
 ### Cài đặt và xác thực
 
-Adapter hiện chấp nhận **native Claude Code 2.1.323 hoặc 2.1.337** trên macOS/Linux ([ADR 0023](docs/adr/0023-claude-cli-2-1-337-compatibility.md)). Phiên bản khác bị từ chối (`AI_CLI_INCOMPATIBLE`) cho tới khi được kiểm chứng với policy no-tools của adapter.
+Adapter chấp nhận **mọi phiên bản native Claude Code** trên macOS/Linux có đủ các tùy chọn no-tools bắt buộc ([ADR 0024](docs/adr/0024-claude-cli-capability-check.md)). Phiên bản thiếu tùy chọn bị từ chối (`AI_CLI_INCOMPATIBLE`) trước khi gửi bất kỳ mã nguồn nào.
 
 Cài native CLI và chọn đúng version theo [hướng dẫn cài phiên bản cụ thể của Anthropic](https://code.claude.com/docs/en/setup#install-a-specific-version). Kiểm tra:
 
@@ -656,7 +656,7 @@ Next production dùng native `next build`/`next start`; không dùng `dev.mjs`. 
 | App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể                  |
 | Editor không mở                              | Kiểm tra shell command trên PATH của dev server, editor config, file/line/column và source hiện tại; restart sau sửa PATH                                 |
 | `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                                  |
-| Claude incompatible/auth unavailable         | Kiểm tra native version 2.1.323/2.1.337 (`claude --version`) và authentication/model entitlement. Không bỏ no-tools flags để ép một CLI khác version chạy |
+| Claude incompatible/auth unavailable         | Cập nhật Claude Code (`claude update`) nếu thiếu tùy chọn bắt buộc, rồi kiểm tra authentication/model entitlement. Không bỏ no-tools flags để ép CLI chạy |
 | Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                             |
 | Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                                  |
 | MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                                  |

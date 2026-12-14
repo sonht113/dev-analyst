@@ -1,6 +1,6 @@
 # ADR 0023 — Verify Claude Code 2.1.337 and fix the live connection
 
-Status: accepted by explicit owner request to connect Claude correctly (2026-12-05).
+Status: accepted by explicit owner request to connect Claude correctly (2026-12-05). The verified version list is superseded by [ADR 0024](0024-claude-cli-capability-check.md); the schema and `USER` fixes remain.
 
 ## Context
 

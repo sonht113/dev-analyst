@@ -13,7 +13,7 @@ import type {
 import {
   aiError,
   claudeOptionsSchema,
-  compatibleVersions,
+  requiredFlags,
   safetyArguments,
   type ClaudeCodeOptions,
 } from './options.js';
@@ -76,29 +76,18 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
       deadline.dispose();
     }
   }
-  async function discover(deadline: Deadline, cwd: string) {
+  async function discover(deadline: Deadline, cwd: string, detected?: (release: string) => void) {
     const executable = await resolveExecutable(options.executable);
     const version = await runProcess(executable, ['--version'], cwd, options, deadline.signal);
-    const match = /^(\d+\.\d+\.\d+) \(Claude Code\)\s*$/.exec(version.stdout);
+    const match = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?) \(Claude Code\)\s*$/.exec(
+      version.stdout,
+    );
     const release = match?.[1];
-    if (version.code !== 0 || !release || !compatibleVersions.includes(release))
-      throw aiError('AI_CLI_INCOMPATIBLE');
+    if (version.code !== 0 || !release) throw aiError('AI_CLI_INCOMPATIBLE');
+    detected?.(release);
     const help = await runProcess(executable, ['--help'], cwd, options, deadline.signal);
-    if (
-      help.code !== 0 ||
-      [
-        '--safe-mode',
-        '--restricted',
-        '--json-schema',
-        '--tools',
-        '--setting-sources',
-        '--strict-mcp-config',
-        '--permission-mode',
-        '--disable-slash-commands',
-        '--no-session-persistence',
-        '--max-budget-usd',
-      ].some((flag) => !help.stdout.includes(flag))
-    )
+    const advertised = new Set(help.stdout.match(/--[a-z][a-z-]*/g) ?? []);
+    if (help.code !== 0 || requiredFlags.some((flag) => !advertised.has(flag)))
       throw aiError('AI_CLI_INCOMPATIBLE');
     const status = await runProcess(
       executable,
@@ -211,9 +200,10 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
         return await job(input.signal, async (deadline, cwd) => {
           await resolveExecutable(options.executable);
           available = true;
-          const found = await discover(deadline, cwd);
+          const found = await discover(deadline, cwd, (value) => {
+            release = value;
+          });
           compatible = true;
-          release = found.version;
           authenticated = found.authenticated;
           if (!authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
           if (input.probe) {
@@ -252,7 +242,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
           error instanceof DevAnalystError ? error : aiError('AI_PROVIDER_UNAVAILABLE');
         return {
           available,
-          version: compatible ? release : null,
+          version: release,
           compatible,
           authenticated,
           nonInteractive: 'unavailable',

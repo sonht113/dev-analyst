@@ -37,7 +37,7 @@ export function createViteAnalysisCache(options: {
     ai: options.config.ai,
     background: options.enabledAI,
     model: options.model,
-    cli: '2.1.323',
+    cli: 'capability-v1',
     version: 'claude-context-1',
   });
   const runtime = cacheFingerprint('static-source-only-not-runtime-execution');

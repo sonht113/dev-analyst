@@ -94,24 +94,46 @@ describe('Claude CLI provider', () => {
       }).checkReadiness(),
     ).toMatchObject({ available: false, error: { code: 'CLI_NOT_INSTALLED' } });
   });
-  it('fails closed for an unverified CLI release', async () => {
-    const f = await fixture({ version: '2.1.324' });
+  it.each(['--restricted', '--tools', '--json-schema', '--settings'])(
+    'sends nothing to a CLI release without the required %s option, and reports its version',
+    async (missingFlag) => {
+      const f = await fixture({ version: '1.0.5', missingFlag });
+      const provider = createClaudeCodeProvider(f.options);
+      expect(await provider.checkReadiness({ probe: true })).toMatchObject({
+        version: '1.0.5',
+        compatible: false,
+        error: { code: 'AI_CLI_INCOMPATIBLE' },
+      });
+      await expect(provider.explain(f.request)).rejects.toMatchObject({
+        code: 'AI_CLI_INCOMPATIBLE',
+      });
+      expect((await f.calls()).some((call) => call.input)).toBe(false);
+    },
+  );
+  it('rejects unrecognized version output before any other call', async () => {
+    const f = await fixture({ version: 'unknown build' });
     expect(await createClaudeCodeProvider(f.options).checkReadiness()).toMatchObject({
+      version: null,
       compatible: false,
       error: { code: 'AI_CLI_INCOMPATIBLE' },
     });
     expect((await f.calls()).some((call) => call.input)).toBe(false);
   });
-  it('accepts every verified release and requires the stream to report the same release', async () => {
-    const f = await fixture({ version: '2.1.337' });
-    expect(await createClaudeCodeProvider(f.options).checkReadiness({ probe: true })).toMatchObject(
-      {
-        version: '2.1.337',
+  it.each(['2.1.323', '2.1.346', '3.0.0', '3.1.0-beta.2'])(
+    'accepts release %s by capability, including new built-in plugins and informational messages',
+    async (version) => {
+      const f = await fixture({ version, mode: 'new-release' });
+      expect(
+        await createClaudeCodeProvider(f.options).checkReadiness({ probe: true }),
+      ).toMatchObject({
+        version,
         compatible: true,
         nonInteractive: 'ready',
         error: null,
-      },
-    );
+      });
+    },
+  );
+  it('requires the stream to report the same release as the executable', async () => {
     const mismatch = await fixture({ version: '2.1.337', initVersion: '2.1.323' });
     await expect(
       createClaudeCodeProvider(mismatch.options).explain(mismatch.request),
@@ -189,7 +211,7 @@ describe('Claude CLI provider', () => {
     });
     expect(await f.calls()).toEqual([]);
   });
-  it.each(['tools', 'mcp', 'plugin', 'permission', 'tool-use', 'hook'])(
+  it.each(['tools', 'mcp', 'plugin', 'permission', 'tool-use', 'tool-event', 'hook'])(
     'rejects forbidden CLI runtime capability: %s',
     async (mode) => {
       const f = await fixture({ mode });

@@ -7,7 +7,7 @@ const args = process.argv.slice(2);
 const record = {args, cwd: process.cwd(), envKeys: Object.keys(process.env),envPath:process.env.PATH};
 const log = join(root,'calls.jsonl');
 if(args.includes('--version')) { appendFileSync(log,JSON.stringify(record)+'\n'); console.log((scenario.version??'2.1.323')+' (Claude Code)'); process.exit(0); }
-if(args.includes('--help')) { appendFileSync(log,JSON.stringify(record)+'\n'); console.log('--safe-mode --restricted --json-schema --tools --setting-sources --strict-mcp-config --permission-mode --disable-slash-commands --no-session-persistence --max-budget-usd'); process.exit(0); }
+if(args.includes('--help')) { appendFileSync(log,JSON.stringify(record)+'\n'); console.log(['--safe-mode','--restricted','--settings','--setting-sources','--tools','--strict-mcp-config','--mcp-config','--permission-mode','--disable-slash-commands','--no-chrome','--no-session-persistence','--max-budget-usd','--effort','--json-schema','--system-prompt'].filter(flag=>flag!==scenario.missingFlag).join(' ')); process.exit(0); }
 if(args.includes('auth')) { appendFileSync(log,JSON.stringify(record)+'\n'); console.log(JSON.stringify({loggedIn:scenario.auth!==false,authMethod:'claude.ai',email:'never-return-this@example.test'})); process.exit(scenario.auth===false?1:0); }
 let input='';
 process.stdin.setEncoding('utf8');
@@ -30,8 +30,11 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='tools')init.tools.push('Bash');
  if(scenario.mode==='mcp')init.mcp_servers.push({name:'unsafe'});
  if(scenario.mode==='plugin')init.plugins.push({name:'unsafe',path:'/project/plugin',source:'local'});
+ if(scenario.mode==='new-release'){init.plugins.push({name:'cc-plugin-future',path:'builtin',source:'cc-plugin-future@builtin'});}
  if(scenario.mode==='permission')init.permissionMode='bypassPermissions';
  emit(init);
+ if(scenario.mode==='new-release')emit({type:'progress_note',text:'informational'});
+ if(scenario.mode==='tool-event')emit({type:'tool_progress',tool_name:'Bash'});
  if(scenario.mode==='tool-use')emit({type:'assistant',message:{content:[{type:'tool_use',name:'Write',input:{file_path:'src/App.tsx'}}]}});
  if(scenario.mode==='hook')emit({type:'system',subtype:'hook_started'});
  if(scenario.mode==='empty'){return;}
