@@ -784,7 +784,12 @@ export function createDevelopmentIntegration(
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    if (request.method !== 'GET' || url.search || !trustedRequest(request, server)) {
+    // Vite adds its own timestamp to this import once no module has used the runtime for a moment,
+    // for example while an editor truncates a file before saving it. Refusing it blanks the app.
+    const acceptedQuery =
+      url.search === '' ||
+      (url.pathname === `${namespace}mapping-runtime.js` && /^\?t=\d{1,16}$/.test(url.search));
+    if (request.method !== 'GET' || !acceptedQuery || !trustedRequest(request, server)) {
       response.writeHead(403);
       response.end();
       return;

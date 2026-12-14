@@ -116,6 +116,39 @@ describe('real Vite JSX provenance transforms', () => {
     ).toBe(403);
     expect((await fetch(url + '/app/__devanalyst/source.tsx')).status).toBe(404);
   });
+  it('keeps serving the runtime after every instrumented module briefly disappears', async () => {
+    const { server, root, url } = await start();
+    const file = join(root, 'src/App.tsx');
+    const client = server.environments['client'];
+    if (!client) throw new Error('Missing Vite client environment');
+    const original = (await transformed(server)).code;
+    expect(original).toContain('"/__devanalyst/mapping-runtime.js"');
+    const save = async (code: string) => {
+      await writeFile(file, code);
+      for (const module of client.moduleGraph.getModulesByFile(file) ?? [])
+        client.moduleGraph.invalidateModule(module);
+      return (await transformed(server)).code;
+    };
+    // An editor can truncate a file before writing it. Vite then prunes the unused runtime module
+    // and adds its own timestamp to every later import of it.
+    await save('export const App = null;');
+    const restored = await save('export function App(){ return <button>保存</button>; }');
+    const runtime = /"(\/__devanalyst\/mapping-runtime\.js[^"]*)"/.exec(restored)?.[1] ?? '';
+    expect(runtime).toMatch(/\?t=\d+$/);
+    const response = await fetch(url + runtime);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('registerSourceModule');
+    for (const denied of [
+      'mapping-runtime.js?t=',
+      'mapping-runtime.js?t=1x',
+      'mapping-runtime.js?t=1&file=src/App.tsx',
+      'mapping-runtime.js?file=src/App.tsx&t=1',
+      'client.js?t=1',
+      'bootstrap?t=1',
+      'diagnostics?t=1',
+    ])
+      expect((await fetch(`${url}/__devanalyst/${denied}`)).status, denied).toBe(403);
+  });
   it.each([{ enabled: false }, { config: { inspector: { enabled: false } } }])(
     'leaves disabled configurations untouched: %j',
     async (options) => {
