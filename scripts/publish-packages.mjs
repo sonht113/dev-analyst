@@ -1,7 +1,7 @@
 /**
  * Publishes the release-tagged @sonht113/* packages to npm.
  *
- * Usage: node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3 [--dry-run]
+ * Usage: node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4 [--dry-run]
  *
  * - Packages whose version equals the tag are packed with pnpm (workspace:* becomes the exact
  *   version) and uploaded with the npm CLI, which authenticates through npm trusted publishing
@@ -47,7 +47,7 @@ function parseArguments(argv) {
     else fail(`Unknown argument: ${String(argument)}`);
   }
   const match = TAG_PATTERN.exec(releaseTag);
-  if (!match?.[1]) fail('Pass --release-tag vMAJOR.MINOR.PATCH[-prerelease], e.g. v0.1.0-beta.3.');
+  if (!match?.[1]) fail('Pass --release-tag vMAJOR.MINOR.PATCH[-prerelease], e.g. v0.1.0-beta.4.');
   return { version: match[1], dryRun };
 }
 

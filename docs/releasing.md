@@ -29,6 +29,10 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.4 (prepared, not published)
+
+The nine manifests are at `0.1.0-beta.4`; npm still serves `0.1.0-beta.3`. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Publication needs the owner's authorization, after the change is on `master` and Full verification has passed.
+
 ## 0.1.0-beta.3 (published and verified)
 
 All nine packages are **published as `0.1.0-beta.3`**, and both `latest` and `beta` point to it ([ADR 0034](adr/0034-beta-as-latest.md)), so installation needs no tag. It contains the component popup, screen translation, follow-up questions, a model per AI task, Zed support, Node.js `^22.13.0 || >=24.0.0`, any compatible Claude Code version and the wider Next range ([ADR 0033](adr/0033-framework-version-ranges.md)). The Git tag `v0.1.0-beta.3` marks the released `master` commit.
@@ -105,8 +109,8 @@ pnpm test:e2e
 Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3 --dry-run
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4 --dry-run
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4
 ```
 
 Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions. Verify every `latest` and `beta` tag and install an integration from the public registry in a separate consumer before reporting success.
