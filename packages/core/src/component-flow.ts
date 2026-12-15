@@ -129,6 +129,10 @@ export const componentEffectSchema = z.strictObject({
    */
   moment: z.enum(['start', 'after', 'error', 'always']),
   response: code.nullable(),
+  /** Source of the request body, query parameters or mutation variables; never a runtime value. */
+  payload: code.nullable().default(null),
+  /** Screen that a navigation opens, when a route in the workspace matches its destination. */
+  goesTo: label.nullable().default(null),
   /** Components whose rendering depends on the changed state. */
   affects: z.array(label).max(4),
   source: sourceReferenceSchema,
@@ -215,6 +219,18 @@ export const screenTranslationSchema = z
   })
   .refine((value) => value.completed <= value.total);
 export type ScreenTranslation = z.infer<typeof screenTranslationSchema>;
+
+/** Longest visible text that is translated when it is not in the source. */
+export const runtimeTextLimit = 200;
+/** Answer to one selected text. It is kept in memory only and is never stored or cached. */
+export const runtimeTranslationSchema = z.strictObject({
+  requestId: z.uuid(),
+  language: translationLanguageSchema,
+  state: z.enum(['TRANSLATING', 'READY', 'FAILED', 'DISABLED', 'SKIPPED']),
+  error: errorCode,
+  translation: z.string().min(1).max(600).nullable(),
+});
+export type RuntimeTranslation = z.infer<typeof runtimeTranslationSchema>;
 
 /** Analyzer output for one component before it is combined with its descendants. */
 export interface ComponentUsage {

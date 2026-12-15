@@ -49,7 +49,11 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
   function mappingRuntime(id: string): string | undefined {
     if (!active || !current || !['starting', 'ready'].includes(current.getSnapshot().state))
       return undefined;
-    if (id === `${current.namespace}mapping-runtime.js`)
+    // Vite 7 removes the `base` from an import before resolving it; Vite 8 keeps it.
+    if (
+      id === `${current.namespace}mapping-runtime.js` ||
+      id === '/__devanalyst/mapping-runtime.js'
+    )
       return '@sonht113/inspector/mapping-runtime';
     return undefined;
   }
@@ -193,6 +197,17 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
       };
       current = createDevelopmentIntegration(host, resolvedOptions, previousClose, configFailure);
       generations.push(current);
+      // Vite 7 has no `closeServer` hook and does not wait for the HTTP server's `close` event,
+      // so persistence could still be open when `server.close()` resolves. Closing is idempotent.
+      const integration = current;
+      const closeViteServer = server.close.bind(server);
+      server.close = async () => {
+        try {
+          await closeViteServer();
+        } finally {
+          await integration.close();
+        }
+      };
       void current.ready.then(resolveFirst);
     },
     transformIndexHtml: {

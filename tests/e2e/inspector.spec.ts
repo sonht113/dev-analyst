@@ -800,11 +800,15 @@ test('hover describes and outlines the owning component from any of its areas an
   await page.locator('#slotted').hover();
   await expect.poll(component).toBe('App');
   await expect.poll(() => matches('main')).toBe(true);
-  // Spread-prop and library output without its own origin uses the nearest declared owner.
+  // An element written with spread props is mapped since ADR 0038; the component stays its owner.
   await page.locator('#library').hover();
   await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('外部');
-  expect((await snapshot(page))?.metadata?.mapping.status).toBe('UNKNOWN');
-  expect(await component()).toBe('App');
+  expect((await snapshot(page))?.metadata?.mapping.status).toBe('VERIFIED');
+  // Hover now names the small component that wrote the element instead of its large parent.
+  expect(await component()).toBe('Library');
+  await expect.poll(() => matches('#library')).toBe(true);
+  await page.locator('#slotted').hover();
+  await expect.poll(component).toBe('App');
   await expect(section(page, 'actions')).toBeVisible();
   // Padding of the described component leaves the card where it is.
   const settled = await panel(page).boundingBox();

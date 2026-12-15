@@ -181,6 +181,73 @@ describe('component flow analysis', () => {
     expect(moments('連鎖')).toEqual({ 7: 'after', 8: 'error', 9: 'always', 10: 'start' });
     expect(moments('遅延')).toEqual({ 11: 'after', 12: 'start' });
   });
+  it('shows what a request sends and where a successful save leads', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useNavigate,Route,Routes} from 'react-router-dom';
+        function OrderDetail(){return <p>注文</p>}
+        function Orders(){return <p>一覧</p>}
+        export default function App(){const navigate=useNavigate();
+        async function save(id:number){await fetch('/api/orders',{method:'POST',body:JSON.stringify({id,note})});
+          navigate(\`/orders/\${id}\`)}
+        async function load(){await fetch('/api/orders')}
+        return <main><Routes><Route path="orders"><Route index element={<Orders/>}/><Route path=":id" element={<OrderDetail/>}/></Route></Routes>
+        <button onClick={()=>save(1)}>保存</button><button onClick={load}>読込</button></main>}`,
+    });
+    const effects = (label: string) =>
+      flow('App').actions.find((item) => item.label === label)?.effects ?? [];
+    expect(effects('保存')).toEqual([
+      expect.objectContaining({
+        type: 'api',
+        text: 'POST /api/orders',
+        payload: '{id,note}',
+        moment: 'start',
+        goesTo: null,
+      }),
+      expect.objectContaining({
+        type: 'navigation',
+        text: expect.stringContaining('/orders/'),
+        moment: 'after',
+        goesTo: 'OrderDetail',
+      }),
+    ]);
+    expect(effects('読込')[0]).toMatchObject({ type: 'api', payload: null });
+  });
+  it('follows react-query mutation callbacks and form.handleSubmit into the handler', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+        import {useMutation} from '@tanstack/react-query';
+        import {useNavigate} from 'react-router-dom';
+        import {useForm} from 'react-hook-form';
+        const create=(body:{name:string})=>fetch('/api/items',{method:'POST',body:JSON.stringify(body)});
+        export default function App(){const navigate=useNavigate();const form=useForm();
+        const [message,setMessage]=useState('');
+        const mutation=useMutation({mutationFn:create,
+          onSuccess:()=>{setMessage('ok');navigate('/items')},onError:()=>setMessage('ng')});
+        const remove=useMutation({mutationFn:(id:number)=>fetch('/api/items/'+id,{method:'DELETE'})});
+        function onSubmit(values:{name:string}){mutation.mutate(values)}
+        return <form onSubmit={form.handleSubmit(onSubmit)}>
+          <button type="submit">作成</button>
+          <button type="button" onClick={()=>remove.mutate(3,{onSettled:()=>setMessage('done')})}>削除</button>{message}</form>}`,
+    });
+    const effects = (label: string) =>
+      flow('App').actions.flatMap((action) => (action.label === label ? action.effects : []));
+    const submit = flow('App').actions.find((item) => item.event === 'onSubmit')?.effects ?? [];
+    expect(submit.map(({ type, moment }) => [type, moment])).toEqual([
+      ['api', 'start'],
+      ['state', 'after'],
+      ['navigation', 'after'],
+      ['state', 'error'],
+    ]);
+    expect(submit[0]).toMatchObject({ text: 'POST /api/items', payload: 'values' });
+    expect(effects('削除').map(({ type, moment }) => [type, moment])).toEqual([
+      ['api', 'start'],
+      ['state', 'always'],
+    ]);
+    expect(effects('削除')[0]).toMatchObject({
+      text: expect.stringContaining('DELETE'),
+      payload: '3',
+    });
+  });
   it('lists what a combined condition needs, through negation, props and constants', async () => {
     const { flow } = await analyze({
       'src/App.tsx': `import {useState} from 'react';

@@ -7,10 +7,12 @@ import { analyzeScreen, createWorkerAnalyzer, screenLimits } from '@sonht113/ana
 import {
   componentUpdateSchema,
   configSchema,
+  runtimeTranslationSchema,
   screenTranslationSchema,
   type ComponentItem,
   type ComponentUpdate,
   type PageElement,
+  type RuntimeTranslation,
   type ScreenTranslation,
 } from '@sonht113/core';
 import { createViteAnalysisCache } from '../../../packages/server/src/cache.js';
@@ -66,6 +68,7 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
   });
   const components: ComponentUpdate[] = [],
     translations: ScreenTranslation[] = [],
+    runtime: RuntimeTranslation[] = [],
     failures: string[] = [];
   const size = (payload: unknown) =>
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(maxMessageBytes - 200);
@@ -88,6 +91,9 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
       size(payload);
       translations.push(screenTranslationSchema.parse(payload));
     },
+    sendRuntimeTranslation: (_client, payload) => {
+      runtime.push(runtimeTranslationSchema.parse(payload));
+    },
   });
   let stopped: Promise<unknown> | undefined;
   const stop = () => (stopped ??= service.stop().then(() => persistence.close()));
@@ -103,8 +109,25 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
     service,
     stop,
     translations,
+    runtime,
     components,
     failures,
+    /** Asks for the translation of one selected text and waits for the final answer. */
+    async selected(text: string, language: 'vi' | 'en' = 'vi') {
+      const requestId = randomUUID();
+      service.translateText('browser', { requestId, language, text });
+      await expect
+        .poll(() => runtime.filter((item) => item.requestId === requestId).at(-1)?.state, {
+          timeout: 12000,
+        })
+        .not.toBe(undefined);
+      await expect
+        .poll(() => runtime.filter((item) => item.requestId === requestId).at(-1)?.state, {
+          timeout: 12000,
+        })
+        .not.toBe('TRANSLATING');
+      return runtime.filter((item) => item.requestId === requestId).at(-1);
+    },
     open: (page = 'page', client = 'browser') => service.index(client, page, [element(file)]),
     settled: (state: ScreenTranslation['state'] = 'READY') =>
       expect.poll(() => translations.at(-1)?.state, { timeout: 12000 }).toBe(state),
@@ -354,3 +377,51 @@ it('survives cancelling an analysis while its worker is still loading', async ()
   });
   expect(exit).toBe(0);
 }, 30000);
+
+it('translates a selected text that is not in the source only when allowed, and keeps it in memory', async () => {
+  const f = await project();
+  const off = session(f);
+  expect(await off.selected('サーバー から届いた注文')).toMatchObject({ state: 'DISABLED' });
+  expect(await f.inferences()).toHaveLength(0);
+  await off.stop();
+
+  const on = session(f, { autoTranslate: false, translateRuntimeText: true });
+  on.open();
+  // Source texts are not asked for: automatic translation of the source stays off.
+  expect(await f.inferences()).toHaveLength(0);
+  const first = await on.selected('サーバー から届いた注文');
+  expect(first).toMatchObject({ state: 'READY', translation: 'VI サーバー から届いた注文' });
+  const sent = await f.inferences();
+  expect(sent).toHaveLength(1);
+  // Only the one visible text travels: no file, component, digest or route.
+  expect(JSON.parse(sent[0] ?? '')).toEqual({
+    from: 'ja',
+    to: 'vi',
+    texts: [{ id: 't1', text: 'サーバー から届いた注文' }],
+  });
+  // The same text again, and the same text in the same words, is answered from memory.
+  expect(await on.selected('サーバー から届いた注文')).toMatchObject({ state: 'READY' });
+  expect(await f.inferences()).toHaveLength(1);
+  expect(await on.selected('サーバー  から届いた注文')).toMatchObject({ state: 'READY' });
+  expect(await f.inferences()).toHaveLength(1);
+  // Another language is its own request.
+  expect(await on.selected('サーバー から届いた注文', 'en')).toMatchObject({
+    state: 'READY',
+    translation: 'EN サーバー から届いた注文',
+  });
+  expect(await f.inferences()).toHaveLength(2);
+});
+it('does not send what is not Japanese, already prepared from source, or looks like a secret', async () => {
+  const f = await project();
+  const current = session(f, { translateRuntimeText: true });
+  current.open();
+  await current.settled();
+  const before = (await f.inferences()).length;
+  expect(await current.selected('Order list')).toMatchObject({ state: 'SKIPPED' });
+  // This text is written in the source of the open screen, so its source translation is used.
+  expect(await current.selected('注文一覧')).toMatchObject({ state: 'SKIPPED' });
+  expect(await current.selected('token: "private-value" 注文')).toMatchObject({
+    state: 'SKIPPED',
+  });
+  expect(await f.inferences()).toHaveLength(before);
+});

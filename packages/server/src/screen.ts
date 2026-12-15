@@ -10,6 +10,7 @@ import {
   type DevAnalystConfig,
   type Finding,
   type PageElement,
+  type RuntimeTranslation,
   type ScreenAnalysisResult,
   type ScreenTranslation,
   type TranslationLanguage,
@@ -20,7 +21,7 @@ import type { createSourceMapping } from './mapping.js';
 import {
   describeComponent,
   indexComponents,
-  screenTexts,
+  orderedScreenTexts,
   type ComponentIndex,
 } from './screen-view.js';
 
@@ -32,6 +33,8 @@ interface Run {
 interface Page {
   readonly id: string;
   readonly files: Set<string>;
+  /** Files in the order their first element appears on the page; the order the screen shows them. */
+  readonly order: Map<string, number>;
   texts: readonly ComponentText[];
   timer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -52,6 +55,8 @@ const createShelf = (): Shelf => ({
   loaded: new Set(),
   saved: new Map(),
 });
+/** Component names are sent as context only when they are plain identifiers. */
+const regionName = /^[\p{L}\p{N}_$.-]{1,80}$/u;
 const maxRuns = 8,
   maxRoots = 64,
   maxKnown = 5000,
@@ -85,6 +90,7 @@ export function createScreenService(options: {
   readonly maxMessageBytes: number;
   readonly sendComponent: (client: string, update: ComponentUpdate) => void;
   readonly sendTranslation: (client: string, update: ScreenTranslation) => void;
+  readonly sendRuntimeTranslation: (client: string, update: RuntimeTranslation) => void;
   /** A failure that affects every request, so the shown AI status is no longer true. */
   readonly onAiFailure?: (code: string) => void;
 }) {
@@ -100,6 +106,25 @@ export function createScreenService(options: {
           maxTotalTokens: 80_000,
         })
       : null;
+  // Opt-in and separate from the source translation above: it sends one selected visible text.
+  const runtimeProvider =
+    ai.enabled && ai.translateRuntimeText
+      ? createClaudeCodeProvider({
+          ...options.claude,
+          workspaceRoot: options.workspaceRoot,
+          source: options.config.source,
+          ai,
+          maxOutputTokens: 2048,
+          maxTotalTokens: 20_000,
+        })
+      : null;
+  /** Held in memory only, per language, for the life of the dev server. */
+  const runtimeKnown: Record<TranslationLanguage, Map<string, string>> = {
+    vi: new Map(),
+    en: new Map(),
+  };
+  const runtimeBusy = new Set<string>(),
+    runtimeCalls = new Map<string, number[]>();
   const pages = new Map<string, Page>(),
     latest = new Map<string, string>(),
     /** Chosen in the browser; kept while its tab moves between screens. */
@@ -248,10 +273,10 @@ export function createScreenService(options: {
     subject: cacheFingerprint({ screenTexts: file, part }),
     revision,
     // A translation depends on the text and the model only, not on analysis settings.
-    policy: cacheFingerprint('screen-translation-1'),
+    policy: cacheFingerprint('screen-translation-2'),
     provider: 'claude-code',
     model: claudeModels(ai, options.claude?.model).translate,
-    schemaVersion: 'screen-translation-1',
+    schemaVersion: 'screen-translation-2',
     language,
   });
   /** An unchanged text keeps its translation after its file was edited, so stale records help. */
@@ -386,7 +411,13 @@ export function createScreenService(options: {
       try {
         const result = await provider.translate({
           requestId: randomUUID(),
-          texts: batch.map(({ id, text, source }) => ({ id, text, file: source.file })),
+          texts: batch.map(({ id, text, source, component }) => ({
+            id,
+            text,
+            file: source.file,
+            // A name that is not a plain component name is left out instead of failing the batch.
+            ...(regionName.test(component) ? { region: component } : {}),
+          })),
           sourceHashes: hashes,
           language,
           signal,
@@ -471,7 +502,11 @@ export function createScreenService(options: {
     const roots = [...prepared.index.values()].filter((flow) =>
       page.files.has(flow.reference.file),
     );
-    const texts = screenTexts(prepared.index, roots);
+    const texts = orderedScreenTexts(
+      prepared.index,
+      roots,
+      (file) => page.order.get(file) ?? Number.MAX_SAFE_INTEGER,
+    );
     const language = languageOf(client);
     await load(language, texts, prepared.result.hashes);
     // Choosing another language schedules its own preparation, which reads that language's cache.
@@ -580,19 +615,85 @@ export function createScreenService(options: {
     );
   }
 
+  /** Text of the screen written in source is translated from source; only the rest comes here. */
+  async function translateText(
+    client: string,
+    request: Extract<ClientEvent, { type: 'runtime.text' }>['payload'],
+  ): Promise<void> {
+    const { requestId, language } = request;
+    const reply = (
+      state: RuntimeTranslation['state'],
+      translation: string | null = null,
+      error: string | null = null,
+    ) => {
+      if (!stopped)
+        options.sendRuntimeTranslation(client, { requestId, language, state, error, translation });
+    };
+    if (!runtimeProvider) return reply('DISABLED');
+    const text = request.text.replace(/\s+/g, ' ').trim();
+    if (
+      !/[\u3040-\u30ff\u3400-\u9fff]/u.test(text) ||
+      // Already prepared from source for this screen.
+      pages.get(client)?.texts.some((item) => item.text.replace(/\s+/g, ' ').trim() === text)
+    )
+      return reply('SKIPPED');
+    const known = runtimeKnown[language].get(text);
+    if (known) return reply('READY', known);
+    const now = Date.now(),
+      recent = (runtimeCalls.get(client) ?? []).filter((at) => now - at < 60_000);
+    if (runtimeBusy.has(client) || recent.length >= 20)
+      return reply('FAILED', null, 'AI_RATE_LIMITED');
+    runtimeCalls.set(client, [...recent, now]);
+    runtimeBusy.add(client);
+    reply('TRANSLATING');
+    try {
+      const result = await runtimeProvider.translate({
+        requestId: randomUUID(),
+        texts: [{ id: 'text', text }],
+        sourceHashes: {},
+        language,
+        runtime: true,
+        signal: controller.signal,
+      });
+      const answer = result.translations.find((item) => item.id === 'text')?.text;
+      if (answer) {
+        const map = runtimeKnown[language];
+        if (map.size >= 500) map.delete(map.keys().next().value ?? '');
+        map.set(text, answer);
+        reply('READY', answer);
+      } else reply(result.rejected.length ? 'SKIPPED' : 'FAILED', null, null);
+    } catch (error: unknown) {
+      const code = error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE';
+      if (code !== 'DEVELOPMENT_ONLY' && code !== 'AI_DISABLED') options.onAiFailure?.(code);
+      reply('FAILED', null, /^[A-Z_]{1,64}$/.test(code) ? code : 'AI_PROVIDER_UNAVAILABLE');
+    } finally {
+      runtimeBusy.delete(client);
+    }
+  }
+
   return {
+    translateText(
+      client: string,
+      request: Extract<ClientEvent, { type: 'runtime.text' }>['payload'],
+    ): void {
+      if (!stopped) track(translateText(client, request));
+    },
     /** Structural page index: the files whose components are mounted on the current screen. */
     index(client: string, pageId: string, elements: readonly PageElement[]): void {
       if (stopped || !elements.length) return;
       let page = pages.get(client);
       if (page?.id !== pageId) {
         remove(client);
-        page = { id: pageId, files: new Set(), texts: [], timer: undefined };
+        page = { id: pageId, files: new Set(), order: new Map(), texts: [], timer: undefined };
         pages.set(client, page);
         renew();
       }
       const before = page.files.size;
-      for (const element of elements) if (page.files.size < maxRoots) page.files.add(element.file);
+      for (const element of elements)
+        if (page.files.size < maxRoots) {
+          page.files.add(element.file);
+          if (!page.order.has(element.file)) page.order.set(element.file, page.order.size);
+        }
       if (page.files.size !== before) schedule(client, page, 150);
     },
     request(client: string, request: Request): void {
@@ -618,6 +719,7 @@ export function createScreenService(options: {
     disconnect(client: string): void {
       leave(client);
       languages.delete(client);
+      runtimeCalls.delete(client);
     },
     invalidate(file: string): void {
       generation++;

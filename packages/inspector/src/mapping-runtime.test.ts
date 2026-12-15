@@ -55,6 +55,86 @@ describe('committed DOM provenance registry', () => {
     module.ref(0)(a);
     expect(registry.resolve(a).runtimeId).toBe(first.runtimeId);
   });
+  it('gives the node to the application ref too, as callback, object or cleanup callback', () => {
+    const registry = createMappingRegistry(),
+      module = registry.register(fixture());
+    const seen: unknown[] = [];
+    const callback = (node: unknown) => {
+      seen.push(node);
+    };
+    const a = element();
+    const composed = module.ref(0, callback);
+    if (typeof composed !== 'function') throw new Error('Expected a ref callback');
+    composed(a);
+    expect(seen).toEqual([a]);
+    expect(registry.resolve(a).status).toBe('VERIFIED');
+    composed(null);
+    expect(seen).toEqual([a, null]);
+    expect(registry.resolve(a).status).toBe('UNKNOWN');
+
+    const object: { current: unknown } = { current: null };
+    const b = element();
+    const forObject = module.ref(0, object);
+    if (typeof forObject !== 'function') throw new Error('Expected a ref callback');
+    forObject(b);
+    expect(object.current).toBe(b);
+    forObject(null);
+    expect(object.current).toBeNull();
+
+    // React 19: a callback that returns a cleanup receives no null call, so the cleanup does both.
+    const calls: string[] = [];
+    const withCleanup = (): (() => void) => {
+      calls.push('attach');
+      return () => calls.push('cleanup');
+    };
+    const c = element();
+    const forCleanup = module.ref(0, withCleanup);
+    if (typeof forCleanup !== 'function') throw new Error('Expected a ref callback');
+    const cleanup = forCleanup(c);
+    expect(registry.resolve(c).status).toBe('VERIFIED');
+    if (typeof cleanup !== 'function') throw new Error('Expected a cleanup');
+    cleanup();
+    expect(calls).toEqual(['attach', 'cleanup']);
+    expect(registry.resolve(c).status).toBe('UNKNOWN');
+  });
+  it('returns the same callback for the same application ref so React does not re-attach it', () => {
+    const registry = createMappingRegistry(),
+      module = registry.register(fixture());
+    const mine = (): void => undefined;
+    expect(module.ref(0, mine)).toBe(module.ref(0, mine));
+    expect(module.ref(0, () => undefined)).not.toBe(module.ref(0, mine));
+  });
+  it('never takes the application ref away when mapping is unavailable or the ref is unusual', () => {
+    const registry = createMappingRegistry();
+    const mine = (): void => undefined;
+    const invalid = registry.register({ version: 2 });
+    expect(invalid.ref(0, mine)).toBe(mine);
+    expect(typeof invalid.ref(0, undefined)).toBe('function');
+    const module = registry.register(fixture());
+    expect(module.ref(0, 'legacy')).toBe('legacy');
+    expect(typeof module.ref(5, null)).toBe('function');
+  });
+  it('keeps the ref carried by a spread, only for its own site, and survives a throwing getter', () => {
+    const module = createMappingRegistry().register(fixture());
+    const mine = (): void => undefined;
+    expect(module.keep({ ref: mine }, true)).toEqual({ ref: mine });
+    expect(module.take()).toBe(mine);
+    expect(module.take()).toBeUndefined();
+    module.keep({ ref: mine }, true);
+    module.keep({ title: 'later spread without a ref' });
+    expect(module.take()).toBe(mine);
+    module.keep({ ref: mine }, true);
+    module.keep({ ref: undefined, title: 'x' }, true);
+    expect(module.take()).toBeUndefined();
+    const hostile = {
+      get ref(): never {
+        throw new Error('getter');
+      },
+    };
+    expect(module.keep(hostile, true)).toBe(hostile);
+    expect(module.take()).toBeUndefined();
+    expect(module.keep(null, true)).toBeNull();
+  });
   it('cleans ref detach, tolerates StrictMode setup/cleanup and does not return a React cleanup function', () => {
     const registry = createMappingRegistry(),
       node = element(),

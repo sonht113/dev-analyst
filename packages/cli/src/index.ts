@@ -7,11 +7,30 @@ import {
   openSource,
   type DevAnalystPluginApi,
 } from '@sonht113/vite-plugin';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer, resolveConfig, version as viteVersion, type ViteDevServer } from 'vite';
+
+/** Keeps only bounded counts from the diagnostics endpoint; anything else is dropped. */
+function mappingSummary(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const count = (input: unknown): number =>
+    typeof input === 'number' && Number.isInteger(input) && input >= 0 && input <= 1e7 ? input : 0;
+  const read = (key: string): unknown => (key in value ? Reflect.get(value, key) : undefined);
+  const skipped: Record<string, number> = {};
+  const raw = read('skipped');
+  if (typeof raw === 'object' && raw !== null)
+    for (const key of Object.keys(raw).slice(0, 16))
+      if (/^[A-Z_]{1,40}$/.test(key)) skipped[key] = count(Reflect.get(raw, key));
+  return {
+    files: count(read('files')),
+    unavailableFiles: count(read('unavailableFiles')),
+    sites: count(read('sites')),
+    skipped,
+  };
+}
 
 function doctorApi(
   value: unknown,
@@ -168,10 +187,12 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
         );
       }
       if (command === 'setup') {
+        const file = resolve(root, 'devanalyst.config.ts');
         try {
+          // Only the import and an empty object: every default (src/**, AI off) already applies.
           await writeFile(
-            resolve(root, 'devanalyst.config.ts'),
-            "import { defineConfig } from '@sonht113/vite-plugin';\n\nexport default defineConfig({\n  source: { include: ['src/**'] },\n  ai: { enabled: false },\n});\n",
+            file,
+            "import { defineConfig } from '@sonht113/vite-plugin';\n\nexport default defineConfig({});\n",
             { flag: 'wx', mode: 0o600 },
           );
         } catch {
@@ -180,8 +201,18 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
             'Configuration already exists or is not writable. Preserve it and edit devanalyst.config.ts manually.',
           );
         }
+        try {
+          await loadConfiguration(root, mode);
+        } catch {
+          // The file was created by this command (flag wx), so removing it keeps the project startable.
+          await unlink(file).catch(() => undefined);
+          throw new DevAnalystError(
+            'INVALID_CONFIG',
+            'The generated devanalyst.config.ts could not be loaded, so it was removed. Install @sonht113/vite-plugin as a direct dev dependency of this project, then run setup again.',
+          );
+        }
         output.stdout(
-          'Created devanalyst.config.ts with AI disabled. Register devanalyst() in your Vite plugins, then run your normal Vite dev command. No bridge ports or tokens need manual setup.\n',
+          'Created devanalyst.config.ts with the defaults (reads src/**, AI disabled). Register devanalyst() in your Vite plugins, then run your normal Vite dev command. No bridge ports or tokens need manual setup.\n',
         );
         return 0;
       }
@@ -256,8 +287,9 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
             value.clients > 128
           )
             throw new Error('Invalid diagnostics');
+          const mapping = 'mapping' in value ? mappingSummary(value.mapping) : undefined;
           output.stdout(
-            `${JSON.stringify({ state: value.state, clients: value.clients, recovery: 'If disconnected, reload the browser and allow the loopback WebSocket in CSP connect-src.' })}\n`,
+            `${JSON.stringify({ state: value.state, clients: value.clients, ...(mapping ? { mapping } : {}), recovery: 'If disconnected, reload the browser and allow the loopback WebSocket in CSP connect-src.' })}\n`,
           );
           return value.state === 'ready' ? 0 : 1;
         } catch {

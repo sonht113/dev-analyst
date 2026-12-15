@@ -2,7 +2,7 @@ import ts from 'typescript';
 import type { ComponentApi, ComponentReference, ComponentStep } from '@sonht113/core';
 import type { ComponentInfo, SemanticModel } from './semantic.js';
 import { requestOf } from './extract.js';
-import { isFunction, literal, sourceOf, textOf, unwrap } from './syntax.js';
+import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
 import { attributeName } from './component-text.js';
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
@@ -359,6 +359,63 @@ export class ComponentTracer {
     return result;
   }
 
+  /** Source of what a request sends: its body, query parameters or `data`. */
+  payloadOf(call: ts.CallExpression): string | null {
+    const payload = requestOf(this.model, call)?.payload;
+    return payload ? clip(payload, 320) : null;
+  }
+  /**
+   * `mutate`, `mutateAsync` and `trigger` of a mutation hook (react-query, SWR) declared in the
+   * same component, with the options object and the function that performs the request.
+   */
+  mutationOf(callee: ts.Node): {
+    readonly options: ts.Expression | undefined;
+    readonly request: ts.Node | undefined;
+  } | null {
+    const node = unwrap(callee);
+    let declaration: ts.Node | undefined,
+      member = '';
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      member = node.name.text;
+      declaration = this.valueSymbol(node.expression)?.declarations?.find(ts.isVariableDeclaration);
+    } else if (ts.isIdentifier(node)) {
+      const binding = this.valueSymbol(node)?.declarations?.find(ts.isBindingElement);
+      if (binding && ts.isObjectBindingPattern(binding.parent)) {
+        member = textOf(binding.propertyName ?? binding.name);
+        declaration = binding.parent.parent;
+      }
+    }
+    if (!['mutate', 'mutateAsync', 'trigger'].includes(member)) return null;
+    const initializer =
+      declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
+    const call = initializer ? unwrap(initializer) : undefined;
+    if (!call || !ts.isCallExpression(call)) return null;
+    const origin = this.model.external(call.expression);
+    const hook = origin?.member ?? origin?.name;
+    const [first, second, third] = call.arguments;
+    let options: ts.Expression | undefined, request: ts.Expression | undefined;
+    if (
+      hook === 'useMutation' &&
+      origin &&
+      /^(?:@tanstack\/react-query|react-query)$/.test(origin.module)
+    ) {
+      // `useMutation({ mutationFn, onSuccess })` and the older `useMutation(fn, options)`.
+      const object = first && unwrap(first);
+      if (object && ts.isObjectLiteralExpression(object)) {
+        options = object;
+        request = property(object, 'mutationFn');
+      } else {
+        request = first;
+        options = second;
+      }
+    } else if (origin && origin.module === 'swr/mutation') {
+      request = second;
+      options = third;
+    } else return null;
+    const target = request ? unwrap(request) : undefined;
+    const fn = target && (isFunction(target) ? target : this.model.target(target)?.fn);
+    return { options, request: fn ?? undefined };
+  }
   /** Requests reachable from a function body through statically resolved calls. */
   requestsIn(root: ts.Node, depth = 0, seen = new Set<ts.Node>()): ComponentApi[] {
     const known = this.requests.get(root);

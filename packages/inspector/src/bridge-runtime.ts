@@ -1,5 +1,6 @@
 import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
+import { createRuntimeTextClient } from './runtime-text.js';
 import { createComponentClient } from './component-client.js';
 import { startElementInspector, type ElementInspectorHandle } from './browser.js';
 import type {
@@ -65,6 +66,7 @@ export function startBridgeRuntime(options: {
   }
   let inspector: ElementInspectorHandle | undefined;
   let inspection: ReturnType<typeof createInspectionClient> | undefined;
+  let runtimeText: ReturnType<typeof createRuntimeTextClient> | undefined;
   let components: ReturnType<typeof createComponentClient> | undefined;
   const inspectionPageId = crypto.randomUUID();
   let preanalysis: ReturnType<typeof startPagePreanalysis> | undefined;
@@ -334,6 +336,8 @@ export function startBridgeRuntime(options: {
               (error !== null && (typeof error !== 'string' || !/^[A-Z_]{1,64}$/.test(error)))
             )
               throw new Error('Invalid AI status');
+            // Only an explicit server opt-in lets this tab send a selected element's text.
+            runtimeText?.setEnabled(payload['runtimeText'] === true && state === 'ready');
             publish({ ai: { state, error } });
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
@@ -343,6 +347,8 @@ export function startBridgeRuntime(options: {
             if (!inspection?.accept(payload)) throw new Error('Invalid inspector result');
           } else if (message['type'] === 'component.update') {
             if (!components?.accept(payload)) throw new Error('Invalid component result');
+          } else if (message['type'] === 'runtime.translation') {
+            if (!runtimeText?.accept(payload)) throw new Error('Invalid runtime translation');
           } else if (message['type'] === 'screen.translation') {
             if (!components?.acceptTranslation(payload)) throw new Error('Invalid translation');
           } else if (message['type'] === 'page.progress') {
@@ -583,6 +589,11 @@ export function startBridgeRuntime(options: {
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
       send: sendFrame,
     });
+    runtimeText = createRuntimeTextClient({
+      language: () => components?.getTranslations().language ?? 'vi',
+      changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
+      send: sendFrame,
+    });
     components = createComponentClient({
       route: () => snapshot.route,
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
@@ -627,7 +638,10 @@ export function startBridgeRuntime(options: {
       components,
       onInspection: (metadata, expanded) => {
         if (analysisEnabled) inspection?.inspect(metadata, expanded);
+        // Explicit selection only: hover never sends a text.
+        if (analysisEnabled && expanded) runtimeText?.select(metadata);
       },
+      getRuntimeText: (metadata) => runtimeText?.get(metadata) ?? null,
       getInspection: () => inspection?.getSnapshot() ?? null,
       // Before the connection is ready nothing is sent here; `bridge.ready` sends the choice.
       onTranslationLanguage: (language) => {

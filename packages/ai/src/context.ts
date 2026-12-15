@@ -306,7 +306,10 @@ export interface PreparedTranslation {
   readonly contract: (typeof translationContracts)[TranslationLanguage];
   readonly tokenUpperBound: number;
   /** Short transport ids, so neither digests nor paths are transmitted. */
-  readonly sent: ReadonlyMap<string, { readonly id: string; readonly text: string }>;
+  readonly sent: ReadonlyMap<
+    string,
+    { readonly id: string; readonly text: string; readonly region?: string }
+  >;
   readonly rejected: readonly string[];
   readonly snapshots: ReadonlyMap<string, string>;
   readonly access: WorkspaceAccess;
@@ -316,7 +319,13 @@ const translationTextsSchema = z
     z.strictObject({
       id: z.string().min(1).max(128),
       text: z.string().trim().min(1).max(500),
-      file: z.string().min(1).max(1024),
+      file: z.string().min(1).max(1024).optional(),
+      /** A component name: letters, digits and the separators of a qualified name. */
+      region: z
+        .string()
+        .max(80)
+        .regex(/^[\p{L}\p{N}_$.-]+$/u)
+        .optional(),
     }),
   )
   .min(1)
@@ -327,6 +336,7 @@ export async function prepareTranslation(
   request: TranslationRequest,
   deadline: Deadline,
 ): Promise<PreparedTranslation> {
+  const runtime = request.runtime === true;
   const texts = translationTextsSchema.safeParse(request.texts),
     language = translationLanguageSchema.default('vi').safeParse(request.language);
   if (
@@ -334,7 +344,12 @@ export async function prepareTranslation(
     !language.success ||
     typeof request.requestId !== 'string' ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(request.requestId) ||
-    new Set(texts.data.map((item) => item.id)).size !== texts.data.length
+    new Set(texts.data.map((item) => item.id)).size !== texts.data.length ||
+    // Source texts need their file for the source policy; runtime texts have none and are bounded.
+    texts.data.some((item) =>
+      runtime ? item.file !== undefined || item.text.length > 200 : item.file === undefined,
+    ) ||
+    (runtime && texts.data.length > 40)
   )
     throw aiError('AI_CONTEXT_REJECTED');
   deadline.check();
@@ -363,16 +378,27 @@ export async function prepareTranslation(
     permitted.set(file, allowed);
     return allowed;
   }
-  const sent = new Map<string, { id: string; text: string }>(),
+  const sent = new Map<string, { id: string; text: string; region?: string }>(),
     rejected: string[] = [];
   for (const item of texts.data) {
-    if (sensitiveText(item.text) || !(await permit(item.file))) rejected.push(item.id);
-    else sent.set(`t${sent.size + 1}`, { id: item.id, text: item.text });
+    if (sensitiveText(item.text) || (!runtime && !(await permit(item.file ?? ''))))
+      rejected.push(item.id);
+    else
+      sent.set(`t${sent.size + 1}`, {
+        id: item.id,
+        text: item.text,
+        // A name that looks like a secret is dropped; the text is still translated.
+        ...(item.region && !sensitiveText(item.region) ? { region: item.region } : {}),
+      });
   }
   const prompt = JSON.stringify({
     from: 'ja',
     to: language.data,
-    texts: [...sent].map(([id, item]) => ({ id, text: item.text })),
+    texts: [...sent].map(([id, item]) => ({
+      id,
+      text: item.text,
+      ...(item.region ? { region: item.region } : {}),
+    })),
   });
   const contract = translationContracts[language.data];
   const tokenUpperBound = Buffer.byteLength(prompt + contract.systemPrompt + contract.jsonSchema);

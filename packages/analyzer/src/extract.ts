@@ -357,6 +357,18 @@ export interface RequestReference {
   readonly endpoint: string | null;
   readonly expression: string;
   readonly baseURL: string | null;
+  /** Source of the request body or query parameters, never a runtime value. */
+  readonly payload?: string | null;
+}
+/** The expression a request sends: `JSON.stringify(form)` is shown as `form`. */
+function payloadOf(value: ts.Expression | undefined, label = ''): string | null {
+  if (!value) return null;
+  const node = unwrap(value);
+  const inner =
+    ts.isCallExpression(node) && textOf(node.expression) === 'JSON.stringify' && node.arguments[0]
+      ? unwrap(node.arguments[0])
+      : node;
+  return `${label}${textOf(inner)}`;
 }
 /** `...(signal ? { signal } : {})` cannot change the method; any other spread might. */
 function keepsMethod(expression: ts.Expression): boolean {
@@ -403,6 +415,7 @@ export function requestOf(model: SemanticModel, call: ts.CallExpression): Reques
       endpoint,
       expression: args[0] ? textOf(args[0]) : '<missing>',
       baseURL: null,
+      payload: payloadOf(property(options, 'body')),
     };
   }
   const axios = ts.isPropertyAccessExpression(expression)
@@ -422,6 +435,12 @@ export function requestOf(model: SemanticModel, call: ts.CallExpression): Reques
     endpoint: literal(config ? property(config, 'url') : args[0]),
     expression: config ? textOf(config) : args[0] ? textOf(args[0]) : '<missing>',
     baseURL: axios.baseURL,
+    payload:
+      operation === 'request'
+        ? payloadOf(property(config, 'data'))
+        : ['post', 'put', 'patch'].includes(operation)
+          ? payloadOf(args[1])
+          : payloadOf(property(args[1], 'params'), 'params: '),
   };
 }
 /** Recognizes router and native navigation calls; destinations stay source expressions. */

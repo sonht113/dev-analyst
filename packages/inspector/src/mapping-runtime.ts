@@ -18,14 +18,40 @@ interface Binding {
   readonly site: MappingSite;
   ambiguous: boolean;
 }
+/** A React ref callback; React 19 lets it return a cleanup function. */
+export type MappingRefCallback = (node: MappingElement | null) => void | (() => void);
 export interface SourceModuleBinding {
-  ref(index: number): (node: MappingElement | null) => void;
+  /**
+   * The mapping ref for one JSX site. `original` is the application's own `ref` value when the JSX
+   * had one (directly or inside a spread); it is passed through unchanged and keeps receiving the
+   * node, so instrumentation never takes a ref away from the application.
+   */
+  ref(index: number): MappingRefCallback;
+  ref(index: number, original: unknown): unknown;
+  /**
+   * Returns `value` unchanged, remembering a `ref` it carries until `take` is called. The first
+   * spread of a JSX site passes `first` to drop anything an earlier site left behind.
+   */
+  keep(value: unknown, first?: boolean): unknown;
+  /** The `ref` remembered by the latest spread, once. */
+  take(): unknown;
   invalidate(): void;
   invalidateSource(message: unknown): void;
 }
 const noop = (): void => undefined;
+const isObjectRef = (value: unknown): value is { current: unknown } =>
+  typeof value === 'object' && value !== null;
+/** Keeps whatever the application passed as `ref` working when no mapping is available. */
+const passthrough = (original: unknown): unknown => original ?? noop;
+function unavailableRef(index: number): MappingRefCallback;
+function unavailableRef(index: number, original: unknown): unknown;
+function unavailableRef(_index: number, original?: unknown): unknown {
+  return passthrough(original);
+}
 const unavailable: SourceModuleBinding = {
-  ref: () => noop,
+  ref: unavailableRef,
+  keep: (value) => value,
+  take: () => undefined,
   invalidate: noop,
   invalidateSource: noop,
 };
@@ -159,6 +185,56 @@ export function createMappingRegistry() {
     totalSites += sites.length - (previous?.manifest.sites.length ?? 0);
     if (previous) previous.active = false;
     modules.set(value.moduleId, module);
+    let pending: unknown;
+    const composed = new Map<number, WeakMap<object, MappingRefCallback>>();
+    function compose(mine: MappingRefCallback, original: unknown): MappingRefCallback {
+      return (node) => {
+        mine(node);
+        if (typeof original === 'function') {
+          const cleanup: unknown = original(node);
+          if (node !== null && typeof cleanup === 'function')
+            return () => {
+              mine(null);
+              cleanup();
+            };
+        } else if (isObjectRef(original)) original.current = node;
+        return undefined;
+      };
+    }
+    /** Records the node for one site. `track` flags a ref that is reused at several live nodes. */
+    function attach(site: MappingSite, track: boolean): MappingRefCallback {
+      const binding: Binding = { module, site, ambiguous: false };
+      let last: MappingElement | null = null;
+      function remove(node: MappingElement): void {
+        const entry = nodes.get(node);
+        if (entry) entry.bindings = entry.bindings.filter((item) => item !== binding);
+      }
+      return (node) => {
+        if (node === null) {
+          if (last) remove(last);
+          last = null;
+          return;
+        }
+        if (typeof node !== 'object' || node.nodeType !== 1 || typeof node.localName !== 'string')
+          return;
+        // One React element/ref reused at multiple live positions is ambiguous. Never invent an instance.
+        if (track && last && last !== node && last.isConnected) binding.ambiguous = true;
+        else if (last && last !== node) remove(last);
+        last = node;
+        let entry = nodes.get(node);
+        if (!entry) {
+          entry = { runtimeId: crypto.randomUUID(), bindings: [] };
+          nodes.set(node, entry);
+        }
+        if (!entry.bindings.includes(binding)) {
+          if (entry.bindings.length >= 4) {
+            for (const old of entry.bindings) old.ambiguous = true;
+            return;
+          }
+          entry.bindings.push(binding);
+        }
+      };
+    }
     const invalidate = () => {
       if (!module.active) return;
       module.active = false;
@@ -166,6 +242,27 @@ export function createMappingRegistry() {
       if (typeof window !== 'undefined')
         window.dispatchEvent(new Event('devanalyst:mapping-invalidated'));
     };
+    function ref(index: number): MappingRefCallback;
+    function ref(index: number, original: unknown): unknown;
+    function ref(index: number, original?: unknown): unknown {
+      const site = accepted.sites[index];
+      if (!site) return passthrough(original);
+      const callable = typeof original === 'function' || isObjectRef(original);
+      // A legacy string ref cannot be composed; leave it alone.
+      if (original !== undefined && original !== null && !callable) return original;
+      if (callable) {
+        // The same callback identity for the same application ref, so React does not detach
+        // and attach the application's ref again on every render.
+        let cached = composed.get(index);
+        if (!cached) composed.set(index, (cached = new WeakMap()));
+        const known = cached.get(original);
+        if (known) return known;
+        const created = compose(attach(site, false), original);
+        cached.set(original, created);
+        return created;
+      }
+      return attach(site, true);
+    }
     return {
       invalidate,
       invalidateSource(message: unknown) {
@@ -176,41 +273,21 @@ export function createMappingRegistry() {
         )
           invalidate();
       },
-      ref(index: number) {
-        const site = accepted.sites[index];
-        if (!site) return noop;
-        const binding: Binding = { module, site, ambiguous: false };
-        let last: MappingElement | null = null;
-        function remove(node: MappingElement): void {
-          const entry = nodes.get(node);
-          if (entry) entry.bindings = entry.bindings.filter((item) => item !== binding);
+      keep(value: unknown, first?: boolean) {
+        if (first === true) pending = undefined;
+        try {
+          if (typeof value === 'object' && value !== null && 'ref' in value) pending = value.ref;
+        } catch {
+          /* A throwing getter must not change what the application renders. */
         }
-        return (node: MappingElement | null): void => {
-          if (node === null) {
-            if (last) remove(last);
-            last = null;
-            return;
-          }
-          if (typeof node !== 'object' || node.nodeType !== 1 || typeof node.localName !== 'string')
-            return;
-          // One React element/ref reused at multiple live positions is ambiguous. Never invent an instance.
-          if (last && last !== node && last.isConnected) binding.ambiguous = true;
-          else if (last && last !== node) remove(last);
-          last = node;
-          let entry = nodes.get(node);
-          if (!entry) {
-            entry = { runtimeId: crypto.randomUUID(), bindings: [] };
-            nodes.set(node, entry);
-          }
-          if (!entry.bindings.includes(binding)) {
-            if (entry.bindings.length >= 4) {
-              for (const old of entry.bindings) old.ambiguous = true;
-              return;
-            }
-            entry.bindings.push(binding);
-          }
-        };
+        return value;
       },
+      take() {
+        const taken = pending;
+        pending = undefined;
+        return taken;
+      },
+      ref,
     } satisfies SourceModuleBinding;
   }
   /**

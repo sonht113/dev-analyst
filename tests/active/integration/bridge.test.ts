@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { instrumentReactSource } from '@sonht113/analyzer';
 import { createServer as createHttpServer, type Server } from 'node:http';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { WebSocket } from 'ws';
@@ -25,8 +25,19 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
+/** Vite 7 treats port 0 as unset and uses 5173, so ask the OS for a free port first. */
+async function freePort(): Promise<number> {
+  const probe = createHttpServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const address = probe.address();
+  await new Promise<void>((done) => probe.close(() => done()));
+  if (!address || typeof address === 'string') throw new Error('No free port');
+  return address.port;
+}
+
 async function fixture(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'devanalyst-vite-'));
+  // The canonical path: Vite 7 fails on a root reached through macOS's /var symlink, with or without DevAnalyst.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'devanalyst-vite-')));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'src'));
   await writeFile(
@@ -75,7 +86,11 @@ async function start(
     plugins: [plugin],
     ...extra,
     customLogger: extra.customLogger ?? createLogger('silent'),
-    server: { host: '127.0.0.1', port: 0, watch: { useFsEvents: false, usePolling: false } },
+    server: {
+      host: '127.0.0.1',
+      port: await freePort(),
+      watch: { useFsEvents: false, usePolling: false },
+    },
   });
   cleanup.push(() => server.close());
   await server.listen();
@@ -540,7 +555,12 @@ describe('real Vite and authenticated bridge', () => {
     expect(code).not.toContain(data.token);
     expect(code).not.toContain('node:');
     expect(code).toContain("from './browser.js'");
-    for (const asset of ['browser.js', 'metadata.js', 'preanalysis-runtime.js']) {
+    for (const asset of [
+      'browser.js',
+      'metadata.js',
+      'preanalysis-runtime.js',
+      'runtime-text.js',
+    ]) {
       const response = await fetch(`${origin(server)}/__devanalyst/${asset}`);
       expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toBe('no-store');

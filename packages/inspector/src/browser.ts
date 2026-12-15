@@ -3,6 +3,7 @@ import { createInspectionPanel, setIcon } from './inspection-panel.js';
 import type { AskResult, InspectionSnapshot } from './inspection-client.js';
 import type { createComponentClient } from './component-client.js';
 import { createComponentView } from './component-view.js';
+import type { RuntimeTextSnapshot } from './runtime-text.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import {
   resolveComponentBoundary,
@@ -21,6 +22,8 @@ export interface ElementInspectorOptions {
   readonly hoverDelayMs?: number;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
   readonly getInspection?: () => InspectionSnapshot | null;
+  /** Translation of the selected element's visible text when it is not in the source (opt-in). */
+  readonly getRuntimeText?: (metadata: ElementMetadata) => RuntimeTextSnapshot | null;
   /** Prepared component facts and translations; without it hover shows element facts only. */
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
@@ -198,6 +201,8 @@ export function startElementInspector(
   const aiLine = make('div', 'ai-status', panel);
   const details = make('pre', 'details', panel);
   details.tabIndex = 0;
+  const runtimeLine = make('p', 'runtime-text', panel);
+  runtimeLine.setAttribute('aria-live', 'polite');
   const hoverHelp = make('p', 'hover-help', panel);
   function button(label: string, parent: Node, action: () => void): HTMLButtonElement {
     const node = make('button', '', parent);
@@ -805,6 +810,19 @@ export function startElementInspector(
         : label(displayLanguage, 'loading'),
     );
     details.lang = metadata?.japaneseText.length ? 'ja' : 'und';
+    {
+      const runtime = metadata && detailed ? options.getRuntimeText?.(metadata) : null;
+      runtimeLine.hidden = !runtime || runtime.state === 'DISABLED' || runtime.state === 'SKIPPED';
+      if (runtime && !runtimeLine.hidden)
+        text(
+          runtimeLine,
+          runtime.state === 'READY' && runtime.translation
+            ? `${label(displayLanguage, 'runtimeText')}: ${runtime.translation}`
+            : runtime.state === 'TRANSLATING'
+              ? label(displayLanguage, 'runtimeTranslating')
+              : `${label(displayLanguage, 'runtimeFailed')}${runtime.error ? ` (${runtime.error})` : ''}`,
+        );
+    }
     // The component view replaces element analysis while hovering, so hover asks for one thing.
     if (metadata && !described)
       options.onInspection?.(

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import process from 'node:process';
@@ -178,7 +179,9 @@ describe('actual CLI and consumer npm dev startup', () => {
     const created = run();
     expect(await created.done).toBe(0);
     const original = await readFile(join(root, 'devanalyst.config.ts'), 'utf8');
-    expect(original).toContain('enabled: false');
+    expect(original).toBe(
+      "import { defineConfig } from '@sonht113/vite-plugin';\n\nexport default defineConfig({});\n",
+    );
     const again = run();
     expect(await again.done).toBe(2);
     expect(await readFile(join(root, 'devanalyst.config.ts'), 'utf8')).toBe(original);
@@ -191,6 +194,22 @@ describe('actual CLI and consumer npm dev startup', () => {
     expect(JSON.parse(doctor.stdout())).toMatchObject({
       configurationValid: true,
       claude: { compatible: expect.any(Boolean) },
+    });
+  });
+
+  it('setup removes the file it created when the plugin cannot be resolved', async () => {
+    // Outside the workspace nothing provides @sonht113/vite-plugin, as with a project that installed only the CLI under pnpm.
+    const root = await mkdtemp(join(tmpdir(), 'devanalyst-setup-'));
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
+    const setup = launch(
+      process.execPath,
+      [resolve('packages/cli/dist/bin.js'), 'setup', root],
+      root,
+    );
+    expect(await setup.done).toBe(2);
+    await expect(readFile(join(root, 'devanalyst.config.ts'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
     });
   });
 
@@ -269,7 +288,16 @@ describe('actual CLI and consumer npm dev startup', () => {
       );
     const status = run(`http://127.0.0.1:${port}/`);
     expect(await status.done).toBe(0);
-    expect(JSON.parse(status.stdout())).toMatchObject({ state: 'ready', clients: 0 });
+    expect(JSON.parse(status.stdout())).toMatchObject({
+      state: 'ready',
+      clients: 0,
+      // Counts only: how many files and JSX sites are mapped, and why others were skipped.
+      mapping: {
+        files: expect.any(Number),
+        sites: expect.any(Number),
+        skipped: expect.any(Object),
+      },
+    });
     expect(status.stdout()).not.toMatch(/token|endpoint/);
     const denied = run('https://example.com/PRIVATE_URL');
     expect(await denied.done).toBe(2);

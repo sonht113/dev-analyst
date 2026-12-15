@@ -7,6 +7,8 @@ import { pageElementSchema, pageProgressSchema } from './preanalysis.js';
 import {
   componentRequestSchema,
   componentUpdateSchema,
+  runtimeTextLimit,
+  runtimeTranslationSchema,
   screenTranslationSchema,
   translationLanguageSchema,
 } from './component-flow.js';
@@ -21,6 +23,8 @@ export const aiStatusSchema = z.strictObject({
     .string()
     .regex(/^[A-Z_]{1,64}$/)
     .nullable(),
+  /** True when the user allowed translating the selected element's visible text (opt-in). */
+  runtimeText: z.boolean().optional(),
 });
 export type AiStatus = z.infer<typeof aiStatusSchema>;
 
@@ -142,6 +146,19 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...envelope,
+    /**
+     * The visible Japanese text of the element the user selected, to translate when it is not in
+     * the source. Sent only after an explicit selection and only when the server allowed it.
+     */
+    type: z.literal('runtime.text'),
+    payload: z.strictObject({
+      requestId: z.uuid(),
+      language: translationLanguageSchema,
+      text: z.string().trim().min(1).max(runtimeTextLimit),
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
     type: z.literal('page.index'),
     payload: z.strictObject({
       requestId: z.uuid(),
@@ -210,6 +227,11 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     ...envelope,
     type: z.literal('screen.translation'),
     payload: screenTranslationSchema,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('runtime.translation'),
+    payload: runtimeTranslationSchema,
   }),
   z.strictObject({
     ...envelope,
