@@ -44,7 +44,7 @@ devanalyst({
 });
 ```
 
-AI is disabled by default. With this configuration, opening a screen sends the Japanese texts in its permitted source files to Claude Code, so translations are ready before you hover. Only the texts are sent, not code, paths or page data. Results are cached, and hover itself never starts AI. Set `ai.autoTranslate: false` to keep AI for explicit selection only.
+AI is disabled by default. With this configuration, opening a screen sends the Japanese texts in its permitted source files to Claude Code, so translations are ready before you hover. Only the texts are sent, not code, paths or page data. Results are cached, and hover itself never starts AI. Set `ai.autoTranslate: false` to keep AI for explicit selection only. Texts are sent in the order the screen shows them (shared layout first), each with the name of the component that shows it as context. Text that does not come from source, for example from an API, is translated only after you select its element and only with `ai.translateRuntimeText: true` ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
 
 Expanded inspection may also transmit permitted source evidence and a matching **static source literal** to Claude Code. It uses the [existing fixed read-only provider policy](claude-code.md); installation, supported native CLI version, authentication and entitlement are still required. Automatic background explanations have the separate `preanalysis.backgroundAI` switch; it is not required for a selected inspection.
 

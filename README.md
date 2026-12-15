@@ -182,17 +182,17 @@ Original UI text được giữ nguyên. Translation có thể đến từ gloss
 
 ### Cần cài package nào?
 
-Mỗi app chỉ cần **một** package DevAnalyst:
+Chọn package theo framework của app.
 
-|                           | React + Vite                                                  | Next.js (App Router)                                                    |
-| ------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **Cài thêm (bắt buộc)**   | `@sonht113/vite-plugin`                                       | `@sonht113/next-plugin`                                                 |
-| **App phải có sẵn**       | `vite` `^8.3.5`, `@vitejs/plugin-react`, `react`, `react-dom` | `next` `^15.5.0` hoặc `^16.4.6`, `react` và `react-dom` `^19.0.0`       |
-| **Tùy chọn**              | `@sonht113/cli`: lệnh `setup`, `doctor`, `status`             | Không cần. CLI yêu cầu Vite và `doctor` chỉ kiểm tra app Vite           |
-| **Hệ điều hành**          | macOS, Linux                                                  | macOS, Linux. Chưa hỗ trợ Windows                                       |
-| **Phiên bản đã kiểm thử** | React 19.3.1 với Vite 8.3.5 và 8.4.2                          | Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Turbopack và Webpack |
+|                           | React + Vite                                                                | Next.js (App Router)                                                    |
+| ------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Cài thêm**              | `@sonht113/vite-plugin` (thêm `@sonht113/cli` để dùng CLI)                  | `@sonht113/next-plugin`                                                 |
+| **App phải có sẵn**       | `vite` `^7.1.0` hoặc `^8.3.5`, `@vitejs/plugin-react`, `react`, `react-dom` | `next` `^15.5.0` hoặc `^16.4.6`, `react` và `react-dom` `^19.0.0`       |
+| **Tạo file cấu hình**     | `devanalyst setup .` tạo `devanalyst.config.ts` nếu cần chỉnh mặc định      | Tạo `devanalyst.config.ts` bằng tay nếu cần                             |
+| **Hệ điều hành**          | macOS, Linux                                                                | macOS, Linux. Chưa hỗ trợ Windows                                       |
+| **Phiên bản đã kiểm thử** | React 19.3.1 với Vite 7.1.0, 7.3.8, 8.3.5 và 8.4.2                          | Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Turbopack và Webpack |
 
-**Ngoài khoảng trên thì sao?** Next 16.0–16.4.5 chưa được kiểm thử, hãy nâng lên bản 16 mới nhất. Vite 7 chưa hỗ trợ: app có `base` khác `/` sẽ lỗi. React 18.3 với Vite 8 chạy được nhưng chưa hỗ trợ chính thức.
+**Phạm vi ở bảng trên áp dụng cho mã nguồn trong repository.** Bản npm `0.1.0-beta.4` yêu cầu Vite `^8.3.5`. Hỗ trợ Vite 7 trong mã nguồn bắt đầu từ `7.1.0`. React 18.3 với Vite 8 và Next 16.0–16.4.5 nằm ngoài phạm vi hỗ trợ chính thức được liệt kê. Xem [phạm vi kiểm thử](docs/frameworks.md) và [ADR về Vite 7](docs/adr/0037-vite-7-support.md).
 
 Cài vào **`devDependencies`** (`-D`) vì DevAnalyst chỉ chạy khi phát triển.
 
@@ -211,7 +211,7 @@ Ngoài npm, **[Claude Code](#8-bật-claude-code-khi-cần)** chỉ cần khi mu
 
 ### Phiên bản trên npm
 
-README này mô tả bản **`0.1.0-beta.4`**. Từ bản này, tag `latest` và `beta` trỏ cùng một phiên bản, nên lệnh cài không cần ghi `@beta`. Đây vẫn là bản beta: API có thể thay đổi. Kiểm tra bản đang có trên npm:
+Theo [ghi nhận phát hành](docs/releasing.md#010-beta4-published-and-verified), tag `latest` trỏ tới **`0.1.0-beta.4`**. Các cập nhật hỗ trợ Vite 7, mapping `ref` và spread props, popup API và dịch text theo bố cục trong repository có sau bản này. Kiểm tra bản đang có trên npm:
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags
@@ -225,17 +225,17 @@ npm install -D @sonht113/vite-plugin@latest   # hoặc @sonht113/next-plugin@lat
 
 ### React + Vite
 
-**Bước 1: cài package.** Chọn lệnh theo trình quản lý package của app:
+**Bước 1: cài plugin.** Nếu dùng `setup` hoặc `doctor` như bên dưới, cài thêm CLI trực tiếp vào app. File cấu hình import `@sonht113/vite-plugin`, nên app cần khai báo plugin trong `devDependencies` để pnpm có thể resolve import. Chọn lệnh theo trình quản lý package của app.
 
 ```sh
 # npm
-npm install -D @sonht113/vite-plugin
+npm install -D @sonht113/vite-plugin @sonht113/cli
 
 # pnpm
-pnpm add -D @sonht113/vite-plugin
+pnpm add -D @sonht113/vite-plugin @sonht113/cli
 ```
 
-App chưa có React plugin hoặc Vite 8 thì cài thêm:
+Nếu cài bản npm `0.1.0-beta.4` và app cần bổ sung Vite hoặc React plugin, dùng lệnh sau.
 
 ```sh
 npm install -D 'vite@^8.3.5' @vitejs/plugin-react
@@ -254,25 +254,30 @@ export default defineConfig({
 });
 ```
 
-**Bước 3: thêm cache vào `.gitignore`.** DevAnalyst lưu kết quả phân tích trong thư mục này:
+**Bước 3 (tùy chọn): tạo file cấu hình** bằng CLI, chạy ở root app (thư mục chứa `vite.config.ts`):
+
+```sh
+npx devanalyst setup .    # npm
+pnpm exec devanalyst setup .    # pnpm
+```
+
+Lệnh chỉ tạo `devanalyst.config.ts` gồm đúng một dòng import và `defineConfig({})`. Mặc định đã là đọc `src/**` và tắt AI, nên file không ghi lại các giá trị đó. Lệnh không ghi đè file đã có. Nếu file vừa tạo không load được, lệnh xóa file đó rồi báo lỗi, nên app vẫn chạy được. Muốn đổi thư mục source hoặc bật AI thì sửa file theo [mục 6](#6-cấu-hình-devanalystconfigts).
+
+**Bước 4: thêm cache vào `.gitignore`.** DevAnalyst lưu kết quả phân tích trong thư mục này:
 
 ```text
 .cache/
 ```
 
-**Bước 4: chạy app như bình thường** bằng `npm run dev` hoặc `pnpm dev`, rồi mở đúng URL Vite in ra. Không cần sửa `index.html` hay `main.tsx`.
-
-**Tùy chọn: CLI và file cấu hình.** Không có file cấu hình thì DevAnalyst dùng mặc định an toàn: đọc `src/**`, AI tắt.
+**Bước 5: kiểm tra cấu hình.** Lệnh báo `pluginConfigured` và `configurationValid` đều là `true` thì cấu hình đúng:
 
 ```sh
-npm install -D @sonht113/cli
-npx devanalyst setup .    # tạo devanalyst.config.ts, không ghi đè file đã có
-npx devanalyst doctor .   # kiểm tra plugin và cấu hình
+npx devanalyst doctor .    # pnpm: pnpm exec devanalyst doctor .
 ```
 
-Với pnpm, dùng `pnpm add -D @sonht113/cli` rồi `pnpm exec devanalyst …`.
+**Bước 6: chạy app như bình thường** bằng `npm run dev` hoặc `pnpm dev`, rồi mở đúng URL Vite in ra. Không cần sửa `index.html` hay `main.tsx`.
 
-Mapping dùng public React refs cho intrinsic JSX/TSX; native refs/spreads và một số opaque patterns không được map. Không có Fiber/selector/ancestor fallback. Chi tiết tại [React mapping ADR](docs/adr/0006-react-source-mapping.md).
+Mapping dùng public React refs cho phần tử HTML/SVG trong JSX/TSX. Code trong repository hỗ trợ phần tử có `ref` hoặc spread props ở các trường hợp nêu trong [ADR về phạm vi mapping](docs/adr/0038-hover-coverage-api-first-actions-and-layout-translation.md#1-mapping-reaches-elements-it-used-to-skip).
 
 ### Next.js — App Router
 
@@ -593,7 +598,9 @@ node packages/cli/dist/bin.js doctor apps/playground-react
 - Hover không khởi chạy inference mới.
 - Khi AI bật, dev server kiểm tra Claude CLI một lần lúc khởi động, không gọi model. Terminal và popup hiện một dòng `AI: sẵn sàng` hoặc lý do chưa dùng được. “Sẵn sàng” nghĩa là đã cài và đăng nhập, chưa chắc request sẽ thành công ([ADR 0036](docs/adr/0036-ai-status-line.md)).
 - Giải thích và hỏi đáp gửi kèm các khai báo biến cùng file mà biểu thức được chọn sử dụng, ví dụ `soldOut = product.stock === 0` ([ADR 0035](docs/adr/0035-declarations-and-conditional-texts.md)).
-- Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](docs/adr/0027-component-flow-popup.md)).
+- Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](docs/adr/0027-component-flow-popup.md)). Các text được gửi theo thứ tự hiển thị trên màn hình (layout dùng chung trước) kèm tên component chứa text để dịch nhất quán.
+- Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và chọn phần tử đó ở chế độ mở rộng: chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](docs/adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
+- Popup của action đặt API lên đầu, hiển thị payload và nêu điều xảy ra khi API thành công, lỗi hoặc kết thúc (chuyển đến màn hình nào, cập nhật gì), dựa trên phân tích tĩnh nên không chứng minh code đã chạy.
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
 - Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](docs/adr/0032-model-per-task.md)).
 - Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
