@@ -1,8 +1,17 @@
 import ts from 'typescript';
-import { valueBindings } from './value-source.js';
+import { valueBindings, declarationsOf } from './value-source.js';
 import type { AnalysisConfidence, SourceReference } from '@sonht113/core';
 import type { SemanticModel } from './semantic.js';
-import { conditionsOf, isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
+import {
+  conditionExpressions,
+  conditionsOf,
+  isFunction,
+  literal,
+  property,
+  sourceOf,
+  textOf,
+  unwrap,
+} from './syntax.js';
 export interface TraceRoot {
   readonly expression: ts.Node;
   readonly subjectId: string;
@@ -76,6 +85,7 @@ export function extractStructure(model: SemanticModel): TraceRoot[] {
                 kind: 'value',
                 expression: textOf(content.expression),
                 bindings: valueBindings(model, content.expression),
+                ...declarationsOf(model, content.expression),
               },
               'VERIFIED',
               'Displayed content uses this source expression and lexical declarations; current values and ultimate API provenance are not evaluated.',
@@ -83,14 +93,21 @@ export function extractStructure(model: SemanticModel): TraceRoot[] {
             );
           }
         }
-        for (const condition of conditionsOf(node))
+        for (const condition of conditionsOf(node)) {
+          const guard = conditionExpressions.get(condition);
           model.fact(
             node,
-            { kind: 'condition', expression: condition.expression, branch: condition.branch },
+            {
+              kind: 'condition',
+              expression: condition.expression,
+              branch: condition.branch,
+              ...(guard ? declarationsOf(model, guard) : {}),
+            },
             'VERIFIED',
             `JSX occurs in the ${condition.branch} branch of (${condition.expression}); the condition value is not evaluated.`,
             subject,
           );
+        }
         for (
           let parent: ts.Node | undefined = node.parent;
           parent && !isFunction(parent);
@@ -153,6 +170,7 @@ export function extractStructure(model: SemanticModel): TraceRoot[] {
                 kind: 'value',
                 expression: `${name}: ${value}`,
                 bindings: valueBindings(model, expression),
+                ...declarationsOf(model, expression),
               },
               'VERIFIED',
               'Source supplies this display expression; runtime values and ultimate data provenance are not evaluated.',
@@ -171,7 +189,12 @@ export function extractStructure(model: SemanticModel): TraceRoot[] {
             const kind = name.includes('disabled') ? 'disabled' : 'visibility';
             model.fact(
               attribute,
-              { kind, attribute: name, expression: value },
+              {
+                kind,
+                attribute: name,
+                expression: value,
+                ...(expression ? declarationsOf(model, expression) : {}),
+              },
               name === 'className' ? 'UNKNOWN' : 'VERIFIED',
               name === 'className'
                 ? 'CSS/class visibility requires stylesheet and runtime evidence.'

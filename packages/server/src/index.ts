@@ -5,6 +5,7 @@ export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
 import { createInspectionService } from './inspection.js';
 import { createScreenService } from './screen.js';
+import { aiStatusLine, statusOfReadiness } from './ai-status.js';
 import { createHash } from 'node:crypto';
 import {
   createPageOrchestrator,
@@ -30,6 +31,7 @@ import {
   bridgeOptionsSchema,
   configSchema,
   DevAnalystError,
+  type AiStatus,
   type BridgeOptionsInput,
   type DevAnalystConfigInput,
   type SerializedError,
@@ -265,6 +267,51 @@ export function createDevelopmentIntegration(
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let pending = 0;
   let overflowReported = false;
+  const readinessCheck = new AbortController();
+  let aiStatus: AiStatus = {
+    state: configuration.data.ai.enabled ? 'checking' : 'off',
+    error: null,
+  };
+  function publishAiStatus(status: AiStatus): void {
+    if (disposed || !configuration.success) return;
+    aiStatus = status;
+    bridge?.aiStatus(status);
+    const line = aiStatusLine(
+      status,
+      configuration.data.inspector.language,
+      configuration.data.logLevel,
+    );
+    if (!line) return;
+    try {
+      server.logger[line.severity](line.message);
+    } catch {
+      report(
+        new DevAnalystError(
+          'LOG_WRITE_FAILED',
+          'DevAnalyst logging failed. Check the configured Vite logger.',
+        ),
+      );
+    }
+  }
+  /** Looks for an installed, signed-in CLI. Nothing is sent to the model. */
+  async function checkAi(): Promise<void> {
+    if (!configuration.success) return;
+    let status: AiStatus;
+    try {
+      status = statusOfReadiness(
+        await createClaudeCodeProvider({
+          ...options.preanalysis?.claude,
+          workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
+          source: configuration.data.source,
+          ai: configuration.data.ai,
+        }).checkReadiness({ signal: readinessCheck.signal }),
+      );
+    } catch {
+      status = { state: 'unavailable', error: 'INVALID_CONFIG' };
+    }
+    // A request that already failed says more than this check.
+    if (aiStatus.state === 'checking') publishAiStatus(status);
+  }
   const changes = new Map<string, 'add' | 'change' | 'unlink'>();
   const debug = createLogger({
     scope: 'server',
@@ -616,6 +663,9 @@ export function createDevelopmentIntegration(
       maxMessageBytes: settings.data.maxMessageBytes,
       sendComponent: (client, payload) => bridge?.component(client, payload),
       sendTranslation: (client, payload) => bridge?.translation(client, payload),
+      onAiFailure: (code) => {
+        if (aiStatus.error !== code) publishAiStatus({ state: 'unavailable', error: code });
+      },
     });
   } catch {
     report(
@@ -634,6 +684,7 @@ export function createDevelopmentIntegration(
   const hostListening = (): void => releaseListening();
   if (server.httpServer.listening) releaseListening();
   else server.httpServer.once('listening', hostListening);
+  let readiness: Promise<void> = Promise.resolve();
   // This promise is deliberately not returned from configureServer: no analysis blocks Vite.
   startup = (async () => {
     await Promise.all([access, previousClose, listening]);
@@ -652,6 +703,8 @@ export function createDevelopmentIntegration(
     }
     bridge = local;
     state = 'ready';
+    publishAiStatus(aiStatus);
+    if (aiStatus.state === 'checking') readiness = checkAi();
     resolveReady({ host: '127.0.0.1', port: local.port });
   })().catch((cause: unknown) => {
     if (!disposed) {
@@ -864,6 +917,7 @@ export function createDevelopmentIntegration(
       resolveReady(null);
       server.httpServer?.off('listening', hostListening);
       releaseListening();
+      readinessCheck.abort();
       stopWatching();
       clearTimeout(flushTimer);
       changes.clear();
@@ -872,6 +926,7 @@ export function createDevelopmentIntegration(
       const stoppedAnalysis = orchestrator?.stop();
       const stoppedScreen = screen?.stop();
       await startup;
+      await readiness;
       await Promise.all([stoppedInspection, stoppedAnalysis, stoppedScreen, bridge?.close()]);
       await analysisWorkers?.close();
       await persistence?.close();

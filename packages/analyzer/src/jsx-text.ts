@@ -3,7 +3,8 @@ import type { SourceReference } from '@sonht113/core';
 import type { SourceInspectionOrigin } from './source-inspection.js';
 /** Compatibility alias for the React JSX extractor. */
 export type JSXInspectionOrigin = SourceInspectionOrigin;
-/** Static text only. Expressions, custom components, controls and private ancestors fail closed. */
+const maxVariants = 8;
+/** Static text only, including conditionals whose branches are all literals. Other expressions, custom components, controls and private ancestors fail closed. */
 export function inspectJSXText(
   node: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
   ast: ts.SourceFile,
@@ -31,9 +32,45 @@ export function inspectJSXText(
     )
       return { siteId, private: true, literal: null };
   }
-  const fragments: string[] = [];
+  /** Alternative fragment lists: one per combination of conditional branches. */
+  let alternatives: string[][] = [[]];
   let count = 0,
     valid = true;
+  function append(choices: readonly string[]): void {
+    const unique = [...new Set(choices)];
+    if (alternatives.length * unique.length > maxVariants) {
+      valid = false;
+      return;
+    }
+    alternatives = alternatives.flatMap((fragments) =>
+      unique.map((choice) => [...fragments, choice]),
+    );
+  }
+  /** Texts an expression can render when every branch is a literal; otherwise null. */
+  function choicesOf(expression: ts.Expression): string[] | null {
+    if (++count > 100) return null;
+    if (ts.isParenthesizedExpression(expression)) return choicesOf(expression.expression);
+    if (ts.isStringLiteralLike(expression)) return [expression.text];
+    if (
+      expression.kind === ts.SyntaxKind.NullKeyword ||
+      (ts.isIdentifier(expression) && expression.text === 'undefined')
+    )
+      return [''];
+    if (ts.isConditionalExpression(expression)) {
+      const whenTrue = choicesOf(expression.whenTrue),
+        whenFalse = choicesOf(expression.whenFalse);
+      return whenTrue && whenFalse ? [...whenTrue, ...whenFalse] : null;
+    }
+    if (
+      ts.isBinaryExpression(expression) &&
+      expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    ) {
+      // A falsy left side renders nothing or a runtime value, which never matches a source text.
+      const right = choicesOf(expression.right);
+      return right ? ['', ...right] : null;
+    }
+    return null;
+  }
   function decode(text: string): string {
     return text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_all, name: string) => {
       const known: Record<string, string> = {
@@ -59,16 +96,14 @@ export function inspectJSXText(
       return;
     }
     if (ts.isJsxText(child)) {
-      fragments.push(decode(child.getText(ast)));
+      append([decode(child.getText(ast))]);
       return;
     }
     if (ts.isJsxExpression(child)) {
       if (!child.expression) return;
-      if (ts.isStringLiteralLike(child.expression)) {
-        fragments.push(child.expression.text);
-        return;
-      }
-      valid = false;
+      const choices = choicesOf(child.expression);
+      if (choices) append(choices);
+      else valid = false;
       return;
     }
     if (ts.isJsxElement(child)) {
@@ -90,11 +125,11 @@ export function inspectJSXText(
   }
   const subject = ts.isJsxOpeningElement(node) ? node.parent : node;
   if (ts.isJsxElement(subject)) subject.children.forEach(visit);
-  let text = fragments
-    .map((fragment) => fragment.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-    .join(' ');
-  if (!text)
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
+  let texts = [
+    ...new Set(alternatives.map((fragments) => fragments.map(normalize).filter(Boolean).join(' '))),
+  ];
+  if (texts.every((text) => !text))
     for (const name of ['aria-label', 'alt', 'title']) {
       const property = node.attributes.properties.find(
         (property) => ts.isJsxAttribute(property) && property.name.getText(ast) === name,
@@ -105,18 +140,23 @@ export function inspectJSXText(
         property.initializer &&
         ts.isStringLiteral(property.initializer)
       ) {
-        text = property.initializer.text;
+        texts = [normalize(property.initializer.text)];
         break;
       }
     }
-  text = text.replace(/\s+/g, ' ').trim();
+  texts = texts.filter((text) => text.length > 0 && text.length <= 500);
   const code = subject.getText(ast);
+  const usable = valid && texts.length > 0 && code.length <= 2048;
+  const [only] = texts;
   return {
     siteId,
     private: false,
     literal:
-      valid && text.length > 0 && text.length <= 500 && code.length <= 2048
-        ? { text, evidence: { source: source(subject), code } }
+      usable && alternatives.length === 1 && only
+        ? { text: only, evidence: { source: source(subject), code } }
         : null,
+    ...(usable && alternatives.length > 1
+      ? { variants: { texts, evidence: { source: source(subject), code } } }
+      : {}),
   };
 }

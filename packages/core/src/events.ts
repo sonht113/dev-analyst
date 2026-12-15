@@ -14,6 +14,16 @@ import {
 /** Versioned local bridge protocol. */
 export const PROTOCOL_VERSION = 1;
 
+/** Whether the local Claude CLI can be used. Carries a stable code, never CLI output. */
+export const aiStatusSchema = z.strictObject({
+  state: z.enum(['off', 'checking', 'ready', 'unavailable']),
+  error: z
+    .string()
+    .regex(/^[A-Z_]{1,64}$/)
+    .nullable(),
+});
+export type AiStatus = z.infer<typeof aiStatusSchema>;
+
 export const bridgeBootstrapSchema = z.strictObject({
   version: z.literal(PROTOCOL_VERSION),
   endpoint: z.url().refine((value) => {
@@ -206,6 +216,7 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     type: z.literal('bridge.ready'),
     payload: z.strictObject({ clientId: z.uuid() }),
   }),
+  z.strictObject({ ...envelope, type: z.literal('ai.status'), payload: aiStatusSchema }),
   z.strictObject({
     ...envelope,
     type: z.literal('route.acknowledged'),

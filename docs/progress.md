@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## Owner-requested AI status line — 2026-12-15 (unreleased)
+
+The terminal and the popup say whether Claude can be used ([ADR 0036](adr/0036-ai-status-line.md)). Not part of any published version.
+
+## Declarations in explanations and conditional texts — 2026-12-15 (unreleased)
+
+Explanations and follow-up answers receive the same-file declarations behind the selected expressions, and elements whose text is chosen by a literal condition now have a per-element translation ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Not part of any published version.
+
 ## Release 0.1.0-beta.3 published — 2026-12-15
 
 The Next range is now `^15.5.0 || ^16.4.6` with React `^19.0.0`, verified by the new `pnpm test:versions` ([ADR 0033](adr/0033-framework-version-ranges.md)). Vite 7 failed and stays unsupported. By owner decision the beta is published as `latest` ([ADR 0034](adr/0034-beta-as-latest.md)). All nine packages are published with `latest` and `beta` at `0.1.0-beta.3`, and fresh React + Vite and Next 16.5.1 applications installed from npm were verified; see [releasing](releasing.md).

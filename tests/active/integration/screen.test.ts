@@ -65,7 +65,8 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
     report: () => undefined,
   });
   const components: ComponentUpdate[] = [],
-    translations: ScreenTranslation[] = [];
+    translations: ScreenTranslation[] = [],
+    failures: string[] = [];
   const size = (payload: unknown) =>
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(maxMessageBytes - 200);
   const service = createScreenService({
@@ -77,6 +78,7 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
     analyze: createWorkerAnalyzer({ workspaceRoot: f.root, source: config.source }).analyzeScreen,
     persistence,
     claude: { executable: f.executable },
+    onAiFailure: (code) => void failures.push(code),
     maxMessageBytes,
     sendComponent: (_client, payload) => {
       size(payload);
@@ -102,6 +104,7 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
     stop,
     translations,
     components,
+    failures,
     open: (page = 'page', client = 'browser') => service.index(client, page, [element(file)]),
     settled: (state: ScreenTranslation['state'] = 'READY') =>
       expect.poll(() => translations.at(-1)?.state, { timeout: 12000 }).toBe(state),
@@ -268,6 +271,13 @@ it('reports a provider failure once instead of retrying every batch', async () =
   await current.describe('App', file, 2, 1);
   await new Promise((done) => setTimeout(done, 400));
   expect(await f.calls()).toHaveLength(calls);
+});
+it('reports a failure that affects every request, so the AI status can follow it', async () => {
+  const f = await project({ mode: 'quota' }),
+    current = session(f);
+  current.open();
+  await current.settled('FAILED');
+  expect(current.failures).toEqual(['AI_QUOTA_EXHAUSTED']);
 });
 it('asks once more for texts left out of an answer, then stops', async () => {
   const f = await project({ mode: 'translation-missing' }),

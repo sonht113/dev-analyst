@@ -234,12 +234,18 @@ export function createInspectionService(options: {
   async function translation(client: string, session: Session): Promise<void> {
     const request = session.request,
       origin = options.mapping.inspect(request.element),
-      literal = origin?.literal;
+      variants = origin?.variants;
+    // The browser sends only a digest, so a source text is chosen only when it matches exactly.
+    const literal = [
+      ...(origin?.literal ? [origin.literal] : []),
+      ...(variants?.texts.map((text) => ({ text, evidence: variants.evidence })) ?? []),
+    ].find(
+      (candidate) =>
+        createHash('sha256').update(candidate.text).digest('hex') === request.textDigest,
+    );
     if (
       origin?.private ||
       !literal ||
-      !request.textDigest ||
-      createHash('sha256').update(literal.text).digest('hex') !== request.textDigest ||
       !isSafeCacheContent(literal.evidence.code) ||
       !isSafeCacheContent(literal.text)
     ) {
@@ -537,7 +543,7 @@ export function createInspectionService(options: {
       runtime: cacheFingerprint('selected-source-only-v1'),
       provider: 'claude-code',
       model: models.explain,
-      schemaVersion: 'inspector-analysis-2',
+      schemaVersion: 'inspector-analysis-3',
       language: 'vi',
     };
     const key = cacheFingerprint({ identity, hashes, missing, aliases });

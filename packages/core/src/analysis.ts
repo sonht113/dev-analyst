@@ -12,6 +12,8 @@ export type StaticAnalysisDetail =
       readonly expression: string;
       /** Source declarations only; never evaluated runtime values. */
       readonly bindings: readonly string[];
+      /** The same declarations with their source locations. */
+      readonly declarations?: readonly Evidence[] | undefined;
     }
   | {
       readonly kind: 'component';
@@ -35,11 +37,13 @@ export type StaticAnalysisDetail =
       readonly kind: 'condition';
       readonly expression: string;
       readonly branch: StaticCondition['branch'];
+      readonly declarations?: readonly Evidence[] | undefined;
     }
   | {
       readonly kind: 'visibility' | 'disabled';
       readonly attribute: string;
       readonly expression: string;
+      readonly declarations?: readonly Evidence[] | undefined;
     }
   | {
       readonly kind: 'handler';

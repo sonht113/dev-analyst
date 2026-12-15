@@ -10,11 +10,13 @@ const text = z.string().max(16384),
   name = z.string().max(1024);
 const confidence = z.enum(['VERIFIED', 'INFERRED', 'UNKNOWN']);
 const branch = z.enum(['truthy', 'falsy', 'nullish', 'non-nullish', 'iteration', 'unknown']);
+const declarations = z.array(evidenceSchema).max(4).optional();
 const detail = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('value'),
     expression: text,
     bindings: z.array(z.string().max(240)).max(4),
+    declarations,
   }),
   z.strictObject({
     kind: z.literal('component'),
@@ -29,8 +31,13 @@ const detail = z.discriminatedUnion('kind', [
     child: name.nullable(),
     tag: name,
   }),
-  z.strictObject({ kind: z.literal('condition'), expression: text, branch }),
-  z.strictObject({ kind: z.enum(['visibility', 'disabled']), attribute: name, expression: text }),
+  z.strictObject({ kind: z.literal('condition'), expression: text, branch, declarations }),
+  z.strictObject({
+    kind: z.enum(['visibility', 'disabled']),
+    attribute: name,
+    expression: text,
+    declarations,
+  }),
   z.strictObject({
     kind: z.literal('handler'),
     event: name,

@@ -1,5 +1,13 @@
 export type DisplayLanguage = 'en' | 'vi' | 'ja';
 const en = {
+  aiStatusOff: 'AI: off',
+  aiStatusChecking: 'AI: checking Claude CLI…',
+  aiStatusReady: 'AI: ready · signed in to Claude',
+  aiStatusNotInstalled: 'AI: Claude CLI is not installed',
+  aiStatusSignedOut: 'AI: not signed in · run `claude`, then restart the dev server',
+  aiStatusIncompatible: 'AI: unsupported Claude CLI version · update Claude Code',
+  aiStatusQuota: 'AI: no remaining Claude quota',
+  aiStatusUnavailable: 'AI: unavailable ({code})',
   sectionSummary: 'Summary',
   summaryData: 'Data',
   summaryActions: 'Actions',
@@ -207,6 +215,14 @@ const en = {
 };
 export type Label = keyof typeof en;
 const vi: Record<Label, string> = {
+  aiStatusOff: 'AI: đang tắt',
+  aiStatusChecking: 'AI: đang kiểm tra Claude CLI…',
+  aiStatusReady: 'AI: sẵn sàng · đã đăng nhập Claude',
+  aiStatusNotInstalled: 'AI: chưa cài Claude CLI',
+  aiStatusSignedOut: 'AI: chưa đăng nhập · chạy `claude` rồi khởi động lại dev server',
+  aiStatusIncompatible: 'AI: phiên bản Claude CLI không được hỗ trợ · cập nhật Claude Code',
+  aiStatusQuota: 'AI: đã hết quota Claude',
+  aiStatusUnavailable: 'AI: chưa dùng được ({code})',
   sectionSummary: 'Tóm tắt',
   summaryData: 'Dữ liệu',
   summaryActions: 'Thao tác',
@@ -412,6 +428,14 @@ const vi: Record<Label, string> = {
   followupRejected: 'Câu hỏi bị từ chối: có thể chứa thông tin bí mật hoặc vượt giới hạn AI.',
 };
 const ja: Record<Label, string> = {
+  aiStatusOff: 'AI: オフ',
+  aiStatusChecking: 'AI: Claude CLI を確認中…',
+  aiStatusReady: 'AI: 利用可能 · Claude にログイン済み',
+  aiStatusNotInstalled: 'AI: Claude CLI がインストールされていません',
+  aiStatusSignedOut: 'AI: 未ログイン · `claude` でログインして開発サーバーを再起動してください',
+  aiStatusIncompatible: 'AI: 未対応の Claude CLI です · Claude Code を更新してください',
+  aiStatusQuota: 'AI: Claude の利用枠がありません',
+  aiStatusUnavailable: 'AI: 利用できません（{code}）',
   sectionSummary: '概要',
   summaryData: 'データ',
   summaryActions: '操作',

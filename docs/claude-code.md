@@ -2,7 +2,7 @@
 
 Build with `pnpm build:packages`, install a native Claude Code executable that provides the required restricted options ([ADR 0024](adr/0024-claude-cli-capability-check.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
 
-Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. This includes questions developers type into the inspector's follow-up box ([ADR 0022](adr/0022-conversational-follow-ups.md)). With AI enabled, opening a screen also sends the Japanese texts of its permitted source files for translation, unless `ai.autoTranslate` is `false` ([ADR 0027](adr/0027-component-flow-popup.md)). Choosing another translation language in the popup sends the same texts once for that language ([ADR 0029](adr/0029-translation-language.md)). Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
+Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. An explanation also sends the same-file variable declarations behind the selected expressions, such as `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). This includes questions developers type into the inspector's follow-up box ([ADR 0022](adr/0022-conversational-follow-ups.md)). With AI enabled, opening a screen also sends the Japanese texts of its permitted source files for translation, unless `ai.autoTranslate` is `false` ([ADR 0027](adr/0027-component-flow-popup.md)). Choosing another translation language in the popup sends the same texts once for that language ([ADR 0029](adr/0029-translation-language.md)). Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
 
 Check the installation and local CLI auth status without inference:
 
@@ -65,6 +65,10 @@ console.log(result.findings, result.citations, result.usage);
 Select relevant findings before calling rather than sending an entire graph. The default cap is 24 findings/eight source files; oversized contexts are rejected. Missing or changed source hashes, stale evidence and snippets that no longer match source also reject. Non-source UNKNOWN findings can be retained in your deterministic UI, but cannot be submitted as source evidence to this provider. UI-only translation is supported with `evidence: []`; it remains UNKNOWN when no source evidence exists. AI prose with actual source citations is capped at INFERRED; keep the original deterministic VERIFIED facts alongside it.
 
 `explain(request)` provides the existing `Finding[]` interface; `explainDetailed(request)` additionally returns resolved citations and measured usage. The model supplies IDs only, and Node attaches actual source references. No generated source paths are trusted. The adapter investigates relationships within the supplied context; it has no autonomous repository-reading tools. It neither edits original text nor displays results in the inspector yet.
+
+## Status at startup
+
+With `ai.enabled`, the dev server checks the CLI once after the bridge is ready and reports the result in the terminal and in the popup: `AI: ready`, or why Claude cannot be used. The check does not call a model. "Ready" means installed and signed in, not that a request has succeeded ([ADR 0036](adr/0036-ai-status-line.md)).
 
 ## Configuration and errors
 
