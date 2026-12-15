@@ -2,7 +2,7 @@
 
 Opt-in Node.js Claude Code CLI provider with bounded evidence context, cancellation and enforced no-tools execution.
 
-Beta release `0.1.0-beta.4`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Beta release `0.1.0-beta.5`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Install a native Claude Code executable on macOS/Linux and authenticate it separately. The provider starts its own bounded CLI subprocess and does not attach to an existing conversation.
 

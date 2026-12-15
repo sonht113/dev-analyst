@@ -29,6 +29,10 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.5 (release candidate)
+
+All nine active packages are versioned together at `0.1.0-beta.5` in the workspace. This candidate adds Vite 7.1 support alongside Vite 8 ([ADR 0037](adr/0037-vite-7-support.md)) and improves React element mapping, action summaries and translation ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)). Publication is pending.
+
 ## 0.1.0-beta.4 (published and verified)
 
 All nine packages are **published as `0.1.0-beta.4`** and `latest` points to it. `beta` still points to `0.1.0-beta.3` until the owner moves it (see below), so install `0.1.0-beta.4` without a tag or by exact version. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. The Git tag `v0.1.0-beta.4` marks the released `master` commit.

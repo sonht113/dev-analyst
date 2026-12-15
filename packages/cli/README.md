@@ -2,7 +2,7 @@
 
 DevAnalyst command-line diagnostics, configuration setup, Vite development, source analysis, cache administration and editor navigation.
 
-Beta release `0.1.0-beta.4`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Beta release `0.1.0-beta.5`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 ```sh
 pnpm add -D @sonht113/cli

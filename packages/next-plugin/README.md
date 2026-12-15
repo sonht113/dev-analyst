@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for Next.js App Router client JSX, using a public custom development server and compiler loader.
 
-Beta release `0.1.0-beta.4`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Beta release `0.1.0-beta.5`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@sonht113/*` packages are installed automatically.
 
