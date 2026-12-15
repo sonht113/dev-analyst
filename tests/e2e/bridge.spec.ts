@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { BrowserBridgeSnapshot } from '../../packages/inspector/src/bridge-runtime.js';
 import { clientEventSchema } from '@sonht113/core';
 
@@ -12,9 +13,18 @@ let root: string;
 let server: ViteDevServer;
 let plugin: DevAnalystPlugin;
 let url: string;
+let lastAppChange = -Infinity;
 
 async function snapshot(page: Page): Promise<BrowserBridgeSnapshot | null> {
   return page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot() ?? null);
+}
+
+async function saveApp(file: string, code: string): Promise<void> {
+  // Native Chokidar coalesces same-file changes for 50 ms. Allow a separate watcher event
+  // for each simulated save, including restoration, measured from the previous event.
+  const remaining = 100 - (performance.now() - lastAppChange);
+  if (remaining > 0) await delay(remaining);
+  await writeFile(file, code);
 }
 
 /**
@@ -82,10 +92,18 @@ test.beforeAll(async () => {
     configFile: false,
     plugins: [react(), plugin],
     logLevel: 'silent',
-    server: { host: '127.0.0.1', port: 0 },
+    // Use the native fs.watch backend exercised by Linux CI.
+    server: { host: '127.0.0.1', port: 0, watch: { useFsEvents: false, usePolling: false } },
+  });
+  const app = join(server.config.root, 'src/App.tsx');
+  server.watcher.on('change', (file) => {
+    if (file === app) lastAppChange = performance.now();
   });
   await server.listen();
   await plugin.api.ready;
+  await expect
+    .poll(() => server.watcher.getWatched()[join(server.config.root, 'src')], { timeout: 5000 })
+    .toContain('App.tsx');
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Vite did not bind');
   url = `http://127.0.0.1:${address.port}`;
@@ -149,13 +167,14 @@ test('keeps React Fast Refresh functional and reports source changes without los
   const file = join(root, 'src/App.tsx');
   const original = await readFile(file, 'utf8');
   try {
-    await writeFile(file, original.replace('Before HMR', 'After HMR'));
+    await saveApp(file, original.replace('Before HMR', 'After HMR'));
     await expect(page.getByRole('heading', { name: 'After HMR' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Count: 1', exact: true })).toBeVisible();
     await expect.poll(async () => (await snapshot(page))?.lastSource?.file).toBe('src/App.tsx');
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(before);
   } finally {
-    await writeFile(file, original);
+    await saveApp(file, original);
+    await expect(page.getByRole('heading', { name: 'Before HMR', exact: true })).toBeVisible();
   }
 });
 
@@ -201,6 +220,7 @@ test('floating analysis switch pauses this tab across native actions, HMR and li
   );
   await page.reload();
   await expect.poll(async () => (await snapshot(page))?.status).toBe('connected');
+  await expect(page.getByRole('heading', { name: 'Before HMR', exact: true })).toBeVisible();
   await expect
     .poll(async () => (await snapshot(page))?.pageAnalysis?.completed, { timeout: 15000 })
     .toBeGreaterThan(0);
@@ -240,7 +260,7 @@ test('floating analysis switch pauses this tab across native actions, HMR and li
       window.dispatchEvent(new Event('online'));
       window.__DEVANALYST_BRIDGE__?.reconnect();
     });
-    await writeFile(file, original.replace('Before HMR', 'Paused HMR'));
+    await saveApp(file, original.replace('Before HMR', 'Paused HMR'));
     await expect(page.getByRole('heading', { name: 'Paused HMR', exact: true })).toBeVisible();
     // Observe longer than the collector flush and first automatic reconnect window.
     await page.waitForTimeout(600);
@@ -271,7 +291,7 @@ test('floating analysis switch pauses this tab across native actions, HMR and li
     await page.getByRole('button', { name: 'Count: 1', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Count: 2', exact: true })).toBeVisible();
   } finally {
-    await writeFile(file, original);
+    await saveApp(file, original);
     await expect(page.getByRole('heading', { name: 'Before HMR', exact: true })).toBeVisible();
   }
 });

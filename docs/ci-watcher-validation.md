@@ -73,3 +73,13 @@ Local corrective validation on Darwin arm64 / Node 22.23.2: all 29 bridge integr
 Inspector renders replace highlight DOM nodes on progress/resize updates. A one-shot Playwright `boundingBox()` sample can therefore lose its node between selection and geometry measurement. The iframe assertion now reacquires both target and highlight geometry through bounded `expect.poll`, as the existing SVG/scroll/resize geometry test already does. Missing geometry cannot pass; the assertion retains the two-pixel bound and now includes width/height as well as position. Native iframe clicks, nested-frame selection, shadow/opaque boundary checks and runtime rendering are preserved.
 
 The corrected iframe case passed 20/20 local Chromium repetitions with zero retries, followed by all 57 E2E tests. Lint/boundaries/formatting and strict workspace typecheck passed again. The earlier 359-test, build and package validation applies to the unchanged runtime; this follow-up changes only the browser assertion and this report.
+
+## Floating analysis switch fixture restoration
+
+The owner reported `pageAnalysis.completed` staying at zero in the Full verification jobs for Vite 7.3.8 and Node 22.13.0. The preceding Fast Refresh test restored the shared `App.tsx` fixture without waiting for the original heading to render again.
+
+A local Chromium reproduction with Vite 7.3.8, Node 24.15.0 and the native watcher restored the file 11 ms after the first change event. The watcher emitted one event for the two writes. After reload, the browser still rendered `After HMR` while the file contained the original source. All three indexed elements reported `STALE` with `SOURCE_CHANGED`, leaving `completed` at zero. Repeating the same sequence with a 100 ms gap produced two watcher events, restored `Before HMR` and completed analysis for all three elements.
+
+The bridge fixture uses the native `fs.watch` backend and waits until Vite watches `App.tsx`. It uses a 100 ms interval between the previous watcher event and the next simulated save, then waits for Fast Refresh to render the restored heading before the next test. The switch test checks that heading after reload and still requires analysis to complete before disabling and after re-enabling it.
+
+On macOS arm64, Node 22.13.0 with the workspace's Vite 8.3.5 passed all 64 Chromium tests. The `vite-7-latest` set on Node 24.15.0 passed 51 integration tests and 60 Chromium tests. The hosted Ubuntu jobs are pending verification of this change.
