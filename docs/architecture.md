@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+The standalone Japanese React consumer now uses feature components and hooks for dashboard, catalog, orders and checkout, with a separate application shell and lazy route pages. It remains outside the active workspace and consumes npm packages; see [ADR 0039](adr/0039-react-ja-feature-architecture.md) and its [architecture/test guide](../examples/react-ja/README.md).
+
 The owner-authorized MIT beta uses the public package scope `@sonht113/*`; the product, CLI and configuration remain DevAnalyst/`devanalyst`/`devanalyst.config.ts`. Historical ADR/validation records retain the original scope. Package directories and runtime boundaries are unchanged. See [ADR 0017](adr/0017-mit-beta-publication.md).
 
 The [floating analysis switch](adr/0016-floating-analysis-toggle.md) coordinates browser inspection and tab-owned analysis through the existing bridge lifecycle. Off releases DOM observation/selection, cancels/disconnects that client's work and stops its page collector; on reboots the collector and authenticated connection for the current route. Browser lifecycle suspension remains independent of the user's enabled state.

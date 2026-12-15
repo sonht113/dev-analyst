@@ -3,12 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5180 --strictPort",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5181",
     "typecheck": "tsc --noEmit",
-    "doctor": "devanalyst doctor"
+    "doctor": "devanalyst doctor",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:production": "vite build && node scripts/verify-production.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",
@@ -17,6 +21,7 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.0",
     "@sonht113/cli": "beta",
     "@sonht113/vite-plugin": "beta",
     "@types/node": "^22.0.0",
@@ -24,9 +29,11 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "~6.0.3",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "vitest": "5.0.5"
   },
   "engines": {
-    "node": "^22.22.3 || ^24.15.0"
+    "node": "^22.13.0 || >=24.0.0",
+    "pnpm": ">=10.33.0 <11"
   }
 }
