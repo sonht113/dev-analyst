@@ -4,6 +4,172 @@ The project identity is DevAnalyst, configuration is `devanalyst.config.ts`, and
 
 Register `devanalyst()` from `@sonht113/vite-plugin` alongside the React plugin in `vite.config.ts` once. Run the application's usual Vite dev script: browser injection, bootstrap credentials, bridge ports, worker startup and teardown are automatic. Never manually copy bridge tokens or put them in URLs.
 
+## Cấu hình devanalyst.config.ts
+
+### Đặt file ở đâu?
+
+Tạo `devanalyst.config.ts` tại **root ứng dụng** chứa `vite.config.ts` hoặc `next.config.ts` tương ứng. Ví dụ:
+
+```text
+apps/playground-react/
+├── devanalyst.config.ts
+├── vite.config.ts
+└── src/
+```
+
+File config ở root repository không tự áp dụng cho các app con. Mỗi integration tìm file tại root app của mình. Nếu chưa có file, safe defaults được dùng; AI vẫn tắt.
+
+Với React/Vite, có thể tạo file mặc định bằng lệnh sau từ root repository. Lệnh không ghi đè file đã tồn tại và không sửa Vite config:
+
+```sh
+node packages/cli/dist/bin.js setup apps/playground-react
+```
+
+Với Next, tạo file thủ công bằng helper của `@sonht113/next-plugin`; CLI `setup` hiện sinh import dành cho Vite.
+
+### Ví dụ đầy đủ cho React playground
+
+```ts
+// apps/playground-react/devanalyst.config.ts
+import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  workspaceRoot: '.',
+  source: {
+    include: ['src/**'],
+    exclude: ['src/generated/**', '**/*.test.*'],
+  },
+  routes: { exclude: ['/admin', '/admin/**'] },
+  analysis: { depth: 'standard' },
+  ai: { enabled: false, permittedPaths: [] },
+  cache: {
+    enabled: true,
+    directory: '.cache/devanalyst',
+    maxSizeMb: 256,
+  },
+  inspector: {
+    enabled: true,
+    language: 'vi',
+    theme: 'system',
+    shortcuts: {
+      toggle: 'Alt+Shift+KeyI',
+      pin: 'Alt+KeyP',
+      copy: 'Alt+KeyC',
+    },
+  },
+  editor: { enabled: true, command: 'code' },
+  bridge: { host: '127.0.0.1', port: 0 },
+  logLevel: 'info',
+  environments: {
+    development: { analysis: { depth: 'standard' } },
+    testing: { cache: { enabled: false }, analysis: { depth: 'shallow' } },
+  },
+});
+```
+
+Khi dùng ví dụ cho framework khác, đổi helper import và source includes theo app:
+
+| Target     | Import `defineConfig` từ | Include mặc định                   |
+| ---------- | ------------------------ | ---------------------------------- |
+| React/Vite | `@sonht113/vite-plugin`  | `['src/**']`                       |
+| Next       | `@sonht113/next-plugin`  | `['app/**', 'src/**', 'pages/**']` |
+
+Đừng dùng nguyên `include: ['src/**']` cho app có source trong `app/`; các file ngoài allowlist sẽ không được map/đọc/mở editor. `.env`, Git internals, keys và các sensitive patterns bắt buộc vẫn bị loại trừ dù thay custom exclusions.
+
+`defineConfig` của các integration hỗ trợ **file input và environments**. Helper cùng tên trong `@sonht113/core` là validator cho cấu hình đã resolve; không dùng nó cho file có `environments`.
+
+### Environment và precedence
+
+Thứ tự áp dụng:
+
+```text
+safe defaults → file base → environments[mode] → inline integration config
+```
+
+Objects merge theo section, arrays replace. Inline `bridge` options ưu tiên hơn `config.bridge`. Low-level analyzer limits tường minh ưu tiên hơn depth profile.
+
+React/Vite dùng **Vite mode**. Ví dụ chạy playground React với environment `testing`:
+
+```sh
+pnpm --filter playground-react dev --mode testing
+```
+
+Next chọn environment `development`. Đây không phải cơ chế tự đọc `.env` để override DevAnalyst options. `NODE_ENV=production`/build không thể dùng environment override để bật runtime vào production.
+
+Sau khi sửa file config hoặc module cấu hình được import, **restart dev server**, rồi reload browser. Config được load như trusted executable project code; application source analysis vẫn parse-only.
+
+### Monorepo và shared components
+
+Nếu app ở `apps/my-web-app` cần đọc `packages/ui` cùng repository, đặt config tại app root và giới hạn workspace như sau:
+
+```ts
+import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  workspaceRoot: '../..',
+  source: {
+    include: ['apps/my-web-app/src/**', 'packages/ui/src/**'],
+  },
+});
+```
+
+Source/cache/editor paths lúc này tính từ common workspace root. Host bundler vẫn phải resolve và serve shared sources bình thường. Không thể dùng includes để vượt canonical containment hoặc bỏ qua sensitive exclusions.
+
+### Depth, exclusions và debug
+
+- `analysis.depth`: `shallow`, `standard`, `deep`; deterministic graph depth tương ứng 4, 12, 24, vẫn có các resource bounds khác.
+- `ai.depth`: độ sâu context AI riêng, không tự bật AI.
+- `source.exclude`: loại file khỏi mapping/source access/analysis/editor.
+- `routes.exclude`: chặn dispatch source/AI/translation cho pathname hoặc hash-route phù hợp; local DOM inspection và mapping vẫn có thể hiện.
+- `logLevel: 'debug'`: opt-in local structured event logging qua logger của integration. Không có disk log/telemetry mặc định và không ghi source, credentials, DOM values hay arbitrary errors.
+
+Pre-analysis deterministic tự chạy sau khi bridge kết nối. `preanalysis.enabled`, `backgroundAI`, worker limits và resolver options là **integration options**, không phải keys của `devanalyst.config.ts`. Xem [configuration reference](configuration.md) và [pre-analysis](preanalysis.md).
+
+## Setup VS Code, Cursor hoặc Zed
+
+Chọn editor trong config, mặc định là `code`:
+
+```ts
+editor: { enabled: true, command: 'zed' } // 'code' | 'cursor' | 'zed'
+```
+
+Restart dev server để nhận config mới. Hover hoặc Alt+Click phần tử, rồi nhấn nút mở source trong popup.
+
+- **macOS:** chỉ cần app nằm trong `/Applications` hoặc `~/Applications`. Nếu đã cài shell command vào PATH thì command đó được dùng trước.
+- **Linux/Windows:** cài shell command `code`, `cursor` hoặc `zed` vào PATH, kiểm tra bằng `code --version` trong terminal chạy app. Windows chưa được kiểm chứng.
+
+Node xác minh workspace/file/revision/line/column trước khi gọi executable cố định bằng argument array. Dòng/cột là **one-based**. File nằm ngoài allowlist, source cũ hoặc không tìm thấy editor sẽ có thông báo recovery; không mở file bằng URL handler hoặc shell interpolation.
+
+Bộ test dùng owned executable fixtures để xác minh file/dòng/cột và arguments. VS Code và Zed thật đã được mở thử trên macOS; Cursor chỉ có fixture. Xem [editor safeguards](configuration.md#vs-code-cursor-and-zed).
+
+## CLI, diagnostics và cache
+
+Trong repository, chạy từ root bằng `node packages/cli/dist/bin.js`. Khi `@sonht113/cli` được cài/link đầy đủ vào consumer, binary tương ứng là `devanalyst`.
+
+| Nhu cầu                                        | Ví dụ từ root repository                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Xem lệnh                                       | `node packages/cli/dist/bin.js --help`                                                      |
+| Tạo config Vite nếu chưa có                    | `node packages/cli/dist/bin.js setup apps/playground-react`                                 |
+| Kiểm tra React/Vite installation/config/Claude | `node packages/cli/dist/bin.js doctor apps/playground-react`                                |
+| Khởi chạy Vite qua CLI                         | `node packages/cli/dist/bin.js dev apps/playground-react --port 5173 --strict-port`         |
+| Xem live bridge                                | `node packages/cli/dist/bin.js status apps/playground-react --url http://127.0.0.1:5173/`   |
+| Phân tích một source React                     | `node packages/cli/dist/bin.js analyze src/main.tsx apps/playground-react`                  |
+| Mở source qua path/position guards             | `node packages/cli/dist/bin.js open src/main.tsx apps/playground-react --line 1 --column 1` |
+| Xem cache                                      | `node packages/cli/dist/bin.js cache inspect apps/playground-react`                         |
+| Clear cache                                    | `node packages/cli/dist/bin.js cache clear apps/playground-react`                           |
+
+`dev`/project `doctor` dùng Vite config; không dùng chúng để khởi chạy/chẩn đoán plugin registration của Next. Shared `status --url` hoạt động trên cả hai integrations. Truyền **URL gốc ứng dụng**, gồm base path nếu integration hỗ trợ; không truyền route `/orders/42`, query, token hay URL remote.
+
+Offline CLI `analyze` hiện dùng React analyzer mặc định. Với Next, dùng public analyzer API với `framework: 'next-react'`; xem [static analysis API](static-analysis.md) và [framework guide](frameworks.md).
+
+### Cache và recovery
+
+Mặc định SQLite nằm ở `.cache/devanalyst/analysis.sqlite` tính từ source workspace root. Cache tự được kiểm tra theo source/dependency hashes và framework/policy identity. Stale evidence không được hiển thị như current VERIFIED facts.
+
+**Cache CLI là offline administration:** dừng dev server trước khi inspect/clear; sau clear, khởi động lại để reset cả memory cache. Không cần xóa database bằng tay. Corrupt/future/incompatible databases được giữ nguyên và có diagnostics/memory fallback; xem [persistent cache recovery](persistent-cache.md).
+
+Exit codes CLI: `0` thành công/help, `1` operational/readiness failure, `2` cấu hình/usage không hợp lệ hoặc command chưa hỗ trợ.
+
 ## Typed configuration and environments
 
 Place this file at the **Vite application root**, which may differ from the configured source workspace root:

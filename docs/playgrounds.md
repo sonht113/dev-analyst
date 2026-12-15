@@ -50,6 +50,6 @@ pnpm exec playwright test tests/e2e/inspector.spec.ts --headed
 pnpm exec playwright test tests/e2e/frameworks.spec.ts --headed
 ```
 
-Tests use owned temporary fixtures and real framework/API servers; they close their browsers afterwards. To keep a browser available for manual exploration, use the [Playwright MCP instructions](../README.md#10-kiểm-thử-trình-duyệt-và-playwright-mcp). Library runtime changes require restarting the app server and reloading the browser; host source/CSS edits use ordinary HMR.
+Tests use owned temporary fixtures and real framework/API servers; they close their browsers afterwards. To keep a browser available for manual exploration, use the [Playwright MCP instructions](browser-tooling.md). Library runtime changes require restarting the app server and reloading the browser; host source/CSS edits use ordinary HMR.
 
 Japanese UI follow-up validation (2026-11-19): `pnpm lint`, `pnpm typecheck`, `pnpm test` (359 tests), `pnpm build` and `pnpm test:e2e tests/e2e/frameworks.spec.ts` (12 journeys) passed. Browser checks cover Japanese accessible names/document language/CSV headers, native navigation, HMR, order editing/approval, API failure/retry and mobile overflow across all four apps and both Next bundlers. React and Nuxt dashboard screenshots were visually inspected. These checks do not claim live authenticated AI translation. This validation predates the 2026-12-01 removal of the Vue and Nuxt playgrounds ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)).

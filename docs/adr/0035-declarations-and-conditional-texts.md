@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 2026-12-15 by owner request. Extends [ADR 0008](0008-claude-code-provider.md) and [ADR 0011](0011-inspector-translation.md).
+Accepted on 2026-12-15 by owner request. Extends [ADR 0008](0008-claude-code-provider.md) and [ADR 0011](0011-translation-and-inspector-ui.md).
 
 ## Context
 

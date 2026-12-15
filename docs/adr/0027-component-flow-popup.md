@@ -1,6 +1,6 @@
 # ADR 0027 — Explain the component flow and translate the screen in advance
 
-Status: accepted by explicit owner request (2026-12-14). Replaces the card content of [ADR 0025](0025-component-hover-card.md); component ownership, outlining and panel entry from that record stay. Changes the translation consent of [ADR 0009](0009-progressive-preanalysis.md) and [ADR 0011](0011-translation-and-inspector-ui.md).
+Status: accepted by explicit owner request (2026-12-14). Replaces the card content of [ADR 0025](0025-component-hover-card.md); component ownership, outlining and panel entry from that record stay. Changes the translation consent of [ADR 0009](0009-predictive-page-preanalysis.md) and [ADR 0011](0011-translation-and-inspector-ui.md).
 
 ## Context
 

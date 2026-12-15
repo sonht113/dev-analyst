@@ -4,6 +4,48 @@ The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test
 
 Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vue/Vite and Nuxt/Vite verification was removed with their support on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Nine library packages and two applications participate. Historical phase results below, including [Phase 11 validation](phase-11-validation.md), retain their original scope; the [framework guide](frameworks.md) describes current support.
 
+## Chạy test suite của repository
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:packages
+```
+
+Cài Chromium rồi chạy E2E:
+
+```sh
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+Các package cần được build trước khi chạy Playwright trực tiếp. Test tạo và dọn owned temporary app fixtures; không cần mở hai playground thủ công cho E2E.
+
+Muốn quan sát cửa sổ browser trong bộ framework:
+
+```sh
+pnpm build:packages
+pnpm exec playwright test tests/e2e/frameworks.spec.ts --headed
+```
+
+Hoặc chỉ kiểm tra native production exclusion:
+
+```sh
+pnpm exec vitest run tests/active/integration/production-frameworks.test.ts
+```
+
+Root Playwright config dùng Chromium, một worker và không lưu network trace để tránh persist bootstrap credentials. Headed E2E tự đóng browser/fixtures khi test kết thúc; dùng [Playwright MCP](browser-tooling.md) nếu muốn tiếp tục thao tác sau demo.
+
+Khi cần xác minh build từng package từ sạch:
+
+```sh
+pnpm test:independent
+```
+
+**Dừng dev servers/watchers trước bước này.** Lệnh chủ động xóa generated package outputs và không được chạy đồng thời với build, tests hoặc app đang dùng chúng.
+
 ## Commands
 
 | Command                          | Purpose                                                                                             |

@@ -1,5 +1,69 @@
 # Claude Code provider API
 
+## Bật Claude Code khi cần
+
+Mapping, source facts và inspector hoạt động khi AI tắt. Chỉ thực hiện phần này nếu muốn cho phép gửi source context tới Claude provider; tài khoản/model/quota và chi phí thuộc cấu hình Claude của bạn.
+
+### Cài đặt và xác thực
+
+Adapter chấp nhận **mọi phiên bản native Claude Code** trên macOS/Linux có đủ các tùy chọn no-tools bắt buộc ([ADR 0024](adr/0024-claude-cli-capability-check.md)). Phiên bản thiếu tùy chọn bị từ chối (`AI_CLI_INCOMPATIBLE`) trước khi gửi bất kỳ mã nguồn nào.
+
+Cài native CLI và chọn đúng version theo [hướng dẫn cài phiên bản cụ thể của Anthropic](https://code.claude.com/docs/en/setup#install-a-specific-version). Kiểm tra:
+
+```sh
+claude --version
+```
+
+Mở `claude` và hoàn tất luồng xác thực chính thức trước khi dùng integration. DevAnalyst không tự đăng nhập hoặc chuyển tài khoản. Trạng thái auth/compatibility không chứng minh một inference thực sẽ thành công.
+
+### Cho phép đúng source paths
+
+Sửa phần `ai` trong config của app, ví dụ source của React/Vite nằm trong `src/`:
+
+```ts
+ai: {
+  enabled: true,
+  permittedPaths: ['src/**'],
+  depth: 'standard',
+  concurrency: 1,
+  timeoutMs: 60000,
+}
+```
+
+Các paths tính từ `workspaceRoot` và được giao với source policy. Với Next dùng `app/**` hoặc những thư mục thực sự cần thiết; không mở toàn bộ workspace nếu chỉ cần một vùng source.
+
+Restart app. Với Vite, kiểm tra effective config và CLI bằng:
+
+```sh
+node packages/cli/dist/bin.js doctor apps/playground-react
+```
+
+`doctor` không khởi chạy inference. Khi bật AI, compatibility/auth failure khiến doctor báo không sẵn sàng. Với Next, dùng provider readiness API trong [Claude guide](claude-code.md); project/plugin doctor hiện là Vite-specific.
+
+### Khi nào AI chạy?
+
+- Hover không khởi chạy inference mới.
+- Khi AI bật, dev server kiểm tra Claude CLI một lần lúc khởi động, không gọi model. Terminal và popup hiện một dòng `AI: sẵn sàng` hoặc lý do chưa dùng được. “Sẵn sàng” nghĩa là đã cài và đăng nhập, chưa chắc request sẽ thành công ([ADR 0036](adr/0036-ai-status-line.md)).
+- Giải thích và hỏi đáp gửi kèm các khai báo biến cùng file mà biểu thức được chọn sử dụng, ví dụ `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)).
+- Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](adr/0027-component-flow-popup.md)). Các text được gửi theo thứ tự hiển thị trên màn hình (layout dùng chung trước) kèm tên component chứa text để dịch nhất quán.
+- Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và chọn phần tử đó ở chế độ mở rộng: chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
+- Popup của action đặt API lên đầu, hiển thị payload và nêu điều xảy ra khi API thành công, lỗi hoặc kết thúc (chuyển đến màn hình nào, cập nhật gì), dựa trên phân tích tĩnh nên không chứng minh code đã chạy.
+- Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
+- Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](adr/0032-model-per-task.md)).
+- Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
+
+Ví dụ tùy chọn Vite, khi file config đã bật AI và giới hạn paths:
+
+```ts
+const inspector = devanalyst({
+  preanalysis: { backgroundAI: true },
+});
+```
+
+Provider giữ no-tools runtime enforcement, source/hash/range validation, secret filtering, bounded context/queue/time và cancellation. Original source/UI text không bị sửa. Không có live authenticated inference claim trong [validation hiện tại](phase-11-validation.md); xem [Claude controls](claude-code.md) trước khi bật transmission.
+
+## Provider API
+
 Build with `pnpm build:packages`, install a native Claude Code executable that provides the required restricted options ([ADR 0024](adr/0024-claude-cli-capability-check.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
 
 Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. An explanation also sends the same-file variable declarations behind the selected expressions, such as `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). This includes questions developers type into the inspector's follow-up box ([ADR 0022](adr/0022-conversational-follow-ups.md)). With AI enabled, opening a screen also sends the Japanese texts of its permitted source files for translation, unless `ai.autoTranslate` is `false` ([ADR 0027](adr/0027-component-flow-popup.md)). Choosing another translation language in the popup sends the same texts once for that language ([ADR 0029](adr/0029-translation-language.md)). Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
