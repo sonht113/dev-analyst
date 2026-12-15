@@ -29,9 +29,18 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
-## 0.1.0-beta.4 (prepared, not published)
+## 0.1.0-beta.4 (published and verified)
 
-The nine manifests are at `0.1.0-beta.4`; npm still serves `0.1.0-beta.3`. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. Publication needs the owner's authorization, after the change is on `master` and Full verification has passed.
+All nine packages are **published as `0.1.0-beta.4`** and `latest` points to it. `beta` still points to `0.1.0-beta.3` until the owner moves it (see below), so install `0.1.0-beta.4` without a tag or by exact version. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. The Git tag `v0.1.0-beta.4` marks the released `master` commit.
+
+Publication: the first release published by the trusted-publishing workflow. CI and Full verification had passed on the tagged commit. The first attempt failed with `E404` on `PUT` for `core`, which is how npm reports a publisher it does not accept; nothing was uploaded. After the owner corrected the npm settings, **Re-run failed jobs** published all nine with provenance.
+
+Verification after publication (macOS, Node 24.15.0, pnpm 12.23.0):
+
+- Registry: all nine packages have `latest` at `0.1.0-beta.4`, carry provenance, and depend on each other at `0.1.0-beta.4`.
+- A fresh copy of `examples/react-ja`, pinned to `0.1.0-beta.4` with `@sonht113/*` exempt from pnpm's minimum release age, installed from the public registry, typechecked and built with no DevAnalyst markers in `dist`. With AI enabled, bridge status was `ready` and the terminal reported that AI was ready.
+- `examples/react-ja` installed with `0.1.0-beta.4` and driven in Chromium with Claude enabled: the status line, the per-element translation of the conditional button text and the declarations in the evidence appeared. The follow-up "when is this button disabled" cited the declarations in 4 of 5 attempts. The first attempt reported `AI_INVALID_OUTPUT`; it did not reproduce in four later attempts or in four direct provider calls, and its cause is unknown.
+- Not run for this release: a manual Alt+Click session by a person.
 
 ## 0.1.0-beta.3 (published and verified)
 
@@ -59,6 +68,7 @@ Releases are published by [`.github/workflows/release.yml`](../.github/workflows
 | Repository           | `dev-analyst` |
 | Workflow filename    | `release.yml` |
 | Environment name     | `npm`         |
+| Allowed actions      | `npm publish` |
 
 Configure every package that a release will publish: currently `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin` and `cli`, plus `next-plugin` before its next version. Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
 

@@ -1,16 +1,16 @@
 # DevAnalyst progress
 
-## Release 0.1.0-beta.4 prepared — 2026-12-15 (unpublished)
+## Release 0.1.0-beta.4 published — 2026-12-15
 
-The nine packages are versioned `0.1.0-beta.4` with the two changes below. Nothing was published or tagged; see [releasing](releasing.md).
+The nine packages are published as `0.1.0-beta.4` with the two changes below, through the trusted-publishing workflow. `latest` points to it; moving `beta` needs the owner. See [releasing](releasing.md).
 
-## Owner-requested AI status line — 2026-12-15 (unreleased)
+## Owner-requested AI status line — 2026-12-15
 
-The terminal and the popup say whether Claude can be used ([ADR 0036](adr/0036-ai-status-line.md)). Not part of any published version.
+The terminal and the popup say whether Claude can be used ([ADR 0036](adr/0036-ai-status-line.md)). Released in `0.1.0-beta.4`.
 
-## Declarations in explanations and conditional texts — 2026-12-15 (unreleased)
+## Declarations in explanations and conditional texts — 2026-12-15
 
-Explanations and follow-up answers receive the same-file declarations behind the selected expressions, and elements whose text is chosen by a literal condition now have a per-element translation ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Not part of any published version.
+Explanations and follow-up answers receive the same-file declarations behind the selected expressions, and elements whose text is chosen by a literal condition now have a per-element translation ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Released in `0.1.0-beta.4`.
 
 ## Release 0.1.0-beta.3 published — 2026-12-15
 
