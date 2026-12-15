@@ -31,7 +31,7 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.4 (prepared, not published)
 
-The nine manifests are at `0.1.0-beta.4`; npm still serves `0.1.0-beta.3`. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Publication needs the owner's authorization, after the change is on `master` and Full verification has passed.
+The nine manifests are at `0.1.0-beta.4`; npm still serves `0.1.0-beta.3`. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. Publication needs the owner's authorization, after the change is on `master` and Full verification has passed.
 
 ## 0.1.0-beta.3 (published and verified)
 
