@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { createWorkspaceAccess, type WorkspaceAccess } from '@sonht113/analyzer';
@@ -53,6 +53,9 @@ const conditionsSchema = z
     }),
   )
   .max(16);
+const declarationsSchema = z.array(evidenceSchema).max(4);
+/** Bounds the extra source sent with one request, on top of the findings themselves. */
+const maxDeclarations = 16;
 const secretPatterns = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/i,
   /\b(?:sk-(?:ant-|proj-)?[\w-]{16,}|gh[pousr]_[\w]{20,}|github_pat_[\w_]{20,}|AKIA[A-Z0-9]{16})\b/,
@@ -126,6 +129,7 @@ export async function prepareContext(
   const snapshots = new Map<string, string>(),
     evidence = new Map<string, Finding>();
   const facts: Record<string, unknown>[] = [];
+  const declared = new Map<string, Finding>();
   let sourceBytes = 0;
   for (const raw of request.evidence) {
     deadline.check();
@@ -199,7 +203,38 @@ export async function prepareContext(
       )
         throw aiError('AI_CONTEXT_REJECTED');
     }
-    const relation = 'detail' in raw ? staticRelationSchema.safeParse(raw.detail) : null;
+    const detail =
+      'detail' in raw && typeof raw.detail === 'object' && raw.detail !== null ? raw.detail : null;
+    const declarations = declarationsSchema.safeParse(
+      detail && 'declarations' in detail ? (detail.declarations ?? []) : [],
+    );
+    if (!declarations.success) throw aiError('AI_CONTEXT_REJECTED');
+    for (const declaration of declarations.data) {
+      const location = declaration.source;
+      if (location.file !== reference.file || !location.start || !location.end)
+        throw aiError('AI_CONTEXT_REJECTED');
+      const from = offset(text, location.start),
+        to = offset(text, location.end);
+      if (
+        from === null ||
+        to === null ||
+        to <= from ||
+        text.slice(from, to).slice(0, 2048).trim() !== declaration.code
+      )
+        throw aiError('AI_CONTEXT_REJECTED');
+      const key = `${location.file}:${from}:${to}`;
+      if (!declared.has(key) && declared.size < maxDeclarations)
+        declared.set(key, {
+          id: randomUUID(),
+          type: 'explanation',
+          confidence: 'VERIFIED',
+          explanation: 'Lexical declaration of an identifier used by the selected source.',
+          evidence: declaration,
+          analyzedAt: finding.analyzedAt,
+          cacheStatus: finding.cacheStatus,
+        });
+    }
+    const relation = detail ? staticRelationSchema.safeParse(detail) : null;
     const subject = 'subjectId' in raw ? nodeIdSchema.safeParse(raw.subjectId) : null;
     if ((relation && !relation.success) || (subject && !subject.success))
       throw aiError('AI_CONTEXT_REJECTED');
@@ -222,6 +257,30 @@ export async function prepareContext(
     deterministicFindings: facts,
     uiText: ui.data,
   };
+  const fits = (candidate: string): boolean => {
+    const bound = Buffer.byteLength(candidate + systemPrompt + responseJsonSchema);
+    return (
+      Buffer.byteLength(candidate) <= options.maxContextBytes &&
+      bound <= options.maxInputTokens &&
+      bound + options.maxOutputTokens <= options.maxTotalTokens
+    );
+  };
+  // Declarations are citable facts, but they never push an otherwise valid request over budget.
+  for (const finding of declared.values()) {
+    facts.push({
+      id: finding.id,
+      type: 'declaration',
+      confidence: finding.confidence,
+      execution: 'not-evaluated',
+      source: finding.evidence?.source,
+      code: finding.evidence?.code,
+    });
+    if (!fits(JSON.stringify(payload))) {
+      facts.pop();
+      break;
+    }
+    evidence.set(finding.id, finding);
+  }
   const prompt = JSON.stringify(payload);
   const contextBytes = Buffer.byteLength(prompt);
   // Conservative byte-based ceiling for caller-supplied content, NOT a tokenizer or the CLI's hidden overhead.

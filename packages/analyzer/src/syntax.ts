@@ -71,12 +71,16 @@ export function terminates(statement: ts.Statement): boolean {
   }
   return false;
 }
+/** The syntax node behind each condition, for callers that trace its declarations. */
+export const conditionExpressions = new WeakMap<StaticCondition, ts.Expression>();
 /** Branch syntax/dominators only; never evaluates conditions or predicts current visibility. */
 export function conditionsOf(node: ts.Node): StaticCondition[] {
   const result: StaticCondition[] = [];
   const add = (expression: ts.Expression, branch: StaticCondition['branch']) => {
-    if (result.length < 16)
-      result.push({ expression: textOf(expression), branch, evidence: evidenceOf(expression) });
+    if (result.length >= 16) return;
+    const condition = { expression: textOf(expression), branch, evidence: evidenceOf(expression) };
+    conditionExpressions.set(condition, expression);
+    result.push(condition);
   };
   for (
     let current: ts.Node | undefined = node.parent;

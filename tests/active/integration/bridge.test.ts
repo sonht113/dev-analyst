@@ -370,142 +370,147 @@ describe('real Vite and authenticated bridge', () => {
       .toBe(3);
     connection.socket.close();
   });
-  it('serves scoped inspector results with automatic pre-analysis disabled and rejects forged origins and runtime text', async () => {
-    const { server, root } = await start(
-      { preanalysis: { enabled: false } },
-      {
-        resolve: {
-          alias: {
-            'react/jsx-dev-runtime': join(
-              process.cwd(),
-              'apps/playground-react/node_modules/react/jsx-dev-runtime.js',
-            ),
+  it.each([
+    ['static text', '保存'],
+    ['text chosen by a condition', '{busy ? "送信中" : "保存"}'],
+  ])(
+    'serves scoped inspector results for %s with automatic pre-analysis disabled and rejects forged origins and runtime text',
+    async (_name, content) => {
+      const { server, root } = await start(
+        { preanalysis: { enabled: false } },
+        {
+          resolve: {
+            alias: {
+              'react/jsx-dev-runtime': join(
+                process.cwd(),
+                'apps/playground-react/node_modules/react/jsx-dev-runtime.js',
+              ),
+            },
           },
         },
-      },
-    );
-    const code =
-      'export function Save(){return <button onClick={()=>fetch("/save")}>保存</button>}';
-    const connection = connect(await bootstrap(server), origin(server));
-    await connection.ready;
-    await writeFile(join(root, 'src/Save.tsx'), code);
-    await expect
-      .poll(
-        () =>
-          connection.messages.some(
-            (message) =>
-              message.type === 'source.changed' && message.payload.file === 'src/Save.tsx',
-          ),
-        { timeout: 5000 },
-      )
-      .toBe(true);
-    await server.transformRequest('/src/Save.tsx');
-    const { manifest } = instrumentReactSource(
-      code,
-      'src/Save.tsx',
-      '/__devanalyst/mapping-runtime.js',
-    );
-    const site = manifest.sites[0];
-    if (!site) throw new Error('Missing source origin');
+      );
+      const code = `export function Save({busy}){return <button onClick={()=>fetch("/save")}>${content}</button>}`;
+      const connection = connect(await bootstrap(server), origin(server));
+      await connection.ready;
+      await writeFile(join(root, 'src/Save.tsx'), code);
+      await expect
+        .poll(
+          () =>
+            connection.messages.some(
+              (message) =>
+                message.type === 'source.changed' && message.payload.file === 'src/Save.tsx',
+            ),
+          { timeout: 5000 },
+        )
+        .toBe(true);
+      await server.transformRequest('/src/Save.tsx');
+      const { manifest } = instrumentReactSource(
+        code,
+        'src/Save.tsx',
+        '/__devanalyst/mapping-runtime.js',
+      );
+      const site = manifest.sites[0];
+      if (!site) throw new Error('Missing source origin');
 
-    const send = (type: string, payload: unknown) =>
-      connection.socket.send(
-        JSON.stringify({
-          version: 1,
-          id: randomUUID(),
-          timestamp: new Date().toISOString(),
-          type,
-          payload,
-        }),
-      );
-    send('route.changed', { pathname: '/save' });
-    const request = {
-      requestId: randomUUID(),
-      pageId: randomUUID(),
-      route: { pathname: '/save' },
-      element: {
-        elementId: site.id,
-        file: site.source.file,
-        revision: manifest.revision,
-        tag: site.tag,
-        kind: 'button',
-      },
-      textDigest: createHash('sha256').update('保存').digest('hex'),
-      mode: 'expanded',
-      language: 'vi',
-    };
-    send('inspector.request', request);
-    await expect
-      .poll(
-        () =>
-          connection.messages.some(
-            (message) =>
-              message.type === 'inspector.update' &&
-              message.payload.requestId === request.requestId &&
-              message.payload.lane === 'analysis' &&
-              message.payload.state === 'READY',
-          ),
-        { timeout: 8000 },
-      )
-      .toBe(true);
-    expect(
-      connection.messages.some(
-        (message) =>
-          message.type === 'inspector.update' &&
-          message.payload.lane === 'translation' &&
-          message.payload.items.some((item) => item.description === 'Lưu'),
-      ),
-    ).toBe(true);
-    expect(
-      connection.messages.some(
-        (message) =>
-          message.type === 'inspector.update' &&
-          message.payload.lane === 'ai' &&
-          message.payload.error === 'AI_DISABLED',
-      ),
-    ).toBe(true);
-    const followup = (requestId: string, error: string) =>
-      connection.messages.some(
-        (message) =>
-          message.type === 'inspector.update' &&
-          message.payload.lane === 'followup' &&
-          message.payload.requestId === requestId &&
-          message.payload.questionId !== undefined &&
-          message.payload.error === error,
-      );
-    const ask = {
-      requestId: request.requestId,
-      questionId: randomUUID(),
-      elementId: request.element.elementId,
-      revision: request.element.revision,
-      route: request.route,
-      question: 'Khi nào nút này gửi yêu cầu?',
-    };
-    send('inspector.ask', ask);
-    await expect.poll(() => followup(request.requestId, 'AI_DISABLED')).toBe(true);
-    const orphan = { ...ask, requestId: randomUUID(), questionId: randomUUID() };
-    send('inspector.ask', orphan);
-    await expect.poll(() => followup(orphan.requestId, 'NO_ACTIVE_SELECTION')).toBe(true);
-    const forged = {
-      ...request,
-      requestId: randomUUID(),
-      element: { ...request.element, elementId: 'f'.repeat(64) },
-    };
-    send('inspector.request', forged);
-    await expect
-      .poll(() =>
+      const send = (type: string, payload: unknown) =>
+        connection.socket.send(
+          JSON.stringify({
+            version: 1,
+            id: randomUUID(),
+            timestamp: new Date().toISOString(),
+            type,
+            payload,
+          }),
+        );
+      send('route.changed', { pathname: '/save' });
+      const request = {
+        requestId: randomUUID(),
+        pageId: randomUUID(),
+        route: { pathname: '/save' },
+        element: {
+          elementId: site.id,
+          file: site.source.file,
+          revision: manifest.revision,
+          tag: site.tag,
+          kind: 'button',
+        },
+        textDigest: createHash('sha256').update('保存').digest('hex'),
+        mode: 'expanded',
+        language: 'vi',
+      };
+      send('inspector.request', request);
+      await expect
+        .poll(
+          () =>
+            connection.messages.some(
+              (message) =>
+                message.type === 'inspector.update' &&
+                message.payload.requestId === request.requestId &&
+                message.payload.lane === 'analysis' &&
+                message.payload.state === 'READY',
+            ),
+          { timeout: 8000 },
+        )
+        .toBe(true);
+      expect(
         connection.messages.some(
           (message) =>
             message.type === 'inspector.update' &&
-            message.payload.requestId === forged.requestId &&
-            message.payload.error === 'SOURCE_MAPPING_UNAVAILABLE',
+            message.payload.lane === 'translation' &&
+            message.payload.items.some((item) => item.description === 'Lưu'),
         ),
-      )
-      .toBe(true);
-    const closed = new Promise<number>((resolve) => connection.socket.once('close', resolve));
-    send('inspector.request', { ...request, text: 'PRIVATE_RUNTIME_TEXT' });
-    expect(await closed).toBe(1008);
-  });
+      ).toBe(true);
+      expect(
+        connection.messages.some(
+          (message) =>
+            message.type === 'inspector.update' &&
+            message.payload.lane === 'ai' &&
+            message.payload.error === 'AI_DISABLED',
+        ),
+      ).toBe(true);
+      const followup = (requestId: string, error: string) =>
+        connection.messages.some(
+          (message) =>
+            message.type === 'inspector.update' &&
+            message.payload.lane === 'followup' &&
+            message.payload.requestId === requestId &&
+            message.payload.questionId !== undefined &&
+            message.payload.error === error,
+        );
+      const ask = {
+        requestId: request.requestId,
+        questionId: randomUUID(),
+        elementId: request.element.elementId,
+        revision: request.element.revision,
+        route: request.route,
+        question: 'Khi nào nút này gửi yêu cầu?',
+      };
+      send('inspector.ask', ask);
+      await expect.poll(() => followup(request.requestId, 'AI_DISABLED')).toBe(true);
+      const orphan = { ...ask, requestId: randomUUID(), questionId: randomUUID() };
+      send('inspector.ask', orphan);
+      await expect.poll(() => followup(orphan.requestId, 'NO_ACTIVE_SELECTION')).toBe(true);
+      const forged = {
+        ...request,
+        requestId: randomUUID(),
+        element: { ...request.element, elementId: 'f'.repeat(64) },
+      };
+      send('inspector.request', forged);
+      await expect
+        .poll(() =>
+          connection.messages.some(
+            (message) =>
+              message.type === 'inspector.update' &&
+              message.payload.requestId === forged.requestId &&
+              message.payload.error === 'SOURCE_MAPPING_UNAVAILABLE',
+          ),
+        )
+        .toBe(true);
+      const closed = new Promise<number>((resolve) => connection.socket.once('close', resolve));
+      send('inspector.request', { ...request, text: 'PRIVATE_RUNTIME_TEXT' });
+      expect(await closed).toBe(1008);
+    },
+  );
   it('injects the runtime without exposing credentials in HTML or runtime code', async () => {
     const { server, plugin } = await start();
     const data = await bootstrap(server);

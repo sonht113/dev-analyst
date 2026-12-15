@@ -216,10 +216,13 @@ function project(
           .map((condition) => `${condition.branch}: ${condition.expression}`)
           .join('; ')
       : '';
+    const declared = ('declarations' in detail ? (detail.declarations ?? []) : []).map(
+      (declaration) => declaration.code,
+    );
     const description =
       detail.kind === 'value'
         ? detail.bindings.join('\n')
-        : `${chain && ['call', 'handler', 'api', 'navigation', 'state'].includes(detail.kind) ? 'Source path: ' + chain + '\n' : ''}${finding.explanation}${guards ? '\nGuards: ' + guards : ''}`;
+        : `${chain && ['call', 'handler', 'api', 'navigation', 'state'].includes(detail.kind) ? 'Source path: ' + chain + '\n' : ''}${finding.explanation}${declared.length ? '\nDeclarations: ' + declared.join('; ') : ''}${guards ? '\nGuards: ' + guards : ''}`;
     const safe =
       isSafeCacheContent(description) &&
       isSafeCacheContent(title) &&

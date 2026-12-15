@@ -109,7 +109,7 @@ export function createViteAnalysisCache(options: {
       runtime,
       provider: ai ? 'claude-code' : 'deterministic',
       model: ai ? options.model : 'typescript-6.0.3',
-      schemaVersion: ai ? 'claude-analysis-1' : 'react-static-3',
+      schemaVersion: ai ? 'claude-analysis-2' : 'react-static-4',
       language: ai ? 'vi' : null,
     };
   }

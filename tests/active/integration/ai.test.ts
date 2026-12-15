@@ -42,3 +42,44 @@ it('sends validated deterministic source context through a real subprocess and r
   );
   expect(await readFile(join(f.root, f.file), 'utf8')).toBe(code);
 });
+
+it('sends the declarations behind a selected expression as citable, source-checked facts', async () => {
+  const f = await claudeFixture();
+  cleanup.push(f.root);
+  const code =
+    'export const App = ({stock}) => { const soldOut = stock === 0; return <button disabled={soldOut}>保存</button>; };';
+  await writeFile(join(f.root, f.file), code);
+  const analysis = await createStaticAnalyzer({ workspaceRoot: f.root }).analyzeDetailed({
+    requestId: 'declarations',
+    sources: [{ file: f.file, start: null, end: null }],
+  });
+  const request = { ...f.request, uiText: [], sourceHashes: analysis.sourceHashes };
+  await createClaudeCodeProvider(f.options).explainDetailed({
+    ...request,
+    evidence: analysis.findings,
+  });
+  const sent = JSON.parse((await f.calls()).find((item) => item.input)?.input ?? '{}') as {
+    deterministicFindings: { type: string; code: string; source: { file: string } }[];
+  };
+  const declarations = sent.deterministicFindings.filter((fact) => fact.type === 'declaration');
+  // One fact per declaration, however many findings refer to it.
+  expect(declarations).toMatchObject([{ code: 'soldOut = stock === 0', source: { file: f.file } }]);
+
+  const forged = analysis.findings.map((finding) =>
+    finding.detail.kind === 'disabled' && finding.detail.declarations
+      ? {
+          ...finding,
+          detail: {
+            ...finding.detail,
+            declarations: finding.detail.declarations.map((item) => ({
+              ...item,
+              code: 'soldOut = true',
+            })),
+          },
+        }
+      : finding,
+  );
+  await expect(
+    createClaudeCodeProvider(f.options).explain({ ...request, evidence: forged }),
+  ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+});
