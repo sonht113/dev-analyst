@@ -95,6 +95,7 @@ label {
   grid-template-areas: 'top top' 'nav main';
   grid-template-columns: 200px 1fr;
   min-height: 100vh;
+  grid-template-rows: auto 1fr;
 }
 
 .topbar {
@@ -167,6 +168,38 @@ label {
   grid-area: main;
   padding: 24px;
   max-width: 1080px;
+  min-width: 0;
+  width: 100%;
+}
+
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: 0.85rem;
+}
+
+.skip-link {
+  position: fixed;
+  top: -80px;
+  left: 12px;
+  z-index: 100;
+  padding: 12px;
+  background: white;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
 }
 
 /* 共通部品 */
@@ -211,7 +244,8 @@ label {
   min-width: 200px;
 }
 
-.tabs button[aria-selected='true'],
+.tabs button[aria-pressed='true'],
+.toolbar button[aria-pressed='true'],
 .pagination button[aria-current='page'] {
   border-color: var(--primary);
   background: var(--primary);
@@ -456,6 +490,18 @@ dd {
   .layout {
     grid-template-areas: 'top' 'nav' 'main';
     grid-template-columns: 1fr;
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .content {
+    padding: 16px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .topbar__user {
+    flex-wrap: wrap;
   }
 
   .nav {

@@ -1,12 +1,12 @@
 # Ví dụ React + Vite: 販売管理システム (UI tiếng Nhật)
 
-App quản lý bán hàng nhỏ, **toàn bộ UI bằng tiếng Nhật**, dùng để kiểm tra DevAnalyst như một người dùng thật: **cài package từ npm**, chạy với Vite của chính project, rồi Alt+Click để kiểm tra mapping và phân tích.
+App quản lý bán hàng có kiến trúc chia theo nghiệp vụ, **toàn bộ UI bằng tiếng Nhật**, dùng để kiểm tra DevAnalyst như một người dùng thật: **cài package từ npm**, chạy với Vite của chính project, rồi Alt+Click để kiểm tra mapping và phân tích.
 
 Project này **không** thuộc pnpm workspace của repository. File `pnpm-workspace.yaml` riêng trong thư mục này khiến pnpm coi example là một project độc lập, nên mọi package `@sonht113/*` đều được tải từ registry công khai. Đừng xoá file đó: nếu thiếu, pnpm sẽ dùng workspace của repo và **không cài gì** vào example, khiến app báo lỗi import khi chạy.
 
 ## Chạy thử
 
-Yêu cầu Node.js `^22.22.3 || ^24.15.0` và pnpm 10.
+Yêu cầu Node.js `^22.13.0 || >=24.0.0` và `pnpm@10.33.0`.
 
 ```sh
 cd examples/react-ja
@@ -40,7 +40,57 @@ Mã giảm giá: `WELCOME10` (10%), `VIP20` (20%). API giả chạy trong dev se
 
 Cách thử: bấm vào nút **DevAnalyst** ở góc dưới bên phải để bật phân tích, rồi **Alt+Click** lên phần tử (ví dụ nút **注文を確定する** trong カート). Inspector hiển thị file/dòng nguồn, handler, điều kiện, API, navigation, và bản dịch tiếng Việt (`inspector.language: 'vi'` trong `devanalyst.config.ts`). AI đang tắt.
 
-## Kiểm tra cài đặt
+## Kiến trúc frontend
+
+```text
+src/
+  App.tsx                 # Route guards và lazy route imports
+  layouts/                # AppLayout → AppHeader, Sidebar, Breadcrumbs, Outlet
+  pages/                  # Điều phối màn hình, ghép component theo nghiệp vụ
+  features/
+    dashboard/components/ # Metrics, cảnh báo theo quyền, đơn hàng gần đây
+    catalog/
+      hooks/              # useProductCatalog: URL, debounce, API, cart callbacks
+      components/         # Filters → Results → Card / Table → AddToCartButton
+    orders/
+      hooks/              # useOrderList: lọc, xác nhận, mutation và reload
+      components/         # StatusFilter → Table → Actions theo trạng thái/quyền
+    checkout/
+      hooks/              # useCheckout: coupon, tổng tiền, đặt hàng, navigation
+      components/         # CartLines, CouponForm, CheckoutSummary
+  context/                # Auth và cart state dùng chung giữa các route
+  services/               # HTTP API contracts, hỗ trợ AbortSignal khi đọc
+  hooks/                  # Hook hạ tầng dùng chung
+  lib/                    # HTTP client và session
+  utils/                  # Quy tắc tính tiền và định dạng
+```
+
+Ví dụ đường đi của sự kiện: `ProductListPage → ProductResults → ProductCard → AddToCartButton → onAdd → useProductCatalog → CartContext`. Chế độ bảng sử dụng cùng `AddToCartButton`, nên có thể kiểm tra cùng handler và điều kiện tồn kho qua hai cây render khác nhau. `OrderActions` truyền đơn được chọn qua callback về hook, sau đó dialog xác nhận mới gọi service HTTP. `CartPage` kết hợp các component nhận props từ một hook checkout, còn số lượng trên sidebar lấy từ context dùng chung.
+
+Các route đã đăng nhập tải bằng `React.lazy`; layout vẫn hiện khi chờ tải màn hình. Các trang nhỏ như login, settings, reports và chi tiết giữ logic riêng hiện có. Xem quyết định [ADR 0039](../../docs/adr/0039-react-ja-feature-architecture.md).
+
+## Kiểm thử tự động
+
+Chạy trong `examples/react-ja`:
+
+```sh
+pnpm typecheck
+pnpm test
+pnpm exec playwright install chromium
+pnpm test:e2e
+pnpm test:production
+```
+
+- Unit: 11 trường hợp kiểm tra tồn kho ở cả hai kiểu xem và quyền/trạng thái của thao tác đơn hàng.
+- Chromium: mua hàng qua bảng và thẻ, coupon, đặt hàng, chuyển sang chi tiết, gửi đơn, staff truy cập route quản trị, kết quả rỗng, lỗi HTTP/retry và chiều rộng mobile.
+- Inspector: Alt+Click nút thêm giỏ hàng phải trả về `VERIFIED`, file `src/features/catalog/components/AddToCartButton.tsx` và component `AddToCartButton`; thao tác inspect không thêm sản phẩm vào giỏ.
+- Production: build rồi quét HTML/JS/CSS/map để phát hiện marker inspector và đường dẫn workspace.
+
+Playwright tự chạy Vite ở cổng `5186`, dùng API giả thật của example; chỉ test lỗi/retry mới chủ động trả HTTP 503. Các test này chạy độc lập với bộ test root. Để lint/format từ repository root: `pnpm exec eslint examples/react-ja --max-warnings=0` và `pnpm exec prettier examples/react-ja --check`.
+
+AI vẫn tắt; các test không chứng minh chất lượng bản dịch hoặc phân tích AI. Example kiểm tra plugin npm đang cài, không tự dùng source package của repo. API giả chỉ có khi chạy dev server; `preview` production không cung cấp backend.
+
+## Kiểm tra package đã cài
 
 ```sh
 pnpm why vite        # chỉ được có MỘT phiên bản vite (từ bản 0.1.0-beta.2)

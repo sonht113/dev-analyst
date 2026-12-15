@@ -1,0 +1,16 @@
+# Project-scoped browser tools for Codex. Requires Node.js and Google Chrome.
+[mcp_servers.playwright]
+command = "npx"
+args = [
+  "-y",
+  "@playwright/mcp@0.0.87",
+  "--browser",
+  "chrome",
+  "--isolated",
+  "--viewport-size",
+  "1440,1000",
+  "--output-dir",
+  "test-results/playwright-mcp",
+]
+startup_timeout_sec = 60
+tool_timeout_sec = 60

@@ -16,5 +16,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*", "vite.config.ts", "mock-api.ts", "devanalyst.config.ts"]
+  "include": ["src/**/*", "tests/**/*.ts", "*.config.ts", "mock-api.ts"]
 }

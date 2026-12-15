@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Owner-requested realistic React Japanese example — 2026-12-16
+
+`examples/react-ja` now separates its shell, feature components and workflow hooks, lazy-loads authenticated pages and offers shared stock-aware card/table catalog views ([ADR 0039](adr/0039-react-ja-feature-architecture.md)). Scoped validation on Windows, Node 24.22.1: example typecheck/build, ESLint, 11 Vitest tests, five Chromium journeys (including exact nested-action mapping) and a production scan of 16 assets passed. Tests use the installed npm `@sonht113/vite-plugin@0.1.0-beta.2`, React 19.3.1 and Vite 8.4.3, with AI disabled. Root product suites were not run; active workspace membership and product package sources are unchanged. No packages were published.
+
 ## Release 0.1.0-beta.4 published — 2026-12-15
 
 The nine packages are published as `0.1.0-beta.4` with the two changes below, through the trusted-publishing workflow. `latest` points to it; moving `beta` needs the owner. See [releasing](releasing.md).
