@@ -29,13 +29,19 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
-## 0.1.0-beta.3 (prepared, not yet published)
+## 0.1.0-beta.3 (published and verified)
 
-All nine packages are prepared as `0.1.0-beta.3` with the `latest` tag; the release script also moves `beta` ([ADR 0034](adr/0034-beta-as-latest.md)). It contains the component popup, screen translation, follow-up questions, a model per AI task, Zed support, Node.js `^22.13.0 || >=24.0.0`, any compatible Claude Code version and the wider Next range ([ADR 0033](adr/0033-framework-version-ranges.md)). Publication needs the owner's npm 2FA in an interactive terminal:
+All nine packages are **published as `0.1.0-beta.3`**, and both `latest` and `beta` point to it ([ADR 0034](adr/0034-beta-as-latest.md)), so installation needs no tag. It contains the component popup, screen translation, follow-up questions, a model per AI task, Zed support, Node.js `^22.13.0 || >=24.0.0`, any compatible Claude Code version and the wider Next range ([ADR 0033](adr/0033-framework-version-ranges.md)). The Git tag `v0.1.0-beta.3` marks the released `master` commit.
 
-```sh
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3
-```
+Publication: the owner ran `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3` on 2026-12-15 in an interactive terminal, with one browser 2FA confirmation per package. One run stopped with `E403` ("cannot publish over the previously published versions") on `core`, which an earlier run had already published: the registry lookup that decides what to skip can return stale data shortly after a publish. Nothing was overwritten, and a later run published the rest. Prefer the trusted-publishing workflow below for future releases; it needs no 2FA per package.
+
+Verification after publication, in fresh applications installed from the public registry (macOS arm64, Node 26.13.1):
+
+- Registry: all nine packages have `latest` and `beta` at `0.1.0-beta.3`.
+- React + Vite (`create-vite` React TypeScript template, Vite 8.4.3): no `ERESOLVE`, `npm audit` found 0 vulnerabilities, `devanalyst doctor` reported a valid configuration and compatible Claude Code 2.1.347, the bridge connected, Alt+Click showed `src/App.tsx:19:11`, and the production build contains no DevAnalyst code.
+- Next.js (`create-next-app@latest`, Next 16.5.1, React 19.3.1): no `ERESOLVE`, `npm audit` found 0 vulnerabilities, the bridge connected and Alt+Click showed `page.tsx` with Turbopack and with Webpack, and the production build contains no DevAnalyst code.
+
+The repeated browser and framework-version runs before release were incomplete; see [ADR 0033](adr/0033-framework-version-ranges.md). Whether the Full verification workflow ran on `master` is not recorded here.
 
 ## Automated publication (trusted publishing)
 
