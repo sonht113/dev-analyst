@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import console from 'node:console';
 import { watch } from 'chokidar';
+import { browserRule, type LoaderRule } from './turbopack.js';
 import { createWorkspaceAccess } from '@sonht113/analyzer';
 import { DevAnalystError, configSchema } from '@sonht113/core';
 import {
@@ -38,19 +39,17 @@ type NextFactory = (options: NextOptions) => NextApp;
 function isFactory(value: unknown): value is NextFactory {
   return typeof value === 'function';
 }
-const nextModule: unknown = createRequire(import.meta.url)('next');
+const load = createRequire(import.meta.url);
+const nextModule: unknown = load('next');
 if (!isFactory(nextModule))
   throw new DevAnalystError(
     'UNSUPPORTED_FEATURE',
     'The installed Next package has an incompatible public server entry.',
   );
 const next: NextFactory = nextModule;
-interface LoaderRule {
-  readonly condition: 'browser';
-  readonly loaders: readonly {
-    readonly loader: string;
-    readonly options: { readonly socket: string; readonly workspaceRoot: string };
-  }[];
+function installedNextVersion(): unknown {
+  const manifest: unknown = load('next/package.json');
+  return record(manifest) ? manifest['version'] : undefined;
 }
 interface WebpackConfig {
   module: { rules: unknown[] };
@@ -86,10 +85,8 @@ export function withDevAnalyst<T extends object>(
     const loader = fileURLToPath(import.meta.resolve('@sonht113/next-plugin/loader'));
     const options = { socket, workspaceRoot };
     const turbo = 'turbopack' in config && record(config.turbopack) ? config.turbopack : {};
-    const rules: Record<string, LoaderRule> = {
-      '*.tsx': { condition: 'browser', loaders: [{ loader, options }] },
-      '*.jsx': { condition: 'browser', loaders: [{ loader, options }] },
-    };
+    const rule = browserRule(installedNextVersion(), { loaders: [{ loader, options }] });
+    const rules: Record<string, LoaderRule> = { '*.tsx': rule, '*.jsx': rule };
     const existingRules = record(turbo['rules']) ? turbo['rules'] : {};
     if (Object.keys(rules).some((key) => Object.hasOwn(existingRules, key))) {
       console.warn(

@@ -4,7 +4,7 @@
 
 DevAnalyst hiện có tích hợp **React + Vite và Next.js + React** trong [phạm vi đã kiểm thử](docs/frameworks.md). Hỗ trợ Vue 3 + Vite và Nuxt 4 đã bị gỡ bỏ ngày 2026-12-01 theo [ADR 0020](docs/adr/0020-remove-vue-and-nuxt.md). Bản beta dùng scope npm **`@sonht113/*`**, license **MIT**; tên sản phẩm, binary `devanalyst` và file cấu hình vẫn giữ nguyên. Xem [trạng thái phát hành](docs/releasing.md) để xác nhận version/tag có trên registry.
 
-Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license MIT; đủ 11 package và tag `beta` đã được xác minh bằng cài đặt độc lập từ registry. Xem [quy trình và trạng thái phát hành](docs/releasing.md), bao gồm trạng thái tag `latest` của lần phát hành đầu.
+> **Muốn gắn DevAnalyst vào app của bạn?** Đi thẳng tới [mục 5](#5-thêm-devanalyst-vào-ứng-dụng): app React + Vite cài `@sonht113/vite-plugin`, app Next.js cài `@sonht113/next-plugin`. Mục 2–3 chỉ dành cho người chạy thử repository này.
 
 ## Mục lục
 
@@ -24,15 +24,15 @@ Bản beta **`0.1.0-beta.1` đã được phát hành trên npm** theo license M
 
 ## 1. Yêu cầu môi trường
 
-| Thành phần  | Yêu cầu                                                                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js     | Từ `22.13` trong dòng 22, hoặc từ `24.0` trở lên ([ADR 0028](docs/adr/0028-node-version-range.md)). Bản beta trên npm vẫn khai báo dải hẹp hơn |
-| pnpm        | **10.33.0**, đúng với `packageManager` trong `package.json`                                                                                    |
-| Git         | Có quyền truy cập repository                                                                                                                   |
-| Trình duyệt | Chromium là trình duyệt dùng trong kiểm thử hiện tại                                                                                           |
-| Mạng        | Cần khi tải dependencies, browser hoặc gọi Claude                                                                                              |
-| Editor      | VS Code/Cursor/Zed chỉ cần nếu muốn dùng nút mở source                                                                                         |
-| Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic                                                                                      |
+| Thành phần  | Yêu cầu                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Node.js     | Từ `22.13` trong dòng 22, hoặc từ `24.0` trở lên ([ADR 0028](docs/adr/0028-node-version-range.md)) |
+| pnpm        | **10.33.0**, đúng với `packageManager` trong `package.json`                                        |
+| Git         | Có quyền truy cập repository                                                                       |
+| Trình duyệt | Chromium là trình duyệt dùng trong kiểm thử hiện tại                                               |
+| Mạng        | Cần khi tải dependencies, browser hoặc gọi Claude                                                  |
+| Editor      | VS Code/Cursor/Zed chỉ cần nếu muốn dùng nút mở source                                             |
+| Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic                                          |
 
 Phiên kiểm thử Phase 11 chạy trên **macOS arm64, Node 22.23.2**. Native compiler IPC của Next hướng tới macOS/Linux; Linux CI, Windows và Node 24 chưa được xác minh trong phiên này. Xem [validation](docs/phase-11-validation.md) trước khi suy rộng phạm vi hỗ trợ.
 
@@ -180,45 +180,68 @@ Original UI text được giữ nguyên. Translation có thể đến từ gloss
 
 ## 5. Thêm DevAnalyst vào ứng dụng
 
-### Bản beta trên npm
+### Cần cài package nào?
 
-Chọn integration tương ứng từ bản beta đã xác minh trên registry:
+Mỗi app chỉ cần **một** package DevAnalyst:
+
+|                           | React + Vite                                                  | Next.js (App Router)                                                    |
+| ------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Cài thêm (bắt buộc)**   | `@sonht113/vite-plugin`                                       | `@sonht113/next-plugin`                                                 |
+| **App phải có sẵn**       | `vite` `^8.3.5`, `@vitejs/plugin-react`, `react`, `react-dom` | `next` `^15.5.0` hoặc `^16.4.6`, `react` và `react-dom` `^19.0.0`       |
+| **Tùy chọn**              | `@sonht113/cli`: lệnh `setup`, `doctor`, `status`             | Không cần. CLI yêu cầu Vite và `doctor` chỉ kiểm tra app Vite           |
+| **Hệ điều hành**          | macOS, Linux                                                  | macOS, Linux. Chưa hỗ trợ Windows                                       |
+| **Phiên bản đã kiểm thử** | React 19.3.1 với Vite 8.3.5 và 8.4.2                          | Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Turbopack và Webpack |
+
+**Ngoài khoảng trên thì sao?** Next 16.0–16.4.5 chưa được kiểm thử, hãy nâng lên bản 16 mới nhất. Vite 7 chưa hỗ trợ: app có `base` khác `/` sẽ lỗi. React 18.3 với Vite 8 chạy được nhưng chưa hỗ trợ chính thức.
+
+Cài vào **`devDependencies`** (`-D`) vì DevAnalyst chỉ chạy khi phát triển.
+
+**Không cần tự cài** các package dưới đây. npm/pnpm tự kéo chúng về cùng integration:
+
+| Package               | Nhiệm vụ                                                     |
+| --------------------- | ------------------------------------------------------------ |
+| `@sonht113/core`      | Kiểu dữ liệu, kiểm tra cấu hình                              |
+| `@sonht113/inspector` | Giao diện popup chạy trong trình duyệt                       |
+| `@sonht113/server`    | Cầu nối giữa trình duyệt và dev server, mở file trong editor |
+| `@sonht113/analyzer`  | Phân tích source TypeScript/JSX                              |
+| `@sonht113/cache`     | Lưu kết quả phân tích bằng SQLite có sẵn trong Node.js       |
+| `@sonht113/ai`        | Gọi Claude Code trên máy khi bạn bật AI                      |
+
+Ngoài npm, **[Claude Code](#8-bật-claude-code-khi-cần)** chỉ cần khi muốn dịch và giải thích bằng AI; **VS Code, Cursor hoặc Zed** chỉ cần khi muốn mở source từ popup.
+
+### Phiên bản trên npm
+
+README này mô tả bản **`0.1.0-beta.3`**. Từ bản này, tag `latest` và `beta` trỏ cùng một phiên bản, nên lệnh cài không cần ghi `@beta`. Đây vẫn là bản beta: API có thể thay đổi. Kiểm tra bản đang có trên npm:
 
 ```sh
-# React + Vite
-pnpm add -D @sonht113/vite-plugin@beta
-
-# Next.js
-pnpm add -D @sonht113/next-plugin@beta
+npm view @sonht113/vite-plugin dist-tags
 ```
 
-Chỉ cần cài integration tương ứng; registry sẽ resolve các dependency nội bộ. Đăng ký plugin theo hướng dẫn bên dưới. CLI tùy chọn được cài riêng bằng `pnpm add -D @sonht113/cli@beta`.
-
-### Cách đưa package vào app
-
-Các playground trong repository đã có dependency và cấu hình đúng. Nếu chỉ muốn trải nghiệm, bỏ qua phần này.
-
-Với app khác trong **cùng pnpm workspace**:
-
-1. Thêm đường dẫn app vào `pnpm-workspace.yaml` nếu chưa có. Repository hiện dùng danh sách app tường minh.
-2. Cài integration tương ứng vào app bằng `workspace:*`.
-3. Build thư viện từ root và đăng ký plugin theo framework bên dưới.
-
-Ví dụ app có `name: "my-web-app"` trong `package.json`; chọn **một** lệnh phù hợp:
+Đang dùng `beta.1` hoặc `beta.2` thì nên nâng cấp. Các bản đó chưa có popup giải thích component khi hover, dịch cả màn hình, hỏi đáp, `ai.models`, `inspector.hoverDelayMs` và Zed; AI chỉ nhận đúng Claude Code `2.1.323`. Nâng cùng lúc mọi package `@sonht113/*` mà app cài trực tiếp:
 
 ```sh
-# React + Vite
-pnpm --filter my-web-app add -D '@sonht113/vite-plugin@workspace:*'
-
-# Next.js
-pnpm --filter my-web-app add -D '@sonht113/next-plugin@workspace:*'
+npm install -D @sonht113/vite-plugin@latest   # hoặc @sonht113/next-plugin@latest
 ```
-
-Giữ các dependencies framework của app tương thích với [bảng phiên bản](#3-chạy-playground-và-kiểm-tra-kết-nối), rồi chạy `pnpm build:packages` khi dùng workspace. Khi kiểm tra trước publication bằng archive, một `.tgz` integration vẫn cần đầy đủ các dependency nội bộ; xem [quy trình release](docs/releasing.md).
 
 ### React + Vite
 
-Giữ plugin React của app và thêm DevAnalyst một lần:
+**Bước 1: cài package.** Chọn lệnh theo trình quản lý package của app:
+
+```sh
+# npm
+npm install -D @sonht113/vite-plugin
+
+# pnpm
+pnpm add -D @sonht113/vite-plugin
+```
+
+App chưa có React plugin hoặc Vite 8 thì cài thêm:
+
+```sh
+npm install -D 'vite@^8.3.5' @vitejs/plugin-react
+```
+
+**Bước 2: đăng ký plugin** trong `vite.config.ts`. Giữ `react()` và các plugin đang có, thêm `devanalyst()` một lần:
 
 ```ts
 // vite.config.ts
@@ -231,11 +254,47 @@ export default defineConfig({
 });
 ```
 
-Chạy lệnh Vite dev bình thường. Mapping dùng public React refs cho intrinsic JSX/TSX; native refs/spreads và một số opaque patterns không được map. Không có Fiber/selector/ancestor fallback. Chi tiết tại [React mapping ADR](docs/adr/0006-react-source-mapping.md).
+**Bước 3: thêm cache vào `.gitignore`.** DevAnalyst lưu kết quả phân tích trong thư mục này:
+
+```text
+.cache/
+```
+
+**Bước 4: chạy app như bình thường** bằng `npm run dev` hoặc `pnpm dev`, rồi mở đúng URL Vite in ra. Không cần sửa `index.html` hay `main.tsx`.
+
+**Tùy chọn: CLI và file cấu hình.** Không có file cấu hình thì DevAnalyst dùng mặc định an toàn: đọc `src/**`, AI tắt.
+
+```sh
+npm install -D @sonht113/cli
+npx devanalyst setup .    # tạo devanalyst.config.ts, không ghi đè file đã có
+npx devanalyst doctor .   # kiểm tra plugin và cấu hình
+```
+
+Với pnpm, dùng `pnpm add -D @sonht113/cli` rồi `pnpm exec devanalyst …`.
+
+Mapping dùng public React refs cho intrinsic JSX/TSX; native refs/spreads và một số opaque patterns không được map. Không có Fiber/selector/ancestor fallback. Chi tiết tại [React mapping ADR](docs/adr/0006-react-source-mapping.md).
 
 ### Next.js — App Router
 
-**Bước 1: bọc cấu hình Next.** Giữ các tùy chọn hiện có trong object truyền vào helper:
+**Bước 1: cài package:**
+
+```sh
+# npm
+npm install -D @sonht113/next-plugin
+
+# pnpm
+pnpm add -D @sonht113/next-plugin
+```
+
+Nếu npm báo `ERESOLVE`, app đang dùng Next hoặc React ngoài khoảng hỗ trợ. Nâng lên rồi cài lại, không cần `--force`:
+
+```sh
+npm install next@latest react@latest react-dom@latest
+```
+
+`vite` được cài kèm để đọc file cấu hình; app vẫn chạy bằng Next.
+
+**Bước 2: bọc cấu hình Next.** Giữ các tùy chọn hiện có trong object truyền vào helper. App dùng JavaScript làm tương tự trong `next.config.mjs`:
 
 ```ts
 // next.config.ts
@@ -246,7 +305,7 @@ const config: NextConfig = { reactStrictMode: true };
 export default withDevAnalyst(config);
 ```
 
-**Bước 2: thêm client bootstrap một lần vào root layout.** Root layout vẫn có thể là Server Component:
+**Bước 3: thêm client bootstrap một lần vào root layout.** Root layout vẫn có thể là Server Component:
 
 ```tsx
 // app/layout.tsx
@@ -265,7 +324,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 }
 ```
 
-**Bước 3: tạo development wrapper.**
+**Bước 4: tạo development wrapper** tên `dev.mjs`, đặt cạnh `package.json`:
 
 ```js
 // dev.mjs
@@ -288,23 +347,68 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 ```
 
-**Bước 4: cập nhật các scripts của app**, giữ nguyên những trường khác trong `package.json`:
+**Bước 5: đổi script `dev`**, giữ nguyên những phần khác trong `package.json`:
 
 ```json
 {
   "scripts": {
     "dev": "node dev.mjs",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000"
+    "start": "next start"
   }
 }
 ```
 
-Chạy `pnpm dev` tại root app. Wrapper tự quản lý bridge và compiler IPC. Chạy `next dev` trực tiếp sẽ không kích hoạt instrumentation này. Với playground có sẵn trong repository, dùng `pnpm dev:next` từ root repository.
+**Bước 6: thêm `.cache/` vào `.gitignore`**, chạy `npm run dev` hoặc `pnpm dev`, rồi mở <http://127.0.0.1:3000>. Đổi port bằng `PORT=3001 npm run dev`.
+
+Phải chạy qua `dev.mjs`: gọi `next dev` trực tiếp thì app vẫn chạy nhưng không có DevAnalyst. Wrapper tự quản lý bridge và compiler IPC.
+
+Không có file cấu hình thì DevAnalyst đọc `app/**`, `src/**` và `pages/**`. Nếu component nằm ở thư mục khác, ví dụ `components/` cạnh `app/`, hãy tạo `devanalyst.config.ts`:
+
+```ts
+// devanalyst.config.ts
+import { defineConfig } from '@sonht113/next-plugin';
+
+export default defineConfig({
+  source: { include: ['app/**', 'components/**'] },
+});
+```
 
 Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](docs/adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
-Đã kiểm thử cả Webpack và Turbopack với Next 16.4.6. Pages Router, Edge runtime, Windows IPC, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và compiler pipelines khác chưa được xác minh. Turbopack rules `*.tsx`/`*.jsx` xung đột được giữ nguyên, kèm warning và mapping tắt. Xem [giới hạn Next](docs/frameworks.md#nextjs).
+Đã kiểm thử cả Webpack và Turbopack với Next 15.5 và 16. Pages Router, Edge runtime, Windows IPC, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và compiler pipelines khác chưa được xác minh. Turbopack rules `*.tsx`/`*.jsx` xung đột được giữ nguyên, kèm warning và mapping tắt. Xem [giới hạn Next](docs/frameworks.md#nextjs).
+
+### Kiểm tra sau khi cài
+
+1. Góc dưới bên phải trang có nút **DevAnalyst · Analysis on**.
+2. **Alt+Click** một nút hoặc dòng chữ: bảng phân tích hiện tên component, file, dòng và `VERIFIED`.
+3. Không thấy nút hoặc chỉ hiện `UNKNOWN`: xem [xử lý lỗi](#12-xử-lý-lỗi-thường-gặp).
+
+Bản build production không chứa DevAnalyst; xem [mục 11](#11-build-production).
+
+### Dùng bản trong repository (pnpm workspace)
+
+Cách này dùng code mới nhất trong repository, dành cho người phát triển DevAnalyst:
+
+1. Làm theo [mục 2](#2-cài-đặt-repository) để cài và build repository.
+2. Đặt app vào repository, ví dụ `apps/my-web-app`, và thêm đường dẫn đó vào `pnpm-workspace.yaml`.
+3. Cài integration vào app. Ví dụ app có `name: "my-web-app"` trong `package.json`; chọn **một** lệnh:
+
+```sh
+# React + Vite
+pnpm --filter my-web-app add -D '@sonht113/vite-plugin@workspace:*'
+
+# Next.js
+pnpm --filter my-web-app add -D '@sonht113/next-plugin@workspace:*'
+```
+
+4. Chạy `pnpm build:packages`, rồi đăng ký plugin theo hướng dẫn React hoặc Next ở trên, bỏ qua bước cài từ npm. Chạy lại lệnh build và restart dev server mỗi khi cập nhật repository.
+
+### Gỡ DevAnalyst
+
+- **React + Vite:** bỏ `devanalyst()` khỏi `vite.config.ts`, rồi `npm uninstall @sonht113/vite-plugin @sonht113/cli`.
+- **Next.js:** bỏ `withDevAnalyst` và `<DevAnalystClient />`, đổi script `dev` về `next dev`, xóa `dev.mjs`, rồi `npm uninstall @sonht113/next-plugin`.
+- Xóa `devanalyst.config.ts` và thư mục `.cache/devanalyst` nếu có.
 
 ## 6. Cấu hình devanalyst.config.ts
 
@@ -639,25 +743,28 @@ Next production dùng native `next build`/`next start`; không dùng `dev.mjs`. 
 
 ## 12. Xử lý lỗi thường gặp
 
-| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                                      |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                                              |
-| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                                        |
-| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                                       |
-| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                                         |
-| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích                     |
-| `INVALID_CONFIG`                             | Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa                     |
-| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                                   |
-| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                                  |
-| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                                               |
-| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể                  |
-| Editor không mở                              | Kiểm tra `editor.command` và app/shell command tương ứng, file/line/column và source hiện tại; restart sau sửa PATH                                       |
-| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                                  |
-| Claude incompatible/auth unavailable         | Cập nhật Claude Code (`claude update`) nếu thiếu tùy chọn bắt buộc, rồi kiểm tra authentication/model entitlement. Không bỏ no-tools flags để ép CLI chạy |
-| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                             |
-| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                                  |
-| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                                  |
-| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                                   |
+| Triệu chứng                                  | Kiểm tra và recovery                                                                                                                                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lỗi engine hoặc pnpm version                 | Chạy `node --version`, `pnpm --version`; dùng `.nvmrc` và pnpm 10.33.0 trước khi install lại                                                                                                                                 |
+| Không resolve được package hoặc thiếu `dist` | Cài từ root workspace rồi `pnpm build:packages`; dùng public package exports, không import package khác qua `src/`                                                                                                           |
+| Port đã bị chiếm                             | Ctrl+C server do bạn quản lý hoặc chọn port khác trong host dev configuration; không tắt process không rõ nguồn gốc                                                                                                          |
+| npm báo `ERESOLVE` khi cài Next plugin       | App dùng Next hoặc React ngoài khoảng hỗ trợ. Nâng bằng `npm install next@latest react@latest react-dom@latest`; không dùng `--force`                                                                                        |
+| npm cảnh báo `EBADENGINE`                    | Dùng Node `^22.13.0` hoặc `>=24.0.0`                                                                                                                                                                                         |
+| `npm audit` báo `ws` ở Next plugin           | `next-plugin@0.1.0-beta.1` dùng `ws` có lỗ hổng từ chối dịch vụ. Nâng lên `0.1.0-beta.3`                                                                                                                                     |
+| Không thấy nút Inspect                       | Kiểm tra đang chạy development, integration đã đăng ký, `inspector.enabled` không tắt và config nằm đúng root app                                                                                                            |
+| Next mở được nhưng không có mapping          | Dùng wrapper + `withDevAnalyst` + root client bootstrap; chỉ explicit client JSX được map. Server DOM UNKNOWN là giới hạn có chủ đích                                                                                        |
+| `INVALID_CONFIG`                             | Bản `beta.1`/`beta.2` chưa nhận các tùy chọn mới, hãy [nâng cấp](#phiên-bản-trên-npm). Kiểm tra default export, helper đúng integration, field/type/bounds, shortcuts khác nhau và AI permittedPaths; restart server sau sửa |
+| File source hoặc shared package bị từ chối   | Xem `workspaceRoot` và paths tương đối; thêm đúng includes cần thiết, giữ canonical containment và mandatory exclusions                                                                                                      |
+| `state: ready`, `clients: 0`                 | Mở/reload đúng URL app, xem browser console và CSP; Node service ready chưa đồng nghĩa browser connected                                                                                                                     |
+| Bridge disconnected hoặc status 404          | Dùng URL gốc app, không dùng route hiện tại; kiểm tra server/config và `connect-src` cho loopback WebSocket                                                                                                                  |
+| App có CSP chặt                              | Cho phép same-origin runtime/bootstrap và đúng `ws://127.0.0.1:<bridge-port>`; có thể chọn fixed free bridge port để cấu hình CSP cụ thể                                                                                     |
+| Editor không mở                              | Kiểm tra `editor.command` và app/shell command tương ứng, file/line/column và source hiện tại; restart sau sửa PATH                                                                                                          |
+| `AI is disabled` hoặc chưa có bản dịch       | Static inspection vẫn dùng được; glossary không bao phủ mọi nhãn. Chỉ bật Claude nếu đồng ý transmission và đã setup CLI                                                                                                     |
+| Claude incompatible/auth unavailable         | Cập nhật Claude Code (`claude update`) nếu thiếu tùy chọn bắt buộc, rồi kiểm tra authentication/model entitlement. Không bỏ no-tools flags để ép CLI chạy                                                                    |
+| Evidence cũ hoặc cache lỗi                   | Reload sau source/HMR/config restart; dừng app rồi dùng cache CLI/recovery guide, không xóa database tùy tiện                                                                                                                |
+| Node 22 báo SQLite experimental              | Đây là warning của Node cho SQLite API; đọc thêm diagnostics nếu có lỗi thực, không coi warning đơn lẻ là bridge failure                                                                                                     |
+| MCP không mở browser                         | Kiểm tra MCP client đã kết nối và gọi navigate, có graphical display, browser/executable path đúng và không bật headless                                                                                                     |
+| Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                                                                                                      |
 
 File config là trusted executable code như Vite/Next config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
 

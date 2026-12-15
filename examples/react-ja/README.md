@@ -58,4 +58,4 @@ rm -rf node_modules pnpm-lock.yaml
 pnpm install
 ```
 
-Để thử một phiên bản cụ thể: `pnpm add -D @sonht113/vite-plugin@0.1.0-beta.2 @sonht113/cli@0.1.0-beta.2`.
+Để thử một phiên bản cụ thể: `pnpm add -D @sonht113/vite-plugin@0.1.0-beta.3 @sonht113/cli@0.1.0-beta.3`.

@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Release 0.1.0-beta.3 prepared — 2026-12-15
+
+The Next range is now `^15.5.0 || ^16.4.6` with React `^19.0.0`, verified by the new `pnpm test:versions` ([ADR 0033](adr/0033-framework-version-ranges.md)). Vite 7 failed and stays unsupported. By owner decision the beta is published as `latest` ([ADR 0034](adr/0034-beta-as-latest.md)). Publication status is recorded in [releasing](releasing.md).
+
 ## Owner-requested model per Claude task — 2026-12-15
 
 Translations default to `haiku` and explanations to `sonnet`; `ai.models` changes either one. The choice follows a live comparison of 99 playground texts in Vietnamese and English with the owner's authenticated CLI. See [ADR 0032](adr/0032-model-per-task.md) for the numbers and limits.
