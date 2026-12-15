@@ -18,6 +18,7 @@ import {
   type ServerEvent,
   type BridgeBootstrap,
   type SerializedError,
+  type AiStatus,
 } from '@sonht113/core';
 
 export interface BridgeClient {
@@ -64,6 +65,8 @@ export interface LocalBridge {
   inspection(clientId: string, payload: InspectorUpdate): void;
   component(clientId: string, payload: ComponentUpdate): void;
   translation(clientId: string, payload: ScreenTranslation): void;
+  /** Kept and repeated to every browser that connects later. */
+  aiStatus(status: AiStatus): void;
   close(): Promise<void>;
 }
 
@@ -140,6 +143,7 @@ export async function startLocalBridge(options: {
     perMessageDeflate: false,
     handleProtocols: (protocols) => (protocols.has('devanalyst.v1') ? 'devanalyst.v1' : false),
   });
+  let ai: AiStatus | null = null;
   let port = settings.port;
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -243,6 +247,7 @@ export async function startLocalBridge(options: {
     peers.set(socket, peer);
     options.onEvent({ type: 'connected', clientId: peer.id });
     send(socket, { ...envelope(), type: 'bridge.ready', payload: { clientId: peer.id } });
+    if (ai) send(socket, { ...envelope(), type: 'ai.status', payload: ai });
     socket.on('pong', () => {
       peer.alive = true;
     });
@@ -437,6 +442,11 @@ export async function startLocalBridge(options: {
       for (const [socket, peer] of peers)
         if (peer.id === clientId)
           send(socket, { ...envelope(), type: 'screen.translation', payload });
+    },
+    aiStatus(status) {
+      ai = status;
+      for (const socket of peers.keys())
+        send(socket, { ...envelope(), type: 'ai.status', payload: status });
     },
     reportError(error) {
       for (const socket of peers.keys())

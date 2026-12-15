@@ -3,7 +3,7 @@ import { createInspectionPanel, setIcon } from './inspection-panel.js';
 import type { AskResult, InspectionSnapshot } from './inspection-client.js';
 import type { createComponentClient } from './component-client.js';
 import { createComponentView } from './component-view.js';
-import { label, type DisplayLanguage } from './inspection-strings.js';
+import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import {
   resolveComponentBoundary,
   resolveElementSource,
@@ -125,7 +125,7 @@ export function startElementInspector(
     #panel-header{display:flex;gap:8px;align-items:flex-start} #actions{display:flex;gap:4px;flex:none}
     #actions button{width:28px;height:28px;padding:5px;line-height:0;border-color:transparent} #actions button:hover{border-color:#72809a} #actions button:disabled{opacity:.4;cursor:default}
     #actions svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-    #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #diagnostics{font-size:11px;opacity:.8}
+    #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #ai-status{font-size:11px;opacity:.8;margin:2px 0 6px} #diagnostics{font-size:11px;opacity:.8}
     .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
     .component-view{font-size:12.5px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
     .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
@@ -195,6 +195,7 @@ export function startElementInspector(
   const status = make('div', 'status', panel);
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
+  const aiLine = make('div', 'ai-status', panel);
   const details = make('pre', 'details', panel);
   details.tabIndex = 0;
   const hoverHelp = make('p', 'hover-help', panel);
@@ -611,6 +612,26 @@ export function startElementInspector(
     if (snapshot?.status !== 'connected') return 'Disconnected · DOM inspection remains local';
     return 'Connected · Source-backed inspection';
   }
+  /** Whether Claude can be used; empty while the server has not said. */
+  function aiSummary(): string {
+    const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+    const ai = snapshot?.status === 'connected' ? snapshot.ai : null;
+    if (!ai) return '';
+    if (ai.state === 'off') return label(displayLanguage, 'aiStatusOff');
+    if (ai.state === 'checking') return label(displayLanguage, 'aiStatusChecking');
+    if (ai.state === 'ready') return label(displayLanguage, 'aiStatusReady');
+    const known: Readonly<Record<string, Label>> = {
+      CLI_NOT_INSTALLED: 'aiStatusNotInstalled',
+      AI_AUTH_UNAVAILABLE: 'aiStatusSignedOut',
+      AI_CLI_INCOMPATIBLE: 'aiStatusIncompatible',
+      AI_QUOTA_EXHAUSTED: 'aiStatusQuota',
+    };
+    const code = ai.error ?? 'UNKNOWN';
+    const key = known[code];
+    return key
+      ? label(displayLanguage, key)
+      : label(displayLanguage, 'aiStatusUnavailable').replace('{code}', code);
+  }
   /** Routine connection states are silent; only conditions that limit the result are reported. */
   function problem(): string {
     const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
@@ -768,6 +789,8 @@ export function startElementInspector(
       : '';
     text(status, error ?? (notice || problem()));
     status.hidden = !status.textContent;
+    text(aiLine, aiSummary());
+    aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
       `${bridgeStatus()}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`,

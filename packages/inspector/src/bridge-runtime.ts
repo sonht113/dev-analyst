@@ -2,7 +2,13 @@ import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
 import { createComponentClient } from './component-client.js';
 import { startElementInspector, type ElementInspectorHandle } from './browser.js';
-import type { DevAnalystConfig, PageProgress, RoutePayload, SourceReference } from '@sonht113/core';
+import type {
+  AiStatus,
+  DevAnalystConfig,
+  PageProgress,
+  RoutePayload,
+  SourceReference,
+} from '@sonht113/core';
 import { startPagePreanalysis, type BrowserPageAnalysis } from './preanalysis-runtime.js';
 
 export interface BrowserBridgeSnapshot {
@@ -14,6 +20,8 @@ export interface BrowserBridgeSnapshot {
   readonly serverRoute: RoutePayload | null;
   readonly lastSource: { readonly file: string; readonly kind: string } | null;
   readonly lastError: string | null;
+  /** Null until the server reports it. */
+  readonly ai: AiStatus | null;
   readonly pageAnalysis: BrowserPageAnalysis | null;
 }
 
@@ -89,6 +97,7 @@ export function startBridgeRuntime(options: {
     serverRoute: null,
     lastSource: null,
     lastError: null,
+    ai: null,
     pageAnalysis: null,
   };
 
@@ -305,11 +314,27 @@ export function startBridgeRuntime(options: {
               throw new Error('Invalid client');
             clearTimeout(readyTimeout);
             attempts = 0;
-            publish({ status: 'connected', clientId: payload['clientId'], lastError: null });
+            publish({
+              status: 'connected',
+              clientId: payload['clientId'],
+              lastError: null,
+              ai: null,
+            });
             refresh();
             // Before the page index, so the screen is prepared in the chosen language only.
             sendTranslationLanguage();
             capture(snapshot.serverRoute === null ? 'initial' : 'reconnect');
+          } else if (message['type'] === 'ai.status') {
+            const { state, error } = payload;
+            if (
+              (state !== 'off' &&
+                state !== 'checking' &&
+                state !== 'ready' &&
+                state !== 'unavailable') ||
+              (error !== null && (typeof error !== 'string' || !/^[A-Z_]{1,64}$/.test(error)))
+            )
+              throw new Error('Invalid AI status');
+            publish({ ai: { state, error } });
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
               throw new Error('Invalid route');

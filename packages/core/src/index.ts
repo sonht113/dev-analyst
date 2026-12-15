@@ -19,8 +19,15 @@ export {
   routePayloadSchema,
   routePathSchema,
   bridgeBootstrapSchema,
+  aiStatusSchema,
 } from './events.js';
-export type { ClientEvent, ServerEvent, RoutePayload, BridgeBootstrap } from './events.js';
+export type {
+  ClientEvent,
+  ServerEvent,
+  RoutePayload,
+  BridgeBootstrap,
+  AiStatus,
+} from './events.js';
 export {
   evidenceSchema,
   findingSchema,

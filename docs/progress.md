@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Owner-requested AI status line — 2026-12-15 (unreleased)
+
+The terminal and the popup say whether Claude can be used ([ADR 0036](adr/0036-ai-status-line.md)). Not part of any published version.
+
 ## Declarations in explanations and conditional texts — 2026-12-15 (unreleased)
 
 Explanations and follow-up answers receive the same-file declarations behind the selected expressions, and elements whose text is chosen by a literal condition now have a per-element translation ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). Not part of any published version.

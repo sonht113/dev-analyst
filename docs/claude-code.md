@@ -66,6 +66,10 @@ Select relevant findings before calling rather than sending an entire graph. The
 
 `explain(request)` provides the existing `Finding[]` interface; `explainDetailed(request)` additionally returns resolved citations and measured usage. The model supplies IDs only, and Node attaches actual source references. No generated source paths are trusted. The adapter investigates relationships within the supplied context; it has no autonomous repository-reading tools. It neither edits original text nor displays results in the inspector yet.
 
+## Status at startup
+
+With `ai.enabled`, the dev server checks the CLI once after the bridge is ready and reports the result in the terminal and in the popup: `AI: ready`, or why Claude cannot be used. The check does not call a model. "Ready" means installed and signed in, not that a request has succeeded ([ADR 0036](adr/0036-ai-status-line.md)).
+
 ## Configuration and errors
 
 Optional bounds include `maxQueue`, `retries`, `retryDelayMs`, `maxFindings`, `maxFiles`, `maxSourceBytes`, `maxContextBytes`, `maxInputTokens`, `maxOutputTokens`, `maxTotalTokens`, `maxBudgetUsd` and `maxOutputBytes`. Limits/deadlines cover queued work too. `depth` communicates requested explanation detail; all depths retain the same configured safety ceilings. `executable` is a trusted executable path/name, never a shell command string or additional arguments.

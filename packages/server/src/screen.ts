@@ -85,6 +85,8 @@ export function createScreenService(options: {
   readonly maxMessageBytes: number;
   readonly sendComponent: (client: string, update: ComponentUpdate) => void;
   readonly sendTranslation: (client: string, update: ScreenTranslation) => void;
+  /** A failure that affects every request, so the shown AI status is no longer true. */
+  readonly onAiFailure?: (code: string) => void;
 }) {
   const { ai } = options.config;
   const provider =
@@ -417,6 +419,7 @@ export function createScreenService(options: {
         if (code === 'SOURCE_CHANGED') return;
         if (fatal.has(code)) {
           blocked = { code, at: Date.now() };
+          if (code !== 'AI_DISABLED' && code !== 'DEVELOPMENT_ONLY') options.onAiFailure?.(code);
           return;
         }
         // A smaller request often succeeds after a timeout or a malformed long answer.
