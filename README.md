@@ -689,6 +689,20 @@ pnpm test:independent
 
 ### Playwright MCP để quan sát trực tiếp
 
+#### Codex trong repository này
+
+Repo có cấu hình cấp project tại [`.codex/config.toml`](.codex/config.toml): `@playwright/mcp@0.0.87` chạy qua `npx`, dùng Google Chrome có cửa sổ, profile tạm riêng và viewport `1440×1000`. Artifact tự đặt tên được ghi vào `test-results/playwright-mcp/` (đã được Git ignore). Cần Node.js, `npx`, Google Chrome và mạng cho lần tải MCP package đầu tiên.
+
+Mở Codex ở root repo, cho phép trusted project nếu client yêu cầu và khởi động lại phiên để nạp cấu hình. Kiểm tra:
+
+```sh
+codex mcp get playwright --json
+```
+
+Chạy `pnpm dev` trong `examples/react-ja`, rồi yêu cầu Codex dùng Playwright MCP mở `http://127.0.0.1:5180` để thử giao diện và inspector. MCP mở browser khi dùng tool và không tự chạy dev server. Cấu hình này không thay đổi quyền AI read-only của DevAnalyst. Xem [Codex MCP](https://developers.openai.com/codex/mcp/) và [Playwright MCP](https://github.com/microsoft/playwright-mcp).
+
+#### MCP client khác
+
 MCP là browser controller tùy chọn; DevAnalyst không cần MCP để hoạt động. Phiên demo đã dùng `@playwright/mcp@0.0.85`. Thêm cấu hình sau vào MCP client hỗ trợ `mcpServers`; cần Google Chrome và `pnpm` trên PATH:
 
 ```json
