@@ -44,6 +44,8 @@ for (const target of [
             jsx: 'preserve',
             strict: true,
             skipLibCheck: true,
+            // Next 15 does not declare the stylesheets that a layout imports.
+            noUncheckedSideEffectImports: false,
             lib: ['ES2024', 'DOM'],
             types: ['node'],
           },
@@ -58,7 +60,13 @@ for (const target of [
         NEXT_TELEMETRY_DISABLED: '1',
       };
       const command = resolve(base, 'node_modules/.bin', 'next');
-      const build = await execute(command, ['build', '--' + target.bundler], {
+      const { version } = JSON.parse(
+        await readFile(join(base, 'node_modules/next/package.json'), 'utf8'),
+      ) as { version: string };
+      // Webpack is the default of Next 15, which has no flag for it.
+      const flag =
+        target.bundler === 'webpack' && version.startsWith('15.') ? [] : ['--' + target.bundler];
+      const build = await execute(command, ['build', ...flag], {
         cwd: root,
         env,
         timeout: 150000,

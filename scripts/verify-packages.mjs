@@ -100,7 +100,8 @@ for (const { directory, manifest } of workspaces) {
     assert.ok(record(publishing));
     assert.equal(publishing['access'], 'public');
     assert.equal(publishing['registry'], 'https://registry.npmjs.org/');
-    if (metadata.version.includes('-beta.')) assert.equal(publishing['tag'], 'beta');
+    // The owner publishes the current beta as the default version. See ADR 0034.
+    assert.equal(publishing['tag'], 'latest');
     for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
       const dependencies = published[section] ?? {};
       assert.ok(record(dependencies));

@@ -26,6 +26,7 @@
     "test:packages": "node scripts/verify-packages.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:packages",
+    "test:versions": "node scripts/verify-framework-versions.mjs",
     "test:independent": "node scripts/verify-independent-builds.mjs",
     "test:smoke": "pnpm test && pnpm test:e2e",
     "test:unit": "vitest run --exclude 'tests/active/integration/**'",

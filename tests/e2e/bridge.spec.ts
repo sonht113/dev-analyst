@@ -16,6 +16,35 @@ async function snapshot(page: Page): Promise<BrowserBridgeSnapshot | null> {
   return page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot() ?? null);
 }
 
+/**
+ * macOS can report the fixture files written just before `createServer` once Vite first serves
+ * them. Vite then sends a full reload, which would reload a page under test. Request the files
+ * first and wait until the watcher is quiet.
+ */
+async function watcherSettled(
+  target: ViteDevServer,
+  origin: string,
+  quietMs = 1_000,
+): Promise<void> {
+  for (const path of ['/', '/src/main.tsx', '/src/App.tsx']) {
+    const response = await fetch(new URL(path, origin));
+    await response.arrayBuffer();
+    if (!response.ok) throw new Error(`Warm-up request for ${path} failed: ${response.status}`);
+  }
+  await new Promise<void>((settled) => {
+    const finish = () => {
+      target.watcher.off('all', restart);
+      settled();
+    };
+    let timer = setTimeout(finish, quietMs);
+    function restart() {
+      clearTimeout(timer);
+      timer = setTimeout(finish, quietMs);
+    }
+    target.watcher.on('all', restart);
+  });
+}
+
 test.beforeAll(async () => {
   root = await mkdtemp(resolve('apps/playground-react/.devanalyst-e2e-'));
   await mkdir(join(root, 'src'));
@@ -45,6 +74,7 @@ test.beforeAll(async () => {
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Vite did not bind');
   url = `http://127.0.0.1:${address.port}`;
+  await watcherSettled(server, url);
 });
 
 test.afterAll(async () => {

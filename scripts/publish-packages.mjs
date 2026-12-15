@@ -1,7 +1,7 @@
 /**
  * Publishes the release-tagged @sonht113/* packages to npm.
  *
- * Usage: node scripts/publish-packages.mjs --release-tag v0.1.0-beta.2 [--dry-run]
+ * Usage: node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3 [--dry-run]
  *
  * - Packages whose version equals the tag are packed with pnpm (workspace:* becomes the exact
  *   version) and uploaded with the npm CLI, which authenticates through npm trusted publishing
@@ -10,6 +10,8 @@
  * - Any other publishable package must already be on the registry; an unreleased version
  *   without a matching tag fails the run instead of being published implicitly.
  * - Dependencies are published before their dependents.
+ * - A `-beta.` version also moves the `beta` tag, so `@beta` is never older than `latest`. Trusted
+ *   publishing cannot move tags; the commands to run are printed when npm refuses.
  */
 import console from 'node:console';
 import process from 'node:process';
@@ -45,7 +47,7 @@ function parseArguments(argv) {
     else fail(`Unknown argument: ${String(argument)}`);
   }
   const match = TAG_PATTERN.exec(releaseTag);
-  if (!match?.[1]) fail('Pass --release-tag vMAJOR.MINOR.PATCH[-prerelease], e.g. v0.1.0-beta.2.');
+  if (!match?.[1]) fail('Pass --release-tag vMAJOR.MINOR.PATCH[-prerelease], e.g. v0.1.0-beta.3.');
   return { version: match[1], dryRun };
 }
 
@@ -67,8 +69,6 @@ async function publishablePackages() {
     const publishConfig = metadata['publishConfig'];
     const configuredTag = record(publishConfig) ? publishConfig['tag'] : undefined;
     const distTag = typeof configuredTag === 'string' ? configuredTag : 'latest';
-    if (version.includes('-') && distTag === 'latest')
-      fail(`${manifest.name}: prerelease ${version} must not be published to the latest tag.`);
     const internal = Object.keys(manifest.dependencies ?? {}).filter((name) =>
       name.startsWith(SCOPE),
     );
@@ -108,6 +108,15 @@ function isPublished(name, version) {
   if (result.status === 0) return result.stdout.trim().length > 0;
   if (`${result.stdout}${result.stderr}`.includes('E404')) return false;
   return fail(`${name}@${version}: registry lookup failed (exit ${String(result.status)}).`);
+}
+
+/** @param {string} name @returns {string} */
+function betaVersion(name) {
+  const result = spawnSync('npm', ['view', name, 'dist-tags.beta'], {
+    encoding: 'utf8',
+    shell: false,
+  });
+  return result.status === 0 ? result.stdout.trim() : '';
 }
 
 /** @param {Release} item @param {boolean} dryRun */
@@ -156,6 +165,18 @@ for (const item of pending) {
     `${dryRun ? 'dry-run' : 'publish'} ${item.name}@${item.version} --tag ${item.distTag}`,
   );
   await publish(item, dryRun);
+}
+if (version.includes('-beta.') && !dryRun) {
+  /** @type {string[]} */
+  const refused = [];
+  for (const item of selected) {
+    if (item.distTag === 'beta' || betaVersion(item.name) === version) continue;
+    const args = ['dist-tag', 'add', `${item.name}@${version}`, 'beta'];
+    if (spawnSync('npm', args, { stdio: 'inherit', shell: false }).status !== 0)
+      refused.push(`npm ${args.join(' ')}`);
+  }
+  if (refused.length)
+    console.warn(`The beta tag was not moved. Run in your terminal:\n${refused.join('\n')}`);
 }
 console.log(
   pending.length === 0

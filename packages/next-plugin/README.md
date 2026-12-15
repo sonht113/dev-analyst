@@ -2,10 +2,12 @@
 
 Development-only DevAnalyst integration for Next.js App Router client JSX, using a public custom development server and compiler loader.
 
-Beta release `0.1.0-beta.1`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Beta release `0.1.0-beta.3`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+
+Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@sonht113/*` packages are installed automatically.
 
 ```sh
-pnpm add -D @sonht113/next-plugin@beta
+npm install -D @sonht113/next-plugin
 ```
 
 ```ts
@@ -37,7 +39,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 Set the application `dev` script to `node dev.mjs`. Keep native `next build` and `next start` for production. Plain `next dev` does not start this instrumentation.
 
-The verified baseline is Next 16.4.6 with React 19.3.1, App Router and Webpack/Turbopack on local HTTP. Mapping applies to JSX/TSX that Next compiles for the browser, including children without their own `'use client'`; Server Components and Server Actions remain UNKNOWN. Read the complete framework guide before adopting a custom Next configuration.
+Verified with Next 15.5.0, 15.5.29, 16.4.6 and 16.5.1 on React 19, App Router and Webpack/Turbopack on local HTTP. Mapping applies to JSX/TSX that Next compiles for the browser, including children without their own `'use client'`; Server Components and Server Actions remain UNKNOWN. Read the complete framework guide before adopting a custom Next configuration.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
 

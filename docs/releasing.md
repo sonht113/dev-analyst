@@ -29,6 +29,14 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.3 (prepared, not yet published)
+
+All nine packages are prepared as `0.1.0-beta.3` with the `latest` tag; the release script also moves `beta` ([ADR 0034](adr/0034-beta-as-latest.md)). It contains the component popup, screen translation, follow-up questions, a model per AI task, Zed support, Node.js `^22.13.0 || >=24.0.0`, any compatible Claude Code version and the wider Next range ([ADR 0033](adr/0033-framework-version-ranges.md)). Publication needs the owner's npm 2FA in an interactive terminal:
+
+```sh
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3
+```
+
 ## Automated publication (trusted publishing)
 
 Releases are published by [`.github/workflows/release.yml`](../.github/workflows/release.yml) through npm trusted publishing (GitHub Actions OIDC). No npm token or one-time password is used. See [ADR 0019](adr/0019-trusted-publishing.md).
@@ -63,8 +71,8 @@ A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --rel
 Install the integration you need:
 
 ```sh
-pnpm add -D @sonht113/vite-plugin@beta
-# Or: @sonht113/next-plugin@beta. CLI is optional: @sonht113/cli@beta.
+pnpm add -D @sonht113/vite-plugin
+# Or: @sonht113/next-plugin. CLI is optional: @sonht113/cli.
 ```
 
 ## Release contents
@@ -73,7 +81,7 @@ Publish the nine active packages `core`, `inspector`, `analyzer`, `ai`, `cache`,
 
 The published `@sonht113/vue-plugin` and `@sonht113/nuxt-module` `0.1.0-beta.1` remain on npm but are discontinued: Vue and Nuxt support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)), and they receive no further development or releases.
 
-This is a compatibility-limited beta. The published betas do not include conversational follow-ups, which were added afterwards ([ADR 0022](adr/0022-conversational-follow-ups.md)). Live authenticated Claude quality, wider performance/accessibility validation and full product/release acceptance remain pending. Do not advertise general framework/OS support beyond [the tested framework guide](frameworks.md). Claude remains opt-in and requires the documented compatible native CLI. Existing privacy controls and development-only production exclusion remain required.
+This is a compatibility-limited beta. Versions before `0.1.0-beta.3` do not include conversational follow-ups ([ADR 0022](adr/0022-conversational-follow-ups.md)). Live authenticated Claude quality, wider performance/accessibility validation and full product/release acceptance remain pending. Do not advertise general framework/OS support beyond [the tested framework guide](frameworks.md). Claude remains opt-in and requires the documented compatible native CLI. Existing privacy controls and development-only production exclusion remain required.
 
 ## Validation and publication
 
@@ -91,10 +99,10 @@ pnpm test:e2e
 Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
-pnpm --filter '@sonht113/*' -r publish --access public --tag beta --dry-run
-pnpm --filter '@sonht113/*' -r publish --access public --tag beta
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3 --dry-run
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.3
 ```
 
-Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions or move `latest` for a beta. Verify every `beta` tag and install an integration from the public registry in a separate consumer before reporting success.
+Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions. Verify every `latest` and `beta` tag and install an integration from the public registry in a separate consumer before reporting success.
 
 Future releases increment the version. A stable release needs a separate decision and must replace the package `publishConfig.tag` deliberately. This manual beta release does not authorize automated publication from arbitrary branches or changes to unrelated product features.
