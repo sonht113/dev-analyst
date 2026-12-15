@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [vite-8-latest, next-15-lowest, next-15, next-16-latest]
+        set: [vite-8-latest, vite-7-lowest, vite-7-latest, next-15-lowest, next-15, next-16-latest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

@@ -6,10 +6,10 @@ DevAnalyst supports React + Vite and Next.js + React. Phase 11 added Next.js + R
 
 | Target          | Tested versions                                                          | Development startup                            | Source mapping                   |
 | --------------- | ------------------------------------------------------------------------ | ---------------------------------------------- | -------------------------------- |
-| React + Vite    | Vite 8.3.5 and 8.4.2, React 19.3.1                                       | Existing `devanalyst()` Vite plugin            | Safe intrinsic JSX public refs   |
+| React + Vite    | Vite 7.1.0, 7.3.8, 8.3.5 and 8.4.2, React 19.3.1                         | Existing `devanalyst()` Vite plugin            | Safe intrinsic JSX public refs   |
 | Next.js + React | Next 15.5.0, 15.5.29, 16.4.6 and 16.5.1, React 19; Webpack and Turbopack | Public custom development server wrapper below | JSX/TSX compiled for the browser |
 
-Verification uses native compilers/servers, Chromium, source evidence, HMR and route-aware workers, plus native production builds and servers. See [executed checks](phase-11-validation.md). Compatibility beyond the tested version envelope is unverified. The Next peer range is `^15.5.0 || ^16.4.6` with React `^19.0.0`; Vite is `^8.3.5`. `pnpm test:versions` repeats the checks at these versions ([ADR 0033](adr/0033-framework-version-ranges.md)). React 18.3 works with Vite 8 but is not officially supported, and Vite 7 is not supported. No server-only execution or full framework semantic coverage is claimed.
+Verification uses native compilers/servers, Chromium, source evidence, HMR and route-aware workers, plus native production builds and servers. See [executed checks](phase-11-validation.md). Compatibility beyond the tested version envelope is unverified. The Next peer range is `^15.5.0 || ^16.4.6` with React `^19.0.0`; Vite is `^7.1.0 || ^8.3.5` ([ADR 0037](adr/0037-vite-7-support.md)). `pnpm test:versions` repeats the checks at these versions ([ADR 0033](adr/0033-framework-version-ranges.md)). React 18.3 works with Vite 8 but is not officially supported, and Vite 7.0 and earlier are not supported. No server-only execution or full framework semantic coverage is claimed.
 
 ## Next.js
 

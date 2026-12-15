@@ -30,6 +30,15 @@ const nextTests = {
 /** @type {Record<string, {versions: Record<string, string>, tests: typeof reactTests | typeof nextTests}>} */
 const sets = {
   'vite-8-latest': { versions: { vite: '8.4.2' }, tests: reactTests },
+  // @vitejs/plugin-react 6 targets Vite 8; version 5 supports Vite 7.
+  'vite-7-lowest': {
+    versions: { vite: '7.1.0', '@vitejs/plugin-react': '5.2.0' },
+    tests: reactTests,
+  },
+  'vite-7-latest': {
+    versions: { vite: '7.3.8', '@vitejs/plugin-react': '5.2.0' },
+    tests: reactTests,
+  },
   'vite-8-react-18': {
     versions: { vite: '8.4.2', react: '18.3.1', 'react-dom': '18.3.1' },
     tests: reactTests,
