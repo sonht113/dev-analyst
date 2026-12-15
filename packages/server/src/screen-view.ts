@@ -54,6 +54,47 @@ export function screenTexts(
 }
 
 /**
+ * Texts in the order the screen shows them: components in the order of their first element in the
+ * page (so a shared sidebar comes before the page that is its sibling), each followed by what it
+ * mounts, and the texts of one component in source order. Components that own no element, such
+ * as those that only compose library components, follow the component that mounts them.
+ */
+export function orderedScreenTexts(
+  index: ComponentIndex,
+  roots: readonly ComponentFlow[],
+  rank: (file: string) => number,
+): ComponentText[] {
+  const ordered = roots
+    .map((root, position) => ({ root, position }))
+    .sort(
+      (a, b) =>
+        rank(a.root.reference.file) - rank(b.root.reference.file) || a.position - b.position,
+    )
+    .map(({ root }) => root);
+  const position = (text: ComponentText): readonly [number, number] => [
+    text.source.start?.line ?? 0,
+    text.source.start?.column ?? 0,
+  ];
+  const texts = new Map<string, ComponentText>(),
+    seen = new Set<string>();
+  for (const root of ordered)
+    visit(
+      index,
+      root,
+      (flow) => {
+        const own = [...flow.texts].sort((a, b) => {
+          const [lineA, columnA] = position(a),
+            [lineB, columnB] = position(b);
+          return lineA - lineB || columnA - columnB;
+        });
+        for (const text of own) if (!texts.has(text.id)) texts.set(text.id, text);
+      },
+      seen,
+    );
+  return [...texts.values()];
+}
+
+/**
  * Chooses the place that mounted the hovered instance. Source order equals mounted order only when
  * every place renders exactly once; otherwise the ambiguity is reported instead of guessed.
  */

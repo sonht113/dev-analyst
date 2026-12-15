@@ -110,6 +110,13 @@ const effectLabels: Readonly<Record<ComponentEffect['type'], Label>> = {
   unknown: 'effectUnknown',
 };
 
+/** The same moments, worded around the request when the action calls one. */
+const apiMomentLabels: Readonly<Record<ComponentEffect['moment'], Label>> = {
+  start: 'momentStart',
+  after: 'apiSuccess',
+  error: 'apiFailure',
+  always: 'apiSettled',
+};
 const momentLabels: Readonly<Record<ComponentEffect['moment'], Label>> = {
   start: 'momentStart',
   after: 'momentAfter',
@@ -122,6 +129,21 @@ export const isMinor = ({ type, text, affects }: ComponentEffect): boolean =>
   !affects.length &&
   /^\w+\((?:''|""|``|null|undefined|true|false)?\)$/.test(text);
 
+/**
+ * What an action does when its request succeeds: the first navigation, else the first change that
+ * some component shows, else the first other step that is not a minor one. Source order only.
+ */
+export function successOutcome(action: ComponentAction): ComponentEffect | undefined {
+  if (!action.effects.some((effect) => effect.type === 'api')) return undefined;
+  const after = action.effects.filter(
+    (effect) => effect.moment === 'after' || effect.moment === 'always',
+  );
+  return (
+    after.find((effect) => effect.type === 'navigation') ??
+    after.find((effect) => effect.type === 'state' && effect.affects.length > 0) ??
+    after.find((effect) => !isMinor(effect))
+  );
+}
 export interface ConditionGroup {
   /** The expression without its own negation; empty when `parts` describes it. */
   readonly expression: string;
@@ -554,10 +576,15 @@ export function createComponentView(
       );
     item.append(t(effectLabels[effect.type]) + ' ');
     inlineCode(item, effect.text);
+    if (effect.payload) {
+      item.append(` · ${t('apiSends')} `);
+      inlineCode(item, effect.payload);
+    }
     if (effect.response) {
       item.append(' → ');
       inlineCode(item, effect.response);
     }
+    if (effect.goesTo) item.append(` → ${fill('goesToScreen', { name: effect.goesTo })}`);
     if (effect.owner) item.append(` (${effect.owner})`);
     if (effect.affects.length)
       item.append(` · ${fill('affects', { names: effect.affects.join(', ') })}`);
@@ -590,6 +617,11 @@ export function createComponentView(
         // The closed line still answers "what does it do" with its most telling outcome.
         const main = mainEffect(action);
         if (main) summary.append(` → ${t(effectLabels[main.type])} ${main.text}`);
+        const success = successOutcome(action);
+        if (success && success !== main)
+          summary.append(
+            ` · ${t('summaryOnSuccess')} → ${t(effectLabels[success.type])} ${success.text}${success.goesTo ? ` (${fill('goesToScreen', { name: success.goesTo })})` : ''}`,
+          );
         if (action.effects.length > 1) summary.append(` +${action.effects.length - 1}`);
       }
       if (action.when) {
@@ -599,18 +631,24 @@ export function createComponentView(
       // Short handlers are shown whole; in longer ones the small steps would hide the outcome.
       const minor = action.effects.length > 4 ? action.effects.filter(isMinor) : [];
       const major = action.effects.filter((effect) => !minor.includes(effect));
+      const calls = action.effects.some((effect) => effect.type === 'api');
+      const wording = calls ? apiMomentLabels : momentLabels;
       const moments = (['start', 'after', 'error', 'always'] as const).filter((moment) =>
         major.some((effect) => effect.moment === moment),
       );
       for (const moment of moments) {
-        const effects = major.filter((effect) => effect.moment === moment);
+        // The request comes first in its phase; the rest keep their source order.
+        const effects = [
+          ...major.filter((effect) => effect.moment === moment && effect.type === 'api'),
+          ...major.filter((effect) => effect.moment === moment && effect.type !== 'api'),
+        ];
         const guard = effects[0]?.when ?? null;
         const shared = effects.length > 1 && effects.every(({ when }) => when === guard);
         const phase = make('div', entry, 'phase');
         phase.dataset['moment'] = moment;
         if (moments.length > 1 || moment !== 'start' || (shared && guard)) {
           const heading = make('p', phase, 'phase-title');
-          make('span', heading, moment === 'error' ? 'on-error' : '', t(momentLabels[moment]));
+          make('span', heading, moment === 'error' ? 'on-error' : '', t(wording[moment]));
           if (shared && guard) {
             const note = make('span', heading, 'section-note', ` · ${t('onlyWhen')} `);
             inlineCode(note, guard);
@@ -692,6 +730,12 @@ export function createComponentView(
       if (!main) return;
       line.append(` → ${t(effectLabels[main.type])} `);
       inlineCode(line, main.text);
+      const success = successOutcome(action);
+      if (success && success !== main) {
+        line.append(` · ${t('summaryOnSuccess')} → ${t(effectLabels[success.type])} `);
+        inlineCode(line, success.text);
+        if (success.goesTo) line.append(` (${fill('goesToScreen', { name: success.goesTo })})`);
+      }
     };
     group(
       'summaryActions',

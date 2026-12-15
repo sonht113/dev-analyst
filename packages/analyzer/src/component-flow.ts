@@ -25,6 +25,7 @@ import {
   conditionsOf,
   isFunction,
   literal,
+  property,
   sourceOf,
   terminates,
   textOf,
@@ -54,6 +55,24 @@ export const screenLimits = {
   timeoutMs: 8000,
 } as const;
 const maxComponents = 200;
+
+/** Path that a navigation call or link goes to; dynamic parts become `:_`. */
+function pathOf(value: ts.Node | undefined): string | null {
+  if (!value) return null;
+  let node = unwrap(value);
+  if (ts.isObjectLiteralExpression(node)) {
+    const inner = property(node, 'pathname') ?? property(node, 'to');
+    if (!inner) return null;
+    node = unwrap(inner);
+  }
+  if (ts.isStringLiteralLike(node)) return node.text.startsWith('/') ? node.text : null;
+  if (ts.isTemplateExpression(node)) {
+    const text =
+      node.head.text + node.templateSpans.map((span) => `:_${span.literal.text}`).join('');
+    return text.startsWith('/') ? text : null;
+  }
+  return null;
+}
 
 export const componentKey = (reference: ComponentReference): string =>
   `${reference.file}:${reference.start.line}:${reference.start.column}`;
@@ -773,6 +792,8 @@ class ScreenDescriber {
                   when: null,
                   moment: 'start',
                   response: null,
+                  payload: null,
+                  goesTo: this.screenFor(pathOf(value)),
                   affects: [],
                   source: sourceOf(attribute),
                 },
@@ -835,7 +856,7 @@ class ScreenDescriber {
       type: ComponentEffect['type'],
       text: string,
       context: Pick<Context, 'guards' | 'moment'>,
-      extra: Partial<Pick<ComponentEffect, 'response' | 'affects'>> = {},
+      extra: Partial<Pick<ComponentEffect, 'response' | 'affects' | 'payload' | 'goesTo'>> = {},
     ) => {
       const owner = this.tracer.placeOf(node);
       const item: (typeof result)[number] = {
@@ -845,6 +866,8 @@ class ScreenDescriber {
         guards: context.guards,
         moment: context.moment ?? settled ?? 'start',
         response: extra.response ?? null,
+        payload: extra.payload ?? null,
+        goesTo: extra.goesTo ?? null,
         affects: extra.affects ?? [],
         source: sourceOf(node),
       };
@@ -966,7 +989,41 @@ class ScreenDescriber {
         if (request) {
           add(node, 'api', `${request.method ?? '?'} ${request.endpoint}`, context, {
             response: request.response,
+            payload: this.tracer.payloadOf(node),
           });
+          return;
+        }
+        const mutation = this.tracer.mutationOf(callee);
+        if (mutation) {
+          const variables = node.arguments[0] ? codeOf(node.arguments[0], 200) : null;
+          const apis = mutation.request ? this.tracer.requestsIn(mutation.request).slice(0, 2) : [];
+          for (const api of apis)
+            add(node, 'api', `${api.method ?? '?'} ${api.endpoint}`, context, {
+              response: api.response,
+              payload: variables,
+            });
+          if (!apis.length) add(node, 'call', codeOf(node), context, { payload: variables });
+          // Callbacks of the hook and of this call run after the request settles.
+          const options = [mutation.options, node.arguments[1]].filter(
+            (value): value is ts.Expression => value !== undefined,
+          );
+          for (const [name, moment] of [
+            ['onSuccess', 'after'],
+            ['onError', 'error'],
+            ['onSettled', 'always'],
+          ] as const)
+            for (const object of options) {
+              const callback = property(unwrap(object), name);
+              if (!callback) continue;
+              const before = settled;
+              if (moment === 'after') settled = 'after';
+              const next: Context = { ...context, moment: moment === 'after' ? null : moment };
+              const fn = unwrap(callback);
+              if (isFunction(fn)) {
+                if (fn.body) body(fn.body, next);
+              } else invoke(fn, null, next);
+              settled = before;
+            }
           return;
         }
         const state = this.tracer.stateOf(callee);
@@ -987,6 +1044,7 @@ class ScreenDescriber {
             'navigation',
             navigation.destination ?? navigation.expression.replace(/\s+/g, ' '),
             context,
+            { goesTo: this.screenFor(pathOf(node.arguments[0])) },
           );
           return;
         }
@@ -1002,8 +1060,16 @@ class ScreenDescriber {
           add(node, 'side-effect', codeOf(node), context);
           return;
         }
-        const known = invoke(callee, node, context);
+        let known = invoke(callee, node, context);
         const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
+        // `form.handleSubmit(onSubmit)` and `debounce(fn)` return a handler that runs their argument.
+        const wrapped = node.arguments[0] && unwrap(node.arguments[0]);
+        if (!known && wrapped && /^(?:handleSubmit|debounce|throttle)$/.test(method || name)) {
+          if (isFunction(wrapped)) {
+            if (wrapped.body) body(wrapped.body, context);
+            known = true;
+          } else known = invoke(wrapped, null, context);
+        }
         const listener = /^(?:addEventListener|removeEventListener)$/.test(method || name);
         const callback = (argument: ts.Node): Context => ({
           ...context,
@@ -1076,7 +1142,8 @@ class ScreenDescriber {
           if (isFunction(fn) && fn.body) body(fn.body, next);
           else invoke(fn, null, next);
         }
-      } else if (this.tracer.propOf(value)) add(value, 'unknown', codeOf(value), start);
+      } else if (ts.isCallExpression(value)) body(value, start);
+      else if (this.tracer.propOf(value)) add(value, 'unknown', codeOf(value), start);
     }
     const shown = result.slice(0, 12);
     const common = (shown[0]?.guards ?? []).filter((guard) =>
@@ -1092,6 +1159,116 @@ class ScreenDescriber {
         when: join(guards.filter((guard) => !common.includes(guard))),
       })),
     };
+  }
+  private routeTable: readonly { readonly pattern: RegExp; readonly screen: string }[] | null =
+    null;
+  /** Screen of the route that matches a navigation path, from `<Route>` and route objects. */
+  private screenFor(path: string | null): string | null {
+    if (!path) return null;
+    this.routeTable ??= this.routes();
+    const target = path.split(/[?#]/)[0] ?? path;
+    const normal = target.length > 1 ? target.replace(/\/$/, '') : target;
+    return this.routeTable.find((route) => route.pattern.test(normal))?.screen ?? null;
+  }
+  private routes(): { readonly pattern: RegExp; readonly screen: string }[] {
+    const found: { pattern: RegExp; screen: string; order: number }[] = [];
+    const join = (parts: readonly string[]): string => {
+      const joined = parts
+        .filter((part) => part !== '')
+        .join('/')
+        .replace(/\/{2,}/g, '/');
+      const absolute = joined.startsWith('/') ? joined : `/${joined}`;
+      return absolute.length > 1 ? absolute.replace(/\/$/, '') : absolute;
+    };
+    const pattern = (path: string): RegExp =>
+      new RegExp(
+        `^${path
+          .split('/')
+          .map((part) =>
+            part === '*'
+              ? '.*'
+              : part.startsWith(':')
+                ? '[^/]+'
+                : part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'),
+          )
+          .join('/')}$`,
+      );
+    const screenOf = (value: ts.Node | undefined): string | null => {
+      if (!value) return null;
+      let node = unwrap(value);
+      if (ts.isJsxExpression(node) && node.expression) node = unwrap(node.expression);
+      if (ts.isJsxElement(node)) return clip(textOf(node.openingElement.tagName), 160);
+      if (ts.isJsxSelfClosingElement(node)) return clip(textOf(node.tagName), 160);
+      if (ts.isIdentifier(node)) return node.text;
+      return null;
+    };
+    const jsxPath = (element: ts.Node): string | undefined => {
+      const opening = ts.isJsxElement(element) ? element.openingElement : element;
+      if (!ts.isJsxOpeningElement(opening) && !ts.isJsxSelfClosingElement(opening))
+        return undefined;
+      for (const attribute of opening.attributes.properties)
+        if (ts.isJsxAttribute(attribute) && attributeName(attribute) === 'path')
+          return attribute.initializer
+            ? (literal(
+                ts.isJsxExpression(attribute.initializer)
+                  ? attribute.initializer.expression
+                  : attribute.initializer,
+              ) ?? undefined)
+            : undefined;
+      return undefined;
+    };
+    let order = 0;
+    for (const file of this.model.project.files.values()) {
+      const visit = (node: ts.Node): void => {
+        this.model.budget.check();
+        if (found.length >= 200) return;
+        const opening =
+          ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) ? node : null;
+        if (opening && /(?:^|\.)Route$/.test(textOf(opening.tagName))) {
+          const own = jsxPath(ts.isJsxOpeningElement(opening) ? opening.parent : opening);
+          let screen: string | null = null;
+          for (const attribute of opening.attributes.properties)
+            if (
+              ts.isJsxAttribute(attribute) &&
+              ['element', 'Component', 'component'].includes(attributeName(attribute))
+            )
+              screen = screenOf(attribute.initializer);
+          const parts: string[] = own === undefined ? [] : [own];
+          for (
+            let parent = ts.isJsxOpeningElement(opening) ? opening.parent.parent : opening.parent;
+            parent;
+            parent = parent.parent
+          )
+            if (
+              ts.isJsxElement(parent) &&
+              /(?:^|\.)Route$/.test(textOf(parent.openingElement.tagName))
+            )
+              parts.unshift(jsxPath(parent) ?? '');
+          if (screen) {
+            const path = join(parts);
+            found.push({ pattern: pattern(path), screen, order: order++ });
+          }
+        }
+        if (ts.isObjectLiteralExpression(node)) {
+          const own = literal(property(node, 'path'));
+          const screen = screenOf(property(node, 'element') ?? property(node, 'Component'));
+          if (screen && own !== null) {
+            const parts = [own];
+            for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent)
+              if (
+                ts.isObjectLiteralExpression(parent) &&
+                property(parent, 'children') &&
+                parent !== node
+              )
+                parts.unshift(literal(property(parent, 'path')) ?? '');
+            found.push({ pattern: pattern(join(parts)), screen, order: order++ });
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+    }
+    return found.sort((a, b) => a.order - b.order);
   }
   /** Components and parts shown or hidden by conditions that read this state. */
   private affected(state: NonNullable<ReturnType<ComponentTracer['stateOf']>>): string[] {

@@ -147,6 +147,26 @@ export interface DevelopmentIntegration {
   getMappingDiagnostics(): readonly SourceMappingDiagnostic[];
 }
 
+/**
+ * Counts only: how many files and JSX sites are mapped and why other sites were skipped. No file
+ * names, paths or source text, so the credential-free diagnostics endpoint stays safe to read.
+ */
+function mappingSummary(diagnostics: readonly SourceMappingDiagnostic[]): {
+  readonly files: number;
+  readonly unavailableFiles: number;
+  readonly sites: number;
+  readonly skipped: Readonly<Record<string, number>>;
+} {
+  const skipped: Record<string, number> = {};
+  let sites = 0,
+    unavailableFiles = 0;
+  for (const entry of diagnostics) {
+    sites += entry.sites;
+    if (entry.status === 'unavailable') unavailableFiles += 1;
+    for (const item of entry.skipped) skipped[item.code] = (skipped[item.code] ?? 0) + 1;
+  }
+  return { files: diagnostics.length, unavailableFiles, sites, skipped };
+}
 export function createDevelopmentIntegration(
   server: DevelopmentHost,
   options: DevelopmentIntegrationOptions,
@@ -229,6 +249,7 @@ export function createDevelopmentIntegration(
         state,
         clients: bridge?.clients().length ?? 0,
         error: error?.code ?? null,
+        mapping: mappingSummary(mapping.service?.diagnostics() ?? []),
         recovery:
           'Run framework development with DevAnalyst enabled; check configuration and reload the browser.',
       }),
@@ -275,7 +296,12 @@ export function createDevelopmentIntegration(
   function publishAiStatus(status: AiStatus): void {
     if (disposed || !configuration.success) return;
     aiStatus = status;
-    bridge?.aiStatus(status);
+    // Tells the browser whether it may send the text of a selected element for translation.
+    bridge?.aiStatus(
+      configuration.data.ai.enabled && configuration.data.ai.translateRuntimeText
+        ? { ...status, runtimeText: true }
+        : status,
+    );
     const line = aiStatusLine(
       status,
       configuration.data.inspector.language,
@@ -392,6 +418,10 @@ export function createDevelopmentIntegration(
     }
     if (event.type === 'translation') {
       screen?.setLanguage(event.clientId, event.event.payload.language);
+      return;
+    }
+    if (event.type === 'runtime') {
+      screen?.translateText(event.clientId, event.event.payload);
       return;
     }
     if (
@@ -663,6 +693,7 @@ export function createDevelopmentIntegration(
       maxMessageBytes: settings.data.maxMessageBytes,
       sendComponent: (client, payload) => bridge?.component(client, payload),
       sendTranslation: (client, payload) => bridge?.translation(client, payload),
+      sendRuntimeTranslation: (client, payload) => bridge?.runtimeTranslation(client, payload),
       onAiFailure: (code) => {
         if (aiStatus.error !== code) publishAiStatus({ state: 'unavailable', error: code });
       },
@@ -809,6 +840,7 @@ export function createDevelopmentIntegration(
     'inspection-strings.js': '@sonht113/inspector/inspection-strings',
     'glossary.js': '@sonht113/inspector/glossary',
     'preanalysis-runtime.js': '@sonht113/inspector/preanalysis-runtime',
+    'runtime-text.js': '@sonht113/inspector/runtime-text',
     'mapping-runtime.js': '@sonht113/inspector/mapping-runtime',
   };
   server.use((request, response, next) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentCondition, ComponentEffect } from '@sonht113/core';
-import { groupConditions, isMinor } from './component-view.js';
+import type { ComponentAction, ComponentCondition, ComponentEffect } from '@sonht113/core';
+import { groupConditions, isMinor, successOutcome } from './component-view.js';
 
 const source = { file: 'src/App.tsx', start: null, end: null };
 const condition = (change: Partial<ComponentCondition>): ComponentCondition => ({
@@ -21,6 +21,8 @@ const effect = (change: Partial<ComponentEffect>): ComponentEffect => ({
   when: null,
   moment: 'start',
   response: null,
+  payload: null,
+  goesTo: null,
   affects: [],
   source,
   ...change,
@@ -68,5 +70,38 @@ describe('component view grouping', () => {
       { type: 'api' as const, text: 'GET /api' },
     ])
       expect(isMinor(effect(change))).toBe(false);
+  });
+  describe('what an action does when its request succeeds', () => {
+    const action = (effects: ComponentEffect[]): ComponentAction => ({
+      kind: 'action',
+      event: 'onClick',
+      target: 'button',
+      label: null,
+      handler: 'save',
+      when: null,
+      effects,
+      limited: false,
+      source,
+    });
+    const api = effect({ type: 'api', text: 'POST /api/orders' });
+    it('prefers a navigation, then a visible change, then another step', () => {
+      const go = effect({ type: 'navigation', text: '/orders', moment: 'after', goesTo: 'Orders' });
+      const shown = effect({ text: 'setOrders(rows)', moment: 'after', affects: ['Table'] });
+      const other = effect({ type: 'side-effect', text: 'alert(1)', moment: 'after' });
+      expect(successOutcome(action([api, other, shown, go]))).toBe(go);
+      expect(successOutcome(action([api, other, shown]))).toBe(shown);
+      expect(successOutcome(action([api, other]))).toBe(other);
+    });
+    it('ignores minor steps, steps that run before the request ends, and actions without a request', () => {
+      expect(
+        successOutcome(action([api, effect({ text: 'setBusy(false)', moment: 'after' })])),
+      ).toBe(undefined);
+      expect(
+        successOutcome(action([api, effect({ type: 'navigation', text: '/a', moment: 'error' })])),
+      ).toBeUndefined();
+      expect(
+        successOutcome(action([effect({ type: 'navigation', text: '/a', moment: 'after' })])),
+      ).toBeUndefined();
+    });
   });
 });

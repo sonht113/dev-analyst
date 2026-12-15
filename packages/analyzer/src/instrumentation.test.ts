@@ -71,8 +71,8 @@ describe('React compile-time source instrumentation', () => {
     ]);
   });
   it.each([
-    ['<button ref={nativeRef}/>', 'EXISTING_REF'],
-    ['<button {...props}/>', 'SPREAD_PROPS'],
+    ['<button ref="legacy"/>', 'EXISTING_REF'],
+    ['<button ref={first} ref={second}/>', 'EXISTING_REF'],
     ['<custom-button/>', 'CUSTOM_ELEMENT'],
     ['cloneElement(<button/>)', 'DYNAMIC_ELEMENT_REWRITE'],
     ['createElement("button")', 'DYNAMIC_ELEMENT_REWRITE'],
@@ -83,6 +83,39 @@ describe('React compile-time source instrumentation', () => {
     expect(result.map).toBeNull();
     expect(result.diagnostics.map((item) => item.code)).toContain(diagnostic);
   });
+  it('composes the mapping ref with an existing ref instead of replacing it', () => {
+    const result = instrument('export const App=()=> <button id="a" ref={nativeRef}>Save</button>');
+    expect(result.manifest.sites).toHaveLength(1);
+    expect(result.code).toContain('ref={__devanalystBinding.ref(0, (nativeRef))}');
+    expect(result.code).not.toContain('ref={__devanalystBinding.ref(0)}');
+    expect(result.diagnostics).toEqual([]);
+  });
+  it('keeps a comma expression as one argument when composing', () => {
+    const result = instrument('export const App=()=> <button ref={(a, b)}/>');
+    expect(result.code).toContain('ref={__devanalystBinding.ref(0, ((a, b)))}');
+  });
+  it('maps an element with spread props and lets a ref inside the spread keep working', () => {
+    const result = instrument(
+      'export const App=(props)=> <button {...props} {...more} title="x"/>',
+    );
+    expect(result.manifest.sites).toHaveLength(1);
+    expect(result.code).toContain('{...__devanalystBinding.keep(props, true)}');
+    expect(result.code).toContain('{...__devanalystBinding.keep(more)}');
+    // After every attribute, so it is the ref that React uses, composed with the spread's own.
+    expect(result.code).toContain(
+      'title="x" ref={__devanalystBinding.ref(0, __devanalystBinding.take())}/>',
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+  it.each(['<button {...p} ref={mine}/>', '<button ref={mine} {...p}/>'])(
+    'composes the explicit ref of %s and leaves the spread alone',
+    (jsx) => {
+      const result = instrument(`export const App=(p)=> ${jsx}`);
+      expect(result.code).toContain('{...p}');
+      expect(result.code).toContain('ref={__devanalystBinding.ref(0, (mine))}');
+      expect(result.code).not.toContain('keep(');
+    },
+  );
   it('does not map component boundaries, dynamic tag names, imperative DOM or invalid JSX', () => {
     for (const code of [
       'export const App=()=> <UI.Button/>',
@@ -150,7 +183,7 @@ describe('React compile-time source instrumentation', () => {
 
 it('does not invent a component for JSX constants and bounds skip diagnostics', () => {
   expect(instrument('const Template = <button/>').manifest.sites[0]?.component).toBeNull();
-  const result = instrument('const App=()=> <>' + '<button ref={nativeRef}/>'.repeat(101) + '</>');
+  const result = instrument('const App=()=> <>' + '<button ref="legacy"/>'.repeat(101) + '</>');
   expect(result.diagnostics).toEqual([{ code: 'LIMIT_EXCEEDED', source: null }]);
   expect(result.manifest.sites).toEqual([]);
 });

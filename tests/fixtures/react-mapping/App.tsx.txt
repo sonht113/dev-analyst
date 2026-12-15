@@ -12,6 +12,16 @@ function WithRef() {
   }, []);
   return <button id="native-ref" ref={ref}>Native ref</button>;
 }
+function SpreadRef(props: { [key: string]: unknown }) {
+  const ref = useCallback((node: HTMLButtonElement | null) => {
+    if (node) window.fixtureStats.attaches++; else window.fixtureStats.detaches++;
+  }, []);
+  return <button id="spread-ref" {...{ref, 'aria-label': 'Spread with ref'}} {...props}>Spread ref</button>;
+}
+function RefThenSpread() {
+  const ref = useCallback(() => undefined, []);
+  return <button id="ref-then-spread" ref={ref} {...{'aria-label': 'Ref then spread'}}>Ref then spread</button>;
+}
 export default function App() {
   const [count, setCount] = useState(0);
   const [reversed, setReversed] = useState(false);
@@ -27,6 +37,7 @@ export default function App() {
     <section id="rows">{rows.map(id => <Row key={id} id={id}/>)}</section>
     <Memo/><ClassButton/><WithRef/>
     <button id="spread" {...{'aria-label':'Spread button'}}>Spread</button>
+    <SpreadRef/><RefThenSpread/>
     <custom-control id="custom">Custom host</custom-control>
     <RenderProp render={() => <button id="render-prop">Render prop</button>}/>
     <Suspense fallback={<div id="fallback">Loading</div>}><Lazy/></Suspense>

@@ -89,6 +89,8 @@ const effect = (value: unknown): boolean =>
   optional(value['when'], 320) &&
   ['start', 'after', 'error', 'always'].includes(String(value['moment'])) &&
   optional(value['response'], 320) &&
+  (value['payload'] === undefined || optional(value['payload'], 320)) &&
+  (value['goesTo'] === undefined || optional(value['goesTo'], 160)) &&
   list(value['affects'], 4, (item) => text(item, 160)) &&
   source(value['source']);
 const parts = (value: unknown): boolean =>

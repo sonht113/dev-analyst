@@ -13,6 +13,7 @@ import {
   type PageProgress,
   type InspectorUpdate,
   type ComponentUpdate,
+  type RuntimeTranslation,
   type ScreenTranslation,
   type RoutePayload,
   type ServerEvent,
@@ -46,6 +47,11 @@ export type BridgeLifecycleEvent =
       readonly event: Extract<ClientEvent, { type: 'translation.language' }>;
     }
   | {
+      readonly type: 'runtime';
+      readonly clientId: string;
+      readonly event: Extract<ClientEvent, { type: 'runtime.text' }>;
+    }
+  | {
       readonly type: 'page';
       readonly clientId: string;
       readonly event: Extract<ClientEvent, { type: 'page.index' | 'page.priority' }>;
@@ -65,6 +71,7 @@ export interface LocalBridge {
   inspection(clientId: string, payload: InspectorUpdate): void;
   component(clientId: string, payload: ComponentUpdate): void;
   translation(clientId: string, payload: ScreenTranslation): void;
+  runtimeTranslation(clientId: string, payload: RuntimeTranslation): void;
   /** Kept and repeated to every browser that connects later. */
   aiStatus(status: AiStatus): void;
   close(): Promise<void>;
@@ -361,6 +368,8 @@ export async function startLocalBridge(options: {
           (peer.route.hashPath ?? null) === (route.hashPath ?? null)
         )
           options.onEvent({ type: 'component', clientId: peer.id, event: parsed.data });
+      } else if (parsed.data.type === 'runtime.text') {
+        options.onEvent({ type: 'runtime', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'translation.language') {
         options.onEvent({ type: 'translation', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'page.index' || parsed.data.type === 'page.priority') {
@@ -442,6 +451,11 @@ export async function startLocalBridge(options: {
       for (const [socket, peer] of peers)
         if (peer.id === clientId)
           send(socket, { ...envelope(), type: 'screen.translation', payload });
+    },
+    runtimeTranslation(clientId, payload) {
+      for (const [socket, peer] of peers)
+        if (peer.id === clientId)
+          send(socket, { ...envelope(), type: 'runtime.translation', payload });
     },
     aiStatus(status) {
       ai = status;

@@ -148,10 +148,21 @@ test('fragments, lazy modules, memo, class render, render props and portals reta
     await page.keyboard.press('Escape');
   }
 });
-test('opaque refs, spread props, custom elements, dynamic factories and copied nodes return UNKNOWN without ancestor guessing', async ({
+test('existing refs and spread props keep working and are mapped; custom elements and dynamic factories return UNKNOWN without ancestor guessing', async ({
   page,
 }) => {
-  for (const selector of ['#native-ref', '#spread', '#custom', '#imperative']) {
+  // The application's own refs (callback, and inside a spread) still receive their nodes.
+  expect((await page.evaluate(() => window.fixtureStats)).attaches).toBeGreaterThanOrEqual(3);
+  for (const [selector, needle, component] of [
+    ['#native-ref', '<button id="native-ref"', 'WithRef'],
+    ['#spread', '<button id="spread"', 'App'],
+    ['#spread-ref', '<button id="spread-ref"', 'SpreadRef'],
+    ['#ref-then-spread', '<button id="ref-then-spread"', 'RefThenSpread'],
+  ] as const) {
+    verified(await mapping(page, selector), 'app/src/App.tsx', needle, component);
+    await page.keyboard.press('Escape');
+  }
+  for (const selector of ['#custom', '#imperative']) {
     expect(await mapping(page, selector)).toMatchObject({
       status: 'UNKNOWN',
       source: null,
@@ -169,14 +180,17 @@ test('opaque refs, spread props, custom elements, dynamic factories and copied n
     expect.arrayContaining([
       expect.objectContaining({
         file: 'app/src/App.tsx',
-        skipped: expect.arrayContaining([
-          expect.objectContaining({ code: 'EXISTING_REF' }),
-          expect.objectContaining({ code: 'SPREAD_PROPS' }),
-        ]),
+        skipped: expect.arrayContaining([expect.objectContaining({ code: 'CUSTOM_ELEMENT' })]),
       }),
       expect.objectContaining({ file: 'app/src/Unsupported.tsx', reason: 'UNSUPPORTED' }),
     ]),
   );
+  expect(
+    plugin.api
+      .getMappingDiagnostics()
+      .flatMap((entry) => entry.skipped)
+      .some((entry) => entry.code === 'SPREAD_PROPS'),
+  ).toBe(false);
 });
 test('route transitions unmount stale nodes and preserve existing mapping identities without document reload', async ({
   page,

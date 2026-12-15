@@ -200,15 +200,25 @@ export function instrumentReactSource(
         ordinals.set(scope, ordinal + 1);
         const location = source(ts.isJsxOpeningElement(node) ? node.parent : node);
         const properties = node.attributes.properties;
+        const spreads = properties.filter(ts.isJsxSpreadAttribute);
+        const refs = properties.filter(
+          (property): property is ts.JsxAttribute =>
+            ts.isJsxAttribute(property) && property.name.getText(ast) === 'ref',
+        );
+        const explicit = refs[0];
+        // An existing `ref={expression}` is composed, so the application's own ref still receives
+        // the node. If a later spread carries its own `ref`, that one wins exactly as before and
+        // the element is simply not mapped. A string ref or a second ref cannot be composed.
+        const composable =
+          refs.length === 1 &&
+          explicit?.initializer !== undefined &&
+          ts.isJsxExpression(explicit.initializer) &&
+          explicit.initializer.expression !== undefined;
         const reason = tag.includes('-')
           ? 'CUSTOM_ELEMENT'
-          : properties.some(ts.isJsxSpreadAttribute)
-            ? 'SPREAD_PROPS'
-            : properties.some(
-                  (property) => ts.isJsxAttribute(property) && property.name.getText(ast) === 'ref',
-                )
-              ? 'EXISTING_REF'
-              : null;
+          : refs.length > 0 && !composable
+            ? 'EXISTING_REF'
+            : null;
         if (reason) {
           if (diagnostics.length < 100) diagnostics.push({ code: reason, source: location });
           else limitExceeded = true;
@@ -222,7 +232,27 @@ export function instrumentReactSource(
           };
           sites.push(site);
           inspections.push(inspectJSXText(node, ast, site.id, source));
-          editor.appendLeft(node.tagName.end, ` ref={${binding}.ref(${sites.length - 1})}`);
+          const index = sites.length - 1;
+          const expression =
+            explicit?.initializer && ts.isJsxExpression(explicit.initializer)
+              ? explicit.initializer.expression
+              : undefined;
+          if (composable && expression) {
+            editor.appendLeft(expression.getStart(ast), `${binding}.ref(${index}, (`);
+            editor.appendLeft(expression.end, '))');
+          } else if (spreads.length > 0) {
+            // A spread may carry a `ref` (React 19 passes it as a prop). Remember it, and add the
+            // mapping ref after every attribute so it composes with that ref instead of hiding it.
+            spreads.forEach((spread, position) => {
+              editor.appendLeft(spread.expression.getStart(ast), `${binding}.keep(`);
+              // The first spread of a site clears whatever an earlier site left behind.
+              editor.appendLeft(spread.expression.end, position === 0 ? ', true)' : ')');
+            });
+            editor.appendLeft(
+              node.attributes.end,
+              ` ref={${binding}.ref(${index}, ${binding}.take())}`,
+            );
+          } else editor.appendLeft(node.tagName.end, ` ref={${binding}.ref(${index})}`);
         }
       }
     }

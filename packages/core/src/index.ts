@@ -79,6 +79,8 @@ export {
   componentReferenceSchema,
   componentRequestSchema,
   componentUpdateSchema,
+  runtimeTextLimit,
+  runtimeTranslationSchema,
   screenTranslationSchema,
   translationLanguageSchema,
 } from './component-flow.js';
@@ -99,6 +101,7 @@ export type {
   ComponentUpdate,
   ComponentUsage,
   ScreenAnalysisResult,
+  RuntimeTranslation,
   ScreenTranslation,
   TranslationLanguage,
 } from './component-flow.js';

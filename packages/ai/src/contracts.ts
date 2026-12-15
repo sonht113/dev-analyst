@@ -50,11 +50,27 @@ export interface ExplanationResult {
 }
 export interface TranslationRequest {
   readonly requestId: string;
-  /** Texts written in application source. Only `id` and `text` are transmitted. */
-  readonly texts: readonly { readonly id: string; readonly text: string; readonly file: string }[];
+  /** Texts written in application source. Only `id`, `text` and `region` are transmitted. */
+  readonly texts: readonly {
+    readonly id: string;
+    readonly text: string;
+    /** Required for source texts; absent for runtime texts. */
+    readonly file?: string;
+    /**
+     * Name of the component that shows the text, as context for the translation. Texts are given
+     * in the order they appear on the screen. Only this name travels with the text.
+     */
+    readonly region?: string;
+  }[];
   readonly sourceHashes: Readonly<Record<string, string>>;
   /** Target language; Vietnamese when omitted. */
   readonly language?: TranslationLanguage;
+  /**
+   * The texts were read from the running page instead of source files (opt-in
+   * `translateRuntimeText`). They carry no file and so no source policy applies; they are limited
+   * in number and length, and still screened for secrets.
+   */
+  readonly runtime?: boolean;
   readonly signal?: AbortSignal;
 }
 export interface TranslationResult {

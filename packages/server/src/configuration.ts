@@ -52,6 +52,7 @@ export function validateConfiguration(input: unknown): DevAnalystConfig {
                   'provider',
                   'permittedPaths',
                   'autoTranslate',
+                  'translateRuntimeText',
                   'models',
                   'translate',
                   'explain',

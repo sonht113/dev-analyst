@@ -113,6 +113,12 @@ export const configSchema = z
          */
         autoTranslate: z.boolean().default(true),
         /**
+         * Translate the Japanese text of an element the user selects when that text is not in the
+         * source (for example text returned by an API). Sends that one visible text, never on
+         * hover, and keeps the result in memory only. Requires `enabled`.
+         */
+        translateRuntimeText: z.boolean().default(false),
+        /**
          * Model per task. Unset tasks use `preanalysis.claude.model` when given, otherwise `haiku`
          * for translations and `sonnet` for explanations.
          */

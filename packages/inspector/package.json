@@ -44,6 +44,11 @@
       "import": "./dist/mapping-runtime.js",
       "default": "./dist/mapping-runtime.js"
     },
+    "./runtime-text": {
+      "types": "./dist/runtime-text.d.ts",
+      "import": "./dist/runtime-text.js",
+      "default": "./dist/runtime-text.js"
+    },
     "./preanalysis-runtime": {
       "types": "./dist/preanalysis-runtime.d.ts",
       "import": "./dist/preanalysis-runtime.js",

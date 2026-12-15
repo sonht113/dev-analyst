@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createLogger, createServer, type ViteDevServer } from 'vite';
+import { createServer as createHttpServer } from 'node:http';
+import { createLogger, createServer, version as viteVersion, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { devanalyst, type ViteIntegrationOptions } from '@sonht113/vite-plugin';
@@ -19,6 +20,16 @@ async function directory() {
   await mkdir(join(path, 'src'));
   return path;
 }
+/** Vite 7 treats port 0 as unset and uses 5173, so ask the OS for a free port first. */
+async function freePort(): Promise<number> {
+  const probe = createHttpServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const address = probe.address();
+  await new Promise<void>((done) => probe.close(() => done()));
+  if (!address || typeof address === 'string') throw new Error('No free port');
+  return address.port;
+}
+
 async function start(options: ViteIntegrationOptions = {}, base = '/') {
   const root = await directory();
   await writeFile(
@@ -40,7 +51,7 @@ async function start(options: ViteIntegrationOptions = {}, base = '/') {
     base,
     logLevel: 'silent',
     customLogger: logger,
-    server: { host: '127.0.0.1', port: 0 },
+    server: { host: '127.0.0.1', port: await freePort() },
     cacheDir: join(root, 'node_modules/.vite'),
   });
   disposals.push(() => server.close());
@@ -130,11 +141,14 @@ describe('real Vite JSX provenance transforms', () => {
       return (await transformed(server)).code;
     };
     // An editor can truncate a file before writing it. Vite then prunes the unused runtime module
-    // and adds its own timestamp to every later import of it.
+    // and, from version 8, adds its own timestamp to every later import of it.
     await save('export const App = null;');
     const restored = await save('export function App(){ return <button>保存</button>; }');
     const runtime = /"(\/__devanalyst\/mapping-runtime\.js[^"]*)"/.exec(restored)?.[1] ?? '';
-    expect(runtime).toMatch(/\?t=\d+$/);
+    // Vite 8 adds the timestamp; Vite 7 re-imports the module under its plain URL.
+    expect(runtime).toMatch(
+      Number(viteVersion.split('.')[0]) >= 8 ? /\?t=\d+$/ : /\.js(\?t=\d+)?$/,
+    );
     const response = await fetch(url + runtime);
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('registerSourceModule');

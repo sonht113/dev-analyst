@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import type { ComponentFlow, ComponentUsage } from '@sonht113/core';
 import { componentKey } from '@sonht113/analyzer';
-import { describeComponent, indexComponents, screenTexts } from './screen-view.js';
+import {
+  describeComponent,
+  indexComponents,
+  orderedScreenTexts,
+  screenTexts,
+} from './screen-view.js';
 
 const reference = (name: string, line = name.charCodeAt(0)) => ({
   name,
@@ -61,6 +66,40 @@ it('does not follow route tables into other screens', () => {
   expect(screenTexts(components, [...components.values()].slice(0, 1)).map(({ id }) => id)).toEqual(
     ['A'],
   );
+});
+it('orders texts the way the screen shows them: shared layout first, then what each mounts', () => {
+  // The files are listed in an order that differs from the order of their elements on the page.
+  const components = index(
+    flow('Page', ['Table']),
+    flow('Layout', ['Sidebar']),
+    flow('Sidebar'),
+    flow('Table'),
+  );
+  const roots = [...components.values()];
+  const shown = ['src/Layout.tsx', 'src/Sidebar.tsx', 'src/Page.tsx'];
+  const rank = (file: string) => {
+    const found = shown.indexOf(file);
+    return found < 0 ? Number.MAX_SAFE_INTEGER : found;
+  };
+  expect(orderedScreenTexts(components, roots, rank).map(({ id }) => id)).toEqual([
+    'Layout',
+    'Sidebar',
+    'Page',
+    'Table',
+  ]);
+});
+it('orders the texts of one component by their place in its source', () => {
+  const text = (id: string, line: number) => ({
+    kind: 'text' as const,
+    id,
+    text: `テキスト${id}`,
+    component: 'A',
+    source: { file: 'src/A.tsx', start: { line, column: 1 }, end: null },
+  });
+  const components = index(flow('A', [], { texts: [text('later', 30), text('first', 3)] }));
+  expect(
+    orderedScreenTexts(components, [...components.values()], () => 0).map(({ id }) => id),
+  ).toEqual(['first', 'later']);
 });
 it('selects the exact place only when mounted order proves it', () => {
   const usage = (name: string, single = true): ComponentUsage => ({
