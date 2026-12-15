@@ -211,7 +211,7 @@ Ngoài npm, **[Claude Code](#8-bật-claude-code-khi-cần)** chỉ cần khi mu
 
 ### Phiên bản trên npm
 
-README này mô tả bản **`0.1.0-beta.3`**. Từ bản này, tag `latest` và `beta` trỏ cùng một phiên bản, nên lệnh cài không cần ghi `@beta`. Đây vẫn là bản beta: API có thể thay đổi. Kiểm tra bản đang có trên npm:
+README này mô tả bản **`0.1.0-beta.4`**. Từ bản này, tag `latest` và `beta` trỏ cùng một phiên bản, nên lệnh cài không cần ghi `@beta`. Đây vẫn là bản beta: API có thể thay đổi. Kiểm tra bản đang có trên npm:
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags
@@ -591,6 +591,8 @@ node packages/cli/dist/bin.js doctor apps/playground-react
 ### Khi nào AI chạy?
 
 - Hover không khởi chạy inference mới.
+- Khi AI bật, dev server kiểm tra Claude CLI một lần lúc khởi động, không gọi model. Terminal và popup hiện một dòng `AI: sẵn sàng` hoặc lý do chưa dùng được. “Sẵn sàng” nghĩa là đã cài và đăng nhập, chưa chắc request sẽ thành công ([ADR 0036](docs/adr/0036-ai-status-line.md)).
+- Giải thích và hỏi đáp gửi kèm các khai báo biến cùng file mà biểu thức được chọn sử dụng, ví dụ `soldOut = product.stock === 0` ([ADR 0035](docs/adr/0035-declarations-and-conditional-texts.md)).
 - Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](docs/adr/0027-component-flow-popup.md)).
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
 - Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](docs/adr/0032-model-per-task.md)).

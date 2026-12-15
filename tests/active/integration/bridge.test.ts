@@ -196,6 +196,24 @@ describe('real Vite and authenticated bridge', () => {
     expect((await fetch(origin(server))).status).toBe(200);
   });
 
+  it('reports a file that is added and then changed within one batch as added', async () => {
+    const { server, root } = await start();
+    const connection = connect(await bootstrap(server), origin(server));
+    await connection.ready;
+    const file = join(server.config.root, 'src/New.ts');
+    await writeFile(join(root, 'src/New.ts'), 'export {}');
+    // Creating and filling a file can reach the watcher as two events within a few milliseconds.
+    server.watcher.emit('all', 'add', file);
+    server.watcher.emit('all', 'change', file);
+    const kinds = () =>
+      connection.messages.flatMap((message) =>
+        message.type === 'source.changed' && message.payload.file === 'src/New.ts'
+          ? [message.payload.kind]
+          : [],
+      );
+    await expect.poll(() => kinds()[0], { timeout: 5000 }).toBe('add');
+  });
+
   it('admits only server-registered JSX sites for the active route, streams progress and removes disconnected pages', async () => {
     const { server, root, plugin } = await start(
       {},

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { WebSocket } from 'ws';
 import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -14,6 +15,20 @@ let url: string;
 
 async function snapshot(page: Page): Promise<BrowserBridgeSnapshot | null> {
   return page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot() ?? null);
+}
+
+/**
+ * Vite keeps a full reload sent while no browser is connected and replays it to the next one. A
+ * throwaway HMR client takes it, so it cannot reload the first page under test.
+ */
+async function drainBufferedReload(origin: string): Promise<void> {
+  const socket = new WebSocket(origin.replace('http', 'ws'), 'vite-hmr');
+  await new Promise<void>((drained, failed) => {
+    // A replayed message follows the greeting at once, so wait briefly after it.
+    socket.once('message', () => setTimeout(drained, 100));
+    socket.once('error', failed);
+  });
+  socket.close();
 }
 
 /**
@@ -75,6 +90,7 @@ test.beforeAll(async () => {
   if (!address || typeof address === 'string') throw new Error('Vite did not bind');
   url = `http://127.0.0.1:${address.port}`;
   await watcherSettled(server, url);
+  await drainBufferedReload(url);
 });
 
 test.afterAll(async () => {

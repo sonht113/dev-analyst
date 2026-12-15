@@ -774,7 +774,8 @@ export function createDevelopmentIntegration(
           );
           return;
         }
-        changes.set(source, eventKind);
+        // A file that appeared in this batch is still new, however often it was written after.
+        if (eventKind !== 'change' || changes.get(source) !== 'add') changes.set(source, eventKind);
         flushTimer ??= setTimeout(() => {
           flushTimer = undefined;
           if (!disposed) for (const [path, type] of changes) bridge?.sourceChanged(path, type);

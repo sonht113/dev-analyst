@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for React + Vite.
 
-Beta release `0.1.0-beta.3`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Beta release `0.1.0-beta.4`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Requires `vite` `^8.3.5` and a React plugin such as `@vitejs/plugin-react` in the application. The other `@sonht113/*` packages are installed automatically; `@sonht113/cli` is optional.
 

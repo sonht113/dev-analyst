@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Release 0.1.0-beta.4 prepared — 2026-12-15 (unpublished)
+
+The nine packages are versioned `0.1.0-beta.4` with the two changes below. Nothing was published or tagged; see [releasing](releasing.md).
+
 ## Owner-requested AI status line — 2026-12-15 (unreleased)
 
 The terminal and the popup say whether Claude can be used ([ADR 0036](adr/0036-ai-status-line.md)). Not part of any published version.
