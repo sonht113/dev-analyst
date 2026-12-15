@@ -2,6 +2,7 @@ name: Full verification
 
 # Every check on every supported Node line. Started by hand, and required before tagging a release:
 # the Release workflow does not run these browser and independent-build checks itself.
+# Pin the Ubuntu release for jobs that install Playwright's system dependencies.
 # See docs/releasing.md.
 
 on:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -47,7 +48,7 @@ jobs:
           retention-days: 7
 
   framework-versions:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
