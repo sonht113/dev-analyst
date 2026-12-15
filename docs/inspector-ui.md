@@ -1,5 +1,40 @@
 # Translation and AI inspector
 
+## Thao tác với inspector
+
+Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](playgrounds.md).
+
+| Thao tác                                     | Kết quả                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hover                                        | Giữ chuột 2 giây (`inspector.hoverDelayMs`) để mở popup giải thích component chứa phần tử: tóm tắt, bản dịch, cấu trúc, nguồn dữ liệu, điều kiện, hành động; không gọi AI |
+| Alt+Hover                                    | Như Hover, nhưng hiện ngay và khoanh đúng phần tử sẽ được chọn khi click                                                                                                  |
+| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                                                                                     |
+| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                                                                                     |
+| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                                                                              |
+| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                                                                               |
+| Escape                                       | Đóng selection/menu                                                                                                                                                       |
+| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                                                                              |
+| Alt+C trong inspector                        | Sao chép metadata                                                                                                                                                         |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                                                                                                                               |
+
+Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
+
+Các phím tắt trong config dùng physical key code; bảng trên là cách nhấn mặc định. Inspector có lựa chọn ngôn ngữ `en`, `vi`, `ja` và theme `system`, `light`, `dark`. Lựa chọn hiển thị đã lưu trong browser ưu tiên hơn giá trị mặc định từ config.
+
+Ô **Dịch sang / Translate to** ở đầu popup chọn ngôn ngữ dịch text tiếng Nhật: tiếng Việt (mặc định) hoặc tiếng Anh. Lựa chọn được lưu trong browser và không phụ thuộc ngôn ngữ giao diện. Khi AI bật, đổi ngôn ngữ sẽ dịch lại màn hình đang mở; mỗi ngôn ngữ có cache riêng ([ADR 0029](adr/0029-translation-language.md)).
+
+Nhấn link source để mở excerpt trong panel. Nút **Open source in editor / Mở mã nguồn trong editor** mở file trong editor khi đã [setup shell command](configuration.md#setup-vs-code-cursor-hoặc-zed). Hai thao tác này độc lập và không thay URL ứng dụng.
+
+Ý nghĩa confidence:
+
+- **VERIFIED**: có bằng chứng nguồn hiện tại, ví dụ vị trí JSX hoặc quan hệ handler → service → API. Không chứng minh lời gọi API thực sự đã chạy.
+- **INFERRED**: cách diễn giải/dịch hoặc suy luận có giới hạn; AI prose không vượt mức này.
+- **UNKNOWN**: thiếu bằng chứng, phần tử không được instrument, mapping mơ hồ/đã cũ hoặc cấu hình chưa hỗ trợ.
+
+Original UI text được giữ nguyên. Translation có thể đến từ glossary/cache; nhãn chưa có bản dịch vẫn UNKNOWN khi AI tắt. Không thu thập password/form values; đánh dấu subtree riêng tư bằng `data-private` hoặc `data-devanalyst-private`. Cross-origin frames, closed shadow roots, canvas internals và một số hình học phức tạp có giới hạn riêng trong [inspector guide](inspector-ui.md).
+
+## Reference
+
 The floating inspector is shared across the [tested framework integrations](frameworks.md) and injected only during development. For React + Vite, register `devanalyst()` alongside the React Vite plugin.
 
 Use the single floating **DevAnalyst · Analysis on/off** button at the bottom right to disable or enable DevAnalyst for this tab. In Vietnamese its labels are **Phân tích bật / Phân tích tắt**. Off closes the panel and highlights, stops all hover/selection and page collection, and disconnects the tab's bridge so its pending analysis subscriptions are cancelled. Ordinary application cursors, clicks, typing, navigation and HMR continue. Only the floating switch remains visible; it works with mouse, Enter or Space. Turning it back on restores passive hover previews and reconnects to analyze the current route without reloading the app or requiring Inspect mode. The choice survives SPA navigation and connection/lifecycle events within this document; a full reload starts enabled again. The **Inspect** action under **More options** in the details view and configured shortcut still activate explicit element selection while analysis is on. See [ADR 0016](adr/0016-floating-analysis-toggle.md).
