@@ -44,7 +44,7 @@ Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ 
 
 ### Phiên bản trên npm
 
-Ngày 16/12/2026, [kiểm tra registry](releasing.md#010-beta5-published) cho thấy `latest` trỏ tới **`0.1.0-beta.5`** và `beta` trỏ tới **`0.1.0-beta.3`**. Bản `0.1.0-beta.5` có hỗ trợ Vite 7 từ 7.1, cải thiện mapping `ref` và spread props, tóm tắt hành động và dịch text theo bố cục. Kiểm tra tag hiện tại trước khi cài:
+Ngày 16/12/2026, kiểm tra registry xác nhận `latest` trỏ tới **`0.1.0-beta.6`** và `beta` vẫn trỏ tới **`0.1.0-beta.3`**. Để cài beta.6, dùng tên package hoặc chỉ định `@0.1.0-beta.6`. Xem [ghi chú phát hành](releasing.md#010-beta6-published). Dùng lệnh sau để kiểm tra tag hiện tại.
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags
@@ -214,7 +214,7 @@ export default defineConfig({
 
 Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
-Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản chuẩn bị phát hành `0.1.0-beta.6` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
+Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản `0.1.0-beta.6` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
 
 ### Kiểm tra sau khi cài
 

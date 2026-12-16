@@ -29,9 +29,11 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
-## 0.1.0-beta.6 (release candidate)
+## 0.1.0-beta.6 (published)
 
-The nine active `@sonht113/*` packages are versioned together at `0.1.0-beta.6` in the workspace. Publication is pending.
+All nine active `@sonht113/*` packages were published as `0.1.0-beta.6` on 2026-12-16. The public registry confirmed provenance and `latest` at `0.1.0-beta.6` for every package. The `beta` dist-tag still points to `0.1.0-beta.3`. Install without a tag or select `@0.1.0-beta.6` explicitly.
+
+The release tag points to `5eec8f5`. Full verification passed on Node.js 22.13.0, 24 and 26 and covered all six Vite and Next framework configurations. See [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/49753895285) and the [npm publication workflow](https://github.com/sonht113/dev-analyst/actions/runs/49755401411).
 
 - A pinned popup can be moved with its six-dot handle or arrow keys. It stays in place during page scrolling and fits within the viewport when resized. See the [inspector guide](inspector-ui.md#di-chuyển-popup-đã-ghim).
 - The popup uses local fonts, smoother size changes and fades, and follows the system reduced-motion setting.

@@ -25,7 +25,7 @@ Các phím tắt trong config dùng physical key code; bảng trên là cách nh
 
 Sau khi nhấn **Ghim** hoặc **Alt+Click**, kéo tay nắm sáu chấm cạnh tiêu đề bằng chuột, bút hoặc cảm ứng. Bạn cũng có thể dùng **Tab** để đưa focus vào tay nắm rồi nhấn phím mũi tên để di chuyển 16 px mỗi lần.
 
-Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm trong cửa sổ khi đổi kích thước. Tay nắm vẫn hiện khi cuộn nội dung bên trong popup. Bỏ ghim hoặc đóng popup để trở về cơ chế định vị tự động. Tính năng này có trong bản chuẩn bị phát hành [`0.1.0-beta.6`](releasing.md#010-beta6-release-candidate).
+Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm trong cửa sổ khi đổi kích thước. Tay nắm vẫn hiện khi cuộn nội dung bên trong popup. Bỏ ghim hoặc đóng popup để trở về cơ chế định vị tự động. Tính năng này có từ bản [`0.1.0-beta.6`](releasing.md#010-beta6-published).
 
 Ô **Dịch sang / Translate to** ở đầu popup chọn ngôn ngữ dịch text tiếng Nhật: tiếng Việt (mặc định) hoặc tiếng Anh. Lựa chọn được lưu trong browser và không phụ thuộc ngôn ngữ giao diện. Khi AI bật, đổi ngôn ngữ sẽ dịch lại màn hình đang mở; mỗi ngôn ngữ có cache riêng ([ADR 0029](adr/0029-translation-language.md)).
 
