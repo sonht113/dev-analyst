@@ -44,10 +44,13 @@ Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ 
 
 ### Phiên bản trên npm
 
-Ngày 16/12/2026, kiểm tra registry xác nhận `latest` trỏ tới **`0.1.0-beta.6`** và `beta` vẫn trỏ tới **`0.1.0-beta.3`**. Để cài beta.6, dùng tên package hoặc chỉ định `@0.1.0-beta.6`. Xem [ghi chú phát hành](releasing.md#010-beta6-published). Dùng lệnh sau để kiểm tra tag hiện tại.
+Ngày 16/12/2026, npm xác nhận cả hai tag `beta` và `latest` trỏ tới **`0.1.0-beta.6`** cho cả 9 package đang phát hành. Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.6` để cố định phiên bản. Xem [ghi chú phát hành](releasing.md#010-beta6-published).
+
+Dùng các lệnh sau để kiểm tra tag hiện tại.
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags
+npm view @sonht113/next-plugin dist-tags
 ```
 
 Đang dùng `beta.1` hoặc `beta.2` thì nên nâng cấp. Các bản đó chưa có popup giải thích component khi hover, dịch cả màn hình, hỏi đáp, `ai.models`, `inspector.hoverDelayMs` và Zed; AI chỉ nhận đúng Claude Code `2.1.323`. Nâng cùng lúc mọi package `@sonht113/*` mà app cài trực tiếp:

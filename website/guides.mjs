@@ -189,7 +189,7 @@ ${verifyInspector}
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Khi đối chiếu npm ngày 16/12/2026, <code>latest</code> trỏ tới <code>0.1.0-beta.6</code> và tag <code>beta</code> vẫn trỏ tới <code>0.1.0-beta.3</code>. Để cài beta.6, dùng tên package hoặc chỉ định <code>@0.1.0-beta.6</code>.</p>
+        <p>Ngày 16/12/2026, npm xác nhận cả hai tag <code>beta</code> và <code>latest</code> trỏ tới <code>0.1.0-beta.6</code> cho cả 9 package đang phát hành. Dùng <code>@beta</code> để theo dõi các bản beta hoặc chỉ định <code>@0.1.0-beta.6</code> để cố định phiên bản.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',

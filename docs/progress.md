@@ -2,7 +2,7 @@
 
 ## Release 0.1.0-beta.6 published — 2026-12-16
 
-The public registry lists all nine active packages at `0.1.0-beta.6` under `latest`. The README and documentation website describe popup movement and the verified Windows environments. See the [release notes](releasing.md#010-beta6-published).
+The public registry lists all nine active packages at `0.1.0-beta.6` under both `beta` and `latest`. The README and documentation website describe popup movement and the verified Windows environments. See the [release notes](releasing.md#010-beta6-published).
 
 ## Movable pinned inspector — 2026-12-16
 

@@ -31,7 +31,7 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.6 (published)
 
-All nine active `@sonht113/*` packages were published as `0.1.0-beta.6` on 2026-12-16. The public registry confirmed provenance and `latest` at `0.1.0-beta.6` for every package. The `beta` dist-tag still points to `0.1.0-beta.3`. Install without a tag or select `@0.1.0-beta.6` explicitly.
+All nine active `@sonht113/*` packages were published as `0.1.0-beta.6` on 2026-12-16. The public registry confirmed provenance and both `beta` and `latest` at `0.1.0-beta.6` for every package. Use `@beta` to follow the beta channel or `@0.1.0-beta.6` to pin this release.
 
 The release tag points to `5eec8f5`. Full verification passed on Node.js 22.13.0, 24 and 26 and covered all six Vite and Next framework configurations. See [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/49753895285) and the [npm publication workflow](https://github.com/sonht113/dev-analyst/actions/runs/49755401411).
 
