@@ -29,13 +29,13 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
-## 0.1.0-beta.5 (release candidate)
+## 0.1.0-beta.5 (published)
 
-All nine active packages are versioned together at `0.1.0-beta.5` in the workspace. This candidate adds Vite 7.1 support alongside Vite 8 ([ADR 0037](adr/0037-vite-7-support.md)) and improves React element mapping, action summaries and translation ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)). Publication is pending.
+The npm registry check on 2026-12-16 confirmed that all nine active packages have `latest` at `0.1.0-beta.5` and `beta` at `0.1.0-beta.3`. The [Git release tag](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.5) points to `7768008`. Vite and CLI peer metadata allows `^7.1.0 || ^8.3.5` ([ADR 0037](adr/0037-vite-7-support.md)); Next declares `^15.5.0 || ^16.4.6` with React `^19.0.0`. This release improves React element mapping, action summaries and translation ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)). The registry check covered versions, dist-tags and peer metadata.
 
 ## 0.1.0-beta.4 (published and verified)
 
-All nine packages are **published as `0.1.0-beta.4`** and `latest` points to it. `beta` still points to `0.1.0-beta.3` until the owner moves it (see below), so install `0.1.0-beta.4` without a tag or by exact version. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. The Git tag `v0.1.0-beta.4` marks the released `master` commit.
+All nine packages were **published as `0.1.0-beta.4`** with the `latest` tag. For this historical release, install by exact version. It adds an AI status line in the terminal and popup ([ADR 0036](adr/0036-ai-status-line.md)), sends same-file declarations with explanations and translates texts chosen by a literal condition ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). A new file that is written again within the same notification batch is now reported as added, not changed. The Git tag `v0.1.0-beta.4` marks the released `master` commit.
 
 Publication: the first release published by the trusted-publishing workflow. CI and Full verification had passed on the tagged commit. The first attempt failed with `E404` on `PUT` for `core`, which is how npm reports a publisher it does not accept; nothing was uploaded. After the owner corrected the npm settings, **Re-run failed jobs** published all nine with provenance.
 

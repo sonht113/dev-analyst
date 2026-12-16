@@ -25,7 +25,7 @@ Chọn package theo framework của app.
 | **Hệ điều hành**          | macOS, Linux                                                                | macOS, Linux. Chưa hỗ trợ Windows                                       |
 | **Phiên bản đã kiểm thử** | React 19.3.1 với Vite 7.1.0, 7.3.8, 8.3.5 và 8.4.2                          | Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Turbopack và Webpack |
 
-**Phạm vi ở bảng trên áp dụng cho mã nguồn trong repository.** Bản npm `0.1.0-beta.4` yêu cầu Vite `^8.3.5`. Hỗ trợ Vite 7 trong mã nguồn bắt đầu từ `7.1.0`. React 18.3 với Vite 8 và Next 16.0–16.4.5 nằm ngoài phạm vi hỗ trợ chính thức được liệt kê. Xem [phạm vi kiểm thử](frameworks.md) và [ADR về Vite 7](adr/0037-vite-7-support.md).
+**Các phiên bản kiểm thử ở bảng trên dựa trên mã nguồn trong repository.** Bản npm `0.1.0-beta.5` khai báo Vite `^7.1.0 || ^8.3.5`. Với `0.1.0-beta.4`, peer Vite là `^8.3.5`. React 18.3 với Vite 8 và Next 16.0–16.4.5 nằm ngoài phạm vi hỗ trợ chính thức được liệt kê. Xem [phạm vi kiểm thử](#verified-envelope) và [ADR về Vite 7](adr/0037-vite-7-support.md).
 
 Cài vào **`devDependencies`** (`-D`) vì DevAnalyst chỉ chạy khi phát triển.
 
@@ -44,7 +44,7 @@ Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ 
 
 ### Phiên bản trên npm
 
-Theo [ghi nhận phát hành](releasing.md#010-beta4-published-and-verified), tag `latest` trỏ tới **`0.1.0-beta.4`**. Các cập nhật hỗ trợ Vite 7, mapping `ref` và spread props, popup API và dịch text theo bố cục trong repository có sau bản này. Kiểm tra bản đang có trên npm:
+Ngày 16/12/2026, [kiểm tra registry](releasing.md#010-beta5-published) cho thấy `latest` trỏ tới **`0.1.0-beta.5`** và `beta` trỏ tới **`0.1.0-beta.3`**. Bản `0.1.0-beta.5` có hỗ trợ Vite 7 từ 7.1, cải thiện mapping `ref` và spread props, tóm tắt hành động và dịch text theo bố cục. Kiểm tra tag hiện tại trước khi cài:
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags

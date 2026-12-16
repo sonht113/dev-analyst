@@ -11,6 +11,8 @@ Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopa
 
 Đây là bản **beta**, dùng scope npm `@sonht113/*` và license **MIT**. Xem [trạng thái phát hành](docs/releasing.md) để phân biệt bản npm với code trong repo. Beta không đồng nghĩa toàn bộ acceptance checklist đã hoàn tất.
 
+[Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
+
 ## Bắt đầu với ứng dụng của bạn
 
 Cần Node.js `^22.13.0 || >=24.0.0`. Khoảng phiên bản framework của bản npm và mã nguồn trong repo có thể khác nhau; kiểm tra [hướng dẫn cài đặt](docs/frameworks.md#cần-cài-package-nào) trước khi cài. DevAnalyst là development dependency; AI mặc định tắt.

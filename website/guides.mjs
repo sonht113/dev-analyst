@@ -1,0 +1,400 @@
+import { callout, installCommands, npmScope, snippet, upstream } from './components.mjs';
+
+const viteInstall = installCommands(
+  'pnpm add -D @sonht113/vite-plugin @sonht113/cli',
+  'npm install -D @sonht113/vite-plugin @sonht113/cli',
+);
+const nextInstall = installCommands(
+  'pnpm add -D @sonht113/next-plugin',
+  'npm install -D @sonht113/next-plugin',
+);
+const ignoreCache =
+  '<p>Thêm <code>.cache/</code> vào <code>.gitignore</code> để giữ cache ngoài Git.</p>';
+const verifyInspector = `<ol>
+  <li>Mở URL loopback mà dev server in ra. Tìm nút <strong>DevAnalyst · Analysis on</strong> ở góc dưới bên phải.</li>
+  <li>Dùng <kbd>Alt</kbd> + click (<kbd>Option</kbd> + click trên macOS) vào một phần tử JSX phía client. Kiểm tra tên component, file và dòng trong panel.</li>
+  <li>Nếu thiếu nút hoặc mapping trả về <code>UNKNOWN</code>, xem <a href="{{base}}guide/troubleshooting/">Xử lý lỗi</a>.</li>
+</ol>`;
+
+const packages = [
+  ['vite-plugin', 'Tích hợp React + Vite; cài vào ứng dụng dùng Vite.'],
+  ['next-plugin', 'Tích hợp Next.js App Router; cài vào ứng dụng dùng Next.'],
+  ['cli', 'Lệnh setup, chẩn đoán, phân tích và quản lý cache; cài khi cần dùng CLI.'],
+  ['core', 'Kiểu dữ liệu, schema cấu hình, bằng chứng nguồn và giao thức bridge.'],
+  ['inspector', 'Giao diện phân tích, bản dịch và thao tác chọn phần tử trong trình duyệt.'],
+  ['analyzer', 'Phân tích TypeScript/JSX và truy vết nguồn trong Node.js.'],
+  ['server', 'Bridge local, source mapping, phân tích và điều phối editor.'],
+  ['cache', 'Cache SQLite theo hash nguồn; dữ liệu runtime thô không được lưu.'],
+  ['ai', 'Provider Node.js gọi Claude Code khi người dùng bật AI và cấp quyền.'],
+];
+
+export const guides = [
+  {
+    slug: 'vite',
+    group: 'Bắt đầu',
+    title: 'React + Vite',
+    description: 'Thêm DevAnalyst vào ứng dụng React hiện có và dùng lệnh phát triển quen thuộc.',
+    source: 'docs/frameworks.md#react--vite',
+    sections: [
+      {
+        id: 'yeu-cau',
+        title: 'Yêu cầu',
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.5</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
+      },
+      {
+        id: 'cai-package',
+        title: '1. Cài package',
+        body: `<p>Chạy tại root ứng dụng. Có thể bỏ <code>@sonht113/cli</code> nếu chỉ dùng inspector.</p>${viteInstall}`,
+      },
+      {
+        id: 'dang-ky-plugin',
+        title: '2. Đăng ký plugin',
+        body: `<p>Giữ các plugin sẵn có và thêm <code>devanalyst()</code> đúng một lần. Plugin tự nạp inspector và bridge khi phát triển.</p>
+${snippet(
+  'vite.config.ts',
+  `import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+import { devanalyst } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  plugins: [react(), devanalyst()],
+});`,
+)}
+        <p>Nếu muốn tạo <code>devanalyst.config.ts</code> và kiểm tra cấu hình, dùng CLI đã cài ở bước trên.</p>
+${installCommands('pnpm exec devanalyst setup .\npnpm exec devanalyst doctor .', 'npx devanalyst setup .\nnpx devanalyst doctor .')}`,
+      },
+      {
+        id: 'chay-va-kiem-tra',
+        title: '3. Chạy và kiểm tra',
+        body: `${ignoreCache}
+${installCommands('pnpm dev', 'npm run dev')}
+${verifyInspector}
+        <p>DevAnalyst dùng public React refs để map phần tử HTML/SVG trong JSX/TSX. Với build production, tiếp tục chạy script build thông thường của ứng dụng.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'next',
+    group: 'Bắt đầu',
+    title: 'Next.js + React',
+    description: 'Thiết lập App Router với custom dev server cho Turbopack hoặc Webpack.',
+    source: 'docs/frameworks.md#nextjs--app-router',
+    sections: [
+      {
+        id: 'yeu-cau',
+        title: 'Yêu cầu',
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, Next.js <code>^15.5.0 || ^16.4.6</code>, React và React DOM <code>^19.0.0</code>. Môi trường xác minh dùng App Router, HTTP loopback và base path mặc định.</p>
+        ${callout('Kiểm tra hệ điều hành trước khi cài', 'Compiler IPC hướng tới macOS/Linux. Windows IPC chưa được xác minh. Xem <a href="{{base}}guide/compatibility/#he-dieu-hanh">ma trận hệ điều hành</a>.')}`,
+      },
+      {
+        id: 'cai-package',
+        title: '1. Cài package',
+        body: nextInstall,
+      },
+      {
+        id: 'cau-hinh-next',
+        title: '2. Bọc cấu hình Next',
+        body: `<p>Truyền cấu hình đang dùng vào <code>withDevAnalyst</code>. Với app dùng JavaScript, áp dụng tương tự trong <code>next.config.mjs</code>.</p>
+${snippet(
+  'next.config.ts',
+  `import type { NextConfig } from 'next';
+import { withDevAnalyst } from '@sonht113/next-plugin';
+
+const config: NextConfig = { reactStrictMode: true };
+export default withDevAnalyst(config);`,
+)}`,
+      },
+      {
+        id: 'root-layout',
+        title: '3. Thêm client bootstrap vào layout',
+        body: `<p>Đặt <code>&lt;DevAnalystClient /&gt;</code> một lần trong <code>&lt;body&gt;</code> của root layout. Root layout có thể tiếp tục là Server Component.</p>
+${snippet(
+  'app/layout.tsx (hoặc src/app/layout.tsx)',
+  `import type { ReactNode } from 'react';
+import { DevAnalystClient } from '@sonht113/next-plugin/client';
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="vi">
+      <body>
+        <DevAnalystClient />
+        {children}
+      </body>
+    </html>
+  );
+}`,
+)}`,
+      },
+      {
+        id: 'dev-wrapper',
+        title: '4. Tạo wrapper và đổi script dev',
+        body: `<p>Đặt <code>dev.mjs</code> cạnh <code>package.json</code>. Đặt <code>bundler: 'webpack'</code> nếu ứng dụng dùng Webpack.</p>
+${snippet(
+  'dev.mjs',
+  `import process from 'node:process';
+import { startNextDevelopment } from '@sonht113/next-plugin';
+
+const server = await startNextDevelopment({
+  root: process.cwd(),
+  port: Number(process.env.PORT ?? 3000),
+  bundler: 'turbopack',
+});
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    void server.close().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  });
+}`,
+)}
+        <p>Đổi script <code>dev</code> thành <code>node dev.mjs</code>. Giữ các mục đang có trong <code>package.json</code>. Với production, dùng lệnh Next gốc.</p>
+${snippet(
+  'package.json · scripts',
+  `{
+  "scripts": {
+    "dev": "node dev.mjs",
+    "build": "next build",
+    "start": "next start"
+  }
+}`,
+)}
+        ${callout('Khởi động qua wrapper', 'Chạy trực tiếp <code>next dev</code> vẫn mở ứng dụng nhưng thiếu bridge và instrumentation của DevAnalyst.')}`,
+      },
+      {
+        id: 'chay-va-kiem-tra',
+        title: '5. Chạy và kiểm tra',
+        body: `${ignoreCache}
+${installCommands('pnpm dev', 'npm run dev')}
+${verifyInspector}
+        <p>Mapping áp dụng cho JSX/TSX mà Next biên dịch cho trình duyệt, kể cả component con không tự khai báo <code>'use client'</code>. DOM do Server Components render có thể hiện <code>UNKNOWN</code>; giữ nguyên server/client boundary của ứng dụng.</p>
+        <p>Nếu Turbopack đã có rule <code>*.tsx</code>/<code>*.jsx</code> xung đột, DevAnalyst giữ rule hiện có, báo warning và tắt mapping. Xem <a href="{{base}}guide/compatibility/#gioi-han-framework">giới hạn Next</a> trước khi dùng compiler hoặc output tùy chỉnh.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'compatibility',
+    group: 'Bắt đầu',
+    title: 'Tương thích',
+    description: 'Đối chiếu phiên bản package, phạm vi kiểm thử và yêu cầu theo hệ điều hành.',
+    source: 'docs/frameworks.md#verified-envelope',
+    sections: [
+      {
+        id: 'phien-ban',
+        title: 'Phiên bản framework',
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.5</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
+          <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
+          <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
+        </tbody></table>
+        <p>Khi đối chiếu npm ngày 16/12/2026, <code>latest</code> trỏ tới <code>0.1.0-beta.5</code> và tag <code>beta</code> trỏ tới <code>0.1.0-beta.3</code>. Nếu đang dùng <code>0.1.0-beta.4</code>, peer Vite của bản đó là <code>^8.3.5</code>.</p>
+        <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
+${snippet(
+  'Terminal · kiểm tra bản phân phối',
+  `npm view @sonht113/vite-plugin dist-tags
+npm view @sonht113/next-plugin dist-tags`,
+)}
+        <p>Xem <a href="${upstream('docs/releasing.md')}">lịch sử phát hành</a> và <a href="${upstream('docs/phase-11-validation.md')}">báo cáo kiểm thử framework</a>.</p>`,
+      },
+      {
+        id: 'he-dieu-hanh',
+        title: 'Hệ điều hành',
+        body: `<dl class="definition-grid">
+          <div><dt>macOS</dt><dd>Máy macOS arm64 là môi trường ghi nhận kiểm thử tích hợp. Editor đã cài có thể được tìm trong Applications; Claude cần native CLI tương thích.</dd></div>
+          <div><dt>Linux</dt><dd>Compiler IPC của Next hướng tới native Linux; lần xác minh Phase 11 ghi nhận trên macOS. Đưa lệnh editor vào <code>PATH</code> nếu dùng tính năng mở source.</dd></div>
+          <div><dt>Windows</dt><dd>Example React tiếng Nhật có lần chạy kiểm thử trên Windows với beta.2. Next compiler IPC, mở editor từ DevAnalyst và Claude adapter trên Windows chưa thuộc phạm vi đã xác minh.</dd></div>
+        </dl>`,
+      },
+      {
+        id: 'gioi-han-framework',
+        title: 'Giới hạn framework',
+        body: `<ul>
+          <li><strong>Vite.</strong> Dùng dev server độc lập với HTTP loopback. HTTPS, middleware mode và proxy/remote host chưa được xác minh.</li>
+          <li><strong>Next.</strong> Dùng App Router với Webpack hoặc Turbopack. Pages Router, Edge, custom <code>basePath</code>/<code>assetPrefix</code>/<code>distDir</code>, HTTPS/proxy, static export, standalone output và third-party compiler pipelines nằm ngoài cấu hình đã xác minh của integration.</li>
+          <li><strong>Phân tích.</strong> Server Actions và server-only execution nằm ngoài phân tích từ một phần tử trên trình duyệt; DOM của Server Components có thể hiện <code>UNKNOWN</code>.</li>
+        </ul>`,
+      },
+    ],
+  },
+  {
+    slug: 'inspector',
+    group: 'Sử dụng',
+    title: 'Dùng inspector',
+    description: 'Chọn phần tử, đọc source và hiểu mức độ chắc chắn của từng kết quả.',
+    source: 'docs/inspector-ui.md',
+    sections: [
+      {
+        id: 'thao-tac',
+        title: 'Phím tắt và thao tác',
+        body: `<p>Trên macOS, dùng phím <kbd>Option</kbd> cho các tổ hợp <kbd>Alt</kbd>.</p>
+        <table><thead><tr><th scope="col">Thao tác</th><th scope="col">Kết quả</th></tr></thead><tbody>
+          <tr><th scope="row">Hover khoảng 2 giây</th><td>Xem tóm tắt component. Hover tự nó không gửi yêu cầu AI.</td></tr>
+          <tr><th scope="row"><kbd>Alt</kbd> + hover</th><td>Mở tóm tắt và khoanh phần tử ngay.</td></tr>
+          <tr><th scope="row"><kbd>Alt</kbd> + click</th><td>Chọn và ghim phần tử để xem source và phân tích.</td></tr>
+          <tr><th scope="row"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd></th><td>Bật/tắt chế độ Inspect. Dùng Enter trên phần tử đang focus để chọn.</td></tr>
+          <tr><th scope="row"><kbd>Esc</kbd></th><td>Đóng selection hoặc menu đang mở.</td></tr>
+          <tr><th scope="row">Analysis on/off</th><td>Bật/tắt phân tích, hover và chọn phần tử cho tab hiện tại.</td></tr>
+        </tbody></table>
+        <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
+      },
+      {
+        id: 'bang-chung',
+        title: 'Đọc bằng chứng nguồn',
+        body: `<p><strong>Element flow</strong> tóm tắt điều kiện hiển thị, nguồn dữ liệu và kết quả có thể xảy ra từ handler. Mở <strong>Source evidence and details</strong> để xem đoạn source, call path và lọc theo độ tin cậy. Dùng <strong>Open source in editor</strong> để mở đúng file/dòng khi editor đã được thiết lập.</p>
+        <dl class="definition-grid">
+          <div><dt><code>VERIFIED</code></dt><dd>Có bằng chứng trong source hiện tại. Một lời gọi được tìm thấy trong source vẫn cần được quan sát riêng để xác nhận đã chạy.</dd></div>
+          <div><dt><code>INFERRED</code></dt><dd>Diễn giải có giới hạn từ bằng chứng đang có, gồm cả phần diễn giải của AI.</dd></div>
+          <div><dt><code>UNKNOWN</code></dt><dd>Chưa đủ bằng chứng hoặc phần tử nằm ngoài phạm vi mapping.</dd></div>
+        </dl>`,
+      },
+      {
+        id: 'dich-va-rieng-tu',
+        title: 'Dịch tiếng Nhật và quyền riêng tư',
+        body: `<p>Trong <strong>Dịch sang</strong>, chọn tiếng Việt hoặc tiếng Anh. Ngôn ngữ giao diện (<code>vi</code>, <code>en</code>, <code>ja</code>) là tùy chọn riêng. Khi AI tắt, glossary/cache vẫn có thể cung cấp bản dịch. Văn bản gốc trong app được giữ nguyên.</p>
+        <p>Đánh dấu vùng riêng tư bằng <code>data-private</code> hoặc <code>data-devanalyst-private</code>. Inspector không thu thập giá trị password/form. Đọc <a href="{{base}}guide/claude/#du-lieu">thời điểm và dữ liệu gửi tới Claude</a> trước khi bật AI.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'configuration',
+    group: 'Sử dụng',
+    title: 'Cấu hình, CLI và editor',
+    description: 'Đặt phạm vi source đúng cho mỗi app và mở file từ kết quả phân tích.',
+    source: 'docs/configuration.md',
+    sections: [
+      {
+        id: 'file-cau-hinh',
+        title: 'File cấu hình và monorepo',
+        body: `<p>Tạo <code>devanalyst.config.ts</code> ở root app, cạnh cấu hình Vite hoặc Next. Trong monorepo, mỗi app tìm file tại root của chính nó. Restart dev server sau khi chỉnh config.</p>
+        <p>Vite mặc định đọc <code>src/**</code> và chọn environment theo Vite mode. Next mặc định đọc <code>app/**</code>, <code>src/**</code> và <code>pages/**</code>, dùng environment <code>development</code>. Với shared components, khai báo <code>workspaceRoot</code> và <code>source.include</code> phù hợp trong workspace được phép, theo <a href="${upstream('docs/configuration.md#monorepo-và-shared-components')}">ví dụ monorepo</a>.</p>
+${snippet(
+  'devanalyst.config.ts · Vite',
+  `import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  source: { include: ['src/**'] },
+  inspector: { language: 'vi', theme: 'system', hoverDelayMs: 2000 },
+});`,
+)}
+        <p>Với Next, import <code>defineConfig</code> từ <code>@sonht113/next-plugin</code> và dùng đường dẫn của app. Ví dụ <code>['app/**', 'components/**']</code> nếu hai thư mục này nằm ở root.</p>`,
+      },
+      {
+        id: 'cli',
+        title: 'CLI và cache',
+        body: `<p>Cài <code>@sonht113/cli</code> trực tiếp nếu cần chạy CLI. <code>setup</code> sinh cấu hình Vite; <code>doctor</code> và <code>dev</code> kiểm tra/khởi động dự án Vite. Với Next, tạo config thủ công và dùng wrapper.</p>
+${snippet(
+  'Terminal · Vite',
+  `pnpm exec devanalyst setup .
+pnpm exec devanalyst doctor .
+pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
+)}
+        <p><code>status</code> đọc chẩn đoán cho cả hai integration; truyền URL HTTP loopback mà ứng dụng đang chạy. Nếu cần xóa cache bền vững, dừng dev server trước và làm theo <a href="${upstream('docs/configuration.md#cache-và-recovery')}">hướng dẫn cache</a>.</p>`,
+      },
+      {
+        id: 'editor',
+        title: 'VS Code, Cursor và Zed',
+        body: `<p>Đặt <code>editor.command</code> thành <code>'code'</code> (mặc định), <code>'cursor'</code> hoặc <code>'zed'</code>, rồi restart. Trên macOS, DevAnalyst có thể tìm app trong Applications. Trên Linux, thêm lệnh editor vào <code>PATH</code> của terminal đang chạy dev server.</p>
+        <p>Mở source excerpt ngay trong panel hoặc chọn nút <strong>Open source in editor</strong>. Sau khi sửa file, chọn lại phần tử để lấy vị trí hiện tại. Windows chưa được xác minh cho tính năng mở editor.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'claude',
+    group: 'Sử dụng',
+    title: 'Claude Code và quyền riêng tư',
+    description:
+      'Bật AI khi cần dịch hoặc hỏi thêm về phần tử, với nguồn và thời điểm gửi được giới hạn.',
+    source: 'docs/claude-code.md',
+    sections: [
+      {
+        id: 'bat-ai',
+        title: 'Bật AI theo nhu cầu',
+        body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Để bật, cài và đăng nhập native Claude Code trên macOS/Linux, dùng CLI có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể.</p>
+${snippet(
+  'devanalyst.config.ts · Vite',
+  `import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  ai: {
+    enabled: true,
+    permittedPaths: ['src/**'],
+    autoTranslate: false,
+  },
+});`,
+)}
+        <p>Với Next, đổi import sang <code>@sonht113/next-plugin</code> và chọn thư mục phù hợp, ví dụ <code>app/**</code>. Khởi động lại app. Trạng thái AI trong terminal/popup phản ánh khả năng dùng CLI và xác thực; request thực tế còn phụ thuộc model và quota.</p>`,
+      },
+      {
+        id: 'du-lieu',
+        title: 'Khi nào dữ liệu được gửi?',
+        body: `<ul>
+          <li><strong>Hover.</strong> Tự nó không khởi chạy inference mới.</li>
+          <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
+          <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
+          <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị của phần tử được chọn ở chế độ mở rộng. Tùy chọn này mặc định tắt.</li>
+          <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>
+        </ul>
+        <p>DevAnalyst gọi Claude Code với no-tools, giới hạn ngữ cảnh và lọc secrets. Chỉ cho phép thư mục cần thiết và giữ secrets, dữ liệu riêng tư ngoài source được phép.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'troubleshooting',
+    group: 'Tra cứu',
+    title: 'Xử lý lỗi',
+    description: 'Kiểm tra dev server, mapping, editor và Claude theo triệu chứng.',
+    source: 'docs/troubleshooting.md',
+    sections: [
+      {
+        id: 'khong-thay-inspector',
+        title: 'Không thấy nút inspector',
+        body: `<ol>
+          <li>Mở đúng URL HTTP loopback của dev server. Inspector được nạp trong development.</li>
+          <li>Với Vite, kiểm tra <code>devanalyst()</code> trong <code>vite.config.ts</code>. Với Next, kiểm tra cả wrapper <code>dev.mjs</code>, <code>withDevAnalyst</code> và <code>&lt;DevAnalystClient /&gt;</code>.</li>
+          <li>Kiểm tra terminal tìm <code>INVALID_CONFIG</code> hoặc lỗi bind port. Sửa config hoặc dùng port loopback còn trống rồi restart.</li>
+        </ol>`,
+      },
+      {
+        id: 'mapping-unknown',
+        title: 'Mapping hiện UNKNOWN',
+        body: `<p>Kiểm tra file có nằm trong <code>source.include</code>, rồi refresh selection sau khi HMR. Thử với phần tử DOM đơn giản trong JSX browser. Với Next, kiểm tra phần tử có do Server Component render hay không và xem warning về compiler IPC hoặc rule Turbopack xung đột.</p>`,
+      },
+      {
+        id: 'peer-dependencies',
+        title: 'Cài đặt báo ERESOLVE',
+        body: `<p>Đối chiếu Node.js và peer dependency của version đang cài. Nâng framework lên một phiên bản nằm trong <a href="{{base}}guide/compatibility/#phien-ban">phạm vi đã kiểm thử</a> và thử lại. Cập nhật đồng bộ các package <code>@sonht113/*</code> mà app cài trực tiếp.</p>`,
+      },
+      {
+        id: 'editor-va-claude',
+        title: 'Editor hoặc Claude chưa sẵn sàng',
+        body: `<p><strong>Editor.</strong> Kiểm tra lệnh trong terminal chạy app, chọn lại phần tử để cập nhật vị trí, rồi kiểm tra <a href="{{base}}guide/configuration/#editor">cấu hình editor</a>.</p>
+        <p><strong>Claude.</strong> Chạy <code>claude --version</code>, xác thực bằng luồng chính thức và kiểm tra <code>ai.permittedPaths</code>. Nếu gặp <code>AI_CLI_INCOMPATIBLE</code>, dùng native CLI đáp ứng tùy chọn no-tools.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'packages',
+    group: 'Tra cứu',
+    title: 'Danh mục package',
+    description: 'Chọn đúng package tích hợp và xem vai trò của các thư viện đi kèm.',
+    source: 'docs/repository-structure.md',
+    sections: [
+      {
+        id: 'npm',
+        title: 'Các package trên npm',
+        body: `<p>Cài integration tương ứng với app. Các thư viện dùng chung được kéo về qua dependency; cài CLI trực tiếp khi muốn gọi lệnh <code>devanalyst</code>.</p>
+        <dl class="package-list">${packages.map(([name, role]) => `<div><dt><a href="${npmScope}/${name}">@sonht113/${name}</a></dt><dd>${role}</dd></div>`).join('')}</dl>`,
+      },
+      {
+        id: 'examples',
+        title: 'Playground và ví dụ',
+        body: `<ul>
+          <li><a href="${upstream('docs/playgrounds.md')}">Playground React và Next</a> có quy trình đơn hàng, quyền truy cập, tìm kiếm và xử lý lỗi API.</li>
+          <li><a href="${upstream('examples/react-ja/README.md')}">Ví dụ React tiếng Nhật</a> dùng integration cài từ npm để thử mapping và dịch nhãn.</li>
+        </ul>`,
+      },
+    ],
+  },
+];
