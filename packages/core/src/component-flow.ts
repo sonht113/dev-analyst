@@ -93,11 +93,18 @@ export const componentDataSchema = z.strictObject({
 });
 export type ComponentData = z.infer<typeof componentDataSchema>;
 
+/** Alternatives from source, matched locally against the mapped control at this JSX position. */
+const dynamicLabelSchema = z.strictObject({
+  start: sourcePositionSchema,
+  choices: z.array(z.string().min(1).max(80)).min(1).max(8),
+});
+
 export const componentConditionSchema = z.strictObject({
   kind: z.literal('condition'),
   effect: z.enum(['component', 'part', 'text', 'disabled', 'filter']),
   /** What the condition controls; empty for the component itself. */
   target: label,
+  dynamicLabel: dynamicLabelSchema.optional(),
   branch: z.enum(['when', 'unless']),
   expression: code,
   /**
@@ -134,6 +141,11 @@ export const componentEffectSchema = z.strictObject({
   /** Screen that a navigation opens, when a route in the workspace matches its destination. */
   goesTo: label.nullable().default(null),
   /** Components whose rendering depends on the changed state. */
+  stateKey: digest.optional(),
+  via: z
+    .array(z.strictObject({ name: label, source: sourceReferenceSchema }))
+    .max(8)
+    .optional(),
   affects: z.array(label).max(4),
   source: sourceReferenceSchema,
 });
@@ -145,6 +157,7 @@ export const componentActionSchema = z.strictObject({
   /** Element tag, or the dependency list for an effect hook. */
   target: label,
   label: label.nullable(),
+  dynamicLabel: dynamicLabelSchema.optional(),
   handler: code,
   /** Guards shared by every effect; each effect's own `when` adds to them. */
   when: code.nullable(),
@@ -154,18 +167,76 @@ export const componentActionSchema = z.strictObject({
 });
 export type ComponentAction = z.infer<typeof componentActionSchema>;
 
+const gateSchema = z.strictObject({
+  expression: code,
+  source: sourceReferenceSchema,
+  notes: z.array(code).max(3),
+  stateKey: digest.optional(),
+});
+const controlSchema = z.strictObject({
+  kind: z.literal('control'),
+  owner: componentReferenceSchema,
+  source: sourceReferenceSchema,
+  label,
+  visible: z.array(gateSchema).max(12),
+  disabled: z.array(gateSchema).max(8),
+  action: componentActionSchema.optional(),
+  related: z.boolean().optional(),
+});
+export type ComponentControl = z.infer<typeof controlSchema>;
+const impactSchema = z.strictObject({
+  kind: z.literal('impact'),
+  relation: z.enum(['action', 'data']),
+  owner: componentReferenceSchema,
+  ancestors: z.array(componentReferenceSchema).max(6),
+  api: code,
+  trigger: code,
+  when: code.nullable(),
+  source: sourceReferenceSchema,
+  origin: sourceReferenceSchema,
+});
+const scopeSchema = z.strictObject({
+  kind: z.literal('scope'),
+  files: z.array(workspacePathSchema).max(8),
+  observedAt: z.iso.datetime(),
+  reused: z.boolean(),
+});
+
+export const qaDraftSchema = z.strictObject({
+  kind: z.literal('qaDraft'),
+  language: z.enum(['vi', 'ja', 'en']),
+  title: z.string().trim().min(1).max(150),
+  given: z.string().trim().min(1).max(500),
+  steps: z.array(z.string().trim().min(1).max(240)).min(1).max(5),
+  expected: z.string().trim().min(1).max(500),
+});
+export type QaDraft = z.infer<typeof qaDraftSchema>;
+
 export const componentItemSchema = z.discriminatedUnion('kind', [
   componentTextSchema,
   componentNodeSchema,
   componentDataSchema,
   componentConditionSchema,
   componentActionSchema,
+  controlSchema,
+  impactSchema,
+  scopeSchema,
+  qaDraftSchema,
 ]);
 export type ComponentItem = z.infer<typeof componentItemSchema>;
 
 /** Structural request: which mapped component to describe and where it is mounted. */
 export const componentRequestSchema = z.strictObject({
   requestId: z.uuid(),
+  /** One explicit rewrite of a server-generated case. No user-entered result travels. */
+  qa: z
+    .strictObject({
+      snapshot: z.uuid(),
+      index: z.number().int().min(0).max(199),
+      language: z.enum(['vi', 'ja', 'en']),
+    })
+    .optional(),
+  explore: z.enum(['controls', 'impact']).optional(),
   component: componentReferenceSchema,
   /** Mapped source revision; null when the component was chosen by name inside the panel. */
   revision: digest.nullable(),
@@ -234,6 +305,8 @@ export type RuntimeTranslation = z.infer<typeof runtimeTranslationSchema>;
 
 /** Analyzer output for one component before it is combined with its descendants. */
 export interface ComponentUsage {
+  readonly controls?: readonly ComponentControl[];
+  readonly controlsLimited?: boolean;
   readonly parent: ComponentReference;
   /** Rendered exactly once where it is written, so source order equals mounted order. */
   readonly single: boolean;
@@ -242,6 +315,8 @@ export interface ComponentUsage {
   readonly actions: readonly ComponentAction[];
 }
 export interface ComponentFlow {
+  readonly controls?: readonly ComponentControl[];
+  readonly controlsLimited?: boolean;
   readonly reference: ComponentReference;
   readonly texts: readonly ComponentText[];
   readonly children: readonly Omit<ComponentNode, 'kind' | 'depth'>[];

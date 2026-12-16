@@ -20,6 +20,7 @@ import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
 import { selectComponentSummary, selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
+import type { Lookup } from './glossary.js';
 type Request = Extract<ClientEvent, { type: 'inspector.request' }>['payload'];
 type Ask = Extract<ClientEvent, { type: 'inspector.ask' }>['payload'];
 interface FollowUp {
@@ -70,6 +71,7 @@ export function createInspectionService(options: {
   claude?: Pick<ClaudeCodeOptions, 'executable' | 'model'>;
   mapping: ReturnType<typeof createSourceMapping>;
   access: Promise<WorkspaceAccess>;
+  glossary?: Lookup;
   orchestrator?: ReturnType<typeof createPageOrchestrator>;
   persistence: ReturnType<typeof createViteAnalysisCache>;
   maxMessageBytes: number;
@@ -264,13 +266,13 @@ export function createInspectionService(options: {
       return;
     }
     const { language } = request,
-      glossary = glossaryTranslation(literal.text, language),
+      glossary = (options.glossary ?? glossaryTranslation)(literal.text, language),
       identity: CacheIdentityInput = {
         scope: 'element',
         kind: 'translation',
         subject: cacheFingerprint({ site: request.element.elementId, text: request.textDigest }),
         revision: request.element.revision,
-        policy,
+        policy: glossary ? cacheFingerprint([policy, glossary]) : policy,
         runtime: request.textDigest,
         provider: glossary ? 'glossary' : 'claude-code',
         model: glossary ? `ja-${language}-ui-1` : models.translate,

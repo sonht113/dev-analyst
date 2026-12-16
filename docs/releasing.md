@@ -29,6 +29,15 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.7
+
+Release candidate for the nine active packages. The root and both playgrounds remain private.
+
+- Inspect hidden or disabled controls, trace callbacks through custom hooks and distinguish a separate confirmation from a request in the [component popup](inspector-ui.md#công-cụ-phân-tích-mã-nguồn).
+- Generate manual QA cases, record results locally and export to Markdown or TSV. [Optional Claude rewrites](claude-code.md#viết-lại-ca-kiểm-thử) use only one selected case's source facts. Claude checks use a simulated CLI.
+- Search for API references across recent analyses in the current tab. Results separate actions that may send requests from components that may consume the data.
+- Use [project terminology](configuration.md#project-glossary) for offline Vietnamese and English translations of Japanese source labels.
+
 ## 0.1.0-beta.6 (published)
 
 All nine active `@sonht113/*` packages were published as `0.1.0-beta.6` on 2026-12-16. The public registry confirmed provenance and both `beta` and `latest` at `0.1.0-beta.6` for every package. Use `@beta` to follow the beta channel or `@0.1.0-beta.6` to pin this release.

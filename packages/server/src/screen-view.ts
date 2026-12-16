@@ -2,6 +2,7 @@ import { componentKey } from '@sonht113/analyzer';
 import { isSafeCacheContent } from '@sonht113/cache';
 import type {
   ComponentFlow,
+  ComponentControl,
   ComponentItem,
   ComponentRequest,
   ComponentText,
@@ -109,8 +110,8 @@ function selectUsage(
   const usages = same.length ? same : flow.usages;
   const first = usages[0];
   if (!first) return { usage: null, candidates: 0 };
-  const facts = ({ data, conditions, actions }: ComponentUsage) =>
-    JSON.stringify([data, conditions, actions]);
+  const facts = ({ data, conditions, actions, controls }: ComponentUsage) =>
+    JSON.stringify([data, conditions, actions, controls]);
   if (usages.every((usage) => facts(usage) === facts(first)))
     return { usage: first, candidates: 1 };
   if (request.instance?.total === usages.length && usages.every((usage) => usage.single))
@@ -164,8 +165,175 @@ export function describeComponent(
     ...items,
     ...facts.data,
     ...facts.conditions,
-    ...facts.actions,
+    ...facts.actions.map((action) => ({
+      ...action,
+      effects: action.effects.map((effect) => {
+        const copy = { ...effect };
+        delete copy.via;
+        delete copy.stateKey;
+        return copy;
+      }),
+    })),
   ];
   const safe = all.filter((item) => isSafeCacheContent(JSON.stringify(item)));
   return { items: safe, candidates, limited: limited || safe.length !== all.length };
+}
+
+interface Analysis {
+  readonly result: ScreenAnalysisResult;
+  readonly index: ComponentIndex;
+  readonly observedAt: string;
+}
+
+/** On-demand projection. Only reuse bounded, non-invalidated runs observed by this client. */
+export function exploreComponent(
+  current: Analysis,
+  previous: readonly Analysis[],
+  flow: ComponentFlow,
+  request: ComponentRequest,
+  reused: boolean,
+): ComponentView {
+  const { usage, candidates } = selectUsage(flow, request);
+  const items: ComponentItem[] = [];
+  const seen = new Set<string>();
+  let limited = false;
+  function add(item: ComponentItem) {
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return;
+    if (items.length >= 500 || !isSafeCacheContent(key)) {
+      limited = true;
+      return;
+    }
+    seen.add(key);
+    items.push(item);
+  }
+  if (request.explore === 'impact') {
+    const files = new Set<string>();
+    for (const run of [current, ...previous]) {
+      const fresh = Object.keys(run.result.hashes).filter((file) => !files.has(file));
+      fresh.forEach((file) => files.add(file));
+      for (let i = 0; i < fresh.length; i += 8)
+        add({
+          kind: 'scope',
+          files: fresh.slice(i, i + 8),
+          observedAt: run.observedAt,
+          reused: run !== current || reused,
+        });
+      if (run.result.completion === 'partial') limited = true;
+    }
+    outer: for (const run of [current, ...previous])
+      for (const component of run.index.values()) {
+        const owner = component.reference;
+        for (const site of component.usages.length ? component.usages : [component]) {
+          if (items.length >= 500) {
+            limited = true;
+            break outer;
+          }
+          const ancestors: ComponentUsage['parent'][] = [];
+          const path = new Set([componentKey(owner)]);
+          let parent = 'parent' in site ? site.parent : undefined;
+          while (parent && ancestors.length < 6 && !path.has(componentKey(parent))) {
+            const ancestor = run.index.get(componentKey(parent));
+            if (ancestor?.routed.includes(componentKey(ancestors[0] ?? owner))) break;
+            ancestors.unshift(parent);
+            path.add(componentKey(parent));
+            parent = ancestor?.usages.length === 1 ? ancestor.usages[0]?.parent : undefined;
+          }
+          const base = { kind: 'impact', owner, ancestors } as const;
+          if (
+            site.controlsLimited ||
+            site.actions.length >= 24 ||
+            site.data.length >= 12 ||
+            component.usages.length >= 12
+          )
+            limited = true;
+          for (const action of site.actions) {
+            if (action.limited) limited = true;
+            const control = site.controls?.find((c) => c.action === action);
+            const trigger = [control?.label ?? action.label, action.event, action.handler]
+              .filter(Boolean)
+              .join(' · ')
+              .slice(0, 320);
+            for (const effect of action.effects)
+              if (effect.type === 'api') {
+                const when = [
+                  ...(control?.visible.map((g) => g.expression) ?? []),
+                  ...(control?.disabled.map((g) => '!(' + g.expression + ')') ?? []),
+                  action.when,
+                  effect.when,
+                ]
+                  .filter(Boolean)
+                  .join(' && ');
+                add({
+                  ...base,
+                  relation: 'action',
+                  api: effect.text,
+                  trigger,
+                  when: when.length > 320 ? when.slice(0, 319) + '…' : when || null,
+                  source: effect.source,
+                  origin: action.source,
+                });
+              }
+          }
+          for (const data of site.data)
+            for (const api of data.apis)
+              add({
+                ...base,
+                api: ((api.method ?? '?') + ' ' + api.endpoint).slice(0, 320),
+                relation: 'data',
+                trigger: data.name,
+                when: null,
+                source: api.source,
+                origin: data.steps[0]?.source ?? api.source,
+              });
+        }
+      }
+  } else {
+    add({ kind: 'scope', files: [], observedAt: current.observedAt, reused });
+    const parents = new Set(
+      [flow.reference, ...request.ancestors, ...(usage ? [usage.parent] : [])].map(componentKey),
+    );
+    const selected = new Set<ComponentControl>();
+    visit(
+      current.index,
+      flow,
+      (child) => {
+        const sites =
+          child === flow
+            ? [usage ?? flow]
+            : child.usages.filter((site) => parents.has(componentKey(site.parent)));
+        parents.add(componentKey(child.reference));
+        for (const site of sites.length ? sites : [child]) {
+          if (
+            site.controlsLimited ||
+            child.usages.length >= 12 ||
+            site.actions.some((a) => a.limited)
+          )
+            limited = true;
+          for (const control of site.controls ?? []) {
+            selected.add(control);
+            add(control);
+          }
+          for (const action of site.actions) if (action.event.startsWith('use')) add(action);
+        }
+      },
+      new Set(),
+    );
+    // A matching state declaration is only evidence for a possible subsequent user action.
+    const keys = new Set(
+      [...selected].flatMap((c) => c.action?.effects.flatMap((e) => e.stateKey ?? []) ?? []),
+    );
+    if (keys.size)
+      for (const other of current.index.values())
+        for (const site of other.usages.length ? other.usages : [other]) {
+          if ('parent' in site && !parents.has(componentKey(site.parent))) continue;
+          for (const control of site.controls ?? [])
+            if (
+              !selected.has(control) &&
+              control.visible.some((g) => g.stateKey && keys.has(g.stateKey))
+            )
+              add({ ...control, related: true });
+        }
+  }
+  return { items, candidates, limited };
 }

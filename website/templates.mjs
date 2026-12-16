@@ -170,10 +170,10 @@ export function renderHome() {
       </div>
     </section>
     <section class="frame explore-section" aria-labelledby="explore-title">
-      <header class="section-heading"><div><h2 id="explore-title">Hướng dẫn và tra cứu</h2></div></header>
+      <header class="section-heading"><div><h2 id="explore-title">Hướng dẫn và tra cứu</h2><p>Thử duyệt đơn hàng, ghi kết quả và tìm nơi cần kiểm thử lại.</p></div><a class="text-link" href="{{base}}guide/qa/">Ca kiểm thử và ảnh hưởng API <span aria-hidden="true">→</span></a></header>
       <div class="explore-grid">
         <a href="{{base}}guide/inspector/"><span class="tile-icon" aria-hidden="true">⌖</span><h3>Dùng inspector <span aria-hidden="true">↗</span></h3><p>Phím tắt, source evidence và bản dịch tiếng Nhật.</p></a>
-        <a href="{{base}}guide/configuration/"><span class="tile-icon" aria-hidden="true">⌘</span><h3>Cấu hình và editor <span aria-hidden="true">↗</span></h3><p>Quản lý source trong monorepo, CLI và mở file đúng dòng.</p></a>
+        <a href="{{base}}guide/configuration/"><span class="tile-icon" aria-hidden="true">⌘</span><h3>Cấu hình và editor <span aria-hidden="true">↗</span></h3><p>Từ điển dự án, cấu hình monorepo và mở file đúng dòng.</p></a>
         <a href="{{base}}guide/claude/"><span class="tile-icon" aria-hidden="true">✧</span><h3>Claude Code <span aria-hidden="true">↗</span></h3><p>Cấp quyền, chọn nguồn và kiểm soát dữ liệu gửi đi.</p></a>
         <a href="{{base}}guide/troubleshooting/"><span class="tile-icon" aria-hidden="true">?</span><h3>Xử lý lỗi <span aria-hidden="true">↗</span></h3><p>Chẩn đoán khi thiếu inspector hoặc khi mapping hiện UNKNOWN.</p></a>
       </div>

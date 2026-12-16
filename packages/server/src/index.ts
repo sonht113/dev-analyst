@@ -5,6 +5,7 @@ export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
 import { createInspectionService } from './inspection.js';
 import { createScreenService } from './screen.js';
+import { loadGlossary, type Lookup } from './glossary.js';
 import { aiStatusLine, statusOfReadiness } from './ai-status.js';
 import { createHash } from 'node:crypto';
 import {
@@ -518,6 +519,8 @@ export function createDevelopmentIntegration(
     resolve(server.root, configuration.data.workspaceRoot),
     configuration.data.source,
   );
+  let vocabulary: Lookup;
+  const glossary: Lookup = (text, language) => vocabulary(text, language);
   const cacheDirectory = resolve(
     server.root,
     configuration.data.workspaceRoot,
@@ -657,6 +660,7 @@ export function createDevelopmentIntegration(
   );
   try {
     inspection = createInspectionService({
+      glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,
       access,
@@ -684,6 +688,7 @@ export function createDevelopmentIntegration(
       source: configuration.data.source,
     });
     screen = createScreenService({
+      glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,
       mapping: mapping.service,
@@ -718,7 +723,12 @@ export function createDevelopmentIntegration(
   let readiness: Promise<void> = Promise.resolve();
   // This promise is deliberately not returned from configureServer: no analysis blocks Vite.
   startup = (async () => {
-    await Promise.all([access, previousClose, listening]);
+    [vocabulary] = await Promise.all([
+      loadGlossary(server.root, configuration.data),
+      access,
+      previousClose,
+      listening,
+    ]);
     if (disposed) return;
     const local = await startLocalBridge({
       settings: settings.data,
@@ -839,6 +849,8 @@ export function createDevelopmentIntegration(
     'client.js': '@sonht113/inspector/runtime',
     'browser.js': '@sonht113/inspector/browser',
     'component-client.js': '@sonht113/inspector/component-client',
+    'qa-cases.js': '@sonht113/inspector/qa-cases',
+    'analysis-tools.js': '@sonht113/inspector/analysis-tools',
     'component-view.js': '@sonht113/inspector/component-view',
     'code-view.js': '@sonht113/inspector/code-view',
     'metadata.js': '@sonht113/inspector/metadata',

@@ -3,6 +3,8 @@
 **AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm vị trí trong source và xem điều kiện hiển thị, handler, API, navigation có bằng chứng nguồn.
 
 - Hover để đọc giải thích component; **Alt+Click** để chọn phần tử và xem source.
+- Xem cả nút chưa render, đọc luồng nghiệp vụ và tìm thao tác hoặc component có thể chịu ảnh hưởng khi API thay đổi.
+- Tạo ca kiểm thử thủ công, ghi trạng thái và sao chép kết quả sang Markdown hoặc Excel.
 - Ghim rồi kéo popup sang vị trí thuận tiện để xem giao diện bên dưới.
 - Giao diện tiếng Việt/Anh/Nhật; dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh.
 - Phân tích nguồn deterministic, mở VS Code/Cursor/Zed và hỏi Claude khi chủ động bật AI.
@@ -77,6 +79,12 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 | Kéo tay nắm sáu chấm    | Di chuyển popup đã ghim                           |
 | Nút nổi Analysis on/off | Bật/tắt inspection và phân tích của tab           |
 | Escape                  | Đóng selection/menu                               |
+
+### Thử các công cụ mới trong beta.7
+
+Giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, di chuột vào popup rồi chọn **Ghim**. Mở [Ca kiểm thử](docs/inspector-ui.md#thử-một-ca-trên-react-playground) để kiểm tra trường hợp chưa chọn đơn. Sao chép kết quả trước khi đóng. Tìm `POST /api/react-orders` trong **Ảnh hưởng API** để xem riêng các thao tác gửi yêu cầu và nơi có thể dùng dữ liệu.
+
+Bốn công cụ hoạt động khi AI tắt. Dùng [từ điển dự án](docs/configuration.md#project-glossary) để thống nhất bản dịch. Khi Claude sẵn sàng, có thể [viết lại từng ca kiểm thử](docs/claude-code.md#viết-lại-ca-kiểm-thử) theo ngôn ngữ giao diện.
 
 **VERIFIED** là có bằng chứng nguồn, không chứng minh code đã thực thi. **INFERRED** là diễn giải có giới hạn; **UNKNOWN** là chưa đủ bằng chứng. Xem [hướng dẫn inspector](docs/inspector-ui.md) cho phím tắt, bản dịch, theme, quyền riêng tư và giới hạn mapping.
 

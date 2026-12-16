@@ -171,6 +171,32 @@ Mặc định SQLite nằm ở `.cache/devanalyst/analysis.sqlite` tính từ so
 
 Exit codes CLI: `0` thành công/help, `1` operational/readiness failure, `2` cấu hình/usage không hợp lệ hoặc command chưa hỗ trợ.
 
+## Project glossary
+
+Thêm mục sau vào cấu hình DevAnalyst để dịch thuật ngữ Nhật theo dự án ngay cả khi AI tắt.
+
+```ts
+import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  translation: {
+    glossary: './devanalyst.glossary.json',
+    preferGlossary: true,
+  },
+});
+```
+
+Tạo `devanalyst.glossary.json` trong `workspaceRoot`, rồi khởi động lại dev server sau mỗi lần sửa.
+
+```json
+{
+  "保存": { "vi": "Ghi đơn", "en": "Record order" },
+  "受注": "Nhận đơn"
+}
+```
+
+The glossary matches entire Japanese source strings after whitespace normalization. A string supplies Vietnamese only. The default priority for each language is project glossary, built-in glossary, translation cache, then an authorized provider. Setting `preferGlossary` to `false` puts the built-in glossary first. The project file is optional. Its explicit path grants read access to that file, subject to workspace containment, size and exclusion checks. Use up to 2,000 entries with keys up to 500 characters and translations up to 600 characters. An unreadable or malformed configured glossary prevents bridge startup. Only include public UI terms and translations.
+
 ## Typed configuration and environments
 
 Place this file at the **Vite application root**, which may differ from the configured source workspace root:

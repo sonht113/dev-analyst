@@ -266,34 +266,24 @@ export class ComponentTracer {
     if (!target) return null;
     const name = textOf(binding.propertyName ?? binding.name);
     const value = this.returned(target.fn);
-    const object = value ? unwrap(value) : null;
-    if (!object || !ts.isObjectLiteralExpression(object)) return null;
-    for (const property of object.properties) {
-      if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) {
-        return property.name;
-      }
-      if (ts.isPropertyAssignment(property) && textOf(property.name) === name)
-        return property.initializer;
-    }
-    return null;
+    return property(value ?? undefined, name) ?? null;
   }
   private returned(fn: ts.FunctionLikeDeclaration): ts.Expression | null {
     if (!fn.body) return null;
     if (!ts.isBlock(fn.body)) return fn.body;
     let found: ts.Expression | null = null;
+    let returns = 0;
     const visit = (node: ts.Node): void => {
-      if (isFunction(node)) return;
-      if (ts.isReturnStatement(node) && node.expression) found = node.expression;
+      if (isFunction(node) || returns > 1) return;
+      if (ts.isReturnStatement(node)) {
+        returns++;
+        found = node.expression ?? null;
+        return;
+      }
       ts.forEachChild(node, visit);
     };
     visit(fn.body);
-    return found;
-  }
-  /** Symbol of a shorthand property's value, not of the property itself. */
-  private valueSymbol(node: ts.Identifier): ts.Symbol | undefined {
-    return ts.isShorthandPropertyAssignment(node.parent)
-      ? this.model.project.checker.getShorthandAssignmentValueSymbol(node.parent)
-      : this.model.symbol(node);
+    return returns === 1 ? found : null;
   }
   /** Function behind a callback expression, following props through the parent that passes them. */
   callable(
@@ -307,7 +297,7 @@ export class ComponentTracer {
     if (depth > 8) return null;
     const node = unwrap(expression);
     if (ts.isIdentifier(node)) {
-      const symbol = this.valueSymbol(node);
+      const symbol = this.model.valueSymbol(node);
       const state = symbol ? this.states.get(symbol) : undefined;
       if (state?.setter === symbol && state) return { kind: 'setter', state, name: node.text };
       const binding = symbol?.declarations?.find(ts.isBindingElement);
@@ -321,9 +311,33 @@ export class ComponentTracer {
     const value = prop ? usage?.props.get(prop.name)?.expression : undefined;
     return value ? this.callable(value, selected, depth + 1) : null;
   }
+  stateForValue(expression: ts.Node, selected: Usage | null, depth = 0): StateInfo | null {
+    if (depth > 8) return null;
+    const node = unwrap(expression);
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken)
+      return this.stateForValue(node.operand, selected, depth + 1);
+    if (
+      ts.isBinaryExpression(node) &&
+      ['===', '!==', '==', '!='].includes(node.operatorToken.getText())
+    )
+      return this.stateForValue(node.left, selected, depth + 1);
+    if (ts.isIdentifier(node)) {
+      const symbol = this.model.valueSymbol(node);
+      const state = symbol ? this.states.get(symbol) : null;
+      if (state && state.setter !== symbol) return state;
+      const binding = symbol?.declarations?.find(ts.isBindingElement);
+      const member = binding ? this.hookMember(binding) : null;
+      if (member) return this.stateForValue(member, selected, depth + 1);
+    }
+    const prop = this.propOf(node);
+    const value = prop
+      ? this.usageOf(prop.component, selected)?.props.get(prop.name)?.expression
+      : undefined;
+    return value ? this.stateForValue(value, selected, depth + 1) : null;
+  }
   stateOf(setter: ts.Node): StateInfo | null {
     const node = unwrap(setter);
-    const symbol = ts.isIdentifier(node) ? this.valueSymbol(node) : undefined;
+    const symbol = ts.isIdentifier(node) ? this.model.valueSymbol(node) : undefined;
     const state = symbol ? this.states.get(symbol) : undefined;
     return state && state.setter === symbol ? state : null;
   }
@@ -377,9 +391,11 @@ export class ComponentTracer {
       member = '';
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
       member = node.name.text;
-      declaration = this.valueSymbol(node.expression)?.declarations?.find(ts.isVariableDeclaration);
+      declaration = this.model
+        .valueSymbol(node.expression)
+        ?.declarations?.find(ts.isVariableDeclaration);
     } else if (ts.isIdentifier(node)) {
-      const binding = this.valueSymbol(node)?.declarations?.find(ts.isBindingElement);
+      const binding = this.model.valueSymbol(node)?.declarations?.find(ts.isBindingElement);
       if (binding && ts.isObjectBindingPattern(binding.parent)) {
         member = textOf(binding.propertyName ?? binding.name);
         declaration = binding.parent.parent;
@@ -453,8 +469,15 @@ export class ComponentTracer {
     const request = requestOf(this.model, call);
     if (!request) return null;
     const generic = call.typeArguments?.[0];
-    const path = request.endpoint ?? codeOf(call.arguments[0] ?? call, 200);
-    const base = request.baseURL && request.endpoint?.startsWith('/') ? request.baseURL : '';
+    const argument = call.arguments[0];
+    const template =
+      argument && ts.isTemplateExpression(argument) && argument.head.text.startsWith('/')
+        ? codeOf(argument, 320)
+        : null;
+    const path =
+      request.endpoint ??
+      (template?.endsWith('`') ? template.slice(1, -1) : codeOf(argument ?? call, 200));
+    const base = request.baseURL && path.startsWith('/') ? request.baseURL : '';
     return {
       method: request.method?.slice(0, 16) ?? null,
       endpoint: clip(base.replace(/\/$/, '') + path, 320),
@@ -616,7 +639,7 @@ export class ComponentTracer {
     selected: Usage | null,
     seen: ReadonlySet<ts.Node>,
   ): Trace {
-    const symbol = this.valueSymbol(node);
+    const symbol = this.model.valueSymbol(node);
     const prop = this.propOf(node);
     if (prop) return this.prop(prop, node, selected, seen);
     if (!symbol) return emptyTrace();

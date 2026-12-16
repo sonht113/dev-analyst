@@ -55,7 +55,12 @@ async function project(scenario: Readonly<Record<string, unknown>> = {}) {
   };
 }
 type Project = Awaited<ReturnType<typeof project>>;
-function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes = 16384) {
+function session(
+  f: Project,
+  ai: Record<string, unknown> = {},
+  maxMessageBytes = 16384,
+  glossary?: (text: string) => string | null,
+) {
   const config = configSchema.parse({
     ai: { enabled: true, permittedPaths: ['src/**'], timeoutMs: 8000, ...ai },
   });
@@ -76,6 +81,7 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
   const service = createScreenService({
     workspaceRoot: f.root,
     config,
+    ...(glossary ? { glossary } : {}),
     mapping: { revision: (path: string) => f.revisions.get(path) ?? null } as Parameters<
       typeof createScreenService
     >[0]['mapping'],
@@ -134,10 +140,19 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
       expect.poll(() => translations.at(-1)?.state, { timeout: 12000 }).toBe(state),
     texts: () =>
       new Map(translations.flatMap(({ items }) => items.map((item) => [item.id, item.text]))),
-    async describe(name: string, path: string, line: number, column: number, revision?: string) {
+    async describe(
+      name: string,
+      path: string,
+      line: number,
+      column: number,
+      revision?: string,
+      explore?: 'controls' | 'impact',
+      client = 'browser',
+    ) {
       const requestId = randomUUID();
-      service.request('browser', {
+      service.request(client, {
         requestId,
+        ...(explore ? { explore } : {}),
         component: { name, file: path, start: { line, column } },
         revision: revision ?? f.revisions.get(path) ?? null,
         ancestors: [],
@@ -154,6 +169,25 @@ function session(f: Project, ai: Record<string, unknown> = {}, maxMessageBytes =
   };
 }
 
+it('isolates retained API evidence by client and drops invalidated runs', async () => {
+  const f = await project();
+  await f.edit(file, app.replace('setOpen(true)', "fetch('/api/orders',{method:'POST'})"));
+  const current = session(f, { enabled: false });
+  const view = (client: string) =>
+    current.describe('Child', child, 1, 1, undefined, 'impact', client);
+  const first = await current.describe('App', file, 2, 1, undefined, 'controls');
+  expect(first.items.some((item) => item.kind === 'control')).toBe(true);
+  const own = await view('browser');
+  expect(own.items).toContainEqual(
+    expect.objectContaining({ kind: 'impact', api: 'POST /api/orders' }),
+  );
+  const other = await view('second');
+  expect(other.items.flatMap((i) => (i.kind === 'scope' ? i.files : []))).toEqual([child]);
+  expect(other.items.some((i) => i.kind === 'impact')).toBe(false);
+  current.service.invalidate(file);
+  expect((await view('browser')).items.some((i) => i.kind === 'impact')).toBe(false);
+  expect(await f.inferences()).toHaveLength(0);
+});
 it('translates every text of a screen when it opens; describing a component starts nothing', async () => {
   const f = await project(),
     current = session(f);
@@ -177,6 +211,24 @@ it('translates every text of a screen when it opens; describing a component star
     'Child',
   ]);
   expect(await f.inferences()).toHaveLength(1);
+});
+it('prefers project terminology to persisted AI results and never sends covered texts', async () => {
+  const f = await project();
+  const first = session(f);
+  first.open();
+  await first.settled();
+  await first.stop();
+  const second = session(f, {}, 16384, (text) => (text === '注文一覧' ? 'Đơn đã nhận' : null));
+  second.open();
+  await second.settled();
+  expect(second.texts().get(sha('注文一覧'))).toBe('Đơn đã nhận');
+  expect(await f.inferences()).toHaveLength(1);
+  await second.stop();
+  const fresh = await project();
+  const local = session(fresh, {}, 16384, () => 'Tra cứu nội bộ');
+  local.open();
+  await local.settled();
+  expect(await fresh.inferences()).toHaveLength(0);
 });
 it('reuses stored translations after a restart and sends only changed texts after an edit', async () => {
   const f = await project();
@@ -324,6 +376,13 @@ it('cancels a running translation when the last page leaves and resumes for a ne
   expect(await f.inferences()).toHaveLength(1);
   current.open('second');
   await current.settled();
+});
+it('finishes an immediate hover when the first page index arrives during analysis', async () => {
+  const current = session(await project(), { enabled: false });
+  const pending = current.describe('App', file, 2, 1);
+  expect(current.components.at(-1)?.state).toBe('ANALYZING');
+  current.open();
+  expect((await pending).last?.state).toBe('READY');
 });
 it('rejects an outdated mapping and keeps frames within a small message size', async () => {
   const f = await project(),

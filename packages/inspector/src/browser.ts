@@ -27,7 +27,7 @@ export interface ElementInspectorOptions {
   /** Prepared component facts and translations; without it hover shows element facts only. */
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
-    'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
+    'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
   >;
   /** Target language of translations: once at start with the saved choice, then on each change. */
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
@@ -226,6 +226,17 @@ export function startElementInspector(
     #actions svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #ai-status{font-size:11px;opacity:.8;margin:2px 0 6px} #diagnostics{font-size:11px;opacity:.8}
     .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
+    .analysis-tools{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0;font-size:12px}
+    .analysis-tools button{padding:4px 7px} .analysis-tools button[aria-pressed=true]:hover{background:#123d99}
+    .analysis-results{overflow-wrap:anywhere} .analysis-results details{border-top:1px solid var(--edge);padding:5px 0}
+    .analysis-results summary{font-weight:600} .analysis-results .long{display:block;margin-top:4px}
+    .analysis-results .case-field{display:block;margin-top:8px;font-size:11.5px;font-weight:600;color:var(--accent)}
+    .analysis-results .case-status{display:flex;gap:10px;align-items:center;margin:8px 0}
+    .analysis-results .case-summary{font-size:12px}
+    .analysis-results .case-actions{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+    .analysis-results textarea{font:inherit;resize:vertical;min-height:48px}
+    .analysis-results select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:5px;padding:4px}
+    .analysis-results textarea,.analysis-results input{box-sizing:border-box;width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:6px;padding:7px;margin:6px 0}
     .component-view{font-size:13px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
     .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
     .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85}
@@ -468,7 +479,15 @@ export function startElementInspector(
   const components = options.components;
   const view = components
     ? createComponentView(content.component, {
+        copy: (value) => void copyValue(value),
+        ...(options.openSource ? { openSource: options.openSource } : {}),
+        draft: (index, language) => components.draft(index, language),
+        aiState: () => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.state ?? 'off',
         describe: (target) => components.describe(target),
+        retry: () => {
+          components.cancel();
+          render();
+        },
         navigated: () => {
           panel.scrollTop = 0;
           render();
@@ -896,6 +915,7 @@ export function startElementInspector(
         displayLanguage,
         components.getSnapshot,
         components.getTranslations(),
+        metadata,
       );
     const described = !detailed ? (view?.current() ?? null) : null;
     text(

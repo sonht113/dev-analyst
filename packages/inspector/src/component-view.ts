@@ -1,3 +1,4 @@
+import { toolBar, showTool, type Tool, type ToolOptions } from './analysis-tools.js';
 import type {
   ComponentAction,
   ComponentCondition,
@@ -19,7 +20,7 @@ import {
 import { inlineCode, paintBlock, type CodeLine } from './code-view.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import { resolveElementSource, type ComponentBoundary } from './mapping-runtime.js';
-import { privateElement } from './metadata.js';
+import { privateElement, type ElementMetadata } from './metadata.js';
 
 const GROUP_THRESHOLD = 12,
   CONDITION_LIMIT = 6,
@@ -28,6 +29,28 @@ const GROUP_THRESHOLD = 12,
   SUMMARY_LIMIT = 4;
 
 const squash = (value: string): string => value.replace(/\s+/g, ' ').trim();
+
+/** Match only this instance's visible label. Never put browser text in a component snapshot. */
+function activeLabel(items: readonly ComponentItem[], metadata: ElementMetadata | null) {
+  if (!metadata || metadata.redacted || metadata.truncated) return null;
+  const { mapping, text } = metadata;
+  if (mapping.status !== 'VERIFIED' || !mapping.source.start) return null;
+  const { file, start } = mapping.source;
+  for (const item of items) {
+    if (item.kind !== 'action' && item.kind !== 'condition') continue;
+    const label = item.dynamicLabel;
+    if (
+      !label ||
+      item.source.file !== file ||
+      label.start.line !== start.line ||
+      label.start.column !== start.column
+    )
+      continue;
+    const match = label.choices.find((choice) => choice === text);
+    if (match) return { start, match };
+  }
+  return null;
+}
 
 /**
  * Text currently rendered inside one component, read locally to order the list and never sent.
@@ -136,7 +159,7 @@ export const isMinor = ({ type, text, affects }: ComponentEffect): boolean =>
 export function successOutcome(action: ComponentAction): ComponentEffect | undefined {
   if (!action.effects.some((effect) => effect.type === 'api')) return undefined;
   const after = action.effects.filter(
-    (effect) => effect.moment === 'after' || effect.moment === 'always',
+    (effect) => !effect.when && (effect.moment === 'after' || effect.moment === 'always'),
   );
   return (
     after.find((effect) => effect.type === 'navigation') ??
@@ -179,9 +202,10 @@ export function groupConditions(items: readonly ComponentCondition[]): readonly 
 /** Renders what one component does in sections; a section without content is left out. */
 export function createComponentView(
   container: HTMLElement,
-  options: {
+  options: ToolOptions & {
     /** Requests the facts of one component; called again with the same target on every render. */
     readonly describe: (target: ComponentTarget) => void;
+    readonly retry: () => void;
     readonly navigated: () => void;
   },
 ) {
@@ -194,6 +218,8 @@ export function createComponentView(
     stamp = '',
     language: DisplayLanguage = 'en',
     translations: TranslationSnapshot | null = null;
+  let tool: Tool | null = null;
+  const filter: Parameters<typeof showTool>[5] = { query: '' };
   const opened = new Map<string, boolean>();
   container.className = 'component-view';
   const t = (key: Label): string => label(language, key);
@@ -213,6 +239,8 @@ export function createComponentView(
   }
   const current = (): ComponentTarget | null => path.at(-1) ?? hovered;
   function go(target: ComponentTarget): void {
+    tool = null;
+    delete filter.cases;
     path = [...path, target].slice(-16);
     opened.clear();
     options.navigated();
@@ -778,7 +806,10 @@ export function createComponentView(
   const only = <K extends ComponentItem['kind']>(items: readonly ComponentItem[], kind: K) =>
     items.filter((item): item is Extract<ComponentItem, { kind: K }> => item.kind === kind);
 
-  function render(snapshot: ComponentSnapshot | null): void {
+  function render(
+    snapshot: ComponentSnapshot | null,
+    active: ReturnType<typeof activeLabel>,
+  ): void {
     const root = container.getRootNode();
     const focused = root instanceof ShadowRoot ? root.activeElement : null;
     const focus =
@@ -798,6 +829,8 @@ export function createComponentView(
         back.type = 'button';
         back.dataset['focus'] = 'back';
         back.addEventListener('click', () => {
+          tool = null;
+          delete filter.cases;
           path = path.slice(0, -1);
           opened.clear();
           options.navigated();
@@ -830,6 +863,11 @@ export function createComponentView(
       make('span', trail, 'tree-root', target.component.name);
     }
     const items = snapshot?.items ?? [];
+    if (tool || snapshot?.state === 'READY')
+      toolBar(container, language, tool, (next) => {
+        tool = next;
+        options.navigated();
+      });
     if (!snapshot || snapshot.state !== 'READY') {
       const message = make(
         'p',
@@ -842,32 +880,54 @@ export function createComponentView(
             : `${t('unavailable')} · ${snapshot.error ?? 'UNKNOWN'}`,
       );
       message.dataset['testid'] = 'component-state';
-    }
-    const texts = only(items, 'text'),
-      data = only(items, 'data'),
-      conditions = only(items, 'condition'),
-      actions = only(items, 'action');
-    const known = new Map(texts.map((text) => [text.text, text.id]));
-    if (
-      snapshot?.state === 'READY' &&
-      (texts.length || data.length || conditions.length || actions.length)
-    )
-      renderSummary(data, conditions, actions, known);
-    if (!(boundary && privateElement(boundary.element))) renderTexts(texts, target.component.name);
-    renderTree(only(items, 'node'));
-    renderData(data);
-    renderConditions(
-      conditions,
-      known,
-      new Set(data.flatMap(({ steps }) => steps.flatMap(({ code }) => (code ? [code] : [])))),
-    );
-    renderActions(actions, known);
-    if (snapshot?.state === 'READY') {
-      if (!container.querySelector('section')) {
-        const empty = make('p', container, 'section-note', t('nothingToShow'));
-        empty.dataset['testid'] = 'component-state';
+      if (snapshot?.state === 'FAILED' && snapshot.error !== 'ROUTE_EXCLUDED') {
+        const retry = make('button', container, 'component-link', t('retry'));
+        retry.type = 'button';
+        retry.addEventListener('click', options.retry);
       }
-      notes(snapshot);
+    }
+    if (tool) {
+      if (snapshot?.state === 'READY') {
+        notes(snapshot);
+        showTool(container, language, tool, items, options, filter);
+      }
+    } else {
+      const matches = (item: ComponentCondition | ComponentAction) =>
+        active &&
+        item.dynamicLabel?.start.line === active.start.line &&
+        item.dynamicLabel.start.column === active.start.column &&
+        item.dynamicLabel.choices.includes(active.match);
+      const texts = only(items, 'text'),
+        data = only(items, 'data'),
+        conditions = only(items, 'condition').map((item) =>
+          active && matches(item) ? { ...item, target: item.target + ' ' + active.match } : item,
+        ),
+        actions = only(items, 'action').map((item) =>
+          active && matches(item) ? { ...item, label: active.match } : item,
+        );
+      const known = new Map(texts.map((text) => [text.text, text.id]));
+      if (
+        snapshot?.state === 'READY' &&
+        (texts.length || data.length || conditions.length || actions.length)
+      )
+        renderSummary(data, conditions, actions, known);
+      if (!(boundary && privateElement(boundary.element)))
+        renderTexts(texts, target.component.name);
+      renderTree(only(items, 'node'));
+      renderData(data);
+      renderConditions(
+        conditions,
+        known,
+        new Set(data.flatMap(({ steps }) => steps.flatMap(({ code }) => (code ? [code] : [])))),
+      );
+      renderActions(actions, known);
+      if (snapshot?.state === 'READY') {
+        if (!container.querySelector('section')) {
+          const empty = make('p', container, 'section-note', t('nothingToShow'));
+          empty.dataset['testid'] = 'component-state';
+        }
+        notes(snapshot);
+      }
     }
     if (scroller) scroller.scrollTop = scroll;
     if (focus)
@@ -883,6 +943,7 @@ export function createComponentView(
       nextLanguage: DisplayLanguage,
       snapshot: () => ComponentSnapshot | null,
       prepared: TranslationSnapshot,
+      metadata: ElementMetadata | null,
     ): void {
       const mapping = next ? resolveElementSource(next.element) : null;
       const key = next
@@ -895,6 +956,9 @@ export function createComponentView(
         chain = next ? componentChain(next.element) : [];
         hovered = componentTarget(chain);
         if (moved) {
+          tool = null;
+          delete filter.cases;
+          filter.query = '';
           path = [];
           opened.clear();
           const scroller = container.closest('#panel');
@@ -904,30 +968,41 @@ export function createComponentView(
       const target = current();
       container.hidden = !active || !target;
       if (container.hidden || !target) return;
-      options.describe(target);
+      options.describe(
+        tool ? { ...target, explore: tool === 'impact' ? 'impact' : 'controls' } : target,
+      );
       language = nextLanguage;
       translations = prepared;
       const value = snapshot();
+      const matched = path.length ? null : activeLabel(value?.items ?? [], metadata);
       const nextStamp = [
+        tool,
+        matched?.start.line,
+        matched?.start.column,
+        matched?.match,
         chainKey,
         path.length,
         target.component.name,
         value?.requestId,
         value?.version,
-        prepared.version,
+        tool ? 0 : prepared.version,
+        tool === 'qa' ? options.aiState?.() : '',
         language,
       ].join('|');
       if (nextStamp === stamp && container.childElementCount) return;
       stamp = nextStamp;
-      render(value);
+      render(value, matched);
     },
     /** Component currently described; differs from the hovered one after following a name. */
     current: (): ComponentReference | null => current()?.component ?? null,
     reset(): void {
+      tool = null;
+      filter.query = '';
       boundary = null;
       chainKey = '';
       chain = [];
       path = [];
+      delete filter.cases;
       hovered = null;
       stamp = '';
       opened.clear();

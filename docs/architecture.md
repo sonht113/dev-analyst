@@ -119,6 +119,14 @@ The [implementation plan](implementation-plan.md) and its Definition of Done cov
 
 Angular, Svelte and further integrations remain outside the authorized scope. No subsequent phase or publication is implied.
 
+## Source tools and project terminology
+
+[ADR 0041](adr/0041-source-tools-and-project-terms.md) extends the component request with two optional projections. The controls projection follows descendants up to route boundaries and joins possible follow-up actions through state declaration fingerprints. The impact projection uses the client's active and retained screen analyses, with up to eight runs in the shared memory cache. Both projections apply content filtering, a 500-item limit and bridge frame limits. Reopening a tool requests its projection again. The browser holds the API search string, generates up to 200 suggested cases, and copies only on explicit action.
+
+[ADR 0042](adr/0042-manual-qa.md) describes the shared, deterministic manual case generator. The browser owns notes and result status. An optional rewrite uses the component request with a separate request ID, the delivered snapshot ID, ordinal and display language. The server regenerates the selected case from that client's retained controls and validates source access. It sends only the selected source-derived facts to the read-only provider. Suggestions are transient and marked INFERRED.
+
+The bridge loads the optional glossary before accepting connections. Screen preparation resolves local translations before consulting persistence or scheduling the provider. Selected source translation includes the matched term's translation in its cache fingerprint. Changing glossary contents requires a server restart.
+
 ## Component hover card
 
 Plain hover describes and outlines the component that declares the hovered JSX; explicit selection describes the exact element. The mapping registry resolves the component boundary from source ownership ([ADR 0025](adr/0025-component-hover-card.md)).
@@ -126,6 +134,10 @@ Plain hover describes and outlines the component that declares the hovered JSX; 
 The popup content is prepared when a screen opens ([ADR 0027](adr/0027-component-flow-popup.md)). The server collects the mapped files of the page index, runs `analyzeScreen` once in the analysis worker and keeps the result in memory until a source changes. `component.request` selects one component from that result. A separate queue translates the screen's source texts through the AI provider when `ai.enabled` and `ai.autoTranslate` allow it, stores them in SQLite, and pushes them to the browser by text digest. Each tab has one target language, and results, failures and cache records are separate per language ([ADR 0029](adr/0029-translation-language.md)).
 
 Component facts also carry the operands of combined conditions and the `moment` of each action effect, which the popup uses for its summary and grouping ([ADR 0031](adr/0031-popup-summary-and-grouping.md)). Plain hover opens the card after `inspector.hoverDelayMs`; nothing is selected or requested during that wait. `code-view` splits source excerpts into colored DOM text nodes without changing them ([ADR 0030](adr/0030-hover-delay-code-view-editor-lookup.md)).
+
+The first batch of page elements can arrive after a hover. Replacing the page index keeps the active component request. A new hover supersedes it, and route invalidation clears the browser request and its deadline. The client allows 15 seconds per attempt, retries one unanswered request, then offers a manual retry.
+
+The analyzer follows shorthand properties of a single returned hook object using the TypeScript value symbol. Effects retain separate guards and payloads for branches sharing an endpoint. An optional `dynamicLabel` on actions and conditions carries the JSX start position and up to eight source literals. The browser matches a visible label locally by verified file, position and exact text. Only the rendered card receives the match, so cached component facts can be reused across instances.
 
 ## Interactive hover follow-up
 

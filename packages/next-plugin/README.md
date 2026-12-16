@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for Next.js App Router client JSX, using a public custom development server and compiler loader.
 
-Version `0.1.0-beta.6` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Version `0.1.0-beta.7` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@sonht113/*` packages are installed automatically.
 
@@ -42,6 +42,8 @@ Set the application `dev` script to `node dev.mjs`. Keep native `next build` and
 Verified with Next 15.5.0, 15.5.29, 16.4.6 and 16.5.1 on React 19, App Router and Webpack/Turbopack on local HTTP. Mapping applies to JSX/TSX that Next compiles for the browser, including children without their own `'use client'`; Server Components and Server Actions remain UNKNOWN. Read the complete framework guide before adopting a custom Next configuration.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
+
+In beta.7, use the [manual QA and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and export manual test results. Claude rewrites are optional. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 

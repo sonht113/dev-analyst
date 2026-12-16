@@ -1,5 +1,17 @@
 # DevAnalyst progress
 
+## Manual QA and business flow summaries — 2026-12-16
+
+The popup now groups related outcomes by branch, presents manual test steps and exports the tester's local result and status. Claude can rewrite one explicitly chosen case when enabled. See [ADR 0042](adr/0042-manual-qa.md) and the [inspector guide](inspector-ui.md). Claude testing uses a simulated CLI.
+
+## Source tools and project glossary — 2026-12-16
+
+The component popup includes visibility and restrictions, suggested QA cases, a source flow and a local search of API references in recent analyses. Projects can supply Vietnamese and English terms for source translations. These changes are in the workspace and await release. See [ADR 0041](adr/0041-source-tools-and-project-terms.md).
+
+## Hover and callback corrections — 2026-12-16
+
+The first page index preserves a pending hover. Component descriptions have bounded timeout recovery and a manual retry. The analyzer follows shorthand callbacks returned by custom hooks and preserves conditional effects sharing a request path. The inspector matches labels on the hovered control locally. See the [inspector guide](inspector-ui.md) and [architecture](architecture.md#component-hover-card).
+
 ## Release 0.1.0-beta.6 published — 2026-12-16
 
 The public registry lists all nine active packages at `0.1.0-beta.6` under both `beta` and `latest`. The README and documentation website describe popup movement and the verified Windows environments. See the [release notes](releasing.md#010-beta6-published).

@@ -56,11 +56,15 @@ test.beforeAll(async () => {
     'import {createRoot} from "react-dom/client";import App from "./App";createRoot(document.getElementById("root")!).render(<App/>);',
   );
   await writeFile(join(root, 'src/App.tsx'), app);
+  await writeFile(
+    join(root, 'terms.json'),
+    JSON.stringify({ 保存: { vi: 'Ghi đơn', en: 'Record order' } }),
+  );
   server = await createServer({
     root,
     cacheDir: join(root, 'node_modules/.vite'),
     configFile: false,
-    plugins: [react(), devanalyst()],
+    plugins: [react(), devanalyst({ config: { translation: { glossary: './terms.json' } } })],
     logLevel: 'silent',
     server: { host: '127.0.0.1', port: 0 },
   });
@@ -78,6 +82,167 @@ test.beforeEach(async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
     .toBe('connected');
+});
+
+test('source tools expose unmounted actions, offline terms, QA, dialog flow and local API impact', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await writeFile(
+    join(root, 'tools.html'),
+    '<div id="root"></div><script type="module" src="/src/tools.tsx"></script>',
+  );
+  await writeFile(
+    join(root, 'src/tools.tsx'),
+    `import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    function Dialog({open,onConfirm}){
+      if(!open)return null;
+      return <button onClick={onConfirm}>確認</button>
+    }
+    function Orders({pending,admin,busy}){
+      const [open,setOpen]=useState(false);
+      async function save(){
+        try{await fetch('/api/orders',{method:'POST',body:JSON.stringify({pending})});window.location.assign('/done')}
+        catch(error){alert('Failed')}
+      }
+      return <main><h1 id="title" style={{width:180}}>Orders</h1>
+      <button onClick={()=>setOpen(true)}>保存</button>
+      {pending&&<div>{admin&&<button disabled={busy} onClick={()=>alert('shipped')}>発送</button>}</div>}
+      <Dialog open={open} onConfirm={save}/></main>
+    }
+    createRoot(document.getElementById('root')).render(<Orders/>);`,
+  );
+  await page.goto(url + '/tools.html');
+  await expect
+    .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+    .toBe('connected');
+  await page.locator('#title').hover({ position: { x: 12, y: 10 } });
+  const card = panel(page);
+  await expect(card).toContainText(/Ghi đơn|Record order/);
+  await expect(page.getByRole('button', { name: '発送' })).toHaveCount(0);
+  const rect = await card.boundingBox();
+  if (!rect) throw Error('Missing popup');
+  await page.mouse.move(rect.x + 20, rect.y + 16, { steps: 8 });
+  await card.getByRole('button', { name: 'Pin', exact: true }).click();
+  const tool = async (key: string) => {
+    await card.locator('[data-tool="' + key + '"]').click();
+    const view = card.locator('[data-result="' + key + '"]');
+    await expect(view).toBeVisible();
+    return view;
+  };
+  const controls = await tool('controls');
+  const ship = controls.locator('details').filter({ hasText: '発送' });
+  await expect(ship).toContainText('(pending) && (admin)');
+  await expect(ship).toContainText('busy');
+  await expect(ship).toContainText('src/tools.tsx:');
+  const qa = await tool('qa');
+  await expect(qa).toContainText('QA-001');
+  const firstCase = qa.locator('[data-case="QA-001"]');
+  await expect(firstCase).toContainText('Preconditions');
+  await expect(firstCase).toContainText('Expected result');
+  await expect(firstCase.locator('ol li').first()).toBeVisible();
+  await firstCase.locator('textarea').fill('Verified manually');
+  await firstCase.locator('select').selectOption('1');
+  await expect(firstCase.locator('summary').first()).toContainText('Passed');
+  await qa.getByRole('button', { name: /Markdown/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('| QA-001 |');
+  await qa.getByRole('button', { name: /TSV/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('QA-001\t');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    'Verified manually\tPassed',
+  );
+  const flow = await tool('flow');
+  const start = flow.locator(':scope > details').first();
+  await expect(start).toContainText('setOpen(true)');
+  await expect(start).toContainText('INFERRED');
+  await expect(start).toContainText('POST /api/orders');
+  await expect(start).toContainText('/done');
+  await expect(start).toContainText('Failed');
+  const impact = await tool('impact');
+  const search = impact.getByRole('searchbox');
+  await search.fill('post /api/orders');
+  await expect(impact).toContainText('Orders → Dialog');
+  await expect(impact).toContainText('Actions that may call the API');
+  await search.fill('delete /api/orders');
+  await expect(impact).not.toContainText('Orders → Dialog');
+  await expect(page.locator('#title')).toHaveText('Orders');
+});
+
+test('immediate SPA hover follows hook callbacks and labels the mapped button instance', async ({
+  page,
+}) => {
+  await writeFile(
+    join(root, 'checkout.html'),
+    '<div id="root"></div><script type="module" src="/src/checkout.tsx"></script>',
+  );
+  await writeFile(
+    join(root, 'src/checkout.tsx'),
+    `import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    function useCheckout() {
+      async function handleCheckout(){
+        await fetch('/api/orders',{method:'POST'});
+        window.location.assign('/receipt');
+      }
+      return {handleCheckout};
+    }
+    function Confirm({onConfirm,caption,busy}) {
+      return <div><button id="confirm" onClick={onConfirm}>{busy?'処理中…':caption}</button></div>
+    }
+    function Cart({soldOut,limit}) {
+      return <button disabled={soldOut||limit} onClick={()=>alert('add')}>
+        {soldOut?'在庫切れ':limit?'在庫上限です':'カートに追加'}
+      </button>
+    }
+    function Shop(){
+      const [cart,setCart]=useState(false);
+      const {handleCheckout}=useCheckout();
+      if(cart) return <main><Confirm onConfirm={handleCheckout} caption="確定する"/></main>;
+      return <main><button id="open" onClick={()=>{history.pushState({},'', '/cart');setCart(true)}}>Open</button>
+      <Cart soldOut/><Cart limit/><Cart/></main>
+    }
+    createRoot(document.getElementById('root')).render(<Shop/>);`,
+  );
+  await page.goto(url + '/checkout.html');
+  await expect
+    .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+    .toBe('connected');
+  const hover = async (name: string) => {
+    await page.keyboard.down('Alt');
+    try {
+      await page.getByRole('button', { name, exact: true }).hover();
+    } finally {
+      await page.keyboard.up('Alt');
+    }
+    await expect(section(page, 'summary')).toContainText('「' + name + '」');
+    await expect(section(page, 'actions')).toContainText('「' + name + '」');
+  };
+  for (const name of ['カートに追加', '在庫上限です', '在庫切れ']) {
+    await hover(name);
+    await expect(section(page, 'conditions')).toContainText('<button> ' + name);
+    await expect(section(page, 'conditions')).toContainText('!soldOut && !limit');
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('#open').click();
+  await hover('確定する');
+  await expect(section(page, 'summary')).toContainText('POST /api/orders');
+  await expect(section(page, 'summary')).toContainText('/receipt');
+  await expect(section(page, 'summary')).not.toContainText('処理中…');
+  const changeLabel = (label: string) =>
+    page.locator('#confirm').evaluate((button, text) => {
+      button.textContent = text;
+    }, label);
+  await changeLabel('処理中…');
+  await expect(section(page, 'actions')).toContainText('「処理中…」');
+  await changeLabel('runtime-only');
+  await expect(section(page, 'actions')).toContainText('<button>');
+  await expect(section(page, 'actions')).not.toContainText('runtime-only');
 });
 
 test('passive hover and Alt hover detect the deepest element without blocking normal controls, links, forms or text', async ({

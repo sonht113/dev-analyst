@@ -84,6 +84,11 @@ describe('component view grouping', () => {
       source,
     });
     const api = effect({ type: 'api', text: 'POST /api/orders' });
+    it('keeps branch-specific outcomes out of the shared success summary', () => {
+      const cancel = effect({ text: 'showCancelled()', moment: 'after', when: 'cancel' });
+      const ship = effect({ text: 'showShipped()', moment: 'after', when: '!cancel' });
+      expect(successOutcome(action([api, cancel, ship]))).toBeUndefined();
+    });
     it('prefers a navigation, then a visible change, then another step', () => {
       const go = effect({ type: 'navigation', text: '/orders', moment: 'after', goesTo: 'Orders' });
       const shown = effect({ text: 'setOrders(rows)', moment: 'after', affects: ['Table'] });

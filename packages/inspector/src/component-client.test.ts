@@ -57,6 +57,30 @@ it('asks once per component, joins frames, and reuses a prepared description', (
   client.describe(target('App'));
   expect(send).toHaveBeenCalledTimes(3);
 });
+it('refreshes API scope on reopen and rejects invalid paths in tool frames', () => {
+  const { client, id, send } = setup();
+  const normal = target('App');
+  const explore = { ...normal, explore: 'impact' } as const;
+  client.describe(normal);
+  client.accept(update(id()));
+  client.describe(explore);
+  const scope = {
+    kind: 'scope',
+    observedAt: new Date().toISOString(),
+    files: ['src/App.tsx'],
+    reused: true,
+  };
+  expect(client.accept(update(id(), { items: [{ ...scope, files: ['../private.ts'] }] }))).toBe(
+    false,
+  );
+  expect(client.accept(update(id(), { items: [scope] }))).toBe(true);
+  client.describe(normal);
+  expect(client.getSnapshot()?.items).toEqual([text]);
+  client.describe(explore);
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(client.getSnapshot()?.items).toEqual([]);
+  client.stop();
+});
 it('ignores results of an abandoned component', () => {
   const { client, id } = setup();
   client.describe(target('App'));
@@ -64,6 +88,37 @@ it('ignores results of an abandoned component', () => {
   client.describe(target('Row'));
   expect(client.accept(update(old))).toBe(true);
   expect(client.getSnapshot()).toMatchObject({ state: 'ANALYZING', items: [] });
+});
+it('retries a lost reply once, ignores late frames and cancels deadlines on navigation', () => {
+  vi.useFakeTimers();
+  try {
+    const { client, send, id } = setup();
+    client.describe(target('Cart'));
+    const first = id();
+    client.accept(update(first, { state: 'ANALYZING', items: [] }));
+    vi.advanceTimersByTime(15000);
+    expect(id()).not.toBe(first);
+    client.accept(update(first));
+    expect(client.getSnapshot()?.state).toBe('ANALYZING');
+    vi.advanceTimersByTime(30000);
+    client.accept(update(id()));
+    client.describe(target('Cart'));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(client.getSnapshot()).toMatchObject({ state: 'FAILED', error: 'ANALYSIS_TIMEOUT' });
+    client.cancel();
+    client.describe(target('Cart'));
+    client.accept(update(id()));
+    expect(client.getSnapshot()?.state).toBe('READY');
+    client.describe(target('Orders'));
+    const abandoned = id();
+    client.invalidate();
+    client.accept(update(abandoned));
+    vi.advanceTimersByTime(30000);
+    expect(client.getSnapshot()).toBeNull();
+    expect(send).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 it('retries a refused send at a bounded rate', () => {
   vi.useFakeTimers();

@@ -58,6 +58,12 @@ export class SemanticModel {
       ts.isPropertyAccessExpression(node) ? node.name : node,
     );
   }
+  /** In `return { save }`, the key and the function it references have distinct symbols. */
+  valueSymbol(node: ts.Node): ts.Symbol | undefined {
+    return ts.isIdentifier(node) && ts.isShorthandPropertyAssignment(node.parent)
+      ? this.project.checker.getShorthandAssignmentValueSymbol(node.parent)
+      : this.symbol(node);
+  }
   canonical(symbol: ts.Symbol): ts.Symbol {
     try {
       return symbol.flags & ts.SymbolFlags.Alias
@@ -136,7 +142,7 @@ export class SemanticModel {
       const first = expression.arguments[0];
       return first ? this.target(first, seen) : null;
     }
-    const original = this.symbol(expression);
+    const original = this.valueSymbol(expression);
     if (!original || seen.has(original) || seen.size > 16 || this.mutated.has(original))
       return null;
     seen.add(original);

@@ -92,6 +92,19 @@ export const configSchema = z
       })
       .prefault({}),
     workspaceRoot: z.string().trim().min(1).max(4096).default('.'),
+    translation: z
+      .strictObject({
+        glossary: workspacePathSchema.refine(
+          (value) =>
+            /^(?:\.\/)?[\p{L}\p{N}_. /-]+\.json$/u.test(value) &&
+            value
+              .replace(/^\.\//, '')
+              .split('/')
+              .every((part) => part !== '.' && part !== ''),
+        ),
+        preferGlossary: z.boolean().default(true),
+      })
+      .optional(),
     source: z
       .strictObject({
         include: z.array(workspacePathSchema).min(1).max(100).default(['src/**']),

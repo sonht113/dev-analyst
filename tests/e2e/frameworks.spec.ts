@@ -487,6 +487,21 @@ for (const entry of [
       await expect(phase('after')).toContainText('setOrders(result.orders)');
       await expect(phase('error')).toContainText('setError(');
       await expect(phase('after')).not.toContainText('setBusy');
+      // Exercise the same on-demand projections through all three dev servers.
+      await view.locator('[data-tool="qa"]').dispatchEvent('click');
+      const cases = view.locator('[data-result="qa"]');
+      await expect(cases).toContainText("role === 'reviewer'");
+      await expect(cases).toContainText('selected.length > 0');
+      await expect(cases).toContainText('QA-005');
+      await expect(cases.locator('[data-case="QA-003"] ol')).toContainText('Select no orders');
+      await expect(cases.locator('[data-case="QA-003"] ol')).not.toContainText('only orders');
+      await view.locator('[data-tool="flow"]').dispatchEvent('click');
+      const summary = view.locator('[data-result="flow"] .case-summary').first();
+      await expect(summary).toContainText('Update the order list');
+      await expect(summary).toContainText('Record the error');
+      await expect(view.locator('[data-result="flow"]')).not.toContainText('OrderDrawer');
+      await view.locator('[data-tool="impact"]').dispatchEvent('click');
+      await expect(view.locator('[data-result="impact"]')).toContainText('POST /api/');
       await page.keyboard.press('Escape');
       const approval = page.getByRole('button', { name: '選択した注文を承認', exact: true });
       await expect(approval).toBeDisabled();

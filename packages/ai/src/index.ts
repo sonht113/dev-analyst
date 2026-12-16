@@ -2,6 +2,7 @@ export { createClaudeCodeProvider } from './claude.js';
 export { modelResponseSchema } from './contracts.js';
 export type {
   AIProvider,
+  QaDraftRequest,
   ClaudeCodeProvider,
   ClaudeReadiness,
   ExplanationRequest,

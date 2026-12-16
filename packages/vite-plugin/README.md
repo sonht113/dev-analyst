@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for React + Vite.
 
-Version `0.1.0-beta.6` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Version `0.1.0-beta.7` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Requires `vite` `^7.1.0 || ^8.3.5` and a React plugin such as `@vitejs/plugin-react` in the application. The other `@sonht113/*` packages are installed automatically; `@sonht113/cli` is optional.
 
@@ -24,6 +24,8 @@ Run your normal Vite development command. Use the floating switch to disable or 
 Verified versions include Vite 7.1.0, 7.3.8 and 8.3.5 with React 19.3.1. The plugin needs standalone local HTTP development. HTTPS and middleware-mode hosts are outside the verified envelope.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
+
+In beta.7, use the [manual QA and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and export manual test results. Claude rewrites are optional. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 

@@ -136,6 +136,36 @@ test('hover shows prepared translations and component flow without starting AI a
   expect(await inferenceCount()).toBe(before);
 });
 
+test('drafts only on explicit QA requests and keeps manual results out of Claude', async ({
+  page,
+}) => {
+  const before = await inferenceCount();
+  await page.locator('#save').hover();
+  const card = panel(page);
+  await card.locator('[data-tool="qa"]').waitFor();
+  const rect = await card.boundingBox();
+  if (!rect) throw Error('Missing preview');
+  await page.mouse.move(rect.x + 12, rect.y + 12);
+  await expect(card).toHaveAttribute('role', 'region');
+  await card.getByRole('button', { name: 'Pin', exact: true }).click();
+  await card.locator('[data-tool="qa"]').click();
+  const first = card.locator('[data-case="QA-001"]');
+  await first.locator('textarea').fill('private-manual-comment');
+  await first.locator('select').selectOption('1');
+  expect(await inferenceCount()).toBe(before);
+  const draft = first.locator('.case-actions button');
+  await draft.click();
+  await expect(first).toContainText('Review the selected action', { timeout: 12000 });
+  await expect(first).toContainText('INFERRED');
+  await expect(first.locator('textarea')).toHaveValue('private-manual-comment');
+  await draft.click();
+  await expect(first).not.toContainText('Review the selected action');
+  const calls = (await cli.calls()).filter((c) => c.input?.includes('"qaCase"'));
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.input).not.toMatch(
+    /private-manual-comment|PRIVATE_RUNTIME_TEXT|PRIVATE_PASSWORD|src\/|Passed/,
+  );
+});
 test('choosing English in the popup translates the screen, applies to details and survives a reload', async ({
   page,
 }, testInfo) => {

@@ -76,6 +76,7 @@ export type { FrameworkId, FrameworkCapabilities, MappingStrategy } from './fram
 
 export {
   componentItemSchema,
+  qaDraftSchema,
   componentReferenceSchema,
   componentRequestSchema,
   componentUpdateSchema,
@@ -86,12 +87,14 @@ export {
 } from './component-flow.js';
 export type {
   ComponentAction,
+  ComponentControl,
   ComponentApi,
   ComponentCondition,
   ComponentData,
   ComponentEffect,
   ComponentFlow,
   ComponentItem,
+  QaDraft,
   ComponentNode,
   ComponentReference,
   ComponentRelation,

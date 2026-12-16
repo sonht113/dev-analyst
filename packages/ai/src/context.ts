@@ -9,10 +9,10 @@ import {
   type Finding,
   type TranslationLanguage,
 } from '@sonht113/core';
-import type { ExplanationRequest, TranslationRequest } from './contracts.js';
+import type { ExplanationRequest, QaDraftRequest, TranslationRequest } from './contracts.js';
 import { aiError, type Options } from './options.js';
 import type { Deadline } from './process.js';
-import { responseJsonSchema, systemPrompt, translationContracts } from './protocol.js';
+import { qaContract, responseJsonSchema, systemPrompt, translationContracts } from './protocol.js';
 
 const uiTextSchema = z
   .array(
@@ -410,6 +410,72 @@ export async function prepareTranslation(
     throw aiError('AI_BUDGET_EXCEEDED');
   return { prompt, contract, tokenUpperBound, sent, rejected, snapshots, access };
 }
+/** Only the bounded case facts leave Node. Derived expressions can originate in imports. */
+export async function prepareCase(options: Options, request: QaDraftRequest, deadline: Deadline) {
+  const facts = z
+    .strictObject({
+      language: z.enum(['en', 'ja', 'vi']),
+      label: z.string().min(1).max(160),
+      event: z.string().max(160),
+      scenario: z.string().min(1).max(500),
+      evidence: z.string().max(6000),
+    })
+    .safeParse(request.facts);
+  const files = z
+    .array(z.string().min(1).max(1024))
+    .min(1)
+    .max(options.maxFiles)
+    .safeParse(request.files);
+  if (
+    !facts.success ||
+    !files.success ||
+    !request.sourceHashes ||
+    Object.values(facts.data).some(sensitiveText)
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  const prompt = JSON.stringify({ qaCase: facts.data });
+  const tokenUpperBound = Buffer.byteLength(
+    prompt + qaContract.systemPrompt + qaContract.jsonSchema,
+  );
+  if (
+    Buffer.byteLength(prompt) > options.maxContextBytes ||
+    tokenUpperBound > options.maxInputTokens ||
+    tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
+  )
+    throw aiError('AI_BUDGET_EXCEEDED');
+  const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
+  const aiAccess = await createWorkspaceAccess(options.workspaceRoot, {
+    include: options.ai.permittedPaths,
+    exclude: options.source.exclude,
+  });
+  const snapshots = new Map<string, string>();
+  const origins = new Set([
+    ...files.data,
+    ...Object.keys(request.sourceHashes).filter((file) => /\.[cm]?[jt]sx?$/i.test(file)),
+  ]);
+  if (origins.size > 128) throw aiError('AI_BUDGET_EXCEEDED');
+  let bytes = 0;
+  for (const file of origins) {
+    deadline.check();
+    const path = resolve(options.workspaceRoot, file);
+    const canonical = await aiAccess.canonicalSourcePath(path);
+    if (
+      !canonical ||
+      sensitivePath(canonical) ||
+      sensitivePath(file) ||
+      canonical !== (await access.canonicalSourcePath(path))
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+    if (!files.data.includes(file)) continue;
+    const text = await access.readSource(file);
+    if (hash(text) !== request.sourceHashes[file]) throw aiError('SOURCE_CHANGED');
+    bytes += Buffer.byteLength(text);
+    if (bytes > options.maxSourceBytes) throw aiError('AI_BUDGET_EXCEEDED');
+    snapshots.set(file, text);
+  }
+  return { prompt, tokenUpperBound, access, snapshots };
+}
+
 export async function verifySnapshots(
   context: Pick<PreparedContext, 'snapshots' | 'access'>,
   deadline: Deadline,

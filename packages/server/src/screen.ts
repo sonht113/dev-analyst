@@ -6,6 +6,7 @@ import {
   DevAnalystError,
   type ClientEvent,
   type ComponentText,
+  type ComponentControl,
   type ComponentUpdate,
   type DevAnalystConfig,
   type Finding,
@@ -15,11 +16,14 @@ import {
   type ScreenTranslation,
   type TranslationLanguage,
 } from '@sonht113/core';
+import { qaCases } from '@sonht113/inspector/qa-cases';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
+import type { Lookup } from './glossary.js';
 import type { createViteAnalysisCache } from './cache.js';
 import type { createSourceMapping } from './mapping.js';
 import {
   describeComponent,
+  exploreComponent,
   indexComponents,
   orderedScreenTexts,
   type ComponentIndex,
@@ -27,6 +31,8 @@ import {
 
 type Request = Extract<ClientEvent, { type: 'component.request' }>['payload'];
 interface Run {
+  readonly roots: readonly string[];
+  readonly observedAt: string;
   readonly result: ScreenAnalysisResult;
   readonly index: ComponentIndex;
 }
@@ -81,6 +87,7 @@ const fatal = new Set([
  * their source. Hover only reads what is prepared here and never starts a translation.
  */
 export function createScreenService(options: {
+  readonly glossary?: Lookup;
   readonly workspaceRoot: string;
   readonly config: DevAnalystConfig;
   readonly mapping: ReturnType<typeof createSourceMapping>;
@@ -95,6 +102,91 @@ export function createScreenService(options: {
   readonly onAiFailure?: (code: string) => void;
 }) {
   const { ai } = options.config;
+  const writer = ai.enabled
+    ? createClaudeCodeProvider({
+        ...options.claude,
+        workspaceRoot: options.workspaceRoot,
+        source: options.config.source,
+        ai,
+        maxFiles: 16,
+        maxSourceBytes: 256 * 1024,
+      })
+    : null;
+  // Keep only the last delivered controls. Browsers refer to a case by ordinal, never by prose.
+  const views = new Map<
+    string,
+    { id: string; run: Run; controls: ComponentControl[]; route: string; key: string }
+  >();
+  const drafting = new Map<string, AbortController>();
+  const draftsStarted = new Map<string, number[]>();
+  function clearView(client: string) {
+    views.delete(client);
+    drafting.get(client)?.abort();
+    drafting.delete(client);
+  }
+  async function rewrite(client: string, request: Request) {
+    const { qa, requestId } = request;
+    const reply = (error: string | null, items: ComponentUpdate['items'] = []) => {
+      if (!stopped)
+        options.sendComponent(client, {
+          requestId,
+          state: error ? 'FAILED' : 'READY',
+          error,
+          completion: 'complete',
+          limited: false,
+          candidates: 0,
+          reset: true,
+          items,
+        });
+    };
+    if (!writer) return reply('AI_DISABLED');
+    const view = views.get(client);
+    if (
+      !qa ||
+      request.explore !== 'controls' ||
+      !view ||
+      view.id !== qa.snapshot ||
+      view.key !== componentKey(request.component) ||
+      view.route !== JSON.stringify(request.route) ||
+      !runs.includes(view.run)
+    )
+      return reply('SOURCE_CHANGED');
+    const now = Date.now();
+    const recent = (draftsStarted.get(client) ?? []).filter((at) => now - at < 60000);
+    if (drafting.has(client) || recent.length >= 10) return reply('AI_RATE_LIMITED');
+    const row = qaCases(view.controls, qa.language).cases[qa.index];
+    if (!row) return reply('AI_CONTEXT_REJECTED');
+    const active = new AbortController();
+    drafting.set(client, active);
+    draftsStarted.set(client, [...recent, now]);
+    try {
+      const draft = await writer.draftCase({
+        facts: {
+          language: qa.language,
+          label: row.control.label,
+          event: row.control.action?.event ?? '',
+          scenario: row.title,
+          evidence: row.evidence,
+        },
+        files: [...new Set(row.refs.map((s) => s.file))],
+        sourceHashes: view.run.result.hashes,
+        signal: active.signal,
+      });
+      if (views.get(client) !== view || !runs.includes(view.run)) return reply('SOURCE_CHANGED');
+      const serialized = JSON.stringify(draft);
+      if (
+        !isSafeCacheContent(serialized) ||
+        Buffer.byteLength(serialized) > options.maxMessageBytes - 700
+      )
+        return reply('AI_INVALID_OUTPUT');
+      reply(null, [draft]);
+    } catch (error: unknown) {
+      const code = error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE';
+      reply(/^[A-Z_]{1,64}$/.test(code) ? code : 'AI_PROVIDER_UNAVAILABLE');
+    } finally {
+      if (drafting.get(client) === active) drafting.delete(client);
+    }
+  }
   const provider =
     ai.enabled && ai.autoTranslate
       ? createClaudeCodeProvider({
@@ -134,6 +226,12 @@ export function createScreenService(options: {
       en: createShelf(),
     },
     running = new Map<string, Promise<Run | null>>();
+  const history = new Map<string, WeakSet<Run>>();
+  function rememberRun(client: string, entry: Run) {
+    const visited = history.get(client) ?? new WeakSet<Run>();
+    visited.add(entry);
+    history.set(client, visited);
+  }
   let runs: Run[] = [],
     generation = 0,
     stopped = false,
@@ -162,9 +260,15 @@ export function createScreenService(options: {
           roots.map((file) => ({ file, start: null, end: null })),
           controller.signal,
         );
-        const value = { result, index: indexComponents(result) };
+        const value = {
+          roots,
+          result,
+          index: indexComponents(result),
+          observedAt: new Date().toISOString(),
+        };
         // A source change during analysis makes this result historical.
-        if (started === generation && !stopped) runs = [value, ...runs].slice(0, maxRuns);
+        if (started !== generation || stopped) return null;
+        runs = [value, ...runs].slice(0, maxRuns);
         return value;
       } catch {
         return null;
@@ -175,9 +279,15 @@ export function createScreenService(options: {
     running.set(key, work);
     return work;
   }
-  const covering = (files: Iterable<string>): Run | undefined => {
+  // A shared run can cover a common widget and unrelated roots opened by another tab.
+  const available = (client: string, item: Run, files: ReadonlySet<string>) =>
+    history.get(client)?.has(item) || item.roots.every((file) => files.has(file));
+  const covering = (client: string, files: ReadonlySet<string>): Run | undefined => {
     const needed = [...files];
-    return runs.find((item) => needed.every((file) => file in item.result.hashes));
+    return runs.find(
+      (item) =>
+        available(client, item, files) && needed.every((file) => file in item.result.hashes),
+    );
   };
 
   // --- Translations -------------------------------------------------------------------------
@@ -191,7 +301,7 @@ export function createScreenService(options: {
   function lookup(language: TranslationLanguage, text: ComponentText): Translation | undefined {
     const hit = shelves[language].known.get(text.id);
     if (hit) return hit;
-    const glossary = glossaryTranslation(text.text, language);
+    const glossary = (options.glossary ?? glossaryTranslation)(text.text, language);
     if (!glossary) return undefined;
     const value = { text: glossary, origin: 'glossary' } as const;
     remember(language, text.id, value);
@@ -497,8 +607,9 @@ export function createScreenService(options: {
 
   // --- Screens ------------------------------------------------------------------------------
   async function prepare(client: string, page: Page): Promise<void> {
-    const prepared = covering(page.files) ?? (await run([...page.files]));
+    const prepared = covering(client, page.files) ?? (await run([...page.files]));
     if (!prepared || stopped || pages.get(client) !== page) return;
+    rememberRun(client, prepared);
     const roots = [...prepared.index.values()].filter((flow) =>
       page.files.has(flow.reference.file),
     );
@@ -522,14 +633,12 @@ export function createScreenService(options: {
       track(prepare(client, page));
     }, delay);
   }
-  function remove(client: string): void {
+  /** Closing the last page or turning analysis off must also stop a queued transmission. */
+  function leave(client: string): void {
+    clearView(client);
     clearTimeout(pages.get(client)?.timer);
     pages.delete(client);
     latest.delete(client);
-  }
-  /** Closing the last page or turning analysis off must also stop a queued transmission. */
-  function leave(client: string): void {
-    remove(client);
     if (pages.size) return;
     demand.abort();
     demand = new AbortController();
@@ -578,12 +687,17 @@ export function createScreenService(options: {
           (flow) =>
             flow.reference.file === component.file && flow.reference.name === component.name,
         ));
+    const roots = new Set([...files, ...(pages.get(client)?.files ?? [])]);
     let selected = runs.find(
-      (item) => files.every((file) => file in item.result.hashes) && find(item),
+      (item) =>
+        available(client, item, roots) &&
+        files.every((file) => file in item.result.hashes) &&
+        find(item),
     );
+    const reused = !!selected;
     if (!selected) {
       reply('ANALYZING');
-      const fresh = await run([...files, ...(pages.get(client)?.files ?? [])]);
+      const fresh = await run([...roots]);
       if (!current()) return;
       selected = fresh && find(fresh) ? fresh : undefined;
     }
@@ -592,12 +706,35 @@ export function createScreenService(options: {
       reply('FAILED', { error: 'ANALYSIS_UNAVAILABLE', completion: 'partial' });
       return;
     }
-    const view = describeComponent(selected.index, flow, request);
+    rememberRun(client, selected);
+    const view = request.explore
+      ? exploreComponent(
+          selected,
+          runs.filter((run) => run !== selected && history.get(client)?.has(run)),
+          flow,
+          request,
+          reused,
+        )
+      : describeComponent(selected.index, flow, request);
     const { completion } = selected.result;
     let reset = true;
     const fits = view.items.every(
       (item) => Buffer.byteLength(JSON.stringify(item)) + 1 <= options.maxMessageBytes - 700,
     );
+    if (request.explore === 'controls' && current()) {
+      const controls = view.items
+        .filter((item) => item.kind === 'control')
+        .filter(
+          (item) => Buffer.byteLength(JSON.stringify(item)) + 1 <= options.maxMessageBytes - 700,
+        );
+      views.set(client, {
+        id: request.requestId,
+        run: selected,
+        controls,
+        route: JSON.stringify(request.route),
+        key,
+      });
+    }
     await send(view.items, 32, (items, last) => {
       reply(last ? 'READY' : 'ANALYZING', {
         items,
@@ -637,6 +774,8 @@ export function createScreenService(options: {
       pages.get(client)?.texts.some((item) => item.text.replace(/\s+/g, ' ').trim() === text)
     )
       return reply('SKIPPED');
+    const term = (options.glossary ?? glossaryTranslation)(text, language);
+    if (term) return reply('READY', term);
     const known = runtimeKnown[language].get(text);
     if (known) return reply('READY', known);
     const now = Date.now(),
@@ -683,7 +822,9 @@ export function createScreenService(options: {
       if (stopped || !elements.length) return;
       let page = pages.get(client);
       if (page?.id !== pageId) {
-        remove(client);
+        // A hover on this route can arrive before its first batched page index.
+        // Only leaving the route or a newer hover supersedes that request.
+        clearTimeout(page?.timer);
         page = { id: pageId, files: new Set(), order: new Map(), texts: [], timer: undefined };
         pages.set(client, page);
         renew();
@@ -698,6 +839,11 @@ export function createScreenService(options: {
     },
     request(client: string, request: Request): void {
       if (stopped) return;
+      if (request.qa) {
+        track(rewrite(client, request));
+        return;
+      }
+      clearView(client);
       latest.set(client, request.requestId);
       track(describe(client, request));
     },
@@ -718,11 +864,20 @@ export function createScreenService(options: {
     remove: leave,
     disconnect(client: string): void {
       leave(client);
+      draftsStarted.delete(client);
+      history.delete(client);
       languages.delete(client);
       runtimeCalls.delete(client);
     },
     invalidate(file: string): void {
       generation++;
+      for (const [client, view] of views)
+        if (
+          file === '*' ||
+          file in view.run.result.hashes ||
+          view.run.result.missing.includes(file)
+        )
+          clearView(client);
       if (file === '*') {
         runs = [];
         for (const shelf of Object.values(shelves))
@@ -732,16 +887,19 @@ export function createScreenService(options: {
         runs = runs.filter(
           ({ result }) => !(file in result.hashes) && !result.missing.includes(file),
         );
-        for (const [client, page] of pages) if (!covering(page.files)) schedule(client, page, 400);
+        for (const [client, page] of pages)
+          if (!covering(client, page.files)) schedule(client, page, 400);
       }
     },
     async stop(): Promise<void> {
       stopped = true;
+      for (const client of views.keys()) clearView(client);
       demand.abort();
       clearTimeout(retry);
       for (const page of pages.values()) clearTimeout(page.timer);
       controller.abort();
       await Promise.allSettled([...jobs]);
+      history.clear();
       pages.clear();
     },
   };

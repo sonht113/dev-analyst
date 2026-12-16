@@ -31,11 +31,13 @@ import {
 import {
   ClaudeStream,
   explanationContract,
+  qaContract,
   inferenceArguments,
   type Contract,
 } from './protocol.js';
 import {
   prepareContext,
+  prepareCase,
   prepareTranslation,
   sensitiveText,
   verifySnapshots,
@@ -337,6 +339,20 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
             durationMs: performance.now() - deadline.started,
           },
         };
+      });
+    },
+    async draftCase(request) {
+      guard(true);
+      if (!request || typeof request !== 'object') throw aiError('AI_CONTEXT_REJECTED');
+      return job(request.signal, async (deadline, cwd) => {
+        const context = await prepareCase(options, request, deadline);
+        const { response } = await converse(qaContract, context, deadline, cwd);
+        if (
+          response.language !== request.facts.language ||
+          [response.title, response.given, ...response.steps, response.expected].some(sensitiveText)
+        )
+          throw aiError('AI_INVALID_OUTPUT');
+        return response;
       });
     },
     async translate(request: TranslationRequest): Promise<TranslationResult> {

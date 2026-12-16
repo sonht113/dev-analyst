@@ -54,7 +54,7 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='translation-missing')translations.pop();
  if(scenario.mode==='translation-invented')translations[0].id='t99';
  if(scenario.mode==='translation-placeholder')translations[0].text='VI mất biến';
- const response=translations?{language:context.to,translations}:{language:'vi',explanations:items};
+ const response=context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
  if(scenario.mode==='schema')response.extra='invalid';
  if(scenario.mode==='language')response.language='ja';
  const finish=()=>emit({type:'result',subtype:'success',is_error:false,structured_output:scenario.mode==='missing'?undefined:response,permission_denials:[],usage:{input_tokens:scenario.inputTokens??100,cache_read_input_tokens:10,cache_creation_input_tokens:0,output_tokens:scenario.outputTokens??40}});

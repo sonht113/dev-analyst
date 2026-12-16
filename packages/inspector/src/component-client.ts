@@ -1,5 +1,6 @@
 import type {
   ComponentItem,
+  QaDraft,
   ComponentReference,
   ComponentUpdate,
   RoutePayload,
@@ -14,6 +15,7 @@ import {
 
 /** What to describe. Names, files and positions only; never DOM text or values. */
 export interface ComponentTarget {
+  readonly explore?: 'controls' | 'impact';
   readonly component: ComponentReference;
   readonly revision: string | null;
   readonly ancestors: readonly ComponentReference[];
@@ -81,6 +83,12 @@ const api = (value: unknown): boolean =>
   text(value['endpoint'], 320) &&
   optional(value['response'], 320) &&
   source(value['source']);
+const gate = (value: unknown) =>
+  record(value) &&
+  text(value['expression'], 320) &&
+  source(value['source']) &&
+  list(value['notes'], 3, (n) => text(n, 320)) &&
+  (value['stateKey'] === undefined || digest(value['stateKey']));
 const effect = (value: unknown): boolean =>
   record(value) &&
   text(value['type'], 32) &&
@@ -91,6 +99,13 @@ const effect = (value: unknown): boolean =>
   optional(value['response'], 320) &&
   (value['payload'] === undefined || optional(value['payload'], 320)) &&
   (value['goesTo'] === undefined || optional(value['goesTo'], 160)) &&
+  (value['stateKey'] === undefined || digest(value['stateKey'])) &&
+  (value['via'] === undefined ||
+    list(
+      value['via'],
+      8,
+      (step) => record(step) && text(step['name'], 160) && source(step['source']),
+    )) &&
   list(value['affects'], 4, (item) => text(item, 160)) &&
   source(value['source']);
 const parts = (value: unknown): boolean =>
@@ -100,9 +115,59 @@ const parts = (value: unknown): boolean =>
   list(value['items'], 8, (item) => text(item, 320)) &&
   Array.isArray(value['items']) &&
   value['items'].length > 1;
+function dynamicLabel(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (record(value) &&
+      position(value['start']) &&
+      Array.isArray(value['choices']) &&
+      value['choices'].length > 0 &&
+      list(value['choices'], 8, (choice) => text(choice, 80) && choice.length > 0))
+  );
+}
 function item(value: unknown): value is ComponentItem {
   if (!record(value)) return false;
   switch (value['kind']) {
+    case 'qaDraft':
+      return (
+        ['en', 'vi', 'ja'].includes(String(value['language'])) &&
+        text(value['title'], 150) &&
+        text(value['given'], 500) &&
+        Array.isArray(value['steps']) &&
+        value['steps'].length > 0 &&
+        list(value['steps'], 5, (s) => text(s, 240)) &&
+        text(value['expected'], 500)
+      );
+    case 'scope':
+      return (
+        typeof value['reused'] === 'boolean' &&
+        list(value['files'], 8, file) &&
+        text(value['observedAt'], 32) &&
+        Number.isFinite(Date.parse(value['observedAt']))
+      );
+    case 'impact':
+      return (
+        reference(value['owner']) &&
+        (value['relation'] === 'action' || value['relation'] === 'data') &&
+        list(value['ancestors'], 6, reference) &&
+        text(value['api'], 320) &&
+        text(value['trigger'], 320) &&
+        optional(value['when'], 320) &&
+        source(value['source']) &&
+        source(value['origin'])
+      );
+    case 'control': {
+      const action = value['action'];
+      return (
+        reference(value['owner']) &&
+        text(value['label'], 160) &&
+        source(value['source']) &&
+        list(value['visible'], 12, gate) &&
+        list(value['disabled'], 8, gate) &&
+        (value['related'] === undefined || typeof value['related'] === 'boolean') &&
+        (action === undefined || (record(action) && action['kind'] === 'action' && item(action)))
+      );
+    }
     case 'text':
       return (
         digest(value['id']) &&
@@ -131,6 +196,7 @@ function item(value: unknown): value is ComponentItem {
       );
     case 'condition':
       return (
+        dynamicLabel(value['dynamicLabel']) &&
         ['component', 'part', 'text', 'disabled', 'filter'].includes(String(value['effect'])) &&
         text(value['target'], 160) &&
         ['when', 'unless'].includes(String(value['branch'])) &&
@@ -141,6 +207,7 @@ function item(value: unknown): value is ComponentItem {
       );
     case 'action':
       return (
+        dynamicLabel(value['dynamicLabel']) &&
         text(value['event'], 160) &&
         text(value['target'], 160) &&
         optional(value['label'], 160) &&
@@ -259,8 +326,20 @@ export function createComponentClient(options: {
     signature = '',
     version = 0,
     attempted = 0,
+    exploring = false,
     stopped = false;
   const cache = new Map<string, ComponentSnapshot>();
+  // The worker has an 8 s analysis budget and up to 5 s of startup grace.
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let controls: ComponentTarget | null = null;
+  let pending: { id: string; finish: (draft: QaDraft | null, code: string) => void } | null = null;
+  function clearRequest(): void {
+    pending?.finish(null, 'SOURCE_CHANGED');
+    controls = null;
+    clearTimeout(deadline);
+    signature = '';
+    current = null;
+  }
   /** Both languages are kept, so switching back shows known translations at once. */
   const texts: Record<TranslationLanguage, Map<string, ScreenTranslation['items'][number]>> = {
     vi: new Map(),
@@ -274,45 +353,102 @@ export function createComponentClient(options: {
     total: 0,
     version: 0,
   };
+  function describe(target: ComponentTarget, retry = false): void {
+    if (stopped) return;
+    const key = JSON.stringify([target, options.route().pathname, options.route().hashPath]);
+    const failed = current?.error === 'BRIDGE_DISCONNECTED';
+    // The render loop repeats this call; a refused send is retried at most once a second.
+    if (signature === key && !(failed && Date.now() - attempted >= 1000)) return;
+    clearTimeout(deadline);
+    pending?.finish(null, 'SOURCE_CHANGED');
+    controls = target.explore === 'controls' ? target : null;
+    signature = key;
+    attempted = Date.now();
+    exploring = Boolean(target.explore);
+    const known = exploring ? undefined : cache.get(key);
+    if (known) {
+      current = { ...known, version: ++version };
+      options.changed();
+      return;
+    }
+    const requestId = crypto.randomUUID();
+    current = {
+      requestId,
+      component: target.component,
+      state: 'ANALYZING',
+      error: null,
+      completion: 'complete',
+      limited: false,
+      candidates: 0,
+      // Another instance of the same component may have different callbacks and labels.
+      items: [],
+      version: ++version,
+    };
+    if (!options.send('component.request', { requestId, ...target, route: options.route() })) {
+      current = { ...current, state: 'FAILED', error: 'BRIDGE_DISCONNECTED' };
+    } else {
+      deadline = setTimeout(() => {
+        if (current?.requestId !== requestId || current.state !== 'ANALYZING') return;
+        if (!retry) {
+          clearRequest();
+          describe(target, true);
+          return;
+        }
+        current = {
+          ...current,
+          state: 'FAILED',
+          error: 'ANALYSIS_TIMEOUT',
+          items: [],
+          version: ++version,
+        };
+        options.changed();
+      }, 15_000);
+    }
+    options.changed();
+  }
   return {
     describe(target: ComponentTarget): void {
-      if (stopped) return;
-      const key = JSON.stringify([target, options.route().pathname, options.route().hashPath]);
-      const failed = current?.error === 'BRIDGE_DISCONNECTED';
-      // The render loop repeats this call; a refused send is retried at most once a second.
-      if (signature === key && !(failed && Date.now() - attempted >= 1000)) return;
-      signature = key;
-      attempted = Date.now();
-      const known = cache.get(key);
-      if (known) {
-        current = { ...known, version: ++version };
-        options.changed();
-        return;
-      }
-      const same =
-        current?.component.file === target.component.file &&
-        current.component.name === target.component.name;
-      const requestId = crypto.randomUUID();
-      current = {
-        requestId,
-        component: target.component,
-        state: 'ANALYZING',
-        error: null,
-        completion: 'complete',
-        limited: false,
-        candidates: 0,
-        // A refresh of the same component keeps its last facts until the new ones arrive.
-        items: same ? (current?.items ?? []) : [],
-        version: ++version,
-      };
-      if (!options.send('component.request', { requestId, ...target, route: options.route() })) {
-        current = { ...current, state: 'FAILED', error: 'BRIDGE_DISCONNECTED' };
-      }
-      options.changed();
+      describe(target);
+    },
+    draft(index: number, language: QaDraft['language']): Promise<QaDraft> {
+      return new Promise((resolve, reject) => {
+        if (!current || current.state !== 'READY' || !controls || pending || stopped) {
+          reject(new Error('AI_UNAVAILABLE'));
+          return;
+        }
+        const id = crypto.randomUUID();
+        const timer = setTimeout(() => finish(null, 'AI_TIMEOUT'), 305000);
+        function finish(draft: QaDraft | null, code: string) {
+          clearTimeout(timer);
+          if (pending?.id === id) pending = null;
+          if (draft && draft.language === language) resolve(draft);
+          else reject(new Error(code));
+        }
+        pending = { id, finish };
+        if (
+          !options.send('component.request', {
+            ...controls,
+            requestId: id,
+            route: options.route(),
+            qa: { snapshot: current.requestId, index, language },
+          })
+        )
+          finish(null, 'BRIDGE_DISCONNECTED');
+      });
     },
     accept(input: unknown): boolean {
       if (!isComponentUpdate(input)) return false;
-      if (!current || current.requestId !== input.requestId) return true;
+      if (pending?.id === input.requestId) {
+        const draft = input.items[0];
+        pending.finish(
+          input.state === 'READY' && draft?.kind === 'qaDraft' ? draft : null,
+          input.error ?? 'AI_INVALID_OUTPUT',
+        );
+        return true;
+      }
+      if (!current || current.requestId !== input.requestId || current.state !== 'ANALYZING')
+        return true;
+      if (input.state !== 'ANALYZING') clearTimeout(deadline);
       const items =
         input.state === 'ANALYZING' && !input.items.length
           ? current.items
@@ -327,7 +463,7 @@ export function createComponentClient(options: {
         items,
         version: ++version,
       };
-      if (input.state === 'READY') {
+      if (input.state === 'READY' && !exploring) {
         if (cache.size >= 32) cache.delete(cache.keys().next().value ?? '');
         cache.set(signature, current);
       }
@@ -371,13 +507,10 @@ export function createComponentClient(options: {
     /** Source or route changed: prepared facts are requested again, translations stay valid. */
     invalidate(): void {
       cache.clear();
-      signature = '';
+      clearRequest();
       options.changed();
     },
-    cancel(): void {
-      signature = '';
-      current = null;
-    },
+    cancel: clearRequest,
     getSnapshot: (): ComponentSnapshot | null => current,
     getTranslations: (): TranslationSnapshot => ({
       ...translation,
@@ -385,7 +518,7 @@ export function createComponentClient(options: {
     }),
     stop(): void {
       stopped = true;
-      current = null;
+      clearRequest();
       cache.clear();
       texts.vi.clear();
       texts.en.clear();

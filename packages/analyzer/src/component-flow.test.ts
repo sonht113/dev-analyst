@@ -72,6 +72,30 @@ export default function App(){
 };
 
 describe('component flow analysis', () => {
+  it('keeps nested mounting conditions, disabled guards and template API source references', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import axios from 'axios';
+   const client=axios.create({baseURL:'/api'});
+   function Actions({id,role,busy}){
+     function send(){return client.patch(\`/orders/\${id}\`,{status:'sent'})}
+     return <div>{role==='admin'&&<button disabled={busy} onClick={send}>発送</button>}
+     <div data-private><button onClick={send}>Private</button></div></div>
+   }
+   function Row({pending}){return pending&&<Actions/>}
+   export default function App({active}){return <main>{active&&<Row/>}</main>}`,
+    });
+    const controls = flow('Actions').usages[0]?.controls;
+    expect(controls).toHaveLength(1);
+    const c = controls?.[0];
+    expect(componentItemSchema.safeParse(c).success).toBe(true);
+    expect(c?.visible.map((g) => g.expression)).toEqual(['active', 'pending', "role==='admin'"]);
+    expect(c?.disabled.map((g) => g.expression)).toEqual(['busy']);
+    expect(c?.action?.effects[0]).toMatchObject({
+      type: 'api',
+      text: 'PATCH /api/orders/${id}',
+      via: [{ name: 'send' }],
+    });
+  });
   it('lists source texts with placeholders and leaves out private content and data', async () => {
     const { flow } = await analyze(page);
     const texts = (name: string) => flow(name).texts.map((item) => item.text);
@@ -152,6 +176,64 @@ describe('component flow analysis', () => {
       expect.arrayContaining([expect.objectContaining({ type: 'navigation', text: '/settings' })]),
     );
     expect(app.some((item) => item.event === 'useEffect' && item.target === '[]')).toBe(true);
+  });
+  it('follows a shorthand hook callback through renamed props and keeps alternative requests distinct', async () => {
+    const { flow } = await analyze({
+      'src/service.ts': `export const ship=()=>fetch('/orders',{method:'PATCH',body:'shipped'});
+        export const cancel=()=>fetch('/orders',{method:'PATCH',body:'cancelled'})`,
+      'src/useOrders.ts': `import {ship,cancel} from './service';
+        export function useOrders(){
+          async function confirm(){if (isCancel) {await cancel()} else {await ship()}}
+          return {confirm}
+        }`,
+      'src/App.tsx': `import {useOrders} from './useOrders';
+        function Dialog({onConfirm:submit,caption,busy}){
+          return <button disabled={busy} onClick={submit}>{busy?'処理中':caption}</button>
+        }
+        export default function App(){const {confirm:save}=useOrders();
+          return <Dialog onConfirm={save} caption={isCancel?'取消':'発送'}/>}
+      `,
+    });
+    const usage = flow('Dialog').usages[0];
+    const action = usage?.actions[0];
+    expect(action).toMatchObject({
+      label: null,
+      dynamicLabel: { choices: ['処理中', '取消', '発送'] },
+      effects: [
+        {
+          type: 'api',
+          text: 'PATCH /orders',
+          moment: 'start',
+          when: 'isCancel',
+          payload: "'cancelled'",
+        },
+        {
+          type: 'api',
+          text: 'PATCH /orders',
+          moment: 'start',
+          when: '!isCancel',
+          payload: "'shipped'",
+        },
+      ],
+    });
+    expect(usage?.conditions.find((item) => item.effect === 'disabled')?.dynamicLabel).toEqual(
+      action?.dynamicLabel,
+    );
+    expect(componentItemSchema.safeParse(action).success).toBe(true);
+  });
+  it('does not resolve an overridden or ambiguous hook callback as a definite request', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `const save=()=>fetch('/unproven');
+        function useMaybe(){if (flag) return {save:other}; return {save}}
+        function useOverride(){return {save,...overrides}}
+        function Button({onClick}){return <button onClick={onClick}>保存</button>}
+        export default function App(){const {save:a}=useMaybe(),{save:b}=useOverride();
+          return <main><Button onClick={a}/><Button onClick={b}/></main>}`,
+    });
+    expect(flow('Button').usages.map((u) => u.actions[0]?.effects[0]?.type)).toEqual([
+      'unknown',
+      'unknown',
+    ]);
   });
   it('places each effect by what the handler waits for', async () => {
     const { flow } = await analyze({

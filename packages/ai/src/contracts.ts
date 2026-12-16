@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { translationLanguageSchema } from '@sonht113/core';
 import type {
   DevAnalystConfig,
+  QaDraft,
   Finding,
   SerializedError,
   TranslationLanguage,
@@ -80,7 +81,20 @@ export interface TranslationResult {
   readonly rejected: readonly string[];
   readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
 }
+export interface QaDraftRequest {
+  readonly facts: {
+    language: QaDraft['language'];
+    label: string;
+    event: string;
+    scenario: string;
+    evidence: string;
+  };
+  readonly files: readonly string[];
+  readonly sourceHashes: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+}
 export interface ClaudeCodeProvider extends AIProvider {
+  draftCase(request: QaDraftRequest): Promise<QaDraft>;
   /** Translates Japanese source texts to Vietnamese or English. Sends no code, paths or runtime values. */
   translate(request: TranslationRequest): Promise<TranslationResult>;
   /** Version/capabilities/auth status by default; probe sends only a synthetic greeting. */

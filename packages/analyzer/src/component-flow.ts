@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import type {
   ComponentAction,
+  ComponentControl,
   ComponentCondition,
   ComponentData,
   ComponentEffect,
@@ -129,7 +130,7 @@ class ScreenDescriber {
     return {
       data,
       conditions: this.conditions(component, usage, filters),
-      actions: this.actions(component, usage),
+      ...this.actions(component, usage),
     };
   }
   /** Visits a component's own source, excluding components declared inside it. */
@@ -504,7 +505,11 @@ class ScreenDescriber {
     notes.add(code);
   }
   /** The `&&` or `||` list behind a condition, so `!canApprove` can name what approval needs. */
-  private parts(expression: ts.Node | null, usage: Usage | null): ComponentCondition['parts'] {
+  private parts(
+    expression: ts.Node | null,
+    usage: Usage | null,
+    operands?: { node: ts.Node; site: Usage | null }[],
+  ): ComponentCondition['parts'] {
     if (!expression) return null;
     let node = unwrap(expression),
       negated = false,
@@ -551,7 +556,10 @@ class ScreenDescriber {
       if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === operator) {
         flatten(inner.left);
         flatten(inner.right);
-      } else items.push(codeOf(inner, 320));
+      } else {
+        operands?.push({ node: inner, site: scope });
+        items.push(codeOf(inner, 320));
+      }
     };
     flatten(node);
     // A shortened list would claim that the missing conditions do not matter.
@@ -576,11 +584,15 @@ class ScreenDescriber {
       text: string,
       source: SourceReference,
       owner: Usage | null,
+      opening?: Opening,
     ) => {
       const item: ComponentCondition = {
         kind: 'condition',
         effect,
         target: clip(target, 160),
+        ...(opening && target === `<${textOf(opening.tagName)}>`
+          ? this.dynamicLabel(opening, owner)
+          : {}),
         branch,
         expression: clip(text, 320),
         parts: this.parts(expression, owner),
@@ -588,7 +600,13 @@ class ScreenDescriber {
         source,
       };
       const key = (value: ComponentCondition) =>
-        JSON.stringify([value.effect, value.target, value.branch, value.expression]);
+        JSON.stringify([
+          value.effect,
+          value.target,
+          value.branch,
+          value.expression,
+          value.dynamicLabel?.start,
+        ]);
       if (result.length < 24 && !result.some((other) => key(other) === key(item)))
         result.push(item);
     };
@@ -623,6 +641,7 @@ class ScreenDescriber {
               guard.text,
               guard.source,
               usage,
+              opening,
             );
         for (const attribute of opening.attributes.properties) {
           if (!ts.isJsxAttribute(attribute)) continue;
@@ -645,6 +664,7 @@ class ScreenDescriber {
               codeOf(value, 320),
               sourceOf(attribute),
               usage,
+              opening,
             );
           if (name === 'hidden')
             add(
@@ -655,6 +675,7 @@ class ScreenDescriber {
               codeOf(value, 320),
               sourceOf(attribute),
               usage,
+              opening,
             );
         }
       }
@@ -664,16 +685,35 @@ class ScreenDescriber {
           return value && isJapanese(value) ? value : null;
         });
         text.forEach((value, index) => {
-          if (value)
-            add(
-              'text',
-              value,
-              index ? 'unless' : 'when',
-              node.condition,
-              codeOf(node.condition, 320),
-              sourceOf(node.condition),
-              usage,
-            );
+          if (!value) return;
+          // A nested choice is reachable only through its enclosing ternary branches.
+          const guards: string[] = [];
+          let current: ts.Node = node;
+          while (
+            ts.isConditionalExpression(current.parent) ||
+            ts.isParenthesizedExpression(current.parent)
+          ) {
+            if (guards.length >= 8) return;
+            const parent: ts.Node = current.parent;
+            if (ts.isConditionalExpression(parent)) {
+              if (parent.condition === current) break;
+              guards.unshift(
+                guardText(codeOf(parent.condition, 320), parent.whenFalse === current),
+              );
+            }
+            current = parent;
+          }
+          const condition = codeOf(node.condition, 320);
+          const nested = guards.length > 0;
+          add(
+            'text',
+            value,
+            !nested && index ? 'unless' : 'when',
+            nested ? null : node.condition,
+            nested ? [...guards, guardText(condition, index === 1)].join(' && ') : condition,
+            sourceOf(nested ? current : node.condition),
+            usage,
+          );
         });
       }
       if (
@@ -746,11 +786,151 @@ class ScreenDescriber {
     return label ? `<${tag}> ${label}` : `<${tag}>`;
   }
 
-  private actions(component: ComponentInfo, usage: Usage | null): ComponentAction[] {
-    const result: ComponentAction[] = [];
-    const add = (item: ComponentAction) => {
+  /** Resolve only literal alternatives, including labels passed at this component's JSX site. */
+  private dynamicLabel(
+    opening: Opening,
+    usage: Usage | null,
+  ): Pick<ComponentAction, 'dynamicLabel'> {
+    if (!ts.isJsxOpeningElement(opening)) return {};
+    const choices = new Set<string>();
+    const collect = (expression: ts.Node, depth: number, owner: Usage | null): void => {
+      if (depth > 8 || choices.size >= 8) return;
+      const node = unwrap(expression);
+      if (ts.isConditionalExpression(node)) {
+        collect(node.whenTrue, depth + 1, owner);
+        collect(node.whenFalse, depth + 1, owner);
+      } else if (ts.isStringLiteralLike(node)) {
+        const text = node.text.replace(/\s+/g, ' ').trim();
+        if (text && text.length <= 80) choices.add(text);
+      } else if (owner) {
+        const prop = this.tracer.propOf(node);
+        const passed = prop && owner.component === prop.component && owner.props.get(prop.name);
+        if (passed) collect(passed.expression, depth + 1, null);
+      }
+    };
+    for (const child of opening.parent.children)
+      if (ts.isJsxExpression(child) && child.expression) collect(child.expression, 0, usage);
+    const start = sourceOf(opening).start;
+    return start && choices.size ? { dynamicLabel: { start, choices: [...choices] } } : {};
+  }
+
+  private gates(opening: Opening, component: ComponentInfo, usage: Usage | null) {
+    const visible: ComponentControl['visible'] = [],
+      disabled: ComponentControl['disabled'] = [];
+    const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
+      for (const guard of this.guards(node, owner).reverse()) {
+        if (guard.branch === 'each') continue;
+        const state = guard.expression && this.tracer.stateForValue(guard.expression, site);
+        visible.push({
+          expression: guardText(guard.text, guard.branch === 'unless'),
+          source: guard.source,
+          notes: this.notes(guard.expression, site),
+          ...(state ? { stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))) } : {}),
+        });
+      }
+      for (let parent: Opening | null = node; parent; parent = this.parentElement(parent, owner)) {
+        for (const attr of parent.attributes.properties) {
+          if (!ts.isJsxAttribute(attr)) continue;
+          const name = attributeName(attr);
+          const hidden = name === 'hidden';
+          if (
+            !hidden &&
+            !(
+              parent === node &&
+              node === opening &&
+              ['disabled', 'aria-disabled', 'readOnly'].includes(name)
+            ) &&
+            !(name === 'disabled' && textOf(parent.tagName) === 'fieldset')
+          )
+            continue;
+          const expr =
+            attr.initializer && ts.isJsxExpression(attr.initializer)
+              ? attr.initializer.expression
+              : undefined;
+          const value = expr
+            ? codeOf(expr, 300)
+            : name === 'aria-disabled' && attr.initializer?.getText().slice(1, -1) === 'false'
+              ? 'false'
+              : 'true';
+          // A restriction of the form !canApprove, where canApprove = a && b,
+          // has two independently testable blockers. Keep each declaration's own location.
+          if (!hidden && expr) {
+            const operands: { node: ts.Node; site: Usage | null }[] = [];
+            const parts = this.parts(expr, site, operands);
+            if (
+              parts &&
+              ((parts.operator === 'all' && parts.negated) ||
+                (parts.operator === 'any' && !parts.negated))
+            ) {
+              for (const operand of operands) {
+                const condition = codeOf(operand.node, 300);
+                const notes = this.notes(operand.node, operand.site);
+                if (!value.includes(condition)) notes.unshift(value);
+                disabled.push({
+                  expression: parts.negated ? '!(' + condition + ')' : condition,
+                  source: sourceOf(operand.node),
+                  notes: notes.slice(0, 3),
+                });
+              }
+              continue;
+            }
+          }
+          (hidden ? visible : disabled).push({
+            expression: hidden ? guardText(value, true) : value,
+            notes: this.notes(expr ?? null, site),
+            source: sourceOf(attr),
+          });
+        }
+      }
+    };
+    const chain: Usage[] = [];
+    let next = usage;
+    while (next && !chain.includes(next) && chain.length < 6) {
+      chain.push(next);
+      const sites = this.tracer.usages.get(next.parent);
+      next = sites?.length === 1 ? (sites[0] ?? null) : null;
+    }
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const mount = chain[i];
+      if (mount) collect(mount.element, mount.parent, chain[i + 1] ?? null);
+    }
+    collect(opening, component, usage);
+    return { visible, disabled };
+  }
+  private actions(component: ComponentInfo, usage: Usage | null) {
+    const result: ComponentAction[] = [],
+      controls: ComponentControl[] = [];
+    let controlsLimited = false;
+    const control = (opening: Opening, action?: ComponentAction) => {
+      if (controls.length >= 32) {
+        controlsLimited = true;
+        return;
+      }
+      const { visible, disabled } = this.gates(opening, component, usage);
+      if (visible.length > 12 || disabled.length > 8) controlsLimited = true;
+      controls.push({
+        kind: 'control',
+        owner: this.tracer.referenceOf(component),
+        source: sourceOf(opening),
+        label: clip(
+          action?.label ?? action?.dynamicLabel?.choices.join(' / ') ?? this.partName(opening),
+          160,
+        ),
+        visible: visible.slice(0, 12),
+        disabled: disabled.slice(0, 8),
+        ...(action ? { action } : {}),
+      });
+    };
+    const add = (item: ComponentAction, opening?: Opening) => {
+      if (opening) control(opening, item);
       const key = (value: ComponentAction) =>
-        JSON.stringify([value.event, value.target, value.label, value.handler]);
+        JSON.stringify([
+          value.event,
+          value.target,
+          value.label,
+          value.handler,
+          value.dynamicLabel?.start,
+        ]);
       if (result.length < 24 && !result.some((other) => key(other) === key(item)))
         result.push(item);
     };
@@ -761,8 +941,13 @@ class ScreenDescriber {
         const tag = codeOf(node.tagName, 120);
         const child = /^[A-Z]/.test(tag) ? this.model.componentFor(node.tagName) : null;
         // A callback handed to an analyzed child is that child's action.
-        if (child) return;
+        if (child) {
+          if (this.guards(node, component).some((g) => g.branch !== 'each')) control(node);
+          return;
+        }
         const label = elementLabel(node);
+        const dynamic = label ? {} : this.dynamicLabel(node, usage);
+        const before = controls.length;
         let navigates = false;
         for (const attribute of node.attributes.properties) {
           if (!ts.isJsxAttribute(attribute) || !attribute.initializer) continue;
@@ -777,43 +962,61 @@ class ScreenDescriber {
               (name === 'to' && /^(?:Nav)?Link$/.test(tag)))
           ) {
             navigates = true;
-            add({
-              kind: 'action',
-              event: 'onClick',
-              target: tag,
-              label,
-              handler: codeOf(attribute, 320),
-              when: null,
-              effects: [
-                {
-                  type: 'navigation',
-                  text: clip(literal(value) ?? codeOf(value), 320),
-                  owner: null,
-                  when: null,
-                  moment: 'start',
-                  response: null,
-                  payload: null,
-                  goesTo: this.screenFor(pathOf(value)),
-                  affects: [],
-                  source: sourceOf(attribute),
-                },
-              ],
-              limited: false,
-              source: sourceOf(attribute),
-            });
+            add(
+              {
+                kind: 'action',
+                event: 'onClick',
+                target: tag,
+                label,
+                ...dynamic,
+                handler: codeOf(attribute, 320),
+                when: null,
+                effects: [
+                  {
+                    type: 'navigation',
+                    text: clip(literal(value) ?? codeOf(value), 320),
+                    owner: null,
+                    when: null,
+                    moment: 'start',
+                    response: null,
+                    payload: null,
+                    goesTo: this.screenFor(pathOf(value)),
+                    affects: [],
+                    source: sourceOf(attribute),
+                  },
+                ],
+                limited: false,
+                source: sourceOf(attribute),
+              },
+              node,
+            );
           }
           if (!/^on[A-Z]/.test(name)) continue;
           const effects = this.effects(value, usage, component);
-          add({
-            kind: 'action',
-            event: name.slice(0, 160),
-            target: tag,
-            label,
-            handler: codeOf(value, 200),
-            ...effects,
-            source: sourceOf(attribute),
-          });
+          add(
+            {
+              kind: 'action',
+              event: name.slice(0, 160),
+              target: tag,
+              label,
+              ...dynamic,
+              handler: codeOf(value, 200),
+              ...effects,
+              source: sourceOf(attribute),
+            },
+            node,
+          );
         }
+        if (
+          controls.length === before &&
+          (/^(button|input|select|textarea)$/.test(tag) ||
+            node.attributes.properties.some(
+              (a) =>
+                ts.isJsxAttribute(a) &&
+                ['disabled', 'hidden', 'aria-disabled', 'readOnly'].includes(attributeName(a)),
+            ))
+        )
+          control(node);
       }
       if (ts.isCallExpression(node)) {
         const hook = this.model.reactCall(node);
@@ -841,7 +1044,7 @@ class ScreenDescriber {
       return undefined;
     });
     for (const item of automatic.slice(0, 6)) add(item);
-    return result;
+    return { actions: result, controls, controlsLimited };
   }
   /** Ordered source effects of one handler, followed through local calls and parent callbacks. */
   private effects(
@@ -855,8 +1058,10 @@ class ScreenDescriber {
       node: ts.Node,
       type: ComponentEffect['type'],
       text: string,
-      context: Pick<Context, 'guards' | 'moment'>,
-      extra: Partial<Pick<ComponentEffect, 'response' | 'affects' | 'payload' | 'goesTo'>> = {},
+      context: Pick<Context, 'guards' | 'moment' | 'via'>,
+      extra: Partial<
+        Pick<ComponentEffect, 'response' | 'affects' | 'payload' | 'goesTo' | 'stateKey'>
+      > = {},
     ) => {
       const owner = this.tracer.placeOf(node);
       const item: (typeof result)[number] = {
@@ -864,6 +1069,8 @@ class ScreenDescriber {
         text: clip(text, 320),
         owner: owner === home ? null : owner,
         guards: context.guards,
+        ...(context.via?.length ? { via: context.via } : {}),
+        ...(extra.stateKey ? { stateKey: extra.stateKey } : {}),
         moment: context.moment ?? settled ?? 'start',
         response: extra.response ?? null,
         payload: extra.payload ?? null,
@@ -873,11 +1080,20 @@ class ScreenDescriber {
       };
       if (
         result.length < 24 &&
-        !result.some((other) => other.type === item.type && other.text === item.text)
+        !result.some(
+          (other) =>
+            other.type === item.type &&
+            other.text === item.text &&
+            other.payload === item.payload &&
+            other.moment === item.moment &&
+            other.guards.length === item.guards.length &&
+            other.guards.every((guard, index) => guard === item.guards[index]),
+        )
       )
         result.push(item);
     };
     type Context = {
+      via?: ComponentEffect['via'];
       guards: readonly string[];
       /** Set inside error and finally branches, which outrank the position in the function. */
       moment: 'error' | 'always' | null;
@@ -901,7 +1117,7 @@ class ScreenDescriber {
       )
         if (ts.isCatchClause(parent)) moment = 'error';
         else if (ts.isTryStatement(parent) && parent.finallyBlock === child) moment = 'always';
-      return { guards, moment, depth: context.depth };
+      return { ...context, guards, moment };
     };
     /** `settled` at the end of the local function that was followed last. */
     let left: 'after' | 'always' | null = null;
@@ -912,7 +1128,11 @@ class ScreenDescriber {
       argument: string,
       state: NonNullable<ReturnType<ComponentTracer['stateOf']>>,
       context: Context,
-    ) => add(node, 'state', `${name}(${argument})`, context, { affects: this.affected(state) });
+    ) =>
+      add(node, 'state', `${name}(${argument})`, context, {
+        affects: this.affected(state),
+        stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))),
+      });
     const invoke = (
       expression: ts.Node,
       call: ts.CallExpression | null,
@@ -934,7 +1154,15 @@ class ScreenDescriber {
       seen.add(resolved.fn);
       if (resolved.fn.body) {
         const before = settled;
-        body(resolved.fn.body, { ...context, depth: context.depth + 1 });
+        const fn = resolved.fn;
+        const name = fn.name ?? (ts.isVariableDeclaration(fn.parent) ? fn.parent.name : null);
+        const via = context.via ?? [];
+        body(resolved.fn.body, {
+          ...context,
+          depth: context.depth + 1,
+          via:
+            name && via.length < 8 ? [...via, { name: codeOf(name), source: sourceOf(name) }] : via,
+        });
         // Only a caller that awaits this function also waits for what happened inside it.
         left = settled;
         settled = before;
@@ -968,6 +1196,17 @@ class ScreenDescriber {
           visit(node.expression);
           settled = left === 'always' ? 'always' : 'after';
           waits++;
+          return;
+        }
+        if (ts.isIfStatement(node) && node.elseStatement) {
+          // The alternative branch starts before any await in the first branch.
+          visit(node.expression);
+          const before = settled;
+          visit(node.thenStatement);
+          const then = settled;
+          settled = before;
+          visit(node.elseStatement);
+          if (settled !== then) settled = before;
           return;
         }
         if (ts.isTryStatement(node)) {

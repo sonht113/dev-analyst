@@ -235,17 +235,6 @@ export function elementLabel(
     }
     return null;
   };
-  // Conditional strings such as `busy ? '保存中' : '保存'` still name the control.
-  const conditional = (node: ts.JsxElement): string | null => {
-    for (const child of node.children) {
-      if (!ts.isJsxExpression(child) || !child.expression) continue;
-      const expression = unwrap(child.expression);
-      if (!ts.isConditionalExpression(expression)) continue;
-      const value = [expression.whenFalse, expression.whenTrue].map(unwrap).find(isString);
-      if (value) return value.text;
-    }
-    return null;
-  };
   const tag = opening.tagName.getText(opening.getSourceFile());
   // Containers hold many texts; naming one after its first text would mislead.
   const container =
@@ -260,7 +249,7 @@ export function elementLabel(
     field = isFunction(field) ? undefined : field.parent;
   const text =
     named('aria-label') ??
-    (element ? (conditional(element) ?? own(element, 0)) : null) ??
+    (element ? own(element, 0) : null) ??
     (field && ts.isJsxElement(field) ? own(field, 0) : null) ??
     named('placeholder') ??
     named('title') ??

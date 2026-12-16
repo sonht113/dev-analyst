@@ -2,7 +2,7 @@
 
 Opt-in Node.js Claude Code CLI provider with bounded evidence context, cancellation and enforced no-tools execution.
 
-Version `0.1.0-beta.6` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Version `0.1.0-beta.7` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Install a native Claude Code executable on macOS, Linux or Windows (native `.exe` only) and authenticate it separately. The provider starts its own bounded CLI subprocess and does not attach to an existing conversation.
 
@@ -11,6 +11,8 @@ AI is disabled by default. Explicit `ai.enabled` and nonempty `ai.permittedPaths
 Use the integration packages for browser inspection, or follow the Node provider examples in the Claude guide. The adapter does not expose arbitrary repository-reading, editing or shell tools.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
+
+In beta.7, use the [manual QA and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and export manual test results. Claude rewrites are optional. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 

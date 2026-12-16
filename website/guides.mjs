@@ -237,7 +237,7 @@ npm view @sonht113/next-plugin dist-tags`,
           <tr><th scope="row"><kbd>Esc</kbd></th><td>Đóng selection hoặc menu đang mở.</td></tr>
           <tr><th scope="row">Analysis on/off</th><td>Bật/tắt phân tích, hover và chọn phần tử cho tab hiện tại.</td></tr>
         </tbody></table>
-        <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
+        <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Xem <a href="{{base}}guide/qa/">Ẩn / khóa, Ca kiểm thử, Luồng nghiệp vụ và Ảnh hưởng API</a>. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
       },
       {
         id: 'di-chuyen-popup',
@@ -258,8 +258,64 @@ npm view @sonht113/next-plugin dist-tags`,
       {
         id: 'dich-va-rieng-tu',
         title: 'Dịch tiếng Nhật và quyền riêng tư',
-        body: `<p>Trong <strong>Dịch sang</strong>, chọn tiếng Việt hoặc tiếng Anh. Ngôn ngữ giao diện (<code>vi</code>, <code>en</code>, <code>ja</code>) là tùy chọn riêng. Khi AI tắt, glossary/cache vẫn có thể cung cấp bản dịch. Văn bản gốc trong app được giữ nguyên.</p>
+        body: `<p>Trong <strong>Dịch sang</strong>, chọn tiếng Việt hoặc tiếng Anh. Ngôn ngữ giao diện (<code>vi</code>, <code>en</code>, <code>ja</code>) là tùy chọn riêng. Khi AI tắt, <a href="{{base}}guide/configuration/#tu-dien">từ điển dự án</a> và cache vẫn có thể cung cấp bản dịch. Văn bản gốc trong app được giữ nguyên.</p>
         <p>Đánh dấu vùng riêng tư bằng <code>data-private</code> hoặc <code>data-devanalyst-private</code>. Inspector không thu thập giá trị password/form. Đọc <a href="{{base}}guide/claude/#du-lieu">thời điểm và dữ liệu gửi tới Claude</a> trước khi bật AI.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'qa',
+    group: 'Sử dụng',
+    title: 'Ca kiểm thử và ảnh hưởng API',
+    description:
+      'Kiểm tra quyền duyệt đơn, ghi kết quả và tìm các màn hình cần kiểm thử lại khi API thay đổi.',
+    source: 'docs/inspector-ui.md',
+    sections: [
+      {
+        id: 'an-khoa',
+        title: 'Vì sao nút bị ẩn hoặc khóa?',
+        body: `<p>Từ bản <code>0.1.0-beta.7</code>, bốn công cụ trong popup giúp bạn đi từ điều kiện trong mã nguồn đến các bước kiểm thử. Chúng hoạt động khi AI tắt.</p>
+        <ol>
+          <li>Trong <a href="${upstream('docs/playgrounds.md')}">React playground</a>, tìm khu vực duyệt hàng loạt có nút <span lang="ja">選択した注文を承認</span>.</li>
+          <li>Giữ <kbd>Alt</kbd> và rê chuột lên khu vực đó. Di chuột vào popup, chọn <strong>Ghim</strong>.</li>
+          <li>Mở <strong>Ẩn / khóa</strong>. Kiểm tra vai trò của tài khoản, số đơn được chọn, trạng thái từng đơn và thao tác đang xử lý.</li>
+        </ol>
+        <p>Nếu nút chưa xuất hiện, chọn tên component cha trong popup để xem cả những nhánh JSX chưa render. Bấm vị trí nguồn để đọc điều kiện trong editor. CSS, dữ liệu lúc chạy và logic bên trong thư viện có thể nằm ngoài phạm vi phân tích.</p>`,
+      },
+      {
+        id: 'ca-kiem-thu',
+        title: 'Ghi kết quả kiểm thử thủ công',
+        body: `<p>Chọn <strong>Ca kiểm thử</strong> rồi mở một tình huống. Ví dụ sau kiểm tra quyền duyệt khi chưa chọn đơn.</p>
+        <dl class="definition-grid">
+          <div><dt>Điều kiện tiên quyết</dt><dd>Dùng tài khoản có vai trò <code>reviewer</code>. Chờ thao tác trước kết thúc.</dd></div>
+          <div><dt>Các bước thực hiện</dt><dd>Vào danh sách đơn hàng, bỏ chọn tất cả các đơn rồi kiểm tra nút duyệt.</dd></div>
+          <div><dt>Kết quả mong đợi</dt><dd>Nút duyệt bị khóa.</dd></div>
+          <div><dt>Kết quả thực tế</dt><dd>Ghi điều đã quan sát và chọn <strong>Đạt</strong>, <strong>Không đạt</strong> hoặc <strong>Bị chặn</strong>. Ban đầu mọi ca đều là <strong>Chưa kiểm thử</strong>.</dd></div>
+        </dl>
+        <p>Mở <strong>Bằng chứng mã nguồn</strong> để đối chiếu với đặc tả. Các ca được suy ra từ logic hiện có. Tester tự thực hiện từng bước và đánh giá kết quả.</p>
+        ${callout('Sao chép trước khi rời popup', 'Chọn <strong>Markdown</strong> hoặc <strong>Excel (TSV)</strong> để sao chép tối đa 200 ca kèm kết quả và nguồn. Ghi chú chỉ giữ tạm trong popup và có thể mất khi đóng, đổi component, đổi ngôn ngữ hoặc sửa mã nguồn.')}
+        <p>Khi <a href="{{base}}guide/claude/#du-lieu">Claude đã sẵn sàng</a>, có thể chọn <strong>Viết lại ca này bằng Claude</strong>. Bản gợi ý mang nhãn <code>INFERRED</code>. Chọn <strong>Dùng bản gốc</strong> để quay lại. Bản đang chọn sẽ được sao chép.</p>`,
+      },
+      {
+        id: 'luong-nghiep-vu',
+        title: 'Đọc luồng nghiệp vụ',
+        body: `<p>Trong <strong>Luồng nghiệp vụ</strong>, mở thao tác duyệt đơn để xem điều gì có thể xảy ra sau khi bấm nút.</p>
+        <table><thead><tr><th scope="col">Thời điểm</th><th scope="col">Điểm cần kiểm tra</th></tr></thead><tbody>
+        <tr><th scope="row">Khi bấm duyệt</th><td>Yêu cầu <code>POST /api/react-orders</code> gửi đúng các đơn đã chọn.</td></tr>
+        <tr><th scope="row">Khi xử lý thành công</th><td>Danh sách đơn và thông báo được cập nhật, các mục đã chọn được bỏ chọn.</td></tr>
+        <tr><th scope="row">Khi có lỗi</th><td>Ứng dụng ghi nhận lỗi. Dùng chế độ mô phỏng lỗi của playground để thử nhánh này.</td></tr>
+        <tr><th scope="row">Sau cả hai nhánh</th><td>Trạng thái đang xử lý được giải phóng.</td></tr>
+        </tbody></table>
+        <p>Mở <strong>Chi tiết kỹ thuật</strong> để xem hàm xử lý, payload và vị trí nguồn. Nếu có hộp thoại xác nhận, thao tác tiếp theo là một bước riêng được suy ra từ trạng thái dùng chung. Hãy kiểm tra thực tế trước khi kết luận yêu cầu đã được gửi.</p>`,
+      },
+      {
+        id: 'anh-huong-api',
+        title: 'API thay đổi thì cần kiểm thử lại ở đâu?',
+        body: `<p>Mở <strong>Ảnh hưởng API</strong> và nhập <code>POST /api/react-orders</code>. Nếu thay đổi cách gửi dữ liệu, hãy bắt đầu từ nhóm thao tác. Nếu cấu trúc phản hồi đổi, kiểm tra thêm nhóm hiển thị.</p>
+        <ul><li><strong>Thao tác có thể gọi API</strong> liệt kê các handler có tham chiếu tới API, điều kiện gọi và vị trí nguồn.</li>
+        <li><strong>Nơi có thể dùng dữ liệu</strong> liệt kê các component có thể nhận kết quả qua props hoặc state, kể cả khi chúng không tự gọi API.</li></ul>
+        <p>Với đường dẫn động, thử mẫu <code>PATCH /api/orders/:id</code>. Bộ lọc chạy tại trình duyệt. Mở <strong>File đã phân tích</strong> để kiểm tra phạm vi và thời điểm phân tích.</p>
+        <p>Số kết quả là số tham chiếu tĩnh. Phạm vi chỉ gồm các lượt phân tích gần đây của tab và file được import. Nếu thiếu màn hình, mở màn hình đó trong cùng tab rồi tra lại.</p>`,
       },
     ],
   },
@@ -285,6 +341,31 @@ export default defineConfig({
 });`,
 )}
         <p>Với Next, import <code>defineConfig</code> từ <code>@sonht113/next-plugin</code> và dùng đường dẫn của app. Ví dụ <code>['app/**', 'components/**']</code> nếu hai thư mục này nằm ở root.</p>`,
+      },
+      {
+        id: 'tu-dien',
+        title: 'Từ điển dự án khi AI tắt',
+        body: `<p>Từ <code>0.1.0-beta.7</code>, thêm <code>translation</code> vào cấu hình hiện có. Đường dẫn tính từ <code>workspaceRoot</code>.</p>
+${snippet(
+  'devanalyst.config.ts · Vite',
+  `import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  translation: {
+    glossary: './devanalyst.glossary.json',
+    preferGlossary: true,
+  },
+});`,
+)}
+${snippet(
+  'devanalyst.glossary.json',
+  `{
+  "保存": { "vi": "Ghi đơn", "en": "Record order" },
+  "受注": "Nhận đơn"
+}`,
+)}
+        <p>Khởi động lại dev server sau mỗi lần sửa. Chuỗi đơn chỉ cung cấp bản tiếng Việt. DevAnalyst so khớp toàn bộ chuỗi sau khi chuẩn hóa khoảng trắng. Mỗi ngôn ngữ ưu tiên từ điển dự án, từ điển có sẵn, cache rồi đến AI nếu được phép. Đặt <code>preferGlossary: false</code> để ưu tiên từ điển có sẵn.</p>
+        <p>Chỉ dùng thuật ngữ giao diện công khai. Giới hạn 2.000 mục, mỗi khóa tối đa 500 ký tự và mỗi bản dịch tối đa 600 ký tự. Nếu file bị loại trừ, không đọc được hoặc sai định dạng, bridge sẽ không khởi động.</p>`,
       },
       {
         id: 'cli',
@@ -340,6 +421,7 @@ export default defineConfig({
           <li><strong>Hover.</strong> Tự nó không khởi chạy inference mới.</li>
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
           <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
+          <li><strong>Viết lại ca kiểm thử.</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
           <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị của phần tử được chọn ở chế độ mở rộng. Tùy chọn này mặc định tắt.</li>
           <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>
         </ul>

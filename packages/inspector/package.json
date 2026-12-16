@@ -1,6 +1,6 @@
 {
   "name": "@sonht113/inspector",
-  "version": "0.1.0-beta.6",
+  "version": "0.1.0-beta.7",
   "private": false,
   "description": "DevAnalyst inspector package",
   "type": "module",
@@ -73,6 +73,16 @@
       "types": "./dist/component-client.d.ts",
       "import": "./dist/component-client.js",
       "default": "./dist/component-client.js"
+    },
+    "./qa-cases": {
+      "types": "./dist/qa-cases.d.ts",
+      "import": "./dist/qa-cases.js",
+      "default": "./dist/qa-cases.js"
+    },
+    "./analysis-tools": {
+      "types": "./dist/analysis-tools.d.ts",
+      "import": "./dist/analysis-tools.js",
+      "default": "./dist/analysis-tools.js"
     },
     "./component-view": {
       "types": "./dist/component-view.d.ts",

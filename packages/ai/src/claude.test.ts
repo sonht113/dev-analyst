@@ -24,6 +24,50 @@ async function until(work: () => Promise<boolean>) {
   throw new Error('Fixture did not start');
 }
 describe('Claude CLI provider', () => {
+  it('limits explicit QA rewrites to permitted current sources, screens secrets and validates output', async () => {
+    const f = await fixture();
+    const provider = createClaudeCodeProvider(f.options);
+    const request = {
+      files: [f.file],
+      sourceHashes: f.request.sourceHashes,
+      facts: {
+        language: 'vi' as const,
+        label: '保存',
+        event: 'onClick',
+        scenario: 'Save',
+        evidence: '!busy',
+      },
+    };
+    await expect(provider.draftCase({ ...request, files: [] })).rejects.toMatchObject({
+      code: 'AI_CONTEXT_REJECTED',
+    });
+    await expect(
+      provider.draftCase({
+        ...request,
+        facts: { ...request.facts, evidence: 'password = "not-a-real-secret"' },
+      }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    const denied = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...f.options.ai, permittedPaths: ['elsewhere/**'] },
+    });
+    await expect(denied.draftCase(request)).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    await expect(
+      provider.draftCase({ ...request, sourceHashes: { [f.file]: '0'.repeat(64) } }),
+    ).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(await f.calls()).toHaveLength(0);
+    await expect(provider.draftCase(request)).resolves.toMatchObject({
+      language: 'vi',
+      kind: 'qaDraft',
+    });
+    const call = (await f.calls()).find((item) => item.input);
+    expect(call?.args).toContain('--restricted');
+    expect(JSON.parse(call?.input ?? '')).toEqual({ qaCase: request.facts });
+    const invalid = await fixture({ mode: 'schema' });
+    await expect(
+      createClaudeCodeProvider(invalid.options).draftCase(request),
+    ).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+  });
   it('validates source-grounded Vietnamese explanations, downgrades AI certainty and keeps source unchanged', async () => {
     const f = await fixture();
     const provider = createClaudeCodeProvider(f.options);

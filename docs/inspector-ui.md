@@ -39,6 +39,25 @@ Nhấn link source để mở excerpt trong panel. Nút **Open source in editor 
 
 Original UI text được giữ nguyên. Translation có thể đến từ glossary/cache; nhãn chưa có bản dịch vẫn UNKNOWN khi AI tắt. Không thu thập password/form values; đánh dấu subtree riêng tư bằng `data-private` hoặc `data-devanalyst-private`. Cross-origin frames, closed shadow roots, canvas internals và một số hình học phức tạp có giới hạn riêng trong [inspector guide](inspector-ui.md).
 
+## Công cụ phân tích mã nguồn
+
+Dùng **Alt + Hover** trên phần còn hiện của màn hình. Di chuột vào popup và ghim để đọc lâu hơn. Chọn tên component cha nếu cần xem các nút bên trong component con. Bấm lại công cụ đang mở để về tóm tắt.
+
+- **Ẩn / khóa** hiển thị cả nút chưa render. Ví dụ nút giao hàng cần đơn ở trạng thái `pending` và tài khoản có quyền `admin`. Cờ `busy` có thể khóa nút dù cả hai điều kiện đều đúng. Mở từng mục để xem file và dòng khai báo. CSS, dữ liệu thực tế, thuộc tính truyền bằng spread và logic thư viện có thể nằm ngoài phạm vi.
+- **Ca kiểm thử** tạo danh sách kiểm thử thủ công. Mỗi ca có tình huống, điều kiện tiên quyết, các bước, kết quả mong đợi và bằng chứng mã nguồn. Nhập kết quả thực tế và chọn **Đạt**, **Không đạt** hoặc **Bị chặn** sau khi thử. Ban đầu mọi ca đều là **Chưa kiểm thử**.
+- **Luồng nghiệp vụ** tóm tắt điều kiện, thao tác, kết quả sau khi xử lý, nhánh lỗi và phần xử lý chung. Mở **Chi tiết kỹ thuật** để xem handler, hàm gọi tiếp, payload và điều hướng. Mở mục thao tác tiếp nối để xem bước xác nhận riêng. `VERIFIED` chỉ xác nhận bằng chứng tĩnh, `INFERRED` là liên hệ suy ra và `UNKNOWN` là phần chưa xác định. Bấm vị trí nguồn để yêu cầu mở editor theo cấu hình.
+- **Ảnh hưởng API** lọc cục bộ theo phương thức hoặc đường dẫn, ví dụ `PATCH /api/orders/:id`. Nhóm **Thao tác có thể gọi API** giúp kiểm tra cách gửi yêu cầu. Nhóm **Nơi có thể dùng dữ liệu** giúp kiểm tra phần hiển thị khi dữ liệu phản hồi thay đổi. Thành phần trong nhóm sau có thể chỉ nhận dữ liệu qua props hoặc state. Mở danh sách file để xem phạm vi và thời điểm phân tích. Kết quả dựa vào các lượt phân tích gần đây của tab, kể cả file import. Mở thêm màn hình liên quan rồi tra lại nếu cần. Không có kết quả chưa đủ để kết luận API không được dùng.
+
+### Thử một ca trên React playground
+
+Ghim popup của khu vực duyệt đơn hàng loạt. Trong **Ca kiểm thử**, mở tình huống **Không chọn đơn hàng nào**, chọn quyền reviewer và bỏ chọn các đơn. Kiểm tra nút duyệt có bị khóa không. Ghi kết quả thực tế và trạng thái. Trong **Luồng nghiệp vụ**, xem các bước cập nhật sau khi duyệt. Tìm `POST /api/react-orders` trong **Ảnh hưởng API** để xem những nơi cần kiểm thử lại nếu API thay đổi.
+
+Chọn **Markdown** hoặc **Excel (TSV)** để sao chép tối đa 200 ca, bao gồm cả ghi chú, trạng thái và nguồn. Hãy sao chép trước khi đóng popup, đổi component, đổi ngôn ngữ giao diện hoặc cập nhật source. Dữ liệu nhập chỉ giữ tạm trong popup. Không ghi thông tin nhạy cảm vào báo cáo. Các ca là gợi ý theo logic hiện có, cần đối chiếu với đặc tả nghiệp vụ. Điều kiện phức tạp có thể còn ở dạng biểu thức. Công cụ không tự chạy ca kiểm thử.
+
+Mở các công cụ không gọi Claude. Khi AI được bật và sẵn sàng, bấm **Viết lại ca này bằng Claude** để gửi nhãn, sự kiện, tình huống và bằng chứng của một ca từ mã nguồn được phép. Ngôn ngữ đầu ra theo giao diện inspector (Việt, Nhật hoặc Anh). Không gửi trạng thái, ghi chú, văn bản DOM hay đường dẫn file. Bản Claude được đánh dấu `INFERRED`. Bấm **Dùng bản gốc** để quay lại. Bản đang chọn được dùng khi sao chép. Nếu Claude không khả dụng hoặc quyền truy cập không đủ, có thể tiếp tục dùng bản tạo cục bộ.
+
+Có thể thêm [từ điển dự án](configuration.md#project-glossary) để dịch thuật ngữ khi AI tắt.
+
 ## Reference
 
 The floating inspector is shared across the [tested framework integrations](frameworks.md) and injected only during development. For React + Vite, register `devanalyst()` alongside the React Vite plugin.
@@ -74,6 +93,9 @@ Sections appear in this order, and a section without content is left out.
 - **Summary** comes first: where the data comes from, what each action does, what runs by itself and what is locked or hidden. Conditions on the same value are grouped, combined conditions are listed one by one, and long actions are split into right away, after it completes, on error and finally ([ADR 0031](adr/0031-popup-summary-and-grouping.md)).
 - **Translate to** at the top chooses Vietnamese (default) or English. With AI enabled, a new choice translates the open screen; each language is cached, so switching back is immediate. The choice is remembered and also applies to the details view. See [ADR 0029](adr/0029-translation-language.md).
 - Click a component name in the path or tree to show that component. **Back** returns.
+- For a button with a conditional label, hover the button itself. The popup matches its visible text locally against source literals, including labels passed by a parent. When the match is uncertain, the action shows the element tag. The conditions section lists alternative labels found in the component.
+- Actions can follow a callback such as `handleCheckout` through a custom hook returning `{ handleCheckout }`. Expand the action to see guarded outcomes such as shipping and cancellation that share an API.
+- You can hover immediately after navigation. If a request gets no final reply within 15 seconds, the inspector retries once. Choose **Retry** to ask again after a failure.
 - The popup uses up to 60% of the viewport height and scrolls. Long text lists are grouped by component and collapsed. Texts that are not rendered at the moment are listed separately.
 - Everything except the translation comes from source analysis without AI. Parts that cannot be traced are labelled undetermined. API data is never shown, translated or sent.
 
