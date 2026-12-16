@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -354,7 +355,7 @@ it('survives cancelling an analysis while its worker is still loading', async ()
   const f = await project();
   // Node aborted the whole process here, so the check needs a process of its own.
   const script = `
-    const { createWorkerAnalyzer } = await import(${JSON.stringify(resolve('packages/analyzer/dist/index.js'))});
+    const { createWorkerAnalyzer } = await import(${JSON.stringify(pathToFileURL(resolve('packages/analyzer/dist/index.js')).href)});
     let cancelled = 0;
     for (let delay = 0; delay < 200; delay += 8) {
       const analyzer = createWorkerAnalyzer({ workspaceRoot: ${JSON.stringify(f.root)} });

@@ -577,6 +577,17 @@ describe('real Vite and authenticated bridge', () => {
       ).toBe(403);
       expect((await fetch(`${origin(server)}/__devanalyst/${asset}?file=secret`)).status).toBe(403);
     }
+    for (const family of ['inter', 'jetbrains-mono']) {
+      for (const subset of ['latin', 'vietnamese']) {
+        const url = `${origin(server)}/__devanalyst/${family}-${subset}-wght-normal.woff2`;
+        const response = await fetch(url);
+        expect(response.headers.get('content-type')).toBe('font/woff2');
+        expect(Buffer.from(await response.arrayBuffer()).toString('ascii', 0, 4)).toBe('wOF2');
+        expect((await fetch(url, { headers: { Origin: 'http://untrusted.example' } })).status).toBe(
+          403,
+        );
+      }
+    }
     expect((await fetch(`${origin(server)}/__devanalyst/private.js`)).status).toBe(404);
     expect(plugin.api.getSnapshot().state).toBe('ready');
     expect(JSON.stringify(plugin.api.getSnapshot())).not.toContain(data.token);

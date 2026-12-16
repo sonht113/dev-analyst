@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { stopChild } from '../active/helpers/child.js';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -45,12 +46,18 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
     }),
   );
   if (configuration) await writeFile(join(root, 'devanalyst.config.ts'), configuration);
-  const command =
-    framework === 'next' ? process.execPath : resolve(base, 'node_modules/.bin', 'vite');
+  const windows = process.platform === 'win32';
   const args =
     framework === 'next'
       ? ['dev.mjs']
-      : ['--host', '127.0.0.1', '--port', String(port), '--strictPort'];
+      : [
+          resolve(base, 'node_modules/vite/bin/vite.js'),
+          '--host',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--strictPort',
+        ];
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: 'development',
@@ -59,12 +66,16 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
     NEXT_TELEMETRY_DISABLED: '1',
   };
   delete env['FORCE_COLOR'];
-  const child = spawn(command, args, {
+  const child = spawn(process.execPath, args, {
     cwd: root,
     env,
-    detached: true,
+    detached: !windows,
+    windowsHide: true,
     shell: false,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio:
+      windows && framework === 'next'
+        ? ['ignore', 'pipe', 'pipe', 'ipc']
+        : ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
   for (const stream of [child.stdout, child.stderr])
@@ -81,11 +92,11 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
       let forced = false;
       activeFixtures.delete(close);
       if (child.pid && child.exitCode === null && child.signalCode === null) {
-        process.kill(-child.pid, 'SIGTERM');
+        stopChild(child);
         const timeout = setTimeout(() => {
           forced = true;
           try {
-            if (child.pid) process.kill(-child.pid, 'SIGKILL');
+            stopChild(child, true);
           } catch {
             /* Already stopped. */
           }
@@ -93,7 +104,7 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
         await done;
         clearTimeout(timeout);
       }
-      if (child.pid)
+      if (!windows && child.pid)
         try {
           process.kill(-child.pid, 'SIGKILL');
         } catch {

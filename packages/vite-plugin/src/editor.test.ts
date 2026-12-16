@@ -1,18 +1,10 @@
-import {
-  mkdtemp,
-  realpath,
-  mkdir,
-  writeFile,
-  readFile,
-  rename,
-  rm,
-  symlink,
-} from 'node:fs/promises';
+import { mkdtemp, realpath, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineConfig } from '@sonht113/core';
+import { nodeFixture } from '../../../tests/active/helpers/executable.js';
 import { openSource } from './editor.js';
 
 const roots: string[] = [];
@@ -21,7 +13,7 @@ afterEach(async () => {
   process.env['PATH'] = previousPath;
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-async function fixture() {
+async function fixture(failure = false) {
   const root = await mkdtemp(join(tmpdir(), 'devanalyst-editor-'));
   roots.push(root);
   await mkdir(join(root, 'src'));
@@ -31,14 +23,13 @@ async function fixture() {
     'export const App = () => <button>Hi</button>;\n',
   );
   const log = join(root, 'arguments.json');
+  const record = failure
+    ? 'process.exit(3);'
+    : `import('node:fs').then(fs=>fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2))));`;
   for (const command of ['code', 'cursor', 'zed'])
-    await writeFile(
-      join(root, 'bin', command),
-      `#!${process.execPath}\nimport('node:fs').then(fs=>fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2))));`,
-      { mode: 0o700 },
-    );
+    await nodeFixture(join(root, 'bin', command), record);
   process.env['PATH'] = join(root, 'bin');
-  return { root, log };
+  return { root, log, record };
 }
 const source = { file: 'src/space file.tsx', start: { line: 1, column: 26 }, end: null };
 describe('safe exact editor navigation', () => {
@@ -50,7 +41,7 @@ describe('safe exact editor navigation', () => {
       expect(JSON.parse(await readFile(log, 'utf8'))).toEqual([
         '--reuse-window',
         '--goto',
-        `${await realpath(root)}/src/space file.tsx:1:26`,
+        `${join(await realpath(root), 'src/space file.tsx')}:1:26`,
       ]);
     },
   );
@@ -59,35 +50,42 @@ describe('safe exact editor navigation', () => {
     await openSource(root, defineConfig({ editor: { command: 'zed' } }), source);
     expect(JSON.parse(await readFile(log, 'utf8'))).toEqual([
       '--add',
-      `${await realpath(root)}/src/space file.tsx:1:26`,
+      `${join(await realpath(root), 'src/space file.tsx')}:1:26`,
     ]);
   });
   it.each([
-    ['code', 'Visual Studio Code.app/Contents/Resources/app/bin/code'],
-    ['cursor', 'Cursor.app/Contents/Resources/app/bin/cursor'],
-    ['zed', 'Zed.app/Contents/MacOS/cli'],
+    [
+      'code',
+      process.platform === 'win32'
+        ? 'Microsoft VS Code/Code'
+        : 'Visual Studio Code.app/Contents/Resources/app/bin/code',
+    ],
+    [
+      'cursor',
+      process.platform === 'win32'
+        ? 'Cursor/Cursor'
+        : 'Cursor.app/Contents/Resources/app/bin/cursor',
+    ],
+    ['zed', process.platform === 'win32' ? 'Zed/bin/zed' : 'Zed.app/Contents/MacOS/cli'],
   ] as const)(
     'uses the command inside the %s application when PATH has none',
     async (command, inside) => {
-      const { root, log } = await fixture();
+      const { root, log, record } = await fixture();
       const folder = join(root, 'Applications');
       await mkdir(dirname(join(folder, inside)), { recursive: true });
-      await rename(join(root, 'bin', command), join(folder, inside));
+      await nodeFixture(join(folder, inside), record);
       process.env['PATH'] = join(root, 'missing-bin');
       await openSource(root, defineConfig({ editor: { command } }), source, undefined, [
         join(root, 'missing-applications'),
         folder,
       ]);
       expect(JSON.parse(await readFile(log, 'utf8')).at(-1)).toBe(
-        `${await realpath(root)}/src/space file.tsx:1:26`,
+        `${join(await realpath(root), 'src/space file.tsx')}:1:26`,
       );
     },
   );
   it('reports an editor that starts but fails without trying another one', async () => {
-    const { root } = await fixture();
-    await writeFile(join(root, 'bin/code'), `#!${process.execPath}\nprocess.exit(3);`, {
-      mode: 0o700,
-    });
+    const { root } = await fixture(true);
     await expect(openSource(root, defineConfig({}), source)).rejects.toMatchObject({
       code: 'UNSUPPORTED_FEATURE',
       message: expect.stringContaining('launch failed'),
@@ -96,14 +94,14 @@ describe('safe exact editor navigation', () => {
   it('rejects traversal, missing/excluded files, secrets, options, invalid positions and symlink escapes', async () => {
     const { root, log } = await fixture();
     const other = await fixture();
-    await symlink(join(other.root, 'src/space file.tsx'), join(root, 'src/escape.tsx'));
+    await symlink(join(other.root, 'src'), join(root, 'src/escape'), 'junction');
     await writeFile(join(root, 'src/.env.ts'), 'PRIVATE_TOKEN');
     for (const file of [
       '../outside.ts',
       '/etc/passwd',
       '--command',
       'src/.env.ts',
-      'src/escape.tsx',
+      'src/escape/space file.tsx',
       'src/missing.ts',
       'src/space file.tsx',
     ]) {

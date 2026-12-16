@@ -8,7 +8,7 @@ const server = await startNextDevelopment({
   bundler: process.env.DEVANALYST_TEST_BUNDLER === 'webpack' ? 'webpack' : 'turbopack',
   ...(ai ? { config: { ai: { enabled: true, permittedPaths: ['app/**'] } } } : {}),
 });
-for (const signal of ['SIGINT', 'SIGTERM'])
+for (const signal of ['SIGINT', 'SIGTERM', 'disconnect'])
   process.once(signal, () => {
     void server.close().then(
       () => process.exit(0),

@@ -58,11 +58,11 @@ test.beforeAll(async () => {
   root = await mkdtemp(resolve('apps/playground-react/.devanalyst-analysis-ui-'));
   await mkdir(join(root, 'src'));
   cli = await claudeFixture();
-  const executable = await readFile(cli.executable, 'utf8');
+  const executable = await readFile(cli.script, 'utf8');
   const marker = 'if(scenario.delay)setTimeout(finish,scenario.delay);else finish();';
   if (!executable.includes(marker)) throw new Error('Missing mock delay boundary');
   await writeFile(
-    cli.executable,
+    cli.script,
     executable.replace(
       marker,
       'setTimeout(finish,context.texts || context.uiText?.length ? 30 : 800);',
@@ -467,13 +467,10 @@ test('source changes downgrade old results, preserve React state and revalidate 
 test('provider failure keeps deterministic findings and browser rendering available', async ({
   page,
 }, testInfo) => {
-  const executable = await readFile(cli.executable, 'utf8');
+  const executable = await readFile(cli.script, 'utf8');
   const marker = 'const scenario = {};';
   if (!executable.includes(marker)) throw new Error('Missing owned mock scenario');
-  await writeFile(
-    cli.executable,
-    executable.replace(marker, 'const scenario = {mode:"malformed"};'),
-  );
+  await writeFile(cli.script, executable.replace(marker, 'const scenario = {mode:"malformed"};'));
   try {
     await open(page, '#failure');
     const frames = await page.evaluate(async () => {
@@ -518,7 +515,7 @@ test('provider failure keeps deterministic findings and browser rendering availa
     await page.locator('#counter').click();
     await expect(page.locator('#counter')).toHaveText('Count 1');
   } finally {
-    await writeFile(cli.executable, executable);
+    await writeFile(cli.script, executable);
   }
 });
 

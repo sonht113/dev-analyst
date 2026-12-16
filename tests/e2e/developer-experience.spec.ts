@@ -3,7 +3,8 @@ import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { nodeFixture } from '../active/helpers/executable.js';
+import { delimiter, join, resolve } from 'node:path';
 import process from 'node:process';
 
 let root: string, url: string, server: ViteDevServer, plugin: DevAnalystPlugin;
@@ -23,12 +24,11 @@ test.beforeAll(async () => {
     'import {createRoot} from "react-dom/client";import App from "./App";createRoot(document.getElementById("root")!).render(<App/>);',
   );
   await writeFile(join(root, 'src/App.tsx'), app);
-  await writeFile(
+  await nodeFixture(
     join(root, 'bin/cursor'),
-    `#!${process.execPath}\nimport('node:fs').then(fs=>fs.writeFileSync(${JSON.stringify(join(root, 'opened.json'))},JSON.stringify(process.argv.slice(2))));`,
-    { mode: 0o700 },
+    `import('node:fs').then(fs=>fs.writeFileSync(${JSON.stringify(join(root, 'opened.json'))},JSON.stringify(process.argv.slice(2))));`,
   );
-  process.env['PATH'] = `${join(root, 'bin')}:${previousPath ?? ''}`;
+  process.env['PATH'] = `${join(root, 'bin')}${delimiter}${previousPath ?? ''}`;
   await writeFile(
     join(root, 'devanalyst.config.ts'),
     `import { defineConfig } from '@sonht113/vite-plugin'; export default defineConfig({ editor:{command:'cursor'}, routes:{exclude:['/private/**']}, environments:{testing:{inspector:{theme:'dark',hoverDelayMs:0,shortcuts:{toggle:'Control+Shift+KeyD',pin:'Control+KeyP',copy:'Control+KeyY'}},analysis:{depth:'shallow'}}} });`,
@@ -87,7 +87,7 @@ test('loads mode configuration and opens mapped source through the authenticated
   expect(args).toEqual([
     '--reuse-window',
     '--goto',
-    `${await realpath(root)}/src/App.tsx:${mapped.source.start.line}:${mapped.source.start.column}`,
+    `${join(await realpath(root), 'src/App.tsx')}:${mapped.source.start.line}:${mapped.source.start.column}`,
   ]);
   expect(page.url()).toBe(before);
   await page.keyboard.press('Escape');

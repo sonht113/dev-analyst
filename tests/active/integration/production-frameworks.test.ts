@@ -59,14 +59,14 @@ for (const target of [
         NODE_ENV: 'production',
         NEXT_TELEMETRY_DISABLED: '1',
       };
-      const command = resolve(base, 'node_modules/.bin', 'next');
+      const command = resolve(base, 'node_modules/next/dist/bin/next');
       const { version } = JSON.parse(
         await readFile(join(base, 'node_modules/next/package.json'), 'utf8'),
       ) as { version: string };
       // Webpack is the default of Next 15, which has no flag for it.
       const flag =
         target.bundler === 'webpack' && version.startsWith('15.') ? [] : ['--' + target.bundler];
-      const build = await execute(command, ['build', ...flag], {
+      const build = await execute(process.execPath, [command, 'build', ...flag], {
         cwd: root,
         env,
         timeout: 150000,
@@ -83,6 +83,8 @@ for (const target of [
             '__DEVANALYST_BRIDGE__',
             '__DEVANALYST_INSPECTOR__',
             'analysis-toggle',
+            'DevAnalyst Inter',
+            'DevAnalyst Mono',
             'devanalyst.auth.',
             'devanalyst.mapping.registry',
             '__devanalystBinding',
@@ -100,7 +102,7 @@ for (const target of [
       expect(checked).toBeGreaterThan(0);
       const port = await freePort();
       const args = ['start', '--hostname', '127.0.0.1', '--port', String(port)];
-      const child = spawn(command, args, {
+      const child = spawn(process.execPath, [command, ...args], {
         cwd: root,
         env: { ...env, HOST: '127.0.0.1', PORT: String(port) },
         shell: false,

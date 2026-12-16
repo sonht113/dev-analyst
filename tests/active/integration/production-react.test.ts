@@ -27,6 +27,8 @@ it('excludes bridge code, endpoints, credentials, and local paths from the real 
         '__DEVANALYST_INSPECTOR__',
         'devanalyst-inspector',
         'analysis-toggle',
+        'DevAnalyst Inter',
+        'DevAnalyst Mono',
         'data-devanalyst-overlay',
         'startElementInspector',
         'extractElementMetadata',

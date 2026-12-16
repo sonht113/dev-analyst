@@ -3,6 +3,7 @@
 **AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm vị trí trong source và xem điều kiện hiển thị, handler, API, navigation có bằng chứng nguồn.
 
 - Hover để đọc giải thích component; **Alt+Click** để chọn phần tử và xem source.
+- Ghim rồi kéo popup sang vị trí thuận tiện để xem giao diện bên dưới.
 - Giao diện tiếng Việt/Anh/Nhật; dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh.
 - Phân tích nguồn deterministic, mở VS Code/Cursor/Zed và hỏi Claude khi chủ động bật AI.
 - Chỉ hoạt động khi phát triển; giữ nguyên UI của ứng dụng.
@@ -73,6 +74,7 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 | Hover 2 giây            | Mở popup giải thích component; không khởi chạy AI |
 | Alt+Hover               | Mở popup ngay và khoanh phần tử sẽ được chọn      |
 | Alt+Click               | Chọn, ghim phần tử và xem source/analysis         |
+| Kéo tay nắm sáu chấm    | Di chuyển popup đã ghim                           |
 | Nút nổi Analysis on/off | Bật/tắt inspection và phân tích của tab           |
 | Escape                  | Đóng selection/menu                               |
 

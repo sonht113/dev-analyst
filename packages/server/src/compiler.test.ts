@@ -3,6 +3,9 @@ import { requestCompiler, startCompilerService } from './compiler.js';
 import { stat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname } from 'node:path';
+function pipeKey(path: string) {
+  return 'DEVANALYST_COMPILER_KEY_' + path.slice(-32);
+}
 describe('owner-only compiler channel', () => {
   it('uses private socket permissions, validates compiler identity and closes resources', async () => {
     const calls: string[] = [];
@@ -12,8 +15,22 @@ describe('owner-only compiler channel', () => {
       return { code: 'export const value=1;', map: null };
     });
     try {
-      expect((await stat(dirname(service.path))).mode & 0o777).toBe(0o700);
-      expect((await stat(service.path)).mode & 0o777).toBe(0o600);
+      if (process.platform === 'win32') {
+        const variable = pipeKey(service.path);
+        const key = process.env[variable];
+        if (!key) throw Error('Missing compiler key');
+        expect(service.path).not.toContain(key);
+        try {
+          process.env[variable] = '0'.repeat(64);
+          expect(await requestCompiler(service.path, 'src/Client.tsx', 'a'.repeat(64))).toBeNull();
+          expect(calls).toEqual([]);
+        } finally {
+          process.env[variable] = key;
+        }
+      } else {
+        expect((await stat(dirname(service.path))).mode & 0o777).toBe(0o700);
+        expect((await stat(service.path)).mode & 0o777).toBe(0o600);
+      }
       expect(await requestCompiler(service.path, 'src/Client.tsx', 'a'.repeat(64))).toEqual({
         code: 'export const value=1;',
         map: null,
@@ -29,6 +46,7 @@ describe('owner-only compiler channel', () => {
             JSON.stringify({
               file: 'src/App.tsx',
               revision: 'a'.repeat(64),
+              key: process.env[pipeKey(service.path)],
               command: 'PRIVATE_COMMAND',
             }) + '\n',
           ),
@@ -43,7 +61,16 @@ describe('owner-only compiler channel', () => {
     } finally {
       await service.close();
     }
-    await expect(stat(service.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    if (process.platform === 'win32') {
+      expect(process.env[pipeKey(service.path)]).toBeUndefined();
+      const closed = createConnection(service.path);
+      await expect(
+        new Promise((done, reject) => {
+          closed.once('connect', done);
+          closed.once('error', reject);
+        }),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    } else await expect(stat(service.path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
   it('queues a burst of compiler requests instead of leaving files unmapped', async () => {
     let active = 0,
@@ -83,7 +110,13 @@ describe('owner-only compiler channel', () => {
       await expect.poll(() => calls.length).toBe(8);
       const abandoned = createConnection(service.path);
       await new Promise<void>((done) => abandoned.once('connect', () => done()));
-      abandoned.write(JSON.stringify({ file: 'src/Gone.tsx', revision: 'a'.repeat(64) }) + '\n');
+      abandoned.write(
+        JSON.stringify({
+          file: 'src/Gone.tsx',
+          key: process.env[pipeKey(service.path)],
+          revision: 'a'.repeat(64),
+        }) + '\n',
+      );
       await new Promise((done) => setTimeout(done, 30));
       abandoned.destroy();
       await new Promise((done) => setTimeout(done, 30));

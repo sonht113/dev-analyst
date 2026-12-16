@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { access, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createClaudeCodeProvider } from './index.js';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
-import { RequestGate } from './process.js';
+import { RequestGate, resolveExecutable } from './process.js';
 import { sensitiveText } from './context.js';
 const cleanup: string[] = [];
 afterEach(async () => {
@@ -52,6 +52,17 @@ describe('Claude CLI provider', () => {
     expect(inference?.input).not.toContain(f.root);
     if (!inference) throw new Error('Missing subprocess');
     await expect(access(inference.cwd)).rejects.toThrow();
+  });
+  it('resolves only explicit PATH entries and refuses batch wrappers without running them', async () => {
+    const f = await fixture();
+    vi.stubEnv('PATH', f.root);
+    expect((await resolveExecutable('claude')).path).toBe(await realpath(f.executable));
+    for (const suffix of ['.cmd', '.BAT']) {
+      await expect(resolveExecutable(f.executable + suffix)).rejects.toMatchObject({
+        code: 'AI_CLI_INCOMPATIBLE',
+      });
+    }
+    expect(await f.calls()).toEqual([]);
   });
   it('retains the AIProvider explain Finding[] contract', async () => {
     const f = await fixture();
@@ -201,7 +212,11 @@ describe('Claude CLI provider', () => {
     for (const call of await f.calls())
       for (const key of ['NODE_OPTIONS', 'APP_PASSWORD', 'OTEL_LOG_USER_PROMPTS'])
         expect(call.envKeys).not.toContain(key);
-    for (const call of await f.calls()) expect(call.envPath).toBe('/usr/bin:/bin:/usr/sbin:/sbin');
+    const expectedPath =
+      process.platform === 'win32'
+        ? join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32')
+        : '/usr/bin:/bin:/usr/sbin:/sbin';
+    for (const call of await f.calls()) expect(call.envPath).toBe(expectedPath);
   });
   it('rejects unsupported custom provider routing instead of silently changing credential destinations', async () => {
     const f = await fixture();
@@ -319,9 +334,14 @@ describe('Claude CLI provider', () => {
         ai: { ...f.options.ai, permittedPaths: ['src/other/**'] },
       }).explain(f.request),
     ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
-    await writeFile(join(f.root, 'src/secrets.ts'), f.code);
-    await rm(join(f.root, f.file));
-    await symlink(join(f.root, 'src/secrets.ts'), join(f.root, f.file));
+    if (process.platform === 'win32') {
+      await rename(join(f.root, 'src'), join(f.root, 'secrets'));
+      await symlink(join(f.root, 'secrets'), join(f.root, 'src'), 'junction');
+    } else {
+      await writeFile(join(f.root, 'src/secrets.ts'), f.code);
+      await rm(join(f.root, f.file));
+      await symlink(join(f.root, 'src/secrets.ts'), join(f.root, f.file));
+    }
     await expect(createClaudeCodeProvider(f.options).explain(f.request)).rejects.toMatchObject({
       code: 'AI_CONTEXT_REJECTED',
     });

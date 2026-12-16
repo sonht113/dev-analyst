@@ -85,7 +85,7 @@ ${verifyInspector}
         id: 'yeu-cau',
         title: 'Yêu cầu',
         body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, Next.js <code>^15.5.0 || ^16.4.6</code>, React và React DOM <code>^19.0.0</code>. Môi trường xác minh dùng App Router, HTTP loopback và base path mặc định.</p>
-        ${callout('Kiểm tra hệ điều hành trước khi cài', 'Compiler IPC hướng tới macOS/Linux. Windows IPC chưa được xác minh. Xem <a href="{{base}}guide/compatibility/#he-dieu-hanh">ma trận hệ điều hành</a>.')}`,
+        ${callout('Kiểm tra hệ điều hành trước khi cài', 'Bản chuẩn bị phát hành 0.1.0-beta.6 đã qua kiểm thử Next 16.4.6 trên Windows với Webpack và Turbopack. Xem <a href="{{base}}guide/compatibility/#he-dieu-hanh">phạm vi theo hệ điều hành</a>.')}`,
       },
       {
         id: 'cai-package',
@@ -189,7 +189,7 @@ ${verifyInspector}
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Khi đối chiếu npm ngày 16/12/2026, <code>latest</code> trỏ tới <code>0.1.0-beta.5</code> và tag <code>beta</code> trỏ tới <code>0.1.0-beta.3</code>. Nếu đang dùng <code>0.1.0-beta.4</code>, peer Vite của bản đó là <code>^8.3.5</code>.</p>
+        <p>Khi đối chiếu npm ngày 16/12/2026, <code>latest</code> trỏ tới <code>0.1.0-beta.5</code> và tag <code>beta</code> trỏ tới <code>0.1.0-beta.3</code>. Mã nguồn đang chuẩn bị bản <code>0.1.0-beta.6</code> với popup kéo thả và các bản sửa lỗi Windows. Bản này đang chờ phát hành lên npm.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',
@@ -204,7 +204,7 @@ npm view @sonht113/next-plugin dist-tags`,
         body: `<dl class="definition-grid">
           <div><dt>macOS</dt><dd>Máy macOS arm64 là môi trường ghi nhận kiểm thử tích hợp. Editor đã cài có thể được tìm trong Applications; Claude cần native CLI tương thích.</dd></div>
           <div><dt>Linux</dt><dd>Compiler IPC của Next hướng tới native Linux; lần xác minh Phase 11 ghi nhận trên macOS. Đưa lệnh editor vào <code>PATH</code> nếu dùng tính năng mở source.</dd></div>
-          <div><dt>Windows</dt><dd>Example React tiếng Nhật có lần chạy kiểm thử trên Windows với beta.2. Next compiler IPC, mở editor từ DevAnalyst và Claude adapter trên Windows chưa thuộc phạm vi đã xác minh.</dd></div>
+          <div><dt>Windows</dt><dd>Bản chuẩn bị phát hành <code>0.1.0-beta.6</code> đã qua kiểm thử Chromium với Node.js 24.22.1, Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack). Kiểm thử Claude và mở editor dùng executable giả lập.</dd></div>
         </dl>`,
       },
       {
@@ -238,6 +238,12 @@ npm view @sonht113/next-plugin dist-tags`,
           <tr><th scope="row">Analysis on/off</th><td>Bật/tắt phân tích, hover và chọn phần tử cho tab hiện tại.</td></tr>
         </tbody></table>
         <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
+      },
+      {
+        id: 'di-chuyen-popup',
+        title: 'Di chuyển popup đã ghim',
+        body: `<p>Tính năng này có trong bản chuẩn bị phát hành <code>0.1.0-beta.6</code>. Sau khi nhấn <strong>Ghim</strong> hoặc <kbd>Alt</kbd> + click, kéo tay nắm sáu chấm cạnh tiêu đề bằng chuột, cảm ứng hoặc bút. Bạn cũng có thể dùng <kbd>Tab</kbd> để đưa focus vào tay nắm rồi nhấn các phím mũi tên.</p>
+        <p>Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm gọn trong cửa sổ khi đổi kích thước. Bỏ ghim hoặc đóng popup để khôi phục vị trí tự động.</p>`,
       },
       {
         id: 'bang-chung',
@@ -296,7 +302,8 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
         id: 'editor',
         title: 'VS Code, Cursor và Zed',
         body: `<p>Đặt <code>editor.command</code> thành <code>'code'</code> (mặc định), <code>'cursor'</code> hoặc <code>'zed'</code>, rồi restart. Trên macOS, DevAnalyst có thể tìm app trong Applications. Trên Linux, thêm lệnh editor vào <code>PATH</code> của terminal đang chạy dev server.</p>
-        <p>Mở source excerpt ngay trong panel hoặc chọn nút <strong>Open source in editor</strong>. Sau khi sửa file, chọn lại phần tử để lấy vị trí hiện tại. Windows chưa được xác minh cho tính năng mở editor.</p>`,
+        <p>Từ <code>0.1.0-beta.6</code>, trên Windows DevAnalyst tìm <code>code.exe</code>, <code>cursor.exe</code> hoặc <code>zed.exe</code> trong <code>PATH</code> rồi kiểm tra vị trí cài mặc định. Kiểm thử dùng executable giả lập để xác minh vị trí source và tham số.</p>
+        <p>Mở source excerpt ngay trong panel hoặc chọn nút <strong>Open source in editor</strong>. Sau khi sửa file, chọn lại phần tử để lấy vị trí hiện tại.</p>`,
       },
     ],
   },
@@ -311,7 +318,7 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
       {
         id: 'bat-ai',
         title: 'Bật AI theo nhu cầu',
-        body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Để bật, cài và đăng nhập native Claude Code trên macOS/Linux, dùng CLI có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể.</p>
+        body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Để bật, cài và đăng nhập native Claude Code, dùng CLI có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể. Bản <code>0.1.0-beta.6</code> bổ sung hỗ trợ file <code>.exe</code> gốc trên Windows với CLI giả lập trong kiểm thử.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
   `import { defineConfig } from '@sonht113/vite-plugin';

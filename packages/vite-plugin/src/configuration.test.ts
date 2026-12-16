@@ -67,7 +67,9 @@ describe('trusted typed configuration', () => {
   it('rejects symlinked and oversized configuration files', async () => {
     const root = await fixture();
     const other = await fixture('export default {}');
-    await symlink(join(other, 'devanalyst.config.ts'), join(root, 'devanalyst.config.ts'));
+    if (process.platform === 'win32')
+      await symlink(other, join(root, 'devanalyst.config.ts'), 'junction');
+    else await symlink(join(other, 'devanalyst.config.ts'), join(root, 'devanalyst.config.ts'));
     await expect(loadConfiguration(root)).rejects.toMatchObject({ code: 'INVALID_CONFIG' });
     await expect(loadConfiguration(await fixture(' '.repeat(65537)))).rejects.toMatchObject({
       code: 'INVALID_CONFIG',

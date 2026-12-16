@@ -22,7 +22,7 @@ Chọn package theo framework của app.
 | **Cài thêm**              | `@sonht113/vite-plugin` (thêm `@sonht113/cli` để dùng CLI)                  | `@sonht113/next-plugin`                                                 |
 | **App phải có sẵn**       | `vite` `^7.1.0` hoặc `^8.3.5`, `@vitejs/plugin-react`, `react`, `react-dom` | `next` `^15.5.0` hoặc `^16.4.6`, `react` và `react-dom` `^19.0.0`       |
 | **Tạo file cấu hình**     | `devanalyst setup .` tạo `devanalyst.config.ts` nếu cần chỉnh mặc định      | Tạo `devanalyst.config.ts` bằng tay nếu cần                             |
-| **Hệ điều hành**          | macOS, Linux                                                                | macOS, Linux. Chưa hỗ trợ Windows                                       |
+| **Hệ điều hành**          | macOS, Linux, Windows                                                       | macOS, Linux, Windows từ `0.1.0-beta.6`                                 |
 | **Phiên bản đã kiểm thử** | React 19.3.1 với Vite 7.1.0, 7.3.8, 8.3.5 và 8.4.2                          | Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Turbopack và Webpack |
 
 **Các phiên bản kiểm thử ở bảng trên dựa trên mã nguồn trong repository.** Bản npm `0.1.0-beta.5` khai báo Vite `^7.1.0 || ^8.3.5`. Với `0.1.0-beta.4`, peer Vite là `^8.3.5`. React 18.3 với Vite 8 và Next 16.0–16.4.5 nằm ngoài phạm vi hỗ trợ chính thức được liệt kê. Xem [phạm vi kiểm thử](#verified-envelope) và [ADR về Vite 7](adr/0037-vite-7-support.md).
@@ -214,7 +214,7 @@ export default defineConfig({
 
 Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
-Đã kiểm thử cả Webpack và Turbopack với Next 15.5 và 16. Pages Router, Edge runtime, Windows IPC, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và compiler pipelines khác chưa được xác minh. Turbopack rules `*.tsx`/`*.jsx` xung đột được giữ nguyên, kèm warning và mapping tắt. Xem [giới hạn Next](frameworks.md#nextjs).
+Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản chuẩn bị phát hành `0.1.0-beta.6` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
 
 ### Kiểm tra sau khi cài
 
@@ -234,7 +234,7 @@ Bản build production không chứa DevAnalyst; xem [hướng dẫn build produ
 
 Workspace `.tsx`/`.jsx` files that Next compiles for the browser receive safe React instrumentation. `'use client'` is needed only where Next itself needs it ([ADR 0026](adr/0026-next-browser-module-graph.md)). A Server Component's DOM remains UNKNOWN; putting a client child beneath a server page does not expose the server page. A module used by both sides is mapped only where the client renders it. `'use server'` and `server-only` modules are excluded from browser-origin behavior tracing; their dependency hashes can invalidate caches without publishing their bodies as client facts. Shared source references still establish only static relationships.
 
-The tested setup uses App Router, root base path, local HTTP, native macOS and the listed bundlers. Compiler IPC targets native macOS/Linux; Linux execution awaits CI. Pages Router, Edge runtime, Windows compiler IPC, HTTPS/proxy/remote hosting, custom `basePath`/`assetPrefix`/`distDir`, static export, standalone output and third-party compiler pipelines are unverified. Existing conflicting Turbopack TSX/JSX rules are preserved with a fixed warning and mapping disabled; use an unmodified loader configuration. Production Webpack and Turbopack builds remain native and exclude instrumentation.
+The tested setup uses App Router, root base path, local HTTP, the listed bundlers and native macOS. Windows Chromium checks cover Next 16.4.6 with webpack and Turbopack using [authenticated named pipes](adr/0040-native-windows.md). Linux execution awaits CI. Pages Router, Edge runtime, HTTPS/proxy/remote hosting, custom `basePath`/`assetPrefix`/`distDir`, static export, standalone output and third-party compiler pipelines are unverified. Existing conflicting Turbopack TSX/JSX rules are preserved with a fixed warning and mapping disabled; use an unmodified loader configuration. Production Webpack and Turbopack builds remain native and exclude instrumentation.
 
 ## Configuration, diagnosis and recovery
 
@@ -242,7 +242,7 @@ Both integrations share [typed configuration, consent, shortcuts, depth, exclusi
 
 `devanalyst status --url http://127.0.0.1:<app-port>` reads the same credential-free diagnostics for every target. `devanalyst dev` and its project/plugin `doctor` checks remain Vite-specific; start Next through its documented integration. Offline `analyze` currently defaults to React; use the public analyzer API with `framework: 'next-react'` for explicit framework analysis. Do not interpret a Vite-only doctor result as evidence that a Next integration is broken.
 
-If mapping is UNKNOWN, check whether a Server Component renders the element, source allowlist, current revision and dev startup first. Invalid configuration leaves the host usable and reports `INVALID_CONFIG` through diagnostics. If the bridge cannot bind, use a free loopback port and restart. If Next compiler IPC is unavailable, check native OS/temp-directory permissions; the host runs with mapping unavailable. Correct syntax and reload after failed compilation. Source links still require a current registry identity, allowed canonical file and exact one-based position before `code` or `cursor` is invoked; no browser file-read RPC is introduced.
+If mapping is UNKNOWN, check whether a Server Component renders the element, source allowlist, current revision and dev startup first. Invalid configuration leaves the host usable and reports `INVALID_CONFIG` through diagnostics. If the bridge cannot bind, use a free loopback port and restart. If Next compiler IPC is unavailable, check temp-directory permissions on POSIX or named pipe access and worker environment inheritance on Windows. The host can still run without mapping. Correct syntax and reload after failed compilation. Source links still require a current registry identity, allowed canonical file and exact one-based position before `code` or `cursor` is invoked; no browser file-read RPC is introduced.
 
 Claude remains opt-in, with path consent, source/hash checks, no-tools subprocess enforcement, secret filtering and bounded context. Shared SQLite cache policy includes the selected framework so incompatible adapter results cannot be reused. Live authenticated model success remains unverified.
 

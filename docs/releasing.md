@@ -29,6 +29,15 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.6 (release candidate)
+
+The nine active `@sonht113/*` packages are versioned together at `0.1.0-beta.6` in the workspace. Publication is pending.
+
+- A pinned popup can be moved with its six-dot handle or arrow keys. It stays in place during page scrolling and fits within the viewport when resized. See the [inspector guide](inspector-ui.md#di-chuyển-popup-đã-ghim).
+- The popup uses local fonts, smoother size changes and fades, and follows the system reduced-motion setting.
+- Native Windows changes cover Next compiler IPC, SQLite cache permissions, editor paths and Claude subprocess handling. The tested framework versions on Windows are Vite 8.3.5 and Next 16.4.6 with both bundlers. Editor and Claude tests use owned executables. See [ADR 0040](adr/0040-native-windows.md).
+- Windows checkouts can run `pnpm lint` with either LF or CRLF within each file. Git uses LF for new checkouts.
+
 ## 0.1.0-beta.5 (published)
 
 The npm registry check on 2026-12-16 confirmed that all nine active packages have `latest` at `0.1.0-beta.5` and `beta` at `0.1.0-beta.3`. The [Git release tag](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.5) points to `7768008`. Vite and CLI peer metadata allows `^7.1.0 || ^8.3.5` ([ADR 0037](adr/0037-vite-7-support.md)); Next declares `^15.5.0 || ^16.4.6` with React `^19.0.0`. This release improves React element mapping, action summaries and translation ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)). The registry check covered versions, dist-tags and peer metadata.

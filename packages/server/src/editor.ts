@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import {
   DevAnalystError,
   configSchema,
@@ -18,8 +18,31 @@ const bundled: Readonly<Record<EditorCommand, string>> = {
   cursor: 'Cursor.app/Contents/Resources/app/bin/cursor',
   zed: 'Zed.app/Contents/MacOS/cli',
 };
-const applicationFolders = (): readonly string[] =>
-  process.platform === 'darwin' ? ['/Applications', join(homedir(), 'Applications')] : [];
+const windowsEditors: Readonly<Record<EditorCommand, string>> = {
+  code: 'Microsoft VS Code/Code.exe',
+  cursor: 'Cursor/Cursor.exe',
+  zed: 'Zed/bin/zed.exe',
+};
+function applicationFolders(): readonly string[] {
+  if (process.platform === 'darwin') return ['/Applications', join(homedir(), 'Applications')];
+  if (process.platform !== 'win32') return [];
+  return [
+    join(homedir(), 'AppData/Local/Programs'),
+    process.env['ProgramFiles'] ?? 'C:\\Program Files',
+  ];
+}
+
+function editorCandidates(command: EditorCommand, folders: readonly string[]): string[] {
+  if (process.platform !== 'win32')
+    return [command, ...folders.map((folder) => join(folder, bundled[command]))];
+  // Resolve only native commands on explicit PATH entries. Windows otherwise
+  // looks in the working directory before searching PATH.
+  const entries = (process.env['PATH'] ?? '').split(delimiter).filter(isAbsolute);
+  return [
+    ...entries.map((folder) => join(folder, command + '.exe')),
+    ...folders.map((folder) => join(folder, windowsEditors[command])),
+  ];
+}
 const editorArguments = (command: EditorCommand, target: string): readonly string[] =>
   command === 'zed' ? ['--add', target] : ['--reuse-window', '--goto', target];
 
@@ -28,6 +51,12 @@ async function launch(executable: string, args: readonly string[]): Promise<bool
   return new Promise<boolean>((done, reject) => {
     const child = spawn(executable, args, { shell: false, stdio: 'ignore', windowsHide: true });
     const timer = setTimeout(() => {
+      // A native Windows editor may be the running GUI itself.
+      if (process.platform === 'win32') {
+        child.unref();
+        done(true);
+        return;
+      }
       child.kill();
       const force = setTimeout(() => child.kill('SIGKILL'), 250);
       force.unref();
@@ -123,7 +152,8 @@ export async function openSource(
   const after = await stat(target);
   if (
     rechecked !== source ||
-    [...target].some(
+    // A Windows drive prefix is the only colon allowed before the coordinates.
+    [...target.replace(/^[A-Za-z]:(?=\\)/, '')].some(
       (character) =>
         character === ':' || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
     ) ||
@@ -138,7 +168,7 @@ export async function openSource(
     );
   const { command } = config.editor,
     args = editorArguments(command, `${target}:${position.line}:${position.column}`);
-  for (const executable of [command, ...folders.map((folder) => join(folder, bundled[command]))])
+  for (const executable of editorCandidates(command, folders))
     if (await launch(executable, args)) return;
   throw new DevAnalystError(
     'UNSUPPORTED_FEATURE',

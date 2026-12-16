@@ -2,9 +2,9 @@
 
 Opt-in Node.js Claude Code CLI provider with bounded evidence context, cancellation and enforced no-tools execution.
 
-Beta release `0.1.0-beta.5`; APIs and the verified compatibility envelope may change. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+Version `0.1.0-beta.6` of the public beta. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
-Install a native Claude Code executable on macOS/Linux and authenticate it separately. The provider starts its own bounded CLI subprocess and does not attach to an existing conversation.
+Install a native Claude Code executable on macOS, Linux or Windows (native `.exe` only) and authenticate it separately. The provider starts its own bounded CLI subprocess and does not attach to an existing conversation.
 
 AI is disabled by default. Explicit `ai.enabled` and nonempty `ai.permittedPaths` are required before inference. Permitted source evidence may be transmitted to the provider. Hover does not start inference. The development server translates a screen's Japanese source texts when it opens unless `ai.autoTranslate` is `false`; automatic background explanations need separate consent. `provider.translate()` sends only texts, never code or paths. CLI authentication alone does not prove model entitlement, available quota or successful live inference. Live authenticated model quality has not been verified for this beta.
 

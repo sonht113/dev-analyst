@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Leave headroom for Next builds, SQLite workers and native CLI fixtures on Windows.
+    ...(process.platform === 'win32' ? { maxWorkers: 3 } : {}),
     include: [
       'packages/{core,vite-plugin,inspector,analyzer,ai,cache,cli,server,next-plugin}/**/*.test.ts',
       'tests/active/**/*.test.ts',

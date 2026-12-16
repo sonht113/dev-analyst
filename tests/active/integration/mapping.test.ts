@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
-import { createLogger, createServer, version as viteVersion, type ViteDevServer } from 'vite';
+import {
+  createLogger,
+  createServer,
+  normalizePath,
+  version as viteVersion,
+  type ViteDevServer,
+} from 'vite';
 import react from '@vitejs/plugin-react';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { devanalyst, type ViteIntegrationOptions } from '@sonht113/vite-plugin';
@@ -136,7 +142,7 @@ describe('real Vite JSX provenance transforms', () => {
     expect(original).toContain('"/__devanalyst/mapping-runtime.js"');
     const save = async (code: string) => {
       await writeFile(file, code);
-      for (const module of client.moduleGraph.getModulesByFile(file) ?? [])
+      for (const module of client.moduleGraph.getModulesByFile(normalizePath(file)) ?? [])
         client.moduleGraph.invalidateModule(module);
       return (await transformed(server)).code;
     };
@@ -184,7 +190,7 @@ describe('real Vite JSX provenance transforms', () => {
     const source = 'export const App=()=> <button/>';
     await writeFile(join(root, 'src/App.tsx'), source);
     await writeFile(join(outside, 'Outside.tsx'), source);
-    await symlink(join(outside, 'Outside.tsx'), join(root, 'src/escape.tsx'));
+    await symlink(outside, join(root, 'src/escape'), 'junction');
     await writeFile(join(root, 'src/.env.tsx'), source);
     const config = defineConfig({});
     const mapping = createSourceMapping(
@@ -193,7 +199,7 @@ describe('real Vite JSX provenance transforms', () => {
     );
     expect(await mapping.transform(source + ' ', join(root, 'src/App.tsx'))).toBeNull();
     expect(mapping.diagnostics()[0]?.reason).toBe('TRANSFORMED_INPUT');
-    expect(await mapping.transform(source, join(root, 'src/escape.tsx'))).toBeNull();
+    expect(await mapping.transform(source, join(root, 'src/escape/Outside.tsx'))).toBeNull();
     expect(await mapping.transform(source, join(root, 'src/.env.tsx'))).toBeNull();
     expect(await mapping.transform(source, join(root, 'src/App.tsx') + '?raw')).toBeNull();
     expect(await mapping.transform(source, join(root, 'src/App.tsx'))).not.toBeNull();

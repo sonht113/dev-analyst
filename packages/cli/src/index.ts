@@ -337,6 +337,7 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
       const cleanup = (): void => {
         process.off('SIGINT', stop);
         process.off('SIGTERM', stop);
+        process.off('disconnect', stop);
       };
       const stop = (): void => {
         if (stopping) return;
@@ -353,6 +354,7 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
       };
       process.once('SIGINT', stop);
       process.once('SIGTERM', stop);
+      if (process.channel) process.once('disconnect', stop);
       server.httpServer?.once('close', cleanup);
       server.printUrls();
       if (process.stdin.isTTY) server.bindCLIShortcuts({ print: true });

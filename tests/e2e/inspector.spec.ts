@@ -212,6 +212,114 @@ test('Alt click pins, preserves host handlers and extracts bounded DOM evidence 
   await expect(page.locator('#counter')).toHaveText('Count: 1');
 });
 
+test('Pin enables dragging without changing the selection or following the page', async ({
+  page,
+}) => {
+  const card = panel(page);
+  const grip = card.getByRole('button', { name: /Move panel/ });
+  await page.locator('#counter').hover();
+  await expect(card).toHaveAttribute('role', 'tooltip');
+  await expect(card.locator('#move-panel')).toBeHidden();
+  const preview = await card.boundingBox();
+  if (!preview) throw Error('Missing hover preview');
+  await page.mouse.move(preview.x + 24, preview.y + 16, { steps: 8 });
+  await card.getByRole('button', { name: 'Pin', exact: true }).click();
+  await expect(grip).toHaveCSS('cursor', 'grab');
+  const origin = await card.boundingBox(),
+    handle = await grip.boundingBox();
+  if (!origin || !handle) throw Error('Missing pinned card');
+  await page.mouse.move(handle.x + 10, handle.y + 10);
+  await page.mouse.down();
+  await expect(grip).toHaveCSS('cursor', 'grabbing');
+  await page.mouse.move(690 + handle.x - origin.x + 10, 40 + handle.y - origin.y + 10, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect(grip).toHaveCSS('cursor', 'grab');
+  const moved = await card.boundingBox();
+  if (!moved) throw Error('Missing moved card');
+  expect(Math.abs(moved.x - 690)).toBeLessThan(2);
+  expect(Math.abs(moved.y - 40)).toBeLessThan(2);
+  await page.locator('#counter').click();
+  await expect(page.locator('#counter')).toHaveText('Count: 1');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
+  await card.getByRole('button', { name: 'Show details', exact: true }).click();
+  await expect(card).toHaveCSS('width', '520px');
+  expect(await card.boundingBox()).toMatchObject({ x: moved.x, y: moved.y });
+  expect((await snapshot(page))?.metadata?.tag).toBe('button');
+  await grip.press('ArrowLeft');
+  expect((await card.boundingBox())?.x).toBe(moved.x - 16);
+  await card.getByRole('button', { name: 'Unpin', exact: true }).click();
+  await expect(grip).toBeHidden();
+  await expect.poll(async () => (await card.boundingBox())?.x).toBeLessThan(200);
+});
+
+test('Alt-click supports bounded movement, resize and Escape during a drag', async ({ page }) => {
+  await select(page, '#counter');
+  const card = panel(page);
+  const grip = card.getByRole('button', { name: /Move panel/ });
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(1279, 719, { steps: 6 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => {
+      const box = await card.boundingBox();
+      return box && [box.x + box.width, box.y + box.height];
+    })
+    .toEqual([1272, 712]);
+  await page.setViewportSize({ width: 390, height: 580 });
+  await expect
+    .poll(async () => {
+      const box = await card.boundingBox();
+      return box && [box.x, box.y + box.height];
+    })
+    .toEqual([8, 572]);
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(1, 1);
+  expect(await card.boundingBox()).toMatchObject({ x: 8, y: 8 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(card).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await select(page, '#counter');
+  await expect(grip).toHaveCSS('cursor', 'grab');
+  expect((await card.boundingBox())?.y).toBeGreaterThan(8);
+});
+
+test.describe('touch dragging', () => {
+  test.use({ hasTouch: true, reducedMotion: 'reduce' });
+  test('moves only from the grip and releases capture after a cancelled touch', async ({
+    page,
+  }) => {
+    await select(page, '#counter');
+    const card = panel(page);
+    const grip = card.getByRole('button', { name: /Move panel/ });
+    const start = await grip.boundingBox(),
+      before = await card.boundingBox();
+    if (!start || !before) throw Error('Missing grip');
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', dx?: number) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: dx === undefined ? [] : [{ x: start.x + 12 + dx, y: start.y + 12 }],
+      });
+    await touch('touchStart', 0);
+    await touch('touchMove', 210);
+    await touch('touchCancel');
+    await expect(grip).toHaveCSS('cursor', 'grab');
+    expect((await card.boundingBox())?.x).toBeCloseTo(before.x + 210, 0);
+    await touch('touchStart', 210);
+    await touch('touchMove', 380);
+    await touch('touchEnd');
+    expect((await card.boundingBox())?.x).toBeCloseTo(before.x + 380, 0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await session.detach();
+  });
+});
+
 test('privacy excludes all control values, editable/private/hidden content, URLs and arbitrary attributes from snapshots and copy', async ({
   page,
   context,
@@ -722,6 +830,80 @@ test('hover panel keeps keyboard focus and selection while reading, then Escape 
   await expect(page.locator('#account')).toBeFocused();
   await page.locator('#counter').click();
   await expect(page.locator('#counter')).toHaveText('Count: 1');
+});
+
+test('a cold hover reserves the space above its trigger and animates only subsequent size changes', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 980, height: 480 });
+  const row = page.locator('.row').first();
+  await row.evaluate((node) => window.scrollBy(0, node.getBoundingClientRect().top - 380));
+  const card = panel(page);
+  // Capture the loading layout even when the server replies before the next paint.
+  await card.evaluate((node) => {
+    const observer = new MutationObserver(() => {
+      if (!node.classList.contains('loading')) return;
+      const rect = node.getBoundingClientRect();
+      node.dataset['initialTop'] = String(rect.top);
+      node.dataset['initialHeight'] = String(rect.height);
+      node.dataset['enter'] = getComputedStyle(node).animationName;
+      observer.disconnect();
+    });
+    observer.observe(node, { attributes: true, attributeFilter: ['class'] });
+  });
+  await row.locator('span').hover();
+  await expect(section(page, 'actions')).toContainText('POST /api/rows');
+  const rect = await card.boundingBox();
+  if (!rect) throw Error('Missing popup');
+  expect(rect.y).toBeCloseTo(Number(await card.getAttribute('data-initial-top')), 1);
+  expect(rect.height).toBeCloseTo(Number(await card.getAttribute('data-initial-height')), 1);
+  expect(rect.y + rect.height).toBeCloseTo(372, 0);
+  await expect(card).toHaveAttribute('data-enter', 'appear');
+  await expect(card).toHaveCSS('scrollbar-gutter', 'stable');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        return Array.from(document.fonts)
+          .filter((face) => face.status === 'loaded')
+          .map((face) => face.family);
+      }),
+    )
+    .toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('DevAnalyst Inter'),
+        expect.stringContaining('DevAnalyst Mono'),
+      ]),
+    );
+  await page.mouse.move(rect.x + 16, rect.y + 16);
+  await expect(card).toHaveAttribute('role', 'region');
+  await card.getByRole('button', { name: 'Show details' }).click();
+  await expect(card).toHaveCSS('width', '520px');
+  await expect(card).toHaveCSS('transition-property', /height.*width/);
+  const closing = await card.evaluate((node) => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return (
+      node.hasAttribute('inert') &&
+      node.getAnimations().some((animation) => animation.effect?.getTiming().duration === 150)
+    );
+  });
+  expect(closing).toBe(true);
+  await expect(card).toBeHidden();
+});
+
+test('reduced motion skips progress, panel fades and size transitions', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#counter').hover();
+  const waiting = page.locator('devanalyst-inspector #waiting');
+  await expect(waiting).toHaveCSS('animation-name', 'none');
+  await expect(waiting.locator('.ring')).toHaveCSS('animation-name', 'none');
+  const card = panel(page);
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('animation-name', 'none');
+  await expect(card).toHaveCSS('transition-duration', '0s');
+  await page.keyboard.press('Escape');
+  expect(await card.isHidden()).toBe(true);
 });
 
 test('hover waits before the popup opens, shows progress, and can be abandoned', async ({

@@ -43,7 +43,7 @@ flowchart BT
 
 Source adapters are pure bounded compiler functions. React + Vite and Next.js share the public-ref JSX mapping strategy. Watcher notifications demote obsolete provenance through the shared authenticated protocol.
 
-Next maps the JSX it compiles for the browser ([ADR 0026](adr/0026-next-browser-module-graph.md)). Its compiler subprocesses ask an owner-only Unix socket for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Server Components and Server Actions never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
+Next maps the JSX it compiles for the browser ([ADR 0026](adr/0026-next-browser-module-graph.md)). Its compiler subprocesses use an owner-only Unix socket on POSIX or an [authenticated named pipe on Windows](adr/0040-native-windows.md) for a revision-checked authorized transform, with strict request shape, connection/frame/work bounds and cleanup. This is not a browser source-read RPC. Public Next request handling owns native upgrades; DevAnalyst owns its separate authenticated bridge. Server Components and Server Actions never acquire browser execution claims. Full limits and startup examples are in [frameworks](frameworks.md).
 
 ## Phase 02 local bridge
 
@@ -128,5 +128,11 @@ The popup content is prepared when a screen opens ([ADR 0027](adr/0027-component
 Component facts also carry the operands of combined conditions and the `moment` of each action effect, which the popup uses for its summary and grouping ([ADR 0031](adr/0031-popup-summary-and-grouping.md)). Plain hover opens the card after `inspector.hoverDelayMs`; nothing is selected or requested during that wait. `code-view` splits source excerpts into colored DOM text nodes without changing them ([ADR 0030](adr/0030-hover-delay-code-view-editor-lookup.md)).
 
 ## Interactive hover follow-up
+
+The inspector anchors the card by its nearest edge and reserves the available compact height while the first component result is pending. A ResizeObserver measures the inner content independently of the scrolling panel. The outer panel limits its size to the available space. Closing cancels inspection immediately and makes the panel inert during the fade.
+
+Moving a pinned card with its handle switches placement to viewport coordinates for that pin session. The handle captures the active pointer and accepts arrow keys. CSS clamps the translated card to an eight-pixel inset using its current size as results arrive or the viewport changes. Selection and highlighting continue to follow the inspected element. Coordinates stay in the overlay and are discarded on unpin or close.
+
+The development server exposes four fixed Fontsource WOFF2 assets (Inter and JetBrains Mono, Latin and Vietnamese) through the same request checks as the browser modules. The injected bridge registers namespaced font faces for the lifetime of the runtime. Shadow DOM styles select them and the browser loads subsets on demand from the application origin.
 
 [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) adds deliberate panel entry, a bounded target dwell/transfer corridor, pointer/focus hold, internal scrolling and viewport-constrained placement. Passive previews stay click-through; hover/focus do not start AI. Explicit selection/pinning and stale-source guards remain independent. Realistic [commerce playgrounds](playgrounds.md) provide actual local APIs and UI workflows within each native app, without new workspace packages or dependencies.

@@ -82,6 +82,7 @@ export function factText(item: Pick<InspectorItem, 'group' | 'title'>): string {
   return clip(title, 48);
 }
 const ICONS = {
+  move: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
   pin: 'M9 3h6l-1 7 3 3v2H7v-2l3-3zM12 15v6',
   source: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   details: 'M4 6h16M4 12h16M4 18h10',

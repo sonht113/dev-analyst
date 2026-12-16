@@ -6,7 +6,7 @@ Mapping, source facts và inspector hoạt động khi AI tắt. Chỉ thực hi
 
 ### Cài đặt và xác thực
 
-Adapter chấp nhận **mọi phiên bản native Claude Code** trên macOS/Linux có đủ các tùy chọn no-tools bắt buộc ([ADR 0024](adr/0024-claude-cli-capability-check.md)). Phiên bản thiếu tùy chọn bị từ chối (`AI_CLI_INCOMPATIBLE`) trước khi gửi bất kỳ mã nguồn nào.
+Adapter yêu cầu native Claude Code có đủ tùy chọn no-tools ([ADR 0024](adr/0024-claude-cli-capability-check.md)). Từ `0.1.0-beta.6`, adapter nhận cả file `.exe` gốc trên Windows. Kiểm thử trên Windows dùng CLI giả lập. Phiên bản thiếu tùy chọn bị từ chối (`AI_CLI_INCOMPATIBLE`) trước khi gửi mã nguồn.
 
 Cài native CLI và chọn đúng version theo [hướng dẫn cài phiên bản cụ thể của Anthropic](https://code.claude.com/docs/en/setup#install-a-specific-version). Kiểm tra:
 
@@ -142,4 +142,4 @@ Optional bounds include `maxQueue`, `retries`, `retryDelayMs`, `maxFindings`, `m
 
 Only recognized transient network/overload or rate errors retry; no permission bypass, editing tool or shell fallback exists. CLI internal/schema retries are disabled. Supplied input-token estimates exclude hidden CLI framing; provider usage is checked when reported. The CLI spend estimate is not a hard billing cap. A cancelled call may still have consumed provider tokens.
 
-Any macOS/Linux native release that advertises the required restricted options is accepted; no version list is kept. Live checks have run on 2.1.337 and 2.1.346. The provider passes `USER` so the CLI can find a macOS Keychain login. Releases without the required options, Windows batch wrappers, custom gateways/third-party routing, managed policies that conflict with required flags and authenticated model availability outside the checked account are unsupported. Do not remove safety flags to make an incompatible environment work. See [ADR 0008](adr/0008-claude-code-provider.md) for the exact controls/trust boundary and [validation](phase-06-validation.md) for tests and actual local readiness.
+The workspace accepts native macOS/Linux releases and Windows `.exe` files that advertise the required restricted options. Windows tests use an owned executable fixture. Live checks have run on 2.1.337 and 2.1.346. The provider passes `USER` so the CLI can find a macOS Keychain login. Releases without the required options, Windows batch wrappers, custom gateways/third-party routing, managed policies that conflict with required flags and authenticated model availability outside the checked account are unsupported. Do not remove safety flags to make an incompatible environment work. See [ADR 0008](adr/0008-claude-code-provider.md) for the exact controls/trust boundary and [validation](phase-06-validation.md) for tests and actual local readiness.

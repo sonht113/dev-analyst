@@ -1,5 +1,17 @@
 # DevAnalyst progress
 
+## Release 0.1.0-beta.6 candidate
+
+All nine active packages are versioned at `0.1.0-beta.6` in the workspace. The README and documentation website describe popup movement and the verified Windows environments. Local packaging verifies all nine archives and the CLI version. See the [release notes](releasing.md#010-beta6-release-candidate).
+
+## Movable pinned inspector — 2026-12-16
+
+The [pinned inspector](inspector-ui.md) now has a six-dot handle for pointer and keyboard movement. Once moved, the panel stays in the viewport during page scrolling and resizing. Unpinning or closing restores automatic placement. Only the handle captures drag gestures, leaving the title selectable and content scrollable.
+
+## Native Windows verification — 2026-12-16
+
+The workspace now runs native Windows CLI fixtures, checks SQLite ACLs, resolves editor and module paths and authenticates Next compiler requests over named pipes ([ADR 0040](adr/0040-native-windows.md)). On Windows with Node 24.22.1 and pnpm 10.33.0, all 504 Vitest tests and 66 Chromium tests passed, including React with Vite 8.3.5 and Next 16.4.6 with webpack and Turbopack. Typecheck and build passed. Claude and editor tests use owned executables. Live Claude authentication and installed Windows GUIs remain unverified. These changes are unpublished.
+
 ## Owner-requested realistic React Japanese example — 2026-12-16
 
 `examples/react-ja` now separates its shell, feature components and workflow hooks, lazy-loads authenticated pages and offers shared stock-aware card/table catalog views ([ADR 0039](adr/0039-react-ja-feature-architecture.md)). Scoped validation on Windows, Node 24.22.1: example typecheck/build, ESLint, 11 Vitest tests, five Chromium journeys (including exact nested-action mapping) and a production scan of 16 assets passed. Tests use the installed npm `@sonht113/vite-plugin@0.1.0-beta.2`, React 19.3.1 and Vite 8.4.3, with AI disabled. Root product suites were not run; active workspace membership and product package sources are unchanged. No packages were published.

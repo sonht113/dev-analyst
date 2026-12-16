@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { constants, lstatSync } from 'node:fs';
 import { lstat, mkdir, realpath, open, chmod } from 'node:fs/promises';
@@ -50,8 +52,27 @@ const rowSchema = z.object({
   expires: z.number(),
   stale: z.number(),
 });
+// Windows chmod only controls the read-only flag. Protect the dedicated cache
+// directory on creation and the database itself on every open.
+async function protectWindowsCache(file: string, newDirectory?: string): Promise<void> {
+  const system = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32');
+  const run = promisify(execFile);
+  const options = { windowsHide: true, timeout: 3000 };
+  const { stdout } = await run(join(system, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], options);
+  const sid = /"(S-1-(?:\d+-)+\d+)"\s*$/.exec(stdout)?.[1];
+  if (!sid) throw new CacheFailure('CACHE_UNAVAILABLE');
+  const grant = (path: string, rights: string) =>
+    run(
+      join(system, 'icacls.exe'),
+      [path, '/L', '/inheritance:r', '/grant:r', '*' + sid + ':' + rights],
+      options,
+    );
+  if (newDirectory) await grant(newDirectory, '(OI)(CI)F');
+  await grant(file, 'F');
+}
 async function ownedPath(root: string, directory: string): Promise<string> {
   let parent = root;
+  let createdDirectory = false;
   const parts = directory.split('/');
   if (!safeRelativeFile(directory) || parts.some((part) => !part || part === '.' || part === '..'))
     throw new CacheFailure('CACHE_UNAVAILABLE');
@@ -59,7 +80,9 @@ async function ownedPath(root: string, directory: string): Promise<string> {
     parent = join(parent, part);
     try {
       await mkdir(parent, { mode: 0o700 });
+      createdDirectory = true;
     } catch (error: unknown) {
+      createdDirectory = false;
       if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST'))
         throw error;
     }
@@ -70,7 +93,7 @@ async function ownedPath(root: string, directory: string): Promise<string> {
   if (!canonical.startsWith(root + sep)) throw new CacheFailure('CACHE_UNAVAILABLE');
   const info = await lstat(canonical);
   if (process.getuid && info.uid !== process.getuid()) throw new CacheFailure('CACHE_UNAVAILABLE');
-  await chmod(canonical, 0o700);
+  if (process.platform !== 'win32') await chmod(canonical, 0o700);
   const file = join(canonical, 'analysis.sqlite');
   try {
     const handle = await open(
@@ -101,7 +124,9 @@ async function ownedPath(root: string, directory: string): Promise<string> {
         throw error;
     }
   }
-  await chmod(file, 0o600);
+  if (process.platform === 'win32')
+    await protectWindowsCache(file, createdDirectory ? canonical : undefined);
+  else await chmod(file, 0o600);
   return file;
 }
 /** All synchronous SQLite and filesystem bookkeeping executes only in the owned cache worker. */

@@ -21,6 +21,12 @@ Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, 
 
 Các phím tắt trong config dùng physical key code; bảng trên là cách nhấn mặc định. Inspector có lựa chọn ngôn ngữ `en`, `vi`, `ja` và theme `system`, `light`, `dark`. Lựa chọn hiển thị đã lưu trong browser ưu tiên hơn giá trị mặc định từ config.
 
+### Di chuyển popup đã ghim
+
+Sau khi nhấn **Ghim** hoặc **Alt+Click**, kéo tay nắm sáu chấm cạnh tiêu đề bằng chuột, bút hoặc cảm ứng. Bạn cũng có thể dùng **Tab** để đưa focus vào tay nắm rồi nhấn phím mũi tên để di chuyển 16 px mỗi lần.
+
+Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm trong cửa sổ khi đổi kích thước. Tay nắm vẫn hiện khi cuộn nội dung bên trong popup. Bỏ ghim hoặc đóng popup để trở về cơ chế định vị tự động. Tính năng này có trong bản chuẩn bị phát hành [`0.1.0-beta.6`](releasing.md#010-beta6-release-candidate).
+
 Ô **Dịch sang / Translate to** ở đầu popup chọn ngôn ngữ dịch text tiếng Nhật: tiếng Việt (mặc định) hoặc tiếng Anh. Lựa chọn được lưu trong browser và không phụ thuộc ngôn ngữ giao diện. Khi AI bật, đổi ngôn ngữ sẽ dịch lại màn hình đang mở; mỗi ngôn ngữ có cache riêng ([ADR 0029](adr/0029-translation-language.md)).
 
 Nhấn link source để mở excerpt trong panel. Nút **Open source in editor / Mở mã nguồn trong editor** mở file trong editor khi đã [setup shell command](configuration.md#setup-vs-code-cursor-hoặc-zed). Hai thao tác này độc lập và không thay URL ứng dụng.
@@ -43,12 +49,17 @@ Use the single floating **DevAnalyst · Analysis on/off** button at the bottom r
 - Alt+hover (Option+hover) shows the same card at once and outlines the exact element that Alt+Click would select.
 - Alt+Click (Option+Click on macOS), or activate inspection with Alt+Shift+I and press Enter on the focused element, for pinned detailed analysis. The host handler does not run during this explicit inspection.
 - Use Show details / Compact view, Pin / Unpin and Escape / Close. Escape restores the previous focus when closing from inspector controls. Ordinary controls, navigation, forms and right-click work normally outside explicit inspection.
+- After **Pin** or **Alt+Click**, drag the six-dot handle beside the title with a mouse, pen or touch. You can also focus the handle and use the arrow keys to move 16 pixels at a time. The handle stays visible while you scroll the panel. The moved panel stays in place as the page scrolls and fits inside the viewport when its size changes. Unpin or close to restore automatic placement.
 - Expanded inspection leads with the translation of the Japanese text and an **Element flow** summary: rendering conditions, displayed value sources, and events/outcomes (disabled conditions, handlers, navigation, API requests and state updates). Missing evidence is listed on one UNKNOWN line. Handler guards accompany their action outcomes rather than becoming rendering conditions.
 - Open **Source evidence and details** for the full findings, source call paths, search/confidence filters and DOM metadata. Empty technical categories are omitted. Click a file/range to reveal its attached source excerpt; use the separate guarded editor action to [open VS Code or Cursor](configuration.md). The host URL remains unchanged.
 - Open **More options** for copy actions, language, theme, the Inspect action and connection diagnostics. Copy original, translation and analysis independently. The legacy Copy / Alt+C action copies bounded local DOM metadata. Clipboard denial is reported and text remains selectable.
 - Choose English, Tiếng Việt or 日本語 chrome and a system/light/dark theme. These two preferences and the translation language are stored in local storage. Provider explanations are currently Vietnamese and labeled accordingly.
 
 ## What the popup shows
+
+The card reserves space while it loads and grows away from the selected element. It fades in over 170 ms and out over 150 ms. Resizing takes 180 ms. Enable reduced motion in your system settings to skip these effects and show a static wait indicator.
+
+DevAnalyst serves Inter for interface text and JetBrains Mono for code from the local development server. Japanese characters use available system fonts. If your application blocks web fonts, the inspector uses local fallbacks.
 
 Sections appear in this order, and a section without content is left out.
 

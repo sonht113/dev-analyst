@@ -785,7 +785,7 @@ export function createComponentView(
       focused instanceof HTMLElement && container.contains(focused)
         ? focused.dataset['focus']
         : undefined;
-    const scroller = container.parentElement;
+    const scroller = container.closest('#panel');
     const scroll = scroller?.scrollTop ?? 0;
     container.replaceChildren();
     const target = current();
@@ -897,7 +897,8 @@ export function createComponentView(
         if (moved) {
           path = [];
           opened.clear();
-          if (container.parentElement) container.parentElement.scrollTop = 0;
+          const scroller = container.closest('#panel');
+          if (scroller) scroller.scrollTop = 0;
         }
       }
       const target = current();

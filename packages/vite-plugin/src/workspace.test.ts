@@ -73,11 +73,20 @@ describe('workspace access', () => {
     await mkdir(join(base, 'outside'));
     await writeFile(join(base, 'outside/secret.tsx'), 'private');
     await writeFile(join(root, 'src/.env.private.tsx'), 'private');
-    await symlink(join(base, 'outside/secret.tsx'), join(root, 'src/linked.tsx'));
-    await symlink(join(base, 'outside'), join(root, 'src/directory'));
-    await symlink(join(root, 'src/.env.private.tsx'), join(root, 'src/hidden.tsx'));
+    const files = ['src/directory/secret.tsx'];
+    await symlink(join(base, 'outside'), join(root, 'src/directory'), 'junction');
+    if (process.platform === 'win32') {
+      await mkdir(join(root, 'src/.env.private'));
+      await writeFile(join(root, 'src/.env.private/hidden.tsx'), 'private');
+      await symlink(join(root, 'src/.env.private'), join(root, 'src/alias'), 'junction');
+      files.push('src/alias/hidden.tsx');
+    } else {
+      await symlink(join(base, 'outside/secret.tsx'), join(root, 'src/linked.tsx'));
+      await symlink(join(root, 'src/.env.private.tsx'), join(root, 'src/hidden.tsx'));
+      files.push('src/linked.tsx', 'src/hidden.tsx');
+    }
     const access = await createWorkspaceAccess(root, defineConfig({}).source);
-    for (const file of ['src/linked.tsx', 'src/directory/secret.tsx', 'src/hidden.tsx']) {
+    for (const file of files) {
       await expect(access.readSource(file)).rejects.toMatchObject({
         code: 'WORKSPACE_ACCESS_DENIED',
       });
@@ -98,7 +107,7 @@ describe('workspace access', () => {
   it('accepts canonical and alias watcher paths for an explicitly symlinked workspace root', async () => {
     const { base, root } = await fixture();
     const alias = join(base, 'alias');
-    await symlink(root, alias);
+    await symlink(root, alias, 'junction');
     const access = await createWorkspaceAccess(alias, defineConfig({}).source);
     expect(await access.sourcePath(join(root, 'src/main.tsx'))).toBe('src/main.tsx');
     expect(await access.sourcePath(join(alias, 'src/main.tsx'))).toBe('src/main.tsx');

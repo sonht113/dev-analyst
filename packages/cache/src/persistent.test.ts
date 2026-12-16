@@ -3,6 +3,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, unlink, stat } from '
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { createStaticAnalyzer } from '@sonht113/analyzer';
 import {
@@ -74,9 +76,22 @@ describe('SQLite persistent cache', () => {
         (finding) => finding.confidence === 'VERIFIED' && finding.cacheStatus === 'fresh',
       ),
     ).toBe(true);
-    expect((await stat(join(f.root, '.cache/devanalyst/analysis.sqlite'))).mode & 0o777).toBe(
-      0o600,
-    );
+    const file = join(f.root, '.cache/devanalyst/analysis.sqlite');
+    if (process.platform === 'win32') {
+      const { stdout } = await promisify(execFile)(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '$acl = Get-Acl -LiteralPath $env:DEVANALYST_TEST_DB\n' +
+            '$rules = $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])\n' +
+            '$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq [System.Security.Principal.WindowsIdentity]::GetCurrent().User -and $rules[0].AccessControlType -eq "Allow"',
+        ],
+        { env: { ...process.env, DEVANALYST_TEST_DB: file }, windowsHide: true, timeout: 5000 },
+      );
+      expect(stdout.trim()).toBe('True');
+    } else expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
   it('stores page/component/element scopes and translation separately with context/version keys', async () => {
     const f = await fixture();
@@ -331,7 +346,7 @@ describe('SQLite persistent cache', () => {
     await f.put();
     const external = await mkdtemp(join(tmpdir(), 'devanalyst-cache-outside-'));
     roots.push(external);
-    await symlink(external, join(f.root, 'linked-cache'));
+    await symlink(external, join(f.root, 'linked-cache'), 'junction');
     const cache = await openPersistentCache({ workspaceRoot: f.root, directory: 'linked-cache' });
     caches.push(cache);
     expect(cache.initialInspection).toMatchObject({
@@ -419,15 +434,16 @@ describe('SQLite persistent cache', () => {
       join(f.root, 'src/second/value.ts'),
       'export function save(){return fetch("/second")}',
     );
-    const code = 'import {save} from "./alias";export const App=()=> <button onClick={save}/>;';
+    const code =
+      'import {save} from "./alias/service";export const App=()=> <button onClick={save}/>;';
     await writeFile(join(f.root, 'src/App.tsx'), code);
-    const alias = join(f.root, 'src/alias.ts');
-    await symlink(join(f.root, 'src/first/service.ts'), alias);
+    const alias = join(f.root, 'src/alias');
+    await symlink(join(f.root, 'src/first'), alias, 'junction');
     const result = await createStaticAnalyzer({ workspaceRoot: f.root }).analyzeDetailed({
       requestId: 'alias',
       sources: [{ file: 'src/App.tsx', start: null, end: null }],
     });
-    expect(result.sourceAliases?.['src/alias.ts']).toBe('src/first/service.ts');
+    expect(result.sourceAliases?.['src/alias/service.ts']).toBe('src/first/service.ts');
     const identity = { ...f.identity, revision: result.sourceHashes['src/App.tsx'] ?? '' };
     const miss = await f.cache.get(identity);
     expect(
@@ -444,7 +460,7 @@ describe('SQLite persistent cache', () => {
     ).toBe(true);
     expect((await f.cache.get(identity)).status).toBe('fresh');
     await unlink(alias);
-    await symlink(join(f.root, 'src/second/service.ts'), alias);
+    await symlink(join(f.root, 'src/second'), alias, 'junction');
     expect((await f.cache.get(identity)).status).toBe('miss');
   });
   it('bounds SQLite lock waits without blocking the parent event loop and recovers after the writer releases', async () => {

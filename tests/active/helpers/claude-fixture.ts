@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, readFile, writeFile, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { nodeFixture } from './executable.js';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -9,16 +10,13 @@ export async function claudeFixture(scenario: Readonly<Record<string, unknown>> 
   const code = 'export const App = () => <button onClick={save}>保存</button>;';
   await mkdir(dirname(join(root, file)), { recursive: true });
   await writeFile(join(root, file), code);
-  const executable = join(root, 'claude');
   const fixture = await readFile(resolve('tests/fixtures/claude-cli.mjs.txt'), 'utf8');
-  await writeFile(
-    executable,
-    `#!${process.execPath}\n` +
-      fixture
-        .replace('__SCENARIO__', () => JSON.stringify(scenario))
-        .replace('__ROOT__', () => JSON.stringify(root)),
+  const { executable, script } = await nodeFixture(
+    join(root, 'claude'),
+    fixture
+      .replace('__SCENARIO__', () => JSON.stringify(scenario))
+      .replace('__ROOT__', () => JSON.stringify(root)),
   );
-  await chmod(executable, 0o700);
   const evidence: Finding = {
     id: '74b5936d-a472-430c-95ae-c0275d7e9ead',
     type: 'component',
@@ -34,6 +32,7 @@ export async function claudeFixture(scenario: Readonly<Record<string, unknown>> 
   return {
     root,
     executable,
+    script,
     file,
     code,
     evidence,

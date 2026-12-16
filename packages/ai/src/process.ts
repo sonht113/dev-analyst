@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, extname, isAbsolute, join } from 'node:path';
 import { DevAnalystError } from '@sonht113/core';
 import { aiError, type Options } from './options.js';
 
@@ -91,9 +91,13 @@ async function identity(file: string): Promise<string> {
   if (!item.isFile()) throw aiError('CLI_NOT_INSTALLED');
   return `${item.dev}:${item.ino}:${item.size}:${item.mtimeMs}`;
 }
+const windows = process.platform === 'win32';
+const systemRoot = process.env['SystemRoot'] ?? 'C:\\Windows';
+const systemDirectory = join(systemRoot, 'System32');
+
 export async function resolveExecutable(command: string): Promise<Executable> {
-  if (process.platform === 'win32' || /\.(?:bat|cmd)$/i.test(command))
-    throw aiError('AI_CLI_INCOMPATIBLE');
+  if (/\.(?:bat|cmd)$/i.test(command)) throw aiError('AI_CLI_INCOMPATIBLE');
+  if (windows && !extname(command)) command += '.exe';
   const candidates = isAbsolute(command)
     ? [command]
     : command.includes('/') || command.includes('\\')
@@ -105,9 +109,11 @@ export async function resolveExecutable(command: string): Promise<Executable> {
   for (const candidate of candidates) {
     try {
       const path = await realpath(candidate);
+      if (windows && extname(path).toLowerCase() !== '.exe') throw aiError('AI_CLI_INCOMPATIBLE');
       await access(path, constants.X_OK);
       return { path, identity: await identity(path) };
-    } catch {
+    } catch (error) {
+      if (error instanceof DevAnalystError && error.code === 'AI_CLI_INCOMPATIBLE') throw error;
       /* Try only the remaining explicit PATH candidates. */
     }
   }
@@ -117,7 +123,8 @@ export function processEnvironment(options: Options): NodeJS.ProcessEnv {
   // No inherited NODE_OPTIONS, loader paths, CLI overrides, telemetry, helper commands or project variables.
   const env: NodeJS.ProcessEnv = {
     HOME: homedir(),
-    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    PATH: windows ? systemDirectory : '/usr/bin:/bin:/usr/sbin:/sbin',
+    ...(windows ? { SystemRoot: systemRoot, USERPROFILE: homedir() } : {}),
     LANG: 'en_US.UTF-8',
     DISABLE_AUTOUPDATER: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -163,7 +170,7 @@ export async function runProcess(
       cwd,
       env: processEnvironment(options),
       shell: false,
-      detached: true,
+      detached: !windows,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -175,6 +182,21 @@ export async function runProcess(
     let abandon: ReturnType<typeof setTimeout> | undefined;
     let done = false;
     const kill = (kind: NodeJS.Signals) => {
+      if (windows) {
+        if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+        // Windows has no negative-PID process groups. Kill the tree before its parent exits.
+        if (kind === 'SIGTERM') {
+          execFile(
+            join(systemDirectory, 'taskkill.exe'),
+            ['/PID', String(child.pid), '/T', '/F'],
+            { windowsHide: true, timeout: 1000 },
+            (error) => {
+              if (error && !done) child.kill('SIGKILL');
+            },
+          );
+        } else child.kill('SIGKILL');
+        return;
+      }
       try {
         if (child.pid) process.kill(-child.pid, kind);
       } catch (error: unknown) {
@@ -200,7 +222,7 @@ export async function runProcess(
       if (failure || done) return;
       failure = error;
       kill('SIGTERM');
-      force = setTimeout(() => kill('SIGKILL'), 200);
+      if (!windows) force = setTimeout(() => kill('SIGKILL'), 200);
       abandon = setTimeout(() => {
         kill('SIGKILL');
         child.stdin.destroy();

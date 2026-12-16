@@ -329,13 +329,13 @@ describe('static AST analysis engine', () => {
   it('rejects sensitive/outside/symlink imports and handles malformed files as UNKNOWN', async () => {
     const root = await fixture({
       'src/App.tsx':
-        'import {secret} from "./.env";import {bad} from "./bad";import {escape} from "./escape";export const App=()=> <button onClick={bad}/>',
+        'import {secret} from "./.env";import {bad} from "./bad";import {escape} from "./escape/evil";export const App=()=> <button onClick={bad}/>',
       'src/.env.ts': 'export const secret="never read"',
       'src/bad.ts': 'export function bad( {',
       'src/unused.ts': 'fetch("/unused")',
     });
     const outside = await fixture({ 'evil.ts': 'export function escape(){fetch("/escape")}' });
-    await symlink(join(outside, 'evil.ts'), join(root, 'src/escape.ts'));
+    await symlink(outside, join(root, 'src/escape'), 'junction');
     const result = await createStaticAnalyzer({ workspaceRoot: root }).analyzeDetailed(request());
     expect(kinds(result, 'api')).toEqual([]);
     expect(result.diagnostics.some((item) => item.code === 'SOURCE_PARSE_ERROR')).toBe(true);
@@ -501,14 +501,15 @@ it('does not trust a React-named import redirected to a local fake by path mappi
 });
 it('canonicalizes source aliases and prevents symlink import cycles from expanding the graph', async () => {
   const root = await fixture({
-    'src/App.tsx': 'import {save} from "./alias";export const App=()=> <button onClick={save}/>',
-    'src/service.ts':
-      'import {save as again} from "./alias";export function save(){again();fetch("/canonical")}',
+    'src/App.tsx':
+      'import {save} from "./alias/service";export const App=()=> <button onClick={save}/>',
+    'src/lib/service.ts':
+      'import {save as again} from "../alias/service";export function save(){again();fetch("/canonical")}',
   });
-  await symlink(join(root, 'src/service.ts'), join(root, 'src/alias.ts'));
+  await symlink(join(root, 'src/lib'), join(root, 'src/alias'), 'junction');
   const result = await createStaticAnalyzer({ workspaceRoot: root }).analyzeDetailed(request());
   expect(result.metrics.files).toBe(2);
-  expect(Object.keys(result.sourceHashes)).toEqual(['src/App.tsx', 'src/service.ts']);
+  expect(Object.keys(result.sourceHashes)).toEqual(['src/App.tsx', 'src/lib/service.ts']);
   expect(result.diagnostics.some((item) => item.code === 'CALL_CYCLE')).toBe(true);
 });
 it('supports bounded import depth and config extension cycle diagnostics', async () => {

@@ -14,7 +14,7 @@ Các lệnh trong hướng dẫn này chạy từ root repo, trừ khi có ghi c
 | Editor      | VS Code/Cursor/Zed chỉ cần nếu muốn dùng nút mở source                                        |
 | Claude Code | Không bắt buộc để dùng mapping và phân tích deterministic                                     |
 
-Phiên kiểm thử Phase 11 chạy trên **macOS arm64, Node 22.23.2**. Native compiler IPC của Next hướng tới macOS/Linux; Linux CI, Windows và Node 24 chưa được xác minh trong phiên này. Xem [validation](phase-11-validation.md) trước khi suy rộng phạm vi hỗ trợ.
+Phiên kiểm thử Phase 11 chạy trên **macOS arm64, Node 22.23.2**. Bản chuẩn bị phát hành `0.1.0-beta.6` có thêm kết quả kiểm thử trên Windows với Node.js 24.22.1. Xem [phạm vi kiểm thử hiện tại](frameworks.md#verified-envelope) và [báo cáo Phase 11](phase-11-validation.md).
 
 Các server phát triển dùng **HTTP loopback**: `127.0.0.1`, `localhost` hoặc `::1`. HTTPS, proxy/remote hosting và một số cấu hình framework chưa thuộc phạm vi đã xác minh.
 

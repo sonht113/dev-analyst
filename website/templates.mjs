@@ -130,7 +130,7 @@ function videoDemo() {
       <track src="{{base}}assets/inspector-demo.vi.vtt" kind="captions" srclang="vi" label="Tiếng Việt" default>
       <a href="{{base}}assets/inspector-demo.mp4">Mở video MP4</a>
     </video>
-    <p id="video-description">Trong example React tiếng Nhật, rê chuột lên nút 保存 (Lưu), rồi Alt + click để xem bản dịch và vị trí JSX. Video quay inspector khi AI đang tắt.</p>
+    <p id="video-description">Trong example React tiếng Nhật, rê chuột lên nút 保存 (Lưu), rồi Alt + click để xem thông tin phân tích và vị trí JSX. Video dùng bản 0.1.0-beta.5 với AI tắt. Xem <a href="{{base}}guide/inspector/#di-chuyen-popup">cách di chuyển popup đã ghim</a> trong bản 0.1.0-beta.6 đang chuẩn bị phát hành.</p>
   </dialog>`;
 }
 

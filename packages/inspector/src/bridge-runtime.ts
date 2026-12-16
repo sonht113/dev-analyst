@@ -39,6 +39,33 @@ declare global {
   }
 }
 
+// Register only the bridge's own faces. The browser fetches each subset on first use.
+function inspectorFonts(): FontFace[] {
+  if (typeof FontFace === 'undefined' || !document.fonts) return [];
+  const runtime = new URL(import.meta.url);
+  if (runtime.origin !== location.origin || !runtime.pathname.endsWith('/__devanalyst/client.js'))
+    return [];
+  const faces: FontFace[] = [];
+  for (const [family, file, weight] of [
+    ['DevAnalyst Inter', 'inter', '100 900'],
+    ['DevAnalyst Mono', 'jetbrains-mono', '100 800'],
+  ] as const) {
+    for (const [subset, unicodeRange] of [
+      ['latin', 'U+0000-00FF,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215'],
+      [
+        'vietnamese',
+        'U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB',
+      ],
+    ] as const) {
+      const url = new URL(`${file}-${subset}-wght-normal.woff2`, runtime);
+      faces.push(
+        new FontFace(family, `url("${url.href}")`, { weight, unicodeRange, display: 'swap' }),
+      );
+    }
+  }
+  return faces;
+}
+
 /**
  * Self-contained development module, served without importing Node.js or application code.
  * Query strings, history state, input values, and opaque fragments are never collected.
@@ -53,6 +80,7 @@ export function startBridgeRuntime(options: {
   readonly maxMessageBytes?: number;
 }): BrowserBridgeHandle {
   window.__DEVANALYST_BRIDGE__?.stop();
+  const fonts = inspectorFonts();
   const editorRequests = new Map<
     string,
     { finish: (message: string) => void; timer: ReturnType<typeof setTimeout> }
@@ -553,6 +581,7 @@ export function startBridgeRuntime(options: {
       if (disposed) return;
       disposed = true;
       inspector?.stop();
+      for (const font of fonts) document.fonts.delete(font);
       inspection?.stop();
       components?.stop();
       preanalysis?.stop();
@@ -599,6 +628,7 @@ export function startBridgeRuntime(options: {
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
       send: sendFrame,
     });
+    for (const font of fonts) document.fonts.add(font);
     inspector = startElementInspector({
       onAnalysisEnabled: setAnalysisEnabled,
       ...(options.shortcuts ? { shortcuts: options.shortcuts } : {}),

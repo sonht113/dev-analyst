@@ -10,6 +10,15 @@ import { readWorkspaces } from './check-boundaries.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workspaces = await readWorkspaces(root);
+// pnpm sets npm_execpath when it runs a package script. Use the native binary or
+// Node entry point to avoid invoking a Windows .cmd shim through a shell.
+const scriptRunner = process.env['npm_execpath'];
+const pnpmEntry =
+  scriptRunner && /(?:^|[\\/])pnpm(?:\.(?:[cm]?js|exe))?$/i.test(scriptRunner)
+    ? scriptRunner
+    : 'pnpm';
+const pnpmScript = /\.[cm]?js$/i.test(pnpmEntry) ? pnpmEntry : null;
+const pnpm = pnpmScript ? process.execPath : pnpmEntry;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function record(value) {
@@ -50,12 +59,20 @@ for (const { directory, manifest } of workspaces) {
   assert.equal(privateImport.status, 0, `${manifest.name}: private source import was not blocked`);
   const destination = await mkdtemp(resolve(tmpdir(), 'devanalyst-pack-'));
   try {
-    const packed = spawnSync('pnpm', ['pack', '--pack-destination', destination], {
-      cwd: directory,
-      encoding: 'utf8',
-      shell: false,
-    });
-    assert.equal(packed.status, 0, `${manifest.name}: package creation failed\n${packed.stderr}`);
+    const packed = spawnSync(
+      pnpm,
+      [...(pnpmScript ? [pnpmScript] : []), 'pack', '--pack-destination', destination],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        shell: false,
+      },
+    );
+    assert.equal(
+      packed.status,
+      0,
+      `${manifest.name}: package creation failed\n${packed.error?.message ?? packed.stderr}`,
+    );
     const archive = (await readdir(destination)).find((name) => name.endsWith('.tgz'));
     assert.ok(archive, `${manifest.name}: package archive missing`);
     const contents = spawnSync('tar', ['-tzf', resolve(destination, archive)], {
@@ -63,7 +80,7 @@ for (const { directory, manifest } of workspaces) {
       shell: false,
     });
     assert.equal(contents.status, 0, contents.stderr);
-    const files = contents.stdout.split('\n');
+    const files = contents.stdout.split(/\r?\n/);
     for (const expected of [
       'package/dist/index.js',
       'package/dist/index.d.ts',

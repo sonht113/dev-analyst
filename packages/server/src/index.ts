@@ -828,6 +828,13 @@ export function createDevelopmentIntegration(
   };
   const stopWatching = server.watchSource(watcher);
   const runtimeAssets = new Map<string, Promise<string>>();
+  const fonts = new Map<string, string>();
+  for (const family of ['inter', 'jetbrains-mono']) {
+    for (const subset of ['latin', 'vietnamese']) {
+      const name = `${family}-${subset}-wght-normal.woff2`;
+      fonts.set(namespace + name, `@fontsource-variable/${family}/files/${name}`);
+    }
+  }
   const assets: Readonly<Record<string, string>> = {
     'client.js': '@sonht113/inspector/runtime',
     'browser.js': '@sonht113/inspector/browser',
@@ -886,7 +893,21 @@ export function createDevelopmentIntegration(
       response.end();
       return;
     }
-    if (url.pathname === `${namespace}diagnostics`) {
+    const font = fonts.get(url.pathname);
+    if (font) {
+      void Promise.resolve()
+        .then(() => readFile(new URL(import.meta.resolve(font))))
+        .then((bytes) => {
+          if (response.destroyed) return;
+          response.setHeader('Content-Type', 'font/woff2');
+          response.end(bytes);
+        })
+        .catch(() => {
+          if (response.destroyed) return;
+          response.writeHead(503);
+          response.end();
+        });
+    } else if (url.pathname === `${namespace}diagnostics`) {
       response.setHeader('Content-Type', 'application/json');
       response.end(
         JSON.stringify({

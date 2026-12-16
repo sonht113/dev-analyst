@@ -70,7 +70,66 @@ declare global {
 /** Pixels above which an element is too large to place the card beside it. */
 const LARGE_AREA = 240;
 const darkColors =
-  '--bg:#192335;--fg:#f2f5ff;--code-bg:#0f1726;--code-fg:#e6edf3;--code-line:#33415580;--code-muted:#9aa7b8;--tok-string:#a5d6ff;--tok-tag:#7ee787;--tok-constant:#79c0ff;--tok-keyword:#ff9492;--tok-function:#d2a8ff;--tok-type:#ffa657;--tok-variable:#f0d58c;--tok-operator:#ff8ac6';
+  '--edge:#dbeafe38;--hover:#93c5fd1c;--accent:#9fbeff;--thumb:#b6c9e680;--shadow:0 14px 42px #0005,0 2px 6px #0003;--bg:#192335;--fg:#f2f5ff;--code-bg:#0f1726;--code-fg:#e6edf3;--code-line:#33415580;--code-muted:#9aa7b8;--tok-string:#a5d6ff;--tok-tag:#7ee787;--tok-constant:#79c0ff;--tok-keyword:#ff9492;--tok-function:#d2a8ff;--tok-type:#ffa657;--tok-variable:#f0d58c;--tok-operator:#ff8ac6';
+
+/** Pointer capture keeps a drag on the grip, even over host controls and frames. */
+function enablePanelMovement(panel: HTMLElement, grip: HTMLButtonElement) {
+  let drag: { id: number; dx: number; dy: number } | null = null;
+  function fit(): void {
+    // The layout viewport excludes classic Windows scrollbars.
+    const viewport =
+      document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+    const { clientWidth, clientHeight } = viewport;
+    panel.style.setProperty('--move-width', `${clientWidth}px`);
+    panel.style.setProperty('--move-height', `${clientHeight}px`);
+  }
+  function move(x: number, y: number): void {
+    if (!panel.classList.contains('moved')) {
+      fit();
+      panel.classList.add('moved');
+      panel.style.top = '0px';
+      panel.style.bottom = '';
+      panel.style.removeProperty('--room');
+    }
+    // CSS clamps against the actual animated size, including late analysis results.
+    panel.style.setProperty('--move-x', `${x}px`);
+    panel.style.setProperty('--move-y', `${y}px`);
+  }
+  function stop(): void {
+    if (!drag) return;
+    const { id } = drag;
+    drag = null;
+    panel.classList.remove('dragging');
+    if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id);
+  }
+  grip.addEventListener('pointerdown', (event) => {
+    if (grip.hidden || drag || !event.isPrimary || event.button !== 0) return;
+    const rect = panel.getBoundingClientRect();
+    grip.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, dx: event.clientX - rect.x, dy: event.clientY - rect.y };
+    panel.classList.add('dragging');
+  });
+  grip.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId) return;
+    event.stopPropagation();
+    move(event.clientX - drag.dx, event.clientY - drag.dy);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    grip.addEventListener(type, (event) => {
+      if (drag?.id === event.pointerId) stop();
+    });
+  }
+  grip.addEventListener('keydown', (event) => {
+    if (grip.hidden || drag || event.altKey || event.ctrlKey || event.metaKey) return;
+    const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (!dx && !dy) return;
+    event.preventDefault();
+    const rect = panel.getBoundingClientRect();
+    move(rect.x + dx * 16, rect.y + dy * 16);
+  });
+  return { stop, fit };
+}
 
 /** Development-only DOM inspector; delegates source analysis through explicit callbacks. */
 export function startElementInspector(
@@ -85,59 +144,96 @@ export function startElementInspector(
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
   style.textContent = `
-    :host{color-scheme:light dark;font:13px/1.45 system-ui,sans-serif;color:#172033}
+    #surface{--ui:"DevAnalyst Inter",system-ui,sans-serif;--mono:"DevAnalyst Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--edge:#172e532b;--hover:#2563eb10;--thumb:#64748b80;--shadow:0 12px 36px #13274a21,0 2px 6px #13274a12;color-scheme:light}
+    #surface[data-theme=dark]{color-scheme:dark}
+    #surface[data-theme=system]{color-scheme:light dark}
     *{box-sizing:border-box} [hidden]{display:none!important}
-    button{font:inherit;cursor:pointer;border:1px solid #6d7890;border-radius:5px;padding:5px 9px;background:var(--bg);color:var(--fg)}
+    button{font:inherit;font-weight:500;cursor:pointer;border:1px solid var(--edge);border-radius:7px;padding:5px 9px;background:var(--bg);color:var(--fg)}
+    button:enabled:hover,#actions button:enabled:hover,#tools button[aria-pressed=false]:hover{background:color-mix(in srgb,var(--bg) 90%,var(--accent));border-color:#5484dc99}
+    button:enabled:active{box-shadow:inset 0 1px 3px #0002}
+    summary:hover{color:var(--accent)}
     button:focus-visible{outline:3px solid #db8a00;outline-offset:2px} button[aria-pressed=true]{background:#174ab5;color:white}
-    #surface{--bg:#fff;--fg:#172033;--code-bg:#f6f8fa;--code-fg:#1f2328;--code-line:#d1d9e099;--code-muted:#59636e;--tok-string:#0a3069;--tok-tag:#116329;--tok-constant:#0550ae;--tok-keyword:#a40e26;--tok-function:#6639ba;--tok-type:#953800;--tok-variable:#0b6670;--tok-operator:#b0307c;font:13px/1.45 system-ui,sans-serif;color:var(--fg)} #surface[data-theme=dark]{${darkColors}}
+    #surface{--accent:#174ab5;--bg:#fff;--fg:#172033;--code-bg:#f6f8fa;--code-fg:#1f2328;--code-line:#d1d9e099;--code-muted:#59636e;--tok-string:#0a3069;--tok-tag:#116329;--tok-constant:#0550ae;--tok-keyword:#a40e26;--tok-function:#6639ba;--tok-type:#953800;--tok-variable:#0b6670;--tok-operator:#b0307c;font:13px/1.5 var(--ui);color:var(--fg)} #surface[data-theme=dark]{${darkColors}}
     @media(prefers-color-scheme:dark){#surface[data-theme=system]{${darkColors}}}
     #tools{position:fixed;bottom:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;max-width:calc(100vw - 24px)}
-    #tools button{pointer-events:auto;background:var(--bg);color:var(--fg);box-shadow:0 2px 12px #0002}
+    #tools button{pointer-events:auto;background:var(--bg);color:var(--fg);box-shadow:var(--shadow)} #tools button[aria-pressed=true]:hover{background:#123d99}
     #tools button[aria-pressed=true]{background:#174ab5;color:white}
     #analysis-toggle{min-height:40px;border-radius:20px;padding:8px 12px;font-weight:650}
     #analysis-toggle[aria-pressed=true]{background:#174ab5;color:white} #analysis-toggle[aria-pressed=false]{border-style:dashed}
-    #panel,#menu{position:fixed;pointer-events:auto;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:8px;padding:12px;box-shadow:0 5px 24px #0004;max-height:60vh;overflow:auto;width:460px;max-width:calc(100vw - 16px)}
-    #panel.expanded{width:520px;max-height:min(78vh,760px)}
-    #panel{border-radius:12px;scrollbar-width:thin;overscroll-behavior:contain}
+    #panel,#menu{position:fixed;pointer-events:auto;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:14px;box-shadow:var(--shadow);max-height:60vh;overflow:auto;max-width:calc(100vw - 16px)}
+    #menu{padding:8px}
+    #panel{--room:calc(100vh - 16px);--limit:min(60vh,var(--room));--width:min(460px,100vw - 16px);width:var(--width);left:clamp(8px,var(--x,8px),100vw - var(--width) - 8px);height:min(var(--limit),var(--body-height,100vh));max-height:var(--room);scrollbar-gutter:stable;overscroll-behavior:contain;overflow-anchor:none}
+    #panel.expanded{--limit:min(78vh,760px,var(--room));--width:min(520px,100vw - 16px)}
+    #panel-body{display:flow-root;padding:14px}
+    #panel.loading{height:var(--limit)}
+    #panel.loading .component-view::after{content:"";display:block;margin-top:14px;height:70px;background:linear-gradient(var(--edge) 0 0) 0 0/44% 8px,linear-gradient(var(--hover) 0 0) 0 22px/96% 8px,linear-gradient(var(--hover) 0 0) 0 42px/78% 8px,linear-gradient(var(--hover) 0 0) 0 62px/88% 8px;background-repeat:no-repeat}
+    #panel,#panel *,#menu{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
+    @supports selector(::-webkit-scrollbar){
+      #panel,#panel *,#menu{scrollbar-width:auto;scrollbar-color:auto}
+      ::-webkit-scrollbar{width:10px;height:10px}
+      ::-webkit-scrollbar-track{margin:8px}
+      ::-webkit-scrollbar-thumb{background:var(--thumb);border:2px solid transparent;background-clip:padding-box;border-radius:10px}
+      ::-webkit-scrollbar-thumb:hover{background-color:var(--code-muted)}
+      ::-webkit-scrollbar-corner{background:transparent}
+    }
+    #panel pre,#panel code{font-family:var(--mono);font-variant-ligatures:none}
+    @media(prefers-reduced-motion:no-preference){
+      #panel{animation:appear 170ms cubic-bezier(.2,.75,.3,1)}
+      #menu{transition:opacity 150ms ease-out,display 150ms allow-discrete}
+      #menu[hidden]{opacity:0;pointer-events:none}
+      @starting-style{#menu{opacity:0}}
+      #panel.sized{transition:height 180ms ease-out,width 180ms ease-out}
+      #panel.engaged{transition-property:height,width,left}
+      #panel.moved,#panel.dragging{transition:height 180ms ease-out,width 180ms ease-out,box-shadow 150ms ease-out}
+      button,summary{transition:background-color 120ms,border-color 120ms,color 120ms}
+      @keyframes appear{from{opacity:0}to{opacity:1}}
+    }
     #panel h3{font-size:12px;letter-spacing:.02em;margin:0 0 8px;color:var(--fg)}
-    #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input,#panel textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid #72809a;border-radius:5px;padding:6px;min-width:0}
-    #panel a{color:#2563eb;overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
+    #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input,#panel textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:7px;padding:6px;min-width:0}
+    #panel a{color:var(--accent);overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
     .inspection-controls,.inspection-copy,.inspection-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.inspection-filters input{flex:1;width:100%}
     .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.translated-text{border-left:3px solid #14b8a6;padding-left:10px}
     .confidence{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:1px 6px;margin:4px;font-size:10px;font-weight:650}.verified{color:#047857}.inferred{color:#a16207}.unknown{color:#64748b}
     .finding{padding:8px;border:1px solid #8190a555;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}.finding-time,.cache-chip,.source-notice,.empty-evidence{font-size:11px;opacity:.85}
-    .source-code{font:11.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
+    .source-code{font:11.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
     .source-code.numbered{padding:6px 0} .code-line{display:block;position:relative;padding:0 10px 0 46px} .code-line:hover{background:var(--code-line)}
     .code-line::before{content:attr(data-line);position:absolute;left:0;width:34px;text-align:right;color:var(--code-muted);font-size:10.5px}
-    .code-file{display:block;padding:1px 10px 3px;color:var(--code-muted);font:600 10.5px/1.6 system-ui,sans-serif;user-select:none} .code-file:not(:first-child){border-top:1px solid var(--code-line);margin-top:5px;padding-top:5px}
+    .code-file{display:block;padding:1px 10px 3px;color:var(--code-muted);font:600 10.5px/1.6 var(--ui);user-select:none} .code-file:not(:first-child){border-top:1px solid var(--code-line);margin-top:5px;padding-top:5px}
     #panel .code-notes{margin:4px 0 8px;max-height:none;font-size:11px} .code-notes .code-line{padding-left:10px} .code-notes .code-line::before{content:none}
     .tok-comment{color:var(--code-muted);font-style:italic} .tok-string{color:var(--tok-string)} .tok-tag{color:var(--tok-tag)} .tok-number,.tok-constant{color:var(--tok-constant)} .tok-keyword{color:var(--tok-keyword)} .tok-function{color:var(--tok-function)} .tok-type{color:var(--tok-type)} .tok-property{color:var(--tok-constant)} .tok-variable{color:var(--tok-variable)} .tok-operator{color:var(--tok-operator)}
     .method{font-weight:700;color:var(--tok-constant)} .method[data-method=GET]{color:var(--tok-tag)} .method[data-method=DELETE]{color:var(--tok-keyword)} .method[data-method=PUT],.method[data-method=PATCH]{color:var(--tok-type)}
     #waiting{position:fixed;width:26px;height:26px;border-radius:50%;background:var(--bg);box-shadow:0 1px 8px #0005;pointer-events:none;z-index:3;opacity:0;animation:waiting-in .15s .25s forwards}
     #waiting svg{display:block;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:3;stroke-linecap:round} #waiting .track{stroke:#8190a540} #waiting .ring{stroke:#2563eb;stroke-dasharray:100;stroke-dashoffset:100;animation:waiting-ring linear forwards}
     @keyframes waiting-in{to{opacity:1}} @keyframes waiting-ring{to{stroke-dashoffset:0}}
-    @media(prefers-reduced-motion:reduce){#waiting .ring{animation:none;stroke-dashoffset:30}}
+    @media(prefers-reduced-motion:reduce){#waiting{animation:none;opacity:1}#waiting .ring{animation:none;stroke-dashoffset:30}}
     .call-trace{padding-left:22px;margin:6px 0}.call-trace li{padding:3px 0}
     .advanced-metadata summary{cursor:pointer;padding:8px 0}.advanced-metadata pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
-    .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:ui-monospace,monospace}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
-    @media(max-width:480px){#panel,#panel.expanded{width:calc(100vw - 16px);max-height:72vh}.inspection-controls select{max-width:45%}}
+    .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:var(--mono)}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
+    @media(max-width:480px){#panel,#panel.expanded{--width:calc(100vw - 16px)}.inspection-controls select{max-width:45%}}
     .followup{border-top:1px solid #8190a555;padding:12px 0 4px}.followup-log{list-style:none;padding:0;margin:0 0 8px}.followup-turn{border-left:2px solid #14b8a6;padding:2px 0 2px 8px;margin:8px 0}.followup-question{font-weight:600}.followup-answer p{display:inline}.followup-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.followup-source pre{flex-basis:100%}.followup-form{display:flex;gap:6px;align-items:flex-end}.followup-form textarea{flex:1;resize:vertical;min-height:2.6em;max-height:9em}
     #panel.passive{pointer-events:none} #panel.passive #actions{visibility:hidden}
     #hover-help{font-size:11px;opacity:.8;margin-top:8px} #panel{user-select:text}
-    #menu{width:210px;display:grid;gap:6px} #heading{font-weight:700;font-size:14px;margin:0;min-width:0;flex:1;overflow-wrap:anywhere} #details{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:280px;overflow:auto}
+    #menu{width:210px;display:grid;gap:6px} #heading{font-weight:650;font-size:15px;letter-spacing:-.015em;margin:0;min-width:0;flex:1;overflow-wrap:anywhere} #details{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:280px;overflow:auto}
     #panel-header{display:flex;gap:8px;align-items:flex-start} #actions{display:flex;gap:4px;flex:none}
-    #actions button{width:28px;height:28px;padding:5px;line-height:0;border-color:transparent} #actions button:hover{border-color:#72809a} #actions button:disabled{opacity:.4;cursor:default}
+    #panel.pinned{scroll-padding-top:44px}
+    #panel.pinned #panel-header{position:sticky;top:0;z-index:1;background:var(--bg);padding:6px 0;margin-top:-6px}
+    #move-panel{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border-color:transparent;color:var(--code-muted);cursor:grab;touch-action:none;user-select:none}
+    #move-panel svg{width:20px;height:20px;stroke:currentColor;stroke-width:3;stroke-linecap:round}
+    #panel.dragging #move-panel{cursor:grabbing;color:var(--accent)}
+    #panel.dragging{box-shadow:var(--shadow),0 16px 36px #10182833}
+    #panel.moved{left:0;max-width:calc(var(--move-width) - 16px);--room:calc(var(--move-height) - 16px);translate:clamp(8px,var(--move-x),var(--move-width) - 100% - 8px) clamp(8px,var(--move-y),var(--move-height) - 100% - 8px)}
+    #actions button{width:28px;height:28px;padding:5px;line-height:0;border-color:transparent} #actions button[aria-pressed=true]:hover{background:#123d99} #actions button:disabled{opacity:.4;cursor:default}
     #actions svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #ai-status{font-size:11px;opacity:.8;margin:2px 0 6px} #diagnostics{font-size:11px;opacity:.8}
     .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
-    .component-view{font-size:12.5px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
+    .component-view{font-size:13px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
     .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
     .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85}
-    .component-view code{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);border-radius:5px;padding:0 4px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone} .component-view code.long{display:block;padding:4px 8px;margin:4px 0;border-radius:7px}
+    .component-view code{font:11.5px/1.5 var(--mono);background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);border-radius:5px;padding:0 4px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone} .component-view code.long{display:block;padding:4px 8px;margin:4px 0;border-radius:7px}
     .component-view summary{cursor:pointer;padding:3px 0;overflow-wrap:anywhere} .component-view details>:not(summary){margin-left:14px}
     .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .translated{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
     .translation-target{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:12px} #panel .translation-target select{padding:2px 4px}
-    .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:#2563eb;text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
+    .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:var(--accent);text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
     .component-tree li{padding:1px 0;overflow-wrap:anywhere} .component-tree .branch{opacity:.5} .tree-root{font-weight:650} .tree-note{font-size:11.5px;opacity:.8} .on-error{color:#b45309;font-weight:600} #surface[data-theme=dark] .on-error{color:#fcd34d}
     .condition{padding:2px 0} .component-view .requirements,.component-view .consequences{list-style:disc;padding-left:18px} .component-view li{overflow-wrap:anywhere}
     .component-view .summary{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:4px 0} .summary dt{font-size:11.5px;opacity:.75;line-height:1.7} .summary dd{margin:0;overflow-wrap:anywhere} .summary dd p{margin:0 0 3px}
@@ -190,20 +286,24 @@ export function startElementInspector(
   const panel = make('section', 'panel');
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Element inspector');
-  const header = make('div', 'panel-header', panel);
+  const body = make('div', 'panel-body', panel);
+  const header = make('div', 'panel-header', body);
+  const grip = make('button', 'move-panel', header);
+  grip.type = 'button';
+  const movement = enablePanelMovement(panel, grip);
   const heading = make('h2', 'heading', header);
   const actions = make('div', 'actions', header);
-  const hint = make('div', 'hint', panel);
+  const hint = make('div', 'hint', body);
   // Shown only when something needs attention; routine state lives in #diagnostics.
-  const status = make('div', 'status', panel);
+  const status = make('div', 'status', body);
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
-  const aiLine = make('div', 'ai-status', panel);
-  const details = make('pre', 'details', panel);
+  const aiLine = make('div', 'ai-status', body);
+  const details = make('pre', 'details', body);
   details.tabIndex = 0;
-  const runtimeLine = make('p', 'runtime-text', panel);
+  const runtimeLine = make('p', 'runtime-text', body);
   runtimeLine.setAttribute('aria-live', 'polite');
-  const hoverHelp = make('p', 'hover-help', panel);
+  const hoverHelp = make('p', 'hover-help', body);
   function button(label: string, parent: Node, action: () => void): HTMLButtonElement {
     const node = make('button', '', parent);
     node.textContent = label;
@@ -336,7 +436,7 @@ export function startElementInspector(
       notice = 'Display preferences use session memory.';
     }
   }
-  const content = createInspectionPanel(panel, details, actions, {
+  const content = createInspectionPanel(body, details, actions, {
     ...(options.openSource ? { openSource: options.openSource } : {}),
     language: displayLanguage,
     theme: displayTheme,
@@ -376,7 +476,7 @@ export function startElementInspector(
       })
     : null;
   actions.append(closeAction);
-  panel.append(hoverHelp);
+  body.append(hoverHelp);
   // Only the master on/off control floats. Explicit selection is a panel action
   // so leaving selection mode cannot be mistaken for disabling passive hover.
   const extra = document.createElement('div');
@@ -405,6 +505,9 @@ export function startElementInspector(
     launch.hidden = !analysisEnabled;
     text(launch, label(displayLanguage, inspecting ? 'inspecting' : 'inspect'));
     setIcon(pin, 'pin', label(displayLanguage, pinned ? 'unpin' : 'pin'));
+    grip.hidden = !pinned;
+    panel.classList.toggle('pinned', pinned);
+    setIcon(grip, 'move', label(displayLanguage, 'movePanel'));
     text(copyAction, label(displayLanguage, 'copyMetadata'));
     setIcon(closeAction, 'close', label(displayLanguage, 'close'));
     text(inspectAction, label(displayLanguage, 'inspectElement'));
@@ -415,6 +518,10 @@ export function startElementInspector(
   chrome();
   function togglePin(preserveFocus = false): void {
     pinned = !pinned;
+    if (!pinned) {
+      movement.stop();
+      if (shadow.activeElement === grip) pin.focus({ preventScroll: true });
+    }
     if (!pinned && !preserveFocus) {
       panelEngaged = false;
       pointerInPanel = false;
@@ -470,10 +577,43 @@ export function startElementInspector(
     waiting.append(svg);
     placeWaiting();
   }
+  // Measure the unconstrained content, never the animated viewport itself.
+  function measureBody(): void {
+    if (panel.hidden || panel.inert) return;
+    panel.style.setProperty('--body-height', `${body.offsetHeight + 2}px`);
+  }
+  const bodyObserver = new ResizeObserver(measureBody);
+  bodyObserver.observe(body);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let exit: Animation | undefined;
+  function finishExit(): void {
+    exit?.cancel();
+    exit = undefined;
+    panel.hidden = true;
+    panel.classList.remove('sized', 'moved');
+    view?.reset();
+  }
+  function hidePanel(): void {
+    if (panel.hidden || panel.inert) return;
+    panel.inert = true;
+    if (disposed || reducedMotion.matches || document.hidden) {
+      finishExit();
+      return;
+    }
+    const fade = panel.animate([{ opacity: getComputedStyle(panel).opacity }, { opacity: 0 }], {
+      duration: 150,
+      easing: 'ease-out',
+    });
+    exit = fade;
+    fade.onfinish = () => {
+      if (exit === fade) finishExit();
+    };
+  }
   function close(): void {
+    movement.stop();
+    hidePanel();
     options.onClose?.();
     components?.cancel();
-    view?.reset();
     explicitlySelected = false;
     pointerSelection = false;
     panelEngaged = false;
@@ -497,7 +637,6 @@ export function startElementInspector(
     extractTimer = undefined;
     observer.disconnect();
     menu.hidden = true;
-    panel.hidden = true;
     boxes.replaceChildren();
   }
   function setInspecting(enabled: boolean): void {
@@ -523,6 +662,7 @@ export function startElementInspector(
     if (!enabled) setInspecting(false);
     analysisEnabled = enabled;
     if (!enabled) {
+      finishExit();
       cancelAnimationFrame(frame);
       frame = 0;
       clearTimeout(discoveryTimer);
@@ -735,7 +875,11 @@ export function startElementInspector(
       close();
       return;
     }
+    if (exit) finishExit();
+    const opening = panel.hidden;
+    panel.inert = false;
     panel.hidden = false;
+    panel.classList.toggle('engaged', panelEngaged);
     const interactive = detailed || pinned || panelEngaged;
     panel.classList.toggle('passive', !interactive);
     panel.setAttribute('role', interactive ? 'region' : 'tooltip');
@@ -838,6 +982,12 @@ export function startElementInspector(
       described,
     );
     panel.classList.toggle('expanded', detailed);
+    const component = described && components?.getSnapshot();
+    const loading = component?.state === 'ANALYZING' && !component.items.length;
+    if (opening || panel.classList.contains('loading') !== loading) {
+      panel.classList.toggle('loading', loading);
+      measureBody();
+    }
     const outlined = !detailed && !exact && boundary ? boundary.element : selected;
     boxes.replaceChildren(
       ...rects(outlined).map((rect) => {
@@ -847,44 +997,57 @@ export function startElementInspector(
         return box;
       }),
     );
+    const moved = panel.classList.contains('moved');
+    if (pinned && moved) {
+      movement.fit();
+      return;
+    }
+    panel.classList.remove('moved');
     const first = placement(selected);
     if (first) {
-      if (panelEngaged) {
-        const current = panel.getBoundingClientRect();
-        const limit = window.innerHeight * (detailed ? 0.78 : 0.6);
-        panel.style.maxHeight = `${Math.max(64, Math.min(limit, window.innerHeight - current.y - 8))}px`;
-        position(panel, current.x, current.y);
+      if (panelEngaged && !moved) {
+        // Freeze the header under the pointer, including when switching view.
+        const top = Math.min(
+          panel.getBoundingClientRect().top,
+          Math.max(8, window.innerHeight - 72),
+        );
+        panel.style.top = `${top}px`;
+        panel.style.bottom = '';
+        panel.style.setProperty('--room', `${Math.max(64, window.innerHeight - top - 8)}px`);
       } else {
         // Limit height to the available side; async results must never grow over
         // the trigger between pointer-down and pointer-up.
-        const maximum = detailed
-          ? Math.min(window.innerHeight * 0.78, 760)
-          : window.innerHeight * 0.6;
         // Enough height to read the first sections without scrolling, when a side offers it.
-        const wanted = detailed ? 140 : Math.min(maximum, 320);
+        const wanted = detailed ? 140 : Math.min(window.innerHeight * 0.6, 320);
         const below = first.y + first.height + 8,
           spaceBelow = window.innerHeight - below - 8,
           spaceAbove = first.y - 16;
-        let top = below,
-          available = spaceBelow;
+        let edge = below,
+          above = false;
         if (spaceBelow < wanted && spaceAbove > spaceBelow && spaceAbove >= 140) {
-          available = spaceAbove;
-          panel.style.maxHeight = `${Math.max(64, Math.min(maximum, available))}px`;
-          top = first.y - panel.offsetHeight - 8;
+          above = true;
+          edge = first.y - 8;
         } else if (spaceBelow < 140 && spaceAbove < 140) {
           const point = lastPoint ? viewportPoint(lastPoint) : null;
           const anchor = point?.y ?? Math.min(first.y + first.height, window.innerHeight / 2);
-          available = window.innerHeight - anchor - 16;
-          top = anchor + 8;
-          if (available < wanted && anchor > window.innerHeight / 2) {
-            available = anchor - 16;
-            panel.style.maxHeight = `${Math.max(64, Math.min(maximum, available))}px`;
-            top = anchor - panel.offsetHeight - 8;
-          }
+          above = window.innerHeight - anchor - 16 < wanted && anchor > window.innerHeight / 2;
+          edge = anchor + (above ? -8 : 8);
         }
-        panel.style.maxHeight = `${Math.max(64, Math.min(maximum, available))}px`;
-        position(panel, first.x, top);
+        // Anchor the near edge in CSS so late results grow away from the trigger.
+        const inset = Math.max(
+          8,
+          Math.min(above ? window.innerHeight - edge : edge, window.innerHeight - 72),
+        );
+        panel.style.setProperty('--x', `${first.x}px`);
+        panel.style.setProperty('--room', `${Math.max(64, window.innerHeight - inset - 8)}px`);
+        panel.style.top = above ? '' : `${inset}px`;
+        panel.style.bottom = above ? `${inset}px` : '';
       }
+    }
+    if (opening) {
+      // Establish the first size before enabling transitions on later updates.
+      panel.getBoundingClientRect();
+      panel.classList.add('sized');
     }
   }
   async function copyValue(value: string): Promise<void> {
@@ -982,7 +1145,7 @@ export function startElementInspector(
       startWaiting();
       waitingOwner = owner;
     };
-    if (!selected || panel.hidden) {
+    if (!selected) {
       if (patient) wait();
       else commit();
     } else
@@ -1075,7 +1238,7 @@ export function startElementInspector(
       element.closest(
         'button,a[href],input,select,textarea,summary,[contenteditable],[role=button]',
       );
-    if (!panel.hidden && !hoverDismissed && inside && !nestedControl) {
+    if (selected && !hoverDismissed && inside && !nestedControl) {
       pointerInPanel = true;
       engagePanel();
       return;
@@ -1181,7 +1344,7 @@ export function startElementInspector(
       ignored = candidate;
       cancelHover();
     }
-    if (event.key === 'Escape' && (inspecting || pinned || !panel.hidden || !menu.hidden)) {
+    if (event.key === 'Escape' && (inspecting || pinned || selected || !menu.hidden)) {
       if (isOwned || inspecting || pinned || !menu.hidden) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -1422,8 +1585,19 @@ export function startElementInspector(
     ),
   );
   cleanups.push(listen(window, 'devanalyst:bridge', schedule));
+  cleanups.push(listen(window, 'blur', movement.stop, false));
   cleanups.push(listen(window, 'devanalyst:inspection', schedule));
-  cleanups.push(listen(window, 'pagehide', () => close()));
+  cleanups.push(
+    listen(window, 'pagehide', () => {
+      close();
+      finishExit();
+    }),
+  );
+  cleanups.push(
+    listen(reducedMotion, 'change', () => {
+      if (reducedMotion.matches && exit) finishExit();
+    }),
+  );
   // A low-frequency geometry check covers CSS animation/transforms without scanning the DOM.
   const geometryTimer = setInterval(() => {
     if (selected && !document.hidden) schedule();
@@ -1451,7 +1625,7 @@ export function startElementInspector(
         component: boundary
           ? structuredClone({ name: boundary.component.name, source: boundary.component.source })
           : null,
-        described: !detailed ? (view?.current()?.name ?? null) : null,
+        described: selected && !detailed ? (view?.current()?.name ?? null) : null,
         translations: components
           ? (({ language, state, completed, total }) => ({ language, state, completed, total }))(
               components.getTranslations(),
@@ -1464,6 +1638,8 @@ export function startElementInspector(
       if (disposed) return;
       disposed = true;
       close();
+      bodyObserver.disconnect();
+      finishExit();
       cancelAnimationFrame(frame);
       clearInterval(geometryTimer);
       clearTimeout(discoveryTimer);

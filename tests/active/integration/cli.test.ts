@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { stopChild } from '../helpers/child.js';
+import { dirname, resolve, join } from 'node:path';
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
@@ -67,11 +68,18 @@ function launch(
     NO_COLOR: '1',
   };
   delete environment['FORCE_COLOR'];
+  const windows = process.platform === 'win32';
+  const ipc = windows && command === process.execPath && args[1] === 'dev';
+  if (windows && command === 'npm') {
+    command = process.execPath;
+    args = [join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'), ...args];
+  }
   const child = spawn(command, args, {
     cwd: root,
-    detached: true,
+    detached: !windows,
+    windowsHide: true,
     shell: false,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
     env: environment,
   });
   let stderr = '';
@@ -88,10 +96,10 @@ function launch(
   });
   cleanup.push(async () => {
     if (child.pid && child.exitCode === null && child.signalCode === null) {
-      process.kill(-child.pid, 'SIGTERM');
+      stopChild(child);
       const deadline = setTimeout(() => {
         try {
-          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+          stopChild(child, true);
         } catch {
           /* Process group already exited. */
         }
@@ -132,7 +140,7 @@ describe('actual CLI and consumer npm dev startup', () => {
     );
   });
 
-  it('dev starts Vite and releases its app and bridge ports on SIGTERM', async () => {
+  it('dev starts Vite and releases its app and bridge ports on graceful shutdown', async () => {
     const { root, port } = await fixture();
     const child = launch(
       process.execPath,
@@ -145,7 +153,7 @@ describe('actual CLI and consumer npm dev startup', () => {
     );
     const bridgePort = Number(new URL(data.endpoint).port);
     if (!child.process.pid) throw new Error('No CLI pid');
-    process.kill(-child.process.pid, 'SIGTERM');
+    stopChild(child.process);
     expect(await child.done).toBe(0);
     for (const released of [port, bridgePort]) {
       const check = createServer();
@@ -303,7 +311,7 @@ describe('actual CLI and consumer npm dev startup', () => {
     expect(await denied.done).toBe(2);
     expect(denied.stderr()).not.toContain('PRIVATE_URL');
     if (!dev.process.pid) throw new Error('No pid');
-    process.kill(-dev.process.pid, 'SIGTERM');
+    stopChild(dev.process);
     await dev.done;
     const stopped = run(`http://127.0.0.1:${port}/`);
     expect(await stopped.done).toBe(1);

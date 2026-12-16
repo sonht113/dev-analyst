@@ -1,8 +1,9 @@
 import { createServer, createConnection, type Socket } from 'node:net';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, chmod, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DevAnalystError, workspacePathSchema } from '@sonht113/core';
+import { workspacePathSchema } from '@sonht113/core';
 export interface CompilerResult {
   readonly code: string;
   readonly map: object | null;
@@ -12,18 +13,25 @@ const concurrentTransforms = 8;
 const waitingTransforms = 256;
 const requestTimeoutMs = 5000;
 const transformTimeoutMs = 15000;
-/** Owner-only Unix socket for compiler workers. Separate from the browser bridge; no TCP/file RPC. */
+const pipePrefix = '\\\\.\\pipe\\devanalyst-compiler-';
+function keyName(path: string): string | null {
+  const id = path.slice(pipePrefix.length);
+  return path.startsWith(pipePrefix) && /^[a-f0-9]{32}$/.test(id)
+    ? 'DEVANALYST_COMPILER_KEY_' + id
+    : null;
+}
+
+/** Private compiler IPC. The Windows pipe name alone never authorizes a transform. */
 export async function startCompilerService(
   transform: (file: string, revision: string) => Promise<CompilerResult>,
 ) {
-  if (process.platform === 'win32')
-    throw new DevAnalystError(
-      'UNSUPPORTED_FEATURE',
-      'Next compiler IPC currently supports native macOS/Linux only.',
-    );
-  const directory = await mkdtemp(join(tmpdir(), 'devanalyst-compiler-'));
-  await chmod(directory, 0o700);
-  const path = join(directory, 'compiler.sock');
+  const directory =
+    process.platform === 'win32' ? null : await mkdtemp(join(tmpdir(), 'devanalyst-compiler-'));
+  const path = directory
+    ? join(directory, 'compiler.sock')
+    : pipePrefix + randomBytes(16).toString('hex');
+  const variable = keyName(path);
+  const secret = variable ? randomBytes(32) : null;
   let active = 0;
   const waiting: { readonly socket: Socket; readonly run: () => void }[] = [];
   function next(): void {
@@ -42,12 +50,13 @@ export async function startCompilerService(
     socket.setTimeout(requestTimeoutMs, () => socket.destroy());
     let buffer = '',
       started = false;
-    socket.on('data', (chunk) => {
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
       if (started) {
         socket.destroy();
         return;
       }
-      buffer += chunk.toString();
+      buffer += chunk;
       if (buffer.length > 4096) {
         socket.destroy();
         return;
@@ -66,7 +75,12 @@ export async function startCompilerService(
           value === null ||
           !('file' in value) ||
           !('revision' in value) ||
-          Object.keys(value).length !== 2 ||
+          Object.keys(value).length !== (secret ? 3 : 2) ||
+          (secret &&
+            (!('key' in value) ||
+              typeof value.key !== 'string' ||
+              !/^[a-f0-9]{64}$/.test(value.key) ||
+              !timingSafeEqual(secret, Buffer.from(value.key, 'hex')))) ||
           typeof value.revision !== 'string' ||
           !/^[a-f0-9]{64}$/.test(value.revision)
         )
@@ -101,6 +115,7 @@ export async function startCompilerService(
   });
   server.maxConnections = concurrentTransforms + waitingTransforms;
   try {
+    if (directory) await chmod(directory, 0o700);
     await new Promise<void>((done, reject) => {
       server.once('error', reject);
       server.listen(path, () => {
@@ -108,18 +123,22 @@ export async function startCompilerService(
         done();
       });
     });
-    await chmod(path, 0o600);
+    if (directory) await chmod(path, 0o600);
+    // Inherited by compiler workers, never serialized into loader options.
+    if (variable && secret) process.env[variable] = secret.toString('hex');
   } catch (error) {
-    await rm(directory, { recursive: true, force: true });
+    if (server.listening) server.close();
+    if (directory) await rm(directory, { recursive: true, force: true });
     throw error;
   }
   return {
     path,
     async close() {
+      if (variable) delete process.env[variable];
       waiting.length = 0;
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((done) => server.close(() => done()));
-      await rm(directory, { recursive: true, force: true });
+      if (directory) await rm(directory, { recursive: true, force: true });
     },
   };
 }
@@ -128,6 +147,9 @@ export function requestCompiler(
   file: string,
   revision: string,
 ): Promise<CompilerResult | null> {
+  const variable = keyName(path);
+  const key = variable ? process.env[variable] : undefined;
+  if (process.platform === 'win32' && !key) return Promise.resolve(null);
   return new Promise((resolve) => {
     const socket = createConnection(path);
     let data = '',
@@ -140,9 +162,10 @@ export function requestCompiler(
     };
     socket.setTimeout(transformTimeoutMs, () => finish(null));
     socket.once('error', () => finish(null));
-    socket.once('connect', () => socket.write(JSON.stringify({ file, revision }) + '\n'));
-    socket.on('data', (chunk) => {
-      data += chunk.toString();
+    socket.once('connect', () => socket.write(JSON.stringify({ file, revision, key }) + '\n'));
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
+      data += chunk;
       if (data.length > 4 * 1024 * 1024) {
         finish(null);
         return;
