@@ -39,7 +39,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # Reserve CPU for the CLI fixtures, SQLite workers and Next builds spawned by tests.
+      - run: pnpm test --maxWorkers=2
       - run: pnpm test:independent
       - run: pnpm build
       - run: pnpm test:packages
