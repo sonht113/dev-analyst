@@ -12,7 +12,7 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst phát hành theo giấy phép **MIT**. Cả hai tag npm `@beta` và `@latest` của 9 package `@sonht113/*` đều trỏ tới **`0.1.0-beta.6`**. Xem [ghi chú phát hành](docs/releasing.md#010-beta6-published).
+DevAnalyst phát hành theo giấy phép **MIT**. Cả hai tag npm `@beta` và `@latest` của 9 package `@sonht113/*` đều trỏ tới **`0.1.0-beta.7`**. Xem [ghi chú phát hành](docs/releasing.md#010-beta7).
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 

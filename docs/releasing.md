@@ -31,7 +31,11 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.7
 
-Release candidate for the nine active packages. The root and both playgrounds remain private.
+All nine active `@sonht113/*` packages were published as `0.1.0-beta.7` on 2026-12-16. The public npm registry confirmed provenance and both `beta` and `latest` at this version for all nine packages. The root and both playgrounds remain private.
+
+[Full verification](https://github.com/sonht113/dev-analyst/actions/runs/49844439886) passed on commit [`f9f11c5`](https://github.com/sonht113/dev-analyst/commit/f9f11c5) for Node.js 22.13.0, 24 and 26 and all six Vite and Next.js configurations. On Windows, 517 unit and integration tests passed on Node.js 22.13.0 and 72 Chromium E2E tests passed on Node.js 24.22.1.
+
+After the [npm release](https://github.com/sonht113/dev-analyst/actions/runs/49847044571), a clean consumer installed the nine packages from npm with strict peers. The lockfile integrity hashes matched the registry for all nine packages. Checks covered public imports, internal versions, blocked private imports, the CLI version, offline glossary, manual QA, flow and API impact in Chromium, and inspector exclusion from the Vite production build.
 
 - Inspect hidden or disabled controls, trace callbacks through custom hooks and distinguish a separate confirmation from a request in the [component popup](inspector-ui.md#công-cụ-phân-tích-mã-nguồn).
 - Generate manual QA cases, record results locally and export to Markdown or TSV. [Optional Claude rewrites](claude-code.md#viết-lại-ca-kiểm-thử) use only one selected case's source facts. Claude checks use a simulated CLI.

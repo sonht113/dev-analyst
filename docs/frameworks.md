@@ -44,7 +44,7 @@ Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ 
 
 ### Phiên bản trên npm
 
-Ngày 16/12/2026, npm xác nhận cả hai tag `beta` và `latest` trỏ tới **`0.1.0-beta.6`** cho cả 9 package đang phát hành. Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.6` để cố định phiên bản. Xem [ghi chú phát hành](releasing.md#010-beta6-published).
+Ngày 16/12/2026, npm xác nhận cả hai tag `beta` và `latest` trỏ tới **`0.1.0-beta.7`** cho cả 9 package đang phát hành. Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.7` để cố định phiên bản. Xem [ghi chú phát hành](releasing.md#010-beta7).
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 
@@ -217,7 +217,7 @@ export default defineConfig({
 
 Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
 
-Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản `0.1.0-beta.6` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
+Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản `0.1.0-beta.7` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
 
 ### Kiểm tra sau khi cài
 

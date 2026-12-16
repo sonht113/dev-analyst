@@ -39,7 +39,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.6</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.7</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -85,7 +85,7 @@ ${verifyInspector}
         id: 'yeu-cau',
         title: 'Yêu cầu',
         body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, Next.js <code>^15.5.0 || ^16.4.6</code>, React và React DOM <code>^19.0.0</code>. Môi trường xác minh dùng App Router, HTTP loopback và base path mặc định.</p>
-        ${callout('Kiểm tra hệ điều hành trước khi cài', 'Bản 0.1.0-beta.6 đã qua kiểm thử Next 16.4.6 trên Windows với Webpack và Turbopack. Xem <a href="{{base}}guide/compatibility/#he-dieu-hanh">phạm vi theo hệ điều hành</a>.')}`,
+        ${callout('Kiểm tra hệ điều hành trước khi cài', 'Bản 0.1.0-beta.7 đã qua kiểm thử Next 16.4.6 trên Windows với Webpack và Turbopack. Xem <a href="{{base}}guide/compatibility/#he-dieu-hanh">phạm vi theo hệ điều hành</a>.')}`,
       },
       {
         id: 'cai-package',
@@ -184,12 +184,12 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.6</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.7</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Ngày 16/12/2026, npm xác nhận cả hai tag <code>beta</code> và <code>latest</code> trỏ tới <code>0.1.0-beta.6</code> cho cả 9 package đang phát hành. Dùng <code>@beta</code> để theo dõi các bản beta hoặc chỉ định <code>@0.1.0-beta.6</code> để cố định phiên bản.</p>
+        <p>Ngày 16/12/2026, npm xác nhận cả hai tag <code>beta</code> và <code>latest</code> trỏ tới <code>0.1.0-beta.7</code> cho cả 9 package đang phát hành. Dùng <code>@beta</code> để theo dõi các bản beta hoặc chỉ định <code>@0.1.0-beta.7</code> để cố định phiên bản.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',
@@ -204,7 +204,7 @@ npm view @sonht113/next-plugin dist-tags`,
         body: `<dl class="definition-grid">
           <div><dt>macOS</dt><dd>Máy macOS arm64 là môi trường ghi nhận kiểm thử tích hợp. Editor đã cài có thể được tìm trong Applications; Claude cần native CLI tương thích.</dd></div>
           <div><dt>Linux</dt><dd>Compiler IPC của Next hướng tới native Linux; lần xác minh Phase 11 ghi nhận trên macOS. Đưa lệnh editor vào <code>PATH</code> nếu dùng tính năng mở source.</dd></div>
-          <div><dt>Windows</dt><dd>Bản <code>0.1.0-beta.6</code> đã qua kiểm thử Chromium với Node.js 24.22.1, Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack). Kiểm thử Claude và mở editor dùng executable giả lập.</dd></div>
+          <div><dt>Windows</dt><dd>Bản <code>0.1.0-beta.7</code> đã qua kiểm thử Chromium với Node.js 24.22.1, Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack). Kiểm thử Claude và mở editor dùng executable giả lập.</dd></div>
         </dl>`,
       },
       {
