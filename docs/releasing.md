@@ -88,7 +88,7 @@ Configure every package that a release will publish: currently `core`, `inspecto
 **Releasing:**
 
 1. Bump the versions of the packages to release, commit, and get the change onto `master` with passing CI.
-2. Required: Actions → Full verification → Run workflow on `master`, and wait until every Node version passes. It is the only hosted run of the browser E2E and independent-build checks. Neither CI nor the Release workflow runs them or waits for this result.
+2. Wait for **Full verification** to pass on the commit to be tagged. GitHub Actions starts it when package manifests or the workflow change on `master`. You can also start it manually in Actions. This workflow covers browser E2E and independent builds across the Node.js test matrix.
 3. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
 4. Tag that `master` commit and push the tag:
 

@@ -1,11 +1,16 @@
 name: Full verification
 
-# Every check on every supported Node line. Started by hand, and required before tagging a release:
+# Every check on every supported Node line. Required before tagging a release:
 # the Release workflow does not run these browser and independent-build checks itself.
 # Pin the Ubuntu release for jobs that install Playwright's system dependencies.
 # See docs/releasing.md.
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'packages/*/package.json'
+      - '.github/workflows/full-verification.yml'
   workflow_dispatch:
 
 permissions:
