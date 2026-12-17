@@ -5,6 +5,9 @@ import { createComponentClient } from './component-client.js';
 import { startElementInspector, type ElementInspectorHandle } from './browser.js';
 import type {
   AiStatus,
+  CodingMenu,
+  EditPreview,
+  EditContext,
   DevAnalystConfig,
   PageProgress,
   RoutePayload,
@@ -71,6 +74,7 @@ function inspectorFonts(): FontFace[] {
  * Query strings, history state, input values, and opaque fragments are never collected.
  */
 export function startBridgeRuntime(options: {
+  readonly coding?: CodingMenu;
   readonly bootstrapUrl: string;
   readonly shortcuts?: DevAnalystConfig['inspector']['shortcuts'];
   readonly layout?: 'classic' | 'ide';
@@ -86,7 +90,31 @@ export function startBridgeRuntime(options: {
     string,
     { finish: (message: string) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  let preview: { id: string; finish: (value: EditPreview | null) => void } | undefined;
+  function loadContext(
+    requestId: string,
+    target: string,
+    context: EditContext,
+  ): Promise<EditPreview | null> {
+    preview?.finish(null);
+    const id = crypto.randomUUID();
+    if (
+      !inspection?.editGrant(requestId) ||
+      !sendFrame('edit.context', { id, requestId, target, context })
+    )
+      return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish(null), 7000);
+      function finish(value: EditPreview | null) {
+        clearTimeout(timer);
+        preview = undefined;
+        resolve(value);
+      }
+      preview = { id, finish };
+    });
+  }
   function finishEditorRequests(): void {
+    preview?.finish(null);
     for (const request of editorRequests.values()) {
       clearTimeout(request.timer);
       request.finish('Bridge disconnected. Reconnect and retry.');
@@ -143,6 +171,31 @@ export function startBridgeRuntime(options: {
     }
   }
 
+  function isEditPreview(value: unknown): value is EditPreview {
+    return (
+      record(value) &&
+      typeof value['id'] === 'string' &&
+      typeof value['limited'] === 'boolean' &&
+      (value['error'] === null || value['error'] === 'unavailable' || value['error'] === 'limit') &&
+      Array.isArray(value['snippets']) &&
+      value['snippets'].length <= 13 &&
+      value['snippets'].every(
+        (item: unknown, index: number) =>
+          record(item) &&
+          typeof item['index'] === 'number' &&
+          Number.isInteger(item['index']) &&
+          item['index'] >= 0 &&
+          item['index'] <= 24 &&
+          (index === 0) === (item['index'] === 0) &&
+          typeof item['code'] === 'string' &&
+          item['code'].length <= 8192 &&
+          record(item['source']) &&
+          typeof item['source']['file'] === 'string' &&
+          record(item['source']['start']) &&
+          typeof item['source']['start']['line'] === 'number',
+      )
+    );
+  }
   function record(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
   }
@@ -402,6 +455,9 @@ export function startBridgeRuntime(options: {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
               throw new Error('Invalid route');
             publish({ serverRoute: payload['route'] });
+          } else if (message['type'] === 'edit.preview') {
+            if (!isEditPreview(payload)) throw new Error('Invalid source preview');
+            if (preview?.id === payload.id) preview.finish(payload);
           } else if (message['type'] === 'inspector.update') {
             if (!inspection?.accept(payload)) throw new Error('Invalid inspector result');
           } else if (message['type'] === 'component.update') {
@@ -715,6 +771,12 @@ export function startBridgeRuntime(options: {
       onTranslationLanguage: (language) => {
         components?.setLanguage(language);
         if (snapshot.status === 'connected') sendTranslationLanguage();
+      },
+      ...(options.coding ? { coding: { menu: options.coding, preview: loadContext } } : {}),
+      onReviewEdit: (requestId) => {
+        const key = inspection?.editGrant(requestId);
+        if (!analysisEnabled || !key || socket?.readyState !== WebSocket.OPEN) return false;
+        return { key, origin: 'http://' + new URL(socket.url).host };
       },
       onAsk: (question) =>
         analysisEnabled && inspection ? inspection.ask(question) : 'NO_SELECTION',

@@ -62,7 +62,7 @@ const inspector = devanalyst({
 });
 ```
 
-Provider giữ no-tools runtime enforcement, source/hash/range validation, secret filtering, bounded context/queue/time và cancellation. Original source/UI text không bị sửa. Không có live authenticated inference claim trong [validation hiện tại](phase-11-validation.md); xem [Claude controls](claude-code.md) trước khi bật transmission.
+Provider giữ no-tools runtime enforcement, source/hash/range validation, secret filtering, bounded context/queue/time và cancellation. Khi bật thêm `ai.editSource`, **Xem diff** gửi chỉ dẫn, đoạn cần sửa và mã tham khảo được đánh dấu đến đúng nhà cung cấp đã chọn cho tác vụ coding. Chỉ server cục bộ ghi file sau khi bạn duyệt trong popup ngay trên trang. Xem [Sửa với AI](inspector-ui.md#sửa-với-ai). Không có live authenticated inference claim trong [validation hiện tại](phase-11-validation.md); xem [Claude controls](claude-code.md) trước khi bật transmission.
 
 ### Viết lại ca kiểm thử
 

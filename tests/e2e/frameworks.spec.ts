@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { serverEventSchema, type InspectorUpdate } from '@sonht113/core';
+import { claudeFixture } from '../active/helpers/claude-fixture.js';
 import { stopChild } from '../active/helpers/child.js';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -604,4 +605,44 @@ for (const entry of [
       await app.close();
     }
   });
+}
+
+for (const bundler of ['webpack', 'turbopack']) {
+  test(
+    'next ' + bundler + ': approved source edit updates the selected client element',
+    async ({ page, context }) => {
+      test.setTimeout(120000);
+      const cli = await claudeFixture();
+      try {
+        const config = {
+          ai: {
+            enabled: true,
+            autoTranslate: false,
+            editSource: true,
+            permittedPaths: ['app/**'],
+            providers: { claude: { enabled: true, executable: cli.executable } },
+          },
+        };
+        const app = await fixture('next', bundler, 'export default ' + JSON.stringify(config));
+        await page.goto(app.url);
+        await connected(page);
+        await select(page, '#save');
+        const panel = page.locator('devanalyst-inspector #panel');
+        await panel.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+        await panel.locator('.edit-source textarea').fill('Change 保存 to 確認');
+        await panel.getByRole('button', { name: 'Review diff' }).click();
+        const tab = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
+        await expect(page.locator('.edit-dialog:modal')).toBeVisible({ timeout: 15000 });
+        expect(context.pages()).toHaveLength(1);
+        await expect(tab.locator('.new')).toContainText('確認', { timeout: 15000 });
+        await expect(page.locator('#save')).toHaveText('保存');
+        await tab.getByRole('button', { name: 'Apply' }).click();
+        await expect(tab.locator('h1')).toHaveText('File updated');
+        await expect(page.locator('#save')).toHaveText('確認', { timeout: 20000 });
+        await app.close();
+      } finally {
+        await rm(cli.root, { recursive: true, force: true });
+      }
+    },
+  );
 }

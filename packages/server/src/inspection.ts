@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { type AIRouter } from '@sonht113/ai';
+import { previewEditSources, type EditSource, type AIRouter } from '@sonht113/ai';
 import {
   createPageOrchestrator,
   createWorkerAnalyzer,
@@ -11,13 +11,17 @@ import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@
 import {
   DevAnalystError,
   type ClientEvent,
+  type CodingSelection,
+  type EditContext,
   type DevAnalystConfig,
   type InspectorItem,
+  type SourceReference,
   type InspectorUpdate,
   type Finding,
 } from '@sonht113/core';
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
+import { previewEdit } from './source-edit.js';
 import { selectComponentSummary, selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 import type { Lookup } from './glossary.js';
@@ -36,6 +40,57 @@ interface Session {
   /** In-memory only; never logged or persisted. Cleared with the selection. */
   history: { readonly question: string; readonly answer: string }[];
   asked: number;
+  edit?: {
+    key: string;
+    targets: Map<string, SourceReference>;
+    component: SourceReference | null;
+    related: SourceReference[];
+    hashes: Readonly<Record<string, string>>;
+    busy: boolean;
+    count: number;
+  };
+}
+function containsRange(outer: SourceReference, inner: SourceReference) {
+  if (outer.file !== inner.file || !outer.start || !outer.end || !inner.start || !inner.end)
+    return false;
+  const before = (
+    a: NonNullable<SourceReference['start']>,
+    b: NonNullable<SourceReference['start']>,
+  ) => a.line < b.line || (a.line === b.line && a.column <= b.column);
+  return before(outer.start, inner.start) && before(inner.end, outer.end);
+}
+function editSources(
+  grant: NonNullable<Session['edit']>,
+  target: string,
+  context: EditContext,
+): EditSource[] {
+  const source = grant.targets.get(target);
+  if (!source || !grant.hashes[source.file])
+    throw new DevAnalystError('SOURCE_CHANGED', 'Choose a current target.');
+  const extra =
+    context === 'related'
+      ? grant.related
+      : context === 'component' && grant.component
+        ? [grant.component]
+        : [];
+  const ranges = new Set<string>();
+  const sources: EditSource[] = [];
+  for (const ref of [source, ...extra]) {
+    const id = JSON.stringify(ref);
+    const revision = grant.hashes[ref.file];
+    if (!revision || ranges.has(id)) continue;
+    // References inside another displayed snippet would still be sent after being unchecked.
+    if (context === 'related' && sources.some((item) => containsRange(item.source, ref))) continue;
+    ranges.add(id);
+    if (context === 'related') {
+      for (let index = sources.length - 1; index > 0; index--) {
+        const item = sources[index];
+        if (item && containsRange(ref, item.source)) sources.splice(index, 1);
+      }
+    }
+    sources.push({ source: ref, revision });
+  }
+  return sources;
 }
 /** Bounded conversational follow-ups per selected element. */
 const FOLLOWUP_LIMIT = 8;
@@ -160,6 +215,9 @@ export function createInspectionService(options: {
       elementId: session.request.element.elementId,
       revision: session.request.element.revision,
       lane,
+      ...(lane === 'analysis' && batchState === 'READY' && session.edit
+        ? { editKey: session.edit.key }
+        : {}),
       ...(extra.questionId ? { questionId: extra.questionId } : {}),
       state: batchState,
       cache: extra.cache ?? 'miss',
@@ -501,6 +559,37 @@ export function createInspectionService(options: {
         alreadyCached || result.findings.some((finding) => finding.cacheStatus === 'fresh')
           ? 'fresh'
           : 'miss';
+    if (request.mode === 'expanded' && provider && options.config.ai.editSource) {
+      const targets = new Map<string, SourceReference>([['element', site.source]]);
+      for (const item of selected.items) {
+        if (item.evidence) targets.set(item.id, item.evidence.source);
+        item.trace.forEach((source, index) => targets.set(item.id + '-' + index, source));
+      }
+      const nodes = new Map(result.graph.nodes.map((node) => [node.id, node]));
+      const related: SourceReference[] = [site.source];
+      for (const finding of selected.findings.slice(0, 80)) {
+        const detail = finding.detail;
+        if ('targetId' in detail && detail.targetId) {
+          const node = nodes.get(detail.targetId);
+          if (node?.kind === 'function' && node.source) related.push(node.source);
+        }
+        if ('declarations' in detail)
+          for (const declaration of detail.declarations ?? []) related.push(declaration.source);
+      }
+      for (const item of selected.items) {
+        related.push(...item.trace);
+        if (item.evidence) related.push(item.evidence.source);
+      }
+      session.edit = {
+        component: site.component?.source ?? null,
+        related,
+        key: randomUUID(),
+        targets,
+        hashes: result.sourceHashes,
+        busy: false,
+        count: 0,
+      };
+    }
     send(
       client,
       session,
@@ -746,6 +835,100 @@ export function createInspectionService(options: {
           jobs.delete(run);
         });
       jobs.add(run);
+    },
+    async editContext(
+      client: string,
+      input: Extract<ClientEvent, { type: 'edit.context' }>['payload'],
+    ) {
+      const session = active.get(client);
+      if (
+        !session?.edit ||
+        session.request.requestId !== input.requestId ||
+        !options.mapping.resolve(session.request.element)
+      )
+        throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
+      return previewEditSources(
+        {
+          workspaceRoot: options.workspaceRoot,
+          source: options.config.source,
+          ai: options.config.ai,
+        },
+        editSources(session.edit, input.target, input.context),
+        session.controller.signal,
+      );
+    },
+    async proposeEdit(
+      key: string,
+      target: string,
+      instruction: string,
+      signal: AbortSignal,
+      coding: CodingSelection,
+      progress: (phase: 'thinking' | 'validating') => void,
+    ) {
+      const session = [...active.values()].find((entry) => entry.edit?.key === key);
+      const grant = session?.edit;
+      const source = grant?.targets.get(target);
+      const revision = source && grant?.hashes[source.file];
+      if (
+        !provider ||
+        stopped ||
+        !session ||
+        !grant ||
+        !source ||
+        !revision ||
+        grant.busy ||
+        grant.count >= 8 ||
+        !options.mapping.resolve(session.request.element)
+      )
+        throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
+      grant.busy = true;
+      grant.count++;
+      try {
+        const selection = session.controller.signal;
+        const sources = editSources(grant, target, coding.context);
+        if (
+          (coding.context === 'selection'
+            ? coding.include.length > 0
+            : coding.include.length === 0) ||
+          new Set(coding.include).size !== coding.include.length ||
+          !options.router.editModels.some(
+            (model) =>
+              model.provider === coding.provider &&
+              model.model === coding.model &&
+              model.efforts.includes(coding.effort),
+          )
+        )
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid coding options.');
+        const context = coding.include.map((index) => {
+          const item = sources[index];
+          if (!item) throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid context range.');
+          return item;
+        });
+        const span = await provider.proposeEdit({
+          progress,
+          coding,
+          context,
+          source,
+          revision,
+          instruction,
+          signal: AbortSignal.any([selection, signal]),
+        });
+        const references = new Map(
+          context
+            .filter((item) => item.source.file !== source.file)
+            .map((item) => [item.source.file, item.revision]),
+        );
+        return await previewEdit(
+          await options.access,
+          source,
+          revision,
+          span,
+          selection,
+          references,
+        );
+      } finally {
+        grant.busy = false;
+      }
     },
     ask(client: string, ask: Ask): void {
       if (stopped) return;

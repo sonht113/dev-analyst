@@ -34,6 +34,8 @@ DEVANALYST_AI=1 pnpm dev:next
 
 The texts of the open screen are sent once and cached locally.
 
+For [reviewed source edits](inspector-ui.md#sửa-với-ai), run `DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react` or `DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:next`. Alt+Click the **保存** button in Inspector Lab, open Source and request a label change. The in-page dialog shows a diff before approval. After applying, keep the notification open to undo for up to five minutes while the file still matches.
+
 In this workspace, use `DEVANALYST_AI=codex` for Codex alone or `DEVANALYST_AI=auto` to allow both providers, Claude first. For example, run `DEVANALYST_AI=auto pnpm dev:react` or `DEVANALYST_AI=auto pnpm dev:next`. Opening a page can send permitted Japanese source texts to either provider. Pin the inspector to switch providers for all tabs. See [AI providers](configuration.md#ai-providers).
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.

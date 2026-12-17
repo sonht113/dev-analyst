@@ -2,6 +2,11 @@ export type DisplayLanguage = 'en' | 'vi' | 'ja';
 const en = {
   ideOverview: 'Overview',
   ideSource: 'Source',
+  editSource: 'Edit with AI',
+  editPlaceholder: 'Describe the change to this code',
+  reviewEdit: 'Review diff',
+  editNotice:
+    'Sends your request and checked code to the selected AI. Review changes here before applying.',
   ideQA: 'Tests',
   ideChat: 'AI Chat',
   ideLeft: 'Dock left',
@@ -252,6 +257,11 @@ export type Label = keyof typeof en;
 const vi: Record<Label, string> = {
   ideOverview: 'Tổng quan',
   ideSource: 'Mã nguồn',
+  editSource: 'Sửa với AI',
+  editPlaceholder: 'Bạn muốn sửa gì trong đoạn mã này?',
+  reviewEdit: 'Xem diff',
+  editNotice:
+    'Gửi yêu cầu và các đoạn mã đã đánh dấu tới AI đã chọn. Duyệt thay đổi tại đây trước khi ghi file.',
   ideQA: 'Kiểm thử',
   ideChat: 'Chat AI',
   ideLeft: 'Gắn bên trái',
@@ -500,6 +510,11 @@ const vi: Record<Label, string> = {
 const ja: Record<Label, string> = {
   ideOverview: '概要',
   ideSource: 'ソース',
+  editSource: 'AI で編集',
+  editPlaceholder: 'このコードへの変更を入力してください',
+  reviewEdit: '差分を確認',
+  editNotice:
+    '指示とチェックしたコードを選択した AI に送信します。ファイルに書き込む前にここで変更を確認できます。',
   ideQA: 'テスト',
   ideChat: 'AI チャット',
   ideLeft: '左側に固定',

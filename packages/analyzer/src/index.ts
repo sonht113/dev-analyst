@@ -10,7 +10,7 @@ export interface AnalysisRequest {
 export interface StaticAnalyzer {
   analyze(request: AnalysisRequest): Promise<readonly Finding[]>;
 }
-export { instrumentReactSource } from './instrumentation.js';
+export { instrumentReactSource, validSourceSyntax } from './instrumentation.js';
 export type { InstrumentationResult, MappingDiagnostic } from './instrumentation.js';
 export { createWorkspaceAccess } from './workspace.js';
 export type { WorkspaceAccess } from './workspace.js';

@@ -4,6 +4,7 @@ import {
   configSchema,
   DevAnalystError,
   type DevAnalystConfig,
+  type CodingModel,
 } from '@sonht113/core';
 
 export const claudeOptionsSchema = z.strictObject({
@@ -105,6 +106,7 @@ export const requiredFlags: readonly string[] = Object.freeze([
   '--no-session-persistence',
   '--max-budget-usd',
   '--effort',
+  '--model',
   '--json-schema',
   '--system-prompt',
 ]);
@@ -136,3 +138,41 @@ export const safetyArguments: readonly string[] = Object.freeze([
     },
   }),
 ]);
+
+/** Only project-configured models and these bounded presets can be requested by the inspector. */
+export function codingModels(
+  ai: DevAnalystConfig['ai'],
+  provider: CodingModel['provider'],
+  base?: string,
+): CodingModel[] {
+  const claude = ai.providers?.claude?.models;
+  const codex = ai.providers?.codex;
+  const models =
+    provider === 'claude'
+      ? [
+          claude?.coding ??
+            ai.models.coding ??
+            claude?.explain ??
+            ai.models.explain ??
+            base ??
+            'sonnet',
+          'sonnet',
+          'opus',
+          'haiku',
+        ]
+      : [
+          codex?.codingModel ?? codex?.model ?? base ?? 'gpt-6.3-astra',
+          'gpt-6.3-astra',
+          'gpt-6.2-astra',
+          'gpt-6.1-terra',
+        ];
+  return [...new Set(models)].map((model) => {
+    const efforts: CodingModel['efforts'][number][] = ['low', 'medium', 'high'];
+    if (
+      (provider === 'claude' && model === 'opus') ||
+      (provider === 'codex' && model === 'gpt-6.3-astra')
+    )
+      efforts.push('xhigh', 'max');
+    return { provider, model, efforts };
+  });
+}

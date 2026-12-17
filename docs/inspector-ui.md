@@ -14,6 +14,21 @@ Hai playground bật `inspector.layout: 'ide'` và mặc định dùng giao di�
 - Dùng ba nút trên thanh tiêu đề để gắn trái, thả nổi hoặc gắn phải. Khi thả nổi, kéo tên DevAnalyst để di chuyển, kéo cạnh hoặc góc để đổi kích thước. Khi gắn cạnh, kéo mép phía trong. Dùng Tab tới tay nắm và phím mũi tên để điều chỉnh bằng bàn phím. Hai nút cạnh nút đóng cho phép thu nhỏ, phóng to và khôi phục.
 - Trình duyệt nhớ mode, vị trí, kích thước và cạnh gắn theo từng origin. Chọn **Đặt lại bố cục** trong cài đặt để trở về cửa sổ nổi mặc định. Ghi chú và trạng thái QA chỉ ở trong bộ nhớ của popup. Sao chép báo cáo trước khi đổi component, đổi ngôn ngữ, đóng hoặc tải lại trang.
 
+## Sửa với AI
+
+Bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình](configuration.md#typed-configuration-and-environments). Khởi động lại dev server.
+
+1. Nhấn **Alt + Click** vào phần tử. Mở **Mã nguồn** trong chế độ Developer hoặc **Bằng chứng và chi tiết mã nguồn** trong giao diện classic.
+2. Dùng ô **Sửa với AI** ở đầu mục để sửa JSX của phần tử. Bấm **Sửa với AI** cạnh vị trí khác để chuyển ô nhập tới đoạn mã tương ứng, ví dụ một hàm xử lý.
+3. Chọn **Nhà cung cấp**, **Model** và **Effort**. Mặc định là Medium. Các mức có thể chọn tùy model. Trình duyệt nhớ các lựa chọn cho dự án trên origin hiện tại.
+4. Chọn **Ngữ cảnh**. **Đoạn đang chọn** dùng đúng vùng cần sửa. **Component** thêm khai báo component chứa phần tử. **Mã liên quan** tìm handler, khai báo dữ liệu và lời gọi hàm theo bằng chứng có sẵn. Mở **Xem ngữ cảnh** để kiểm tra từng đoạn và bỏ dấu chọn ở phần tham khảo không cần thiết. Bản xem trước được tạo cục bộ.
+5. Nhập yêu cầu như “Đổi nhãn 保存 thành 確認 và giữ nguyên onClick”. Nhấn **Xem diff** hoặc Enter. Dùng Shift + Enter để xuống dòng. Chỉ dẫn, vùng đích và các đoạn được đánh dấu sẽ gửi đến nhà cung cấp đang chọn. Khi hết quota, có thể chọn model hoặc nhà cung cấp khác rồi gửi lại.
+6. Theo dõi trạng thái chuẩn bị, xử lý và kiểm tra thay đổi ngay dưới ô nhập. **Dừng** hủy tác vụ đang chờ và giữ nội dung đã nhập. Các đoạn đã gửi đến nhà cung cấp không thể thu hồi.
+7. Khi có kết quả, popup **Duyệt thay đổi** mở ngay trên trang. Đối chiếu file, số dòng, phần xóa màu đỏ và phần thêm màu xanh. Chọn **Toàn màn hình** để đọc đoạn dài. **Từ chối** hoặc Esc để bỏ đề xuất. **Áp dụng** ghi thay đổi sau khi kiểm tra lại nguồn.
+8. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
+
+Giữ phần tử đang chọn đến khi duyệt. Đề xuất hết hạn sau 5 phút. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0047-in-page-source-review.md).
+
 ## Thao tác với inspector
 
 Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](playgrounds.md).

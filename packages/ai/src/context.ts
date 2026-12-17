@@ -3,16 +3,34 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { createWorkspaceAccess, type WorkspaceAccess } from '@sonht113/analyzer';
 import {
+  DevAnalystError,
   evidenceSchema,
+  inspectorQuestionSchema,
+  isSafeSourceContent,
+  sourceReferenceSchema,
   findingSchema,
   translationLanguageSchema,
+  type DevAnalystConfig,
+  type EditPreview,
   type Finding,
   type TranslationLanguage,
 } from '@sonht113/core';
-import type { ExplanationRequest, QaDraftRequest, TranslationRequest } from './contracts.js';
+import type {
+  EditRequest,
+  EditSource,
+  ExplanationRequest,
+  QaDraftRequest,
+  TranslationRequest,
+} from './contracts.js';
 import { aiError, type Options } from './options.js';
 import type { Deadline } from './process.js';
-import { qaContract, responseJsonSchema, systemPrompt, translationContracts } from './protocol.js';
+import {
+  editContract,
+  qaContract,
+  responseJsonSchema,
+  systemPrompt,
+  translationContracts,
+} from './protocol.js';
 
 const uiTextSchema = z
   .array(
@@ -484,4 +502,143 @@ export async function verifySnapshots(
     deadline.check();
     if (hash(await context.access.readSource(file)) !== hash(text)) throw aiError('SOURCE_CHANGED');
   }
+}
+
+interface EditPolicy {
+  workspaceRoot: string;
+  source: DevAnalystConfig['source'];
+  ai: DevAnalystConfig['ai'];
+}
+async function editReader(options: EditPolicy) {
+  if (!options.ai.enabled || !options.ai.editSource) throw aiError('AI_CONTEXT_REJECTED');
+  const snapshots = new Map<string, string>();
+  const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
+  const allowed = await createWorkspaceAccess(options.workspaceRoot, {
+    include: options.ai.permittedPaths,
+    exclude: options.source.exclude,
+  });
+  async function read(request: EditSource) {
+    const source = sourceReferenceSchema.safeParse(request?.source);
+    if (
+      !source.success ||
+      !source.data.start ||
+      !source.data.end ||
+      sensitivePath(source.data.file)
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+    const { file, start, end } = source.data;
+    let text = snapshots.get(file);
+    if (text === undefined) {
+      if (
+        snapshots.size >= 8 ||
+        (await allowed.canonicalSourcePath(resolve(options.workspaceRoot, file))) !== file
+      )
+        throw aiError('AI_CONTEXT_REJECTED');
+      text = await access.readSource(file);
+      snapshots.set(file, text);
+    }
+    if (hash(text) !== request.revision) throw aiError('SOURCE_CHANGED');
+    const from = offset(text, start),
+      to = offset(text, end);
+    if (
+      from === null ||
+      to === null ||
+      from >= to ||
+      to - from > 8192 ||
+      /[\r](?!\n)|[\u2028\u2029\ufffd\0]/u.test(text)
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+    const fragment = text.slice(from, to);
+    if (
+      sensitiveText(fragment) ||
+      sensitiveText(text) ||
+      !fragment.trim() ||
+      !isSafeSourceContent(fragment) ||
+      /<\s*(?:input|textarea|select|option|script)\b|\bcontentEditable\b/i.test(fragment)
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+
+    return { fragment, start: from, end: to };
+  }
+  return { access, snapshots, read };
+}
+
+/** Preview and inference run the same disclosure checks. Ignore only optional, ineligible ranges. */
+export async function previewEditSources(
+  options: EditPolicy,
+  sources: readonly EditSource[],
+  signal: AbortSignal,
+) {
+  const reader = await editReader(options);
+  const snippets: EditPreview['snippets'] = [];
+  let limited = false;
+  let bytes = 0;
+  for (const [index, item] of sources.slice(0, 25).entries()) {
+    if (signal.aborted) throw aiError('CANCELLED');
+    try {
+      const { fragment } = await reader.read(item);
+      const size = Buffer.byteLength(JSON.stringify(fragment));
+      if (bytes + size > 11500 || snippets.length >= 13) {
+        if (!index) throw aiError('AI_BUDGET_EXCEEDED');
+        limited = true;
+        continue;
+      }
+      bytes += size;
+      snippets.push({ index, source: item.source, code: fragment });
+    } catch (error) {
+      if (
+        !index ||
+        !(error instanceof DevAnalystError) ||
+        !['WORKSPACE_ACCESS_DENIED', 'AI_CONTEXT_REJECTED', 'SOURCE_TOO_LARGE'].includes(error.code)
+      )
+        throw error;
+      limited = true;
+    }
+  }
+  if (signal.aborted) throw aiError('CANCELLED');
+  return { snippets, limited: limited || sources.length > 25 };
+}
+
+/** Resolve all source ranges again for every submission, including the selected context. */
+export async function prepareEdit(options: Options, request: EditRequest, deadline: Deadline) {
+  deadline.check();
+  const instruction = inspectorQuestionSchema.safeParse(request?.instruction);
+  if (
+    !instruction.success ||
+    sensitiveText(instruction.data) ||
+    !isSafeSourceContent(instruction.data) ||
+    (request.context && (!Array.isArray(request.context) || request.context.length > 12))
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  const { read, access, snapshots } = await editReader(options);
+  const { fragment, start, end } = await read(request);
+  const context: string[] = [];
+  for (const item of request.context ?? []) {
+    deadline.check();
+    context.push((await read(item)).fragment);
+  }
+  if (snapshots.size > options.maxFiles) throw aiError('AI_BUDGET_EXCEEDED');
+  const prompt = JSON.stringify({
+    instruction: instruction.data,
+    fragment,
+    ...(context.length ? { context } : {}),
+  });
+  const tokenUpperBound = Buffer.byteLength(
+    prompt + editContract.systemPrompt + editContract.jsonSchema,
+  );
+  if (
+    Buffer.byteLength(fragment + context.join('')) > options.maxSourceBytes ||
+    Buffer.byteLength(prompt) > options.maxContextBytes ||
+    tokenUpperBound > options.maxInputTokens ||
+    tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
+  )
+    throw aiError('AI_BUDGET_EXCEEDED');
+  return {
+    prompt,
+    tokenUpperBound,
+    snapshots,
+    access,
+    start,
+    end,
+  };
 }

@@ -57,6 +57,8 @@ export const inspectorUpdateSchema = z
     lane: z.enum(['translation', 'analysis', 'ai', 'followup']),
     /** Present only on follow-up lane updates; identifies the answered question. */
     questionId: z.uuid().optional(),
+    /** Short-lived capability for proposing an edit, never for approving one. */
+    editKey: z.uuid().optional(),
     state: analysisStateSchema,
     cache: z.enum(['miss', 'fresh', 'stale']),
     completion: z.enum(['complete', 'partial']),
@@ -70,6 +72,11 @@ export const inspectorUpdateSchema = z
     observedAt: z.iso.datetime(),
   })
   .superRefine((update, context) => {
+    if (update.editKey && (update.lane !== 'analysis' || update.state !== 'READY'))
+      context.addIssue({
+        code: 'custom',
+        message: 'Only completed analysis may grant an edit preview.',
+      });
     if ((update.lane === 'followup') !== (update.questionId !== undefined))
       context.addIssue({
         code: 'custom',

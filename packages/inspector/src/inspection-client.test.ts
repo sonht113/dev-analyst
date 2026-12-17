@@ -85,6 +85,17 @@ function fixture() {
   };
   return { client, send, changed, update, language };
 }
+it('keeps edit grants out of snapshots and expires them with the selection', () => {
+  const { client, update } = fixture();
+  const editKey = crypto.randomUUID();
+  expect(client.accept({ ...update, editKey })).toBe(false);
+  expect(client.accept({ ...update, lane: 'analysis', editKey })).toBe(true);
+  expect(client.editGrant(update.requestId)).toBe(editKey);
+  expect(client.editGrant(crypto.randomUUID())).toBeUndefined();
+  expect(JSON.stringify(client.getSnapshot())).not.toContain(editKey);
+  client.invalidate();
+  expect(client.editGrant(update.requestId)).toBeUndefined();
+});
 it('accepts every public inspector group at the browser transport boundary', () => {
   const { client, update } = fixture();
   const item = update.items[0];

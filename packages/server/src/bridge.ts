@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server, type IncomingMessage } from 'node:http';
+import type { createSourceReview } from './source-review.js';
 import type { Duplex } from 'node:stream';
 import { isIP } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -12,6 +13,7 @@ import {
   type ClientEvent,
   type PageProgress,
   type InspectorUpdate,
+  type EditPreview,
   type ComponentUpdate,
   type RuntimeTranslation,
   type ScreenTranslation,
@@ -134,6 +136,11 @@ async function listen(server: Server, port: number): Promise<number> {
 /** Authenticates upgrades before allocating a WebSocket session. Never serves files. */
 export async function startLocalBridge(options: {
   readonly openSource?: (source: SourceReference, revision?: string) => Promise<void>;
+  readonly editContext?: (
+    client: string,
+    input: Extract<ClientEvent, { type: 'edit.context' }>['payload'],
+  ) => Promise<Pick<EditPreview, 'snippets' | 'limited'>>;
+  readonly review?: ReturnType<typeof createSourceReview>;
   readonly settings: BridgeOptions;
   readonly origins: () => readonly string[];
   readonly onEvent: (event: BridgeLifecycleEvent) => void;
@@ -143,9 +150,27 @@ export async function startLocalBridge(options: {
   const token = randomBytes(32).toString('hex');
   const tokenBytes = Buffer.from(token);
   const peers = new Map<WebSocket, Peer>();
-  const http = createServer((_request, response) => {
-    response.writeHead(404);
-    response.end();
+  const http = createServer((request, response) => {
+    const host = port === 80 ? '127.0.0.1' : '127.0.0.1:' + port;
+    const review = request.url === '/__devanalyst/review';
+    const origin = request.headers.origin;
+    if (
+      !options.review ||
+      request.method !== 'POST' ||
+      !isLoopbackPeer(request.socket.remoteAddress) ||
+      request.headers.host !== host ||
+      !origin ||
+      request.headers['sec-fetch-dest'] !== 'iframe' ||
+      (review
+        ? !options.origins().includes(origin)
+        : request.url !== '/__devanalyst/decision' || origin !== 'http://' + host)
+    ) {
+      response.writeHead(404).end();
+      return;
+    }
+    void options.review
+      .handle(request, response, review, options.origins())
+      .catch(() => response.destroy());
   });
   http.requestTimeout = 5000;
   http.headersTimeout = 5000;
@@ -271,6 +296,7 @@ export async function startLocalBridge(options: {
       peers.delete(socket);
       options.onEvent({ type: 'disconnected', clientId: peer.id });
     });
+    let previews = 0;
     let opening = false,
       lastOpen = 0;
     socket.on('message', (data, binary) => {
@@ -293,6 +319,36 @@ export async function startLocalBridge(options: {
       const parsed = clientEventSchema.safeParse(value);
       if (!parsed.success) {
         socket.close(1008, 'Invalid bridge message');
+        return;
+      }
+      if (parsed.data.type === 'edit.context') {
+        const input = parsed.data.payload;
+        const reply = (payload: EditPreview) =>
+          send(socket, { ...envelope(), type: 'edit.preview', payload });
+        const fail = (error: EditPreview['error']) =>
+          reply({ id: input.id, snippets: [], limited: false, error });
+        if (!options.editContext || !peer.route || previews >= 3) {
+          fail('unavailable');
+          return;
+        }
+        previews++;
+        void options
+          .editContext(peer.id, input)
+          .then(
+            (result) => {
+              const payload: EditPreview = { id: input.id, ...result, error: null };
+              while (Buffer.byteLength(JSON.stringify(payload)) + 180 > settings.maxMessageBytes) {
+                if (payload.snippets.length <= 1) return fail('limit');
+                payload.snippets.pop();
+                payload.limited = true;
+              }
+              reply(payload);
+            },
+            () => fail('unavailable'),
+          )
+          .finally(() => {
+            previews--;
+          });
         return;
       }
       if (parsed.data.type === 'editor.open') {
@@ -489,6 +545,7 @@ export async function startLocalBridge(options: {
           for (const socket of peers.keys()) socket.terminate();
         }, 250);
         deadline.unref();
+        options.review?.stop();
         http.closeAllConnections();
         await Promise.all([
           new Promise<void>((resolve) => sockets.close(() => resolve())),

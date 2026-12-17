@@ -37,6 +37,15 @@ export {
   sourceReferenceSchema,
 } from './findings.js';
 export type { Evidence, Finding, SourcePosition, SourceReference } from './findings.js';
+export { isSafeSourceContent } from './source-privacy.js';
+export { codingSelectionSchema } from './coding.js';
+export type {
+  CodingSelection,
+  CodingModel,
+  CodingMenu,
+  EditPreview,
+  EditContext,
+} from './coding.js';
 export { createLogger, logMetadataSchema } from './logger.js';
 export type {
   ActiveLogLevel,

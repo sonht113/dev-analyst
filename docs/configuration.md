@@ -228,6 +228,22 @@ export default defineConfig({
 
 `ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection. The target language, Vietnamese or English, is chosen in the popup and is not a configuration option.
 
+`ai.editSource` defaults to `false`. Set `ai: { enabled: true, editSource: true, permittedPaths: ['src/**'] }` to allow [reviewed source edits](inspector-ui.md#sửa-với-ai) within the configured source policy. Use `app/**` for a Next app under `app/`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+
+```ts
+export default {
+  ai: {
+    enabled: true,
+    editSource: true,
+    permittedPaths: ['src/**'],
+    models: { coding: 'opus' },
+    effort: { coding: 'high' },
+  },
+};
+```
+
+For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models.coding`, then the resolved explanation model. For Codex, `ai.providers.codex.codingModel` takes precedence over `ai.providers.codex.model` and the built-in default. Each CLI must be enabled before it appears. The menu includes the configured model plus presets. Model availability depends on the account. The default effort is `medium`. The menu offers `low`, `medium`, `high`, plus `xhigh` and `max` for the `opus` and `gpt-6.3-astra` presets. Saved choices are checked against the project menu. See [ADR 0046](adr/0046-coding-model-effort-context.md).
+
 `ai.translateRuntimeText` defaults to `false` and applies only when `ai.enabled` is true. When on, an eligible Japanese text without a prepared translation gets a **Translate this text** button in Overview. Pressing it sends the selected visible text of up to 200 characters to the configured AI provider. The answer appears in the same translation box. Private elements, editable fields, excluded routes and text that looks like a secret are skipped. Results stay in memory. Each browser connection allows one request at a time and up to 20 new provider requests per minute. See [ADR 0044](adr/0044-runtime-translation-button.md).
 
 `ai.models` selects the Claude Code model of each task: `translate` (default `haiku`) and `explain` (default `sonnet`, also used for follow-up questions). Use an alias or a full model name, for example `ai: { models: { translate: 'sonnet' } }`. A task left unset uses `preanalysis.claude.model` when that is given. See [ADR 0032](adr/0032-model-per-task.md).
@@ -286,7 +302,7 @@ Shortcuts use one or more distinct `Alt`, `Control`, `Meta`, `Shift` modifiers p
 
 Route exclusions suppress automatic and explicitly selected source/AI analysis, including translation dispatch; selected lanes report `ROUTE_EXCLUDED`. Local DOM inspection and source mapping remain available. File exclusions also deny source/editor access. Queries, DOM values and private text are never sent to match routes.
 
-Low-level Node integration options remain in `devanalyst({...})`: `enabled`, `preanalysis.enabled`, `preanalysis.backgroundAI`, `preanalysis.limits`, `preanalysis.analyzer`, `preanalysis.claude`, and `onEvent`. The trusted Node configuration resolves CLI executables. Browser selections carry only a provider name or a fixed action. Automatic AI still needs separate `preanalysis.backgroundAI: true`; hover never starts inference. See [pre-analysis](preanalysis.md), [Claude controls](claude-code.md) and [cache recovery](persistent-cache.md).
+Low-level Node integration options remain in `devanalyst({...})`: `enabled`, `preanalysis.enabled`, `preanalysis.backgroundAI`, `preanalysis.limits`, `preanalysis.analyzer`, `preanalysis.claude`, and `onEvent`. The trusted Node configuration resolves CLI executables. The server checks coding selections against its model menu and the active inspection. Automatic AI still needs separate `preanalysis.backgroundAI: true`; hover never starts inference. See [pre-analysis](preanalysis.md), [Claude controls](claude-code.md) and [cache recovery](persistent-cache.md).
 
 ## Commands and diagnostics
 

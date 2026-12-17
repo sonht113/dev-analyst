@@ -13,6 +13,7 @@ const server = await startNextDevelopment({
       ? {
           ai: {
             enabled: true,
+            editSource: process.env.DEVANALYST_EDIT_SOURCE === '1',
             translateRuntimeText: process.env.DEVANALYST_RUNTIME_TEXT === '1',
             permittedPaths: ['app/**'],
             provider: provider === 'codex' ? 'codex' : 'claude-code',

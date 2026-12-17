@@ -3,6 +3,7 @@ import { openSource } from './editor.js';
 export { loadConfiguration, defineConfig, analysisLimits } from './configuration.js';
 export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
+import { createSourceReview } from './source-review.js';
 import { createInspectionService } from './inspection.js';
 import { createScreenService } from './screen.js';
 import { loadGlossary, type Lookup } from './glossary.js';
@@ -739,6 +740,16 @@ export function createDevelopmentIntegration(
     ]);
     if (disposed) return;
     const local = await startLocalBridge({
+      ...(inspection && configuration.data.ai.enabled && configuration.data.ai.editSource
+        ? {
+            editContext: inspection.editContext,
+            review: createSourceReview(
+              resolve(server.root, configuration.data.workspaceRoot),
+              access,
+              inspection.proposeEdit,
+            ),
+          }
+        : {}),
       settings: settings.data,
       openSource: (source, revision) =>
         openSource(server.root, configuration.data, source, revision),
@@ -853,6 +864,16 @@ export function createDevelopmentIntegration(
       fonts.set(namespace + name, `@fontsource-variable/${family}/files/${name}`);
     }
   }
+  const coding =
+    configuration.data.ai.editSource && configuration.data.ai.enabled
+      ? {
+          project: createHash('sha256')
+            .update(resolve(server.root, configuration.data.workspaceRoot))
+            .digest('hex'),
+          models: router.editModels,
+          effort: configuration.data.ai.effort?.coding ?? 'medium',
+        }
+      : undefined;
   const assets: Readonly<Record<string, string>> = {
     'client.js': '@sonht113/inspector/runtime',
     'browser.js': '@sonht113/inspector/browser',
@@ -862,6 +883,9 @@ export function createDevelopmentIntegration(
     'component-view.js': '@sonht113/inspector/component-view',
     'code-view.js': '@sonht113/inspector/code-view',
     'metadata.js': '@sonht113/inspector/metadata',
+    'edit-controls.js': '@sonht113/inspector/edit-controls',
+    'tokenize.js': '@sonht113/inspector/tokenize',
+    'edit-review.js': '@sonht113/inspector/edit-review',
     'inspection-client.js': '@sonht113/inspector/inspection-client',
     'ide-panel.js': '@sonht113/inspector/ide-panel',
     'ide-styles.js': '@sonht113/inspector/ide-styles',
@@ -966,7 +990,7 @@ export function createDevelopmentIntegration(
           response.setHeader('Content-Type', 'text/javascript');
           const bootstrapUrl = JSON.stringify(`${namespace}bootstrap`).replaceAll('<', '\\u003c');
           response.end(
-            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({bootstrapUrl:${bootstrapUrl},layout:${JSON.stringify(configuration.data.inspector.layout ?? 'classic')},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
+            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({coding:${JSON.stringify(coding)},bootstrapUrl:${bootstrapUrl},layout:${JSON.stringify(configuration.data.inspector.layout ?? 'classic')},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
           );
         })
         .catch(() => {

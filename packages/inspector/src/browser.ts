@@ -1,7 +1,14 @@
+import { reviewStyles } from './edit-review.js';
 import type { DevAnalystConfig, SourceReference, TranslationLanguage } from '@sonht113/core';
+import type { EditControlsOptions } from './edit-controls.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
-import type { AskResult, InspectionSnapshot, PreparedTranslation } from './inspection-client.js';
+import type {
+  ReviewEdit,
+  AskResult,
+  InspectionSnapshot,
+  PreparedTranslation,
+} from './inspection-client.js';
 import type { createComponentClient } from './component-client.js';
 import { createComponentView } from './component-view.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';
@@ -42,6 +49,8 @@ export interface ElementInspectorOptions {
   /** Target language of translations: once at start with the saved choice, then on each change. */
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
   /** Explicit follow-up question about the current expanded selection. */
+  readonly coding?: EditControlsOptions;
+  readonly onReviewEdit?: ReviewEdit;
   readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
   readonly onPriority?: (element: Element, priority: 'hovered' | 'selected') => void;
@@ -221,6 +230,18 @@ export function startElementInspector(
     .advanced-metadata summary{cursor:pointer;padding:8px 0}.advanced-metadata pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
     .flow-summary section{border-top:1px solid #8190a533;padding:8px 0}.flow-summary h4{font-size:12px;margin:0 0 6px}.flow-step{padding:5px 0}.flow-step p{display:inline;font-size:12px}.flow-step .value-binding{display:block;font-family:var(--mono)}.flow-step summary{font-size:11px;opacity:.8;cursor:pointer}.technical-details>summary{cursor:pointer;padding:10px 0;font-weight:600}.flow-explanation{border-left:2px solid #14b8a6;padding-left:8px}
     @media(max-width:480px){#panel,#panel.expanded{--width:calc(100vw - 16px)}.inspection-controls select{max-width:45%}}
+    ${reviewStyles}
+    .edit-source{margin:8px 0;padding:10px;border:1px solid #8190a555;border-radius:8px;overflow-wrap:anywhere}
+    .edit-source strong{display:block;margin-bottom:8px;font-size:12px}.edit-source textarea{min-width:0}
+    .coding-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-top:10px}
+    .coding-options label{display:grid;gap:3px;font-size:11px;min-width:0}
+    .coding-options select{min-width:0;width:100%;font-size:12px}
+    .coding-preview{margin-top:8px}.coding-preview summary{cursor:pointer;font-weight:600;font-size:12px}
+    .coding-preview>div{max-height:220px;overflow:auto;margin-top:6px}
+    .coding-preview label{display:flex;align-items:center;gap:5px;font-size:11px}
+    .coding-preview input[type=checkbox]{width:14px;height:14px;flex:none}
+    .coding-preview pre{max-height:140px;overflow:auto;white-space:pre-wrap}
+    .edit-source p{margin:6px 0 0;font-size:11px;opacity:.85}
     .followup{border-top:1px solid #8190a555;padding:12px 0 4px}.followup-log{list-style:none;padding:0;margin:0 0 8px}.followup-turn{border-left:2px solid #14b8a6;padding:2px 0 2px 8px;margin:8px 0}.followup-question{font-weight:600}.followup-answer p{display:inline}.followup-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.followup-source pre{flex-basis:100%}.followup-form{display:flex;gap:6px;align-items:flex-end}.followup-form textarea{flex:1;resize:vertical;min-height:2.6em;max-height:9em}
     #panel.passive{pointer-events:none} #panel.passive #actions{visibility:hidden}
     #hover-help{font-size:11px;opacity:.8;margin-top:8px} #panel{user-select:text}
@@ -484,6 +505,7 @@ export function startElementInspector(
     }
   }
   const content = createInspectionPanel(body, details, actions, {
+    surface,
     ...(options.openSource ? { openSource: options.openSource } : {}),
     language: displayLanguage,
     theme: displayTheme,
@@ -511,6 +533,8 @@ export function startElementInspector(
     copy: (value) => {
       void copyValue(value);
     },
+    ...(options.coding ? { coding: options.coding } : {}),
+    ...(options.onReviewEdit ? { reviewEdit: options.onReviewEdit } : {}),
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
   const components = options.components;
@@ -688,6 +712,7 @@ export function startElementInspector(
     };
   }
   function close(): void {
+    content.reviewPopup.cancel();
     ide?.close();
     movement.stop();
     hidePanel();
@@ -739,7 +764,10 @@ export function startElementInspector(
     const focus = shadow.activeElement;
     const restoreToggle =
       !!focus && (panel.contains(focus) || menu.contains(focus) || focus === launch);
-    if (!enabled) setInspecting(false);
+    if (!enabled) {
+      content.reviewPopup.dispose();
+      setInspecting(false);
+    }
     analysisEnabled = enabled;
     if (!enabled) {
       finishExit();
@@ -1502,6 +1530,7 @@ export function startElementInspector(
     const editing = element?.matches(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
+    if (surface.querySelector('.edit-dialog:modal')) return;
     if (event.key === 'Escape' && waiting) {
       // Dismissed before it opened: stay quiet until the pointer reaches something else.
       ignored = candidate;
@@ -1809,6 +1838,7 @@ export function startElementInspector(
       releaseObservation();
       cleanups.forEach((release) => release());
       previousFocus = null;
+      content.reviewPopup.dispose();
       host.remove();
       if (window.__DEVANALYST_INSPECTOR__ === handle) delete window.__DEVANALYST_INSPECTOR__;
     },
