@@ -130,6 +130,28 @@ describe('AI provider routing', () => {
     });
     expect(await disabled.calls()).toHaveLength(0);
   });
+  it('pins a coding request across quota errors without switching global routing', async () => {
+    const f = await setup('quota', {
+      editSource: true,
+      models: { coding: 'custom-model' },
+      effort: { coding: 'high' },
+    });
+    if (!f.evidence.evidence) throw new Error('Missing source');
+    expect(f.router.editModels[0]?.model).toBe('custom-model');
+    const before = f.router.snapshot();
+    await expect(
+      f.provider.proposeEdit({
+        source: f.evidence.evidence.source,
+        revision: f.request.sourceHashes['src/App.tsx'],
+        coding: { provider: 'claude', model: 'custom-model', effort: 'high' },
+        instruction: 'Rename button',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_QUOTA_EXHAUSTED' });
+    expect(f.router.snapshot()).toEqual(before);
+    const call = (await f.calls()).find((entry) => entry.input);
+    expect(call?.args[call.args.indexOf('--model') + 1]).toBe('custom-model');
+    expect(call?.args[call.args.indexOf('--effort') + 1]).toBe('high');
+  });
   it('fails closed on unexpected Codex events', () => {
     const stream = new CodexStream();
     stream.observe('{"type":"thread.started"}\n{"type":"turn.started"}\n', false);
@@ -140,7 +162,7 @@ describe('AI provider routing', () => {
   it.runIf(process.platform === 'darwin')(
     'handles quota, cooldown, expiry and manual switching in a real sandbox',
     async () => {
-      const f = await setup('quota');
+      const f = await setup('quota', { editSource: true });
       vi.stubEnv('ANTHROPIC_API_KEY', 'test-only');
       vi.stubEnv('OPENAI_API_KEY', 'test-only');
       const count = async () => (await f.calls()).filter((call) => call.input).length;
@@ -184,6 +206,15 @@ describe('AI provider routing', () => {
           },
         }),
       ).resolves.toMatchObject({ title: 'Codex QA' });
+      if (!f.evidence.evidence) throw new Error('Missing source');
+      await expect(
+        f.provider.proposeEdit({
+          source: f.evidence.evidence.source,
+          revision: f.request.sourceHashes['src/App.tsx'],
+          coding: { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+          instruction: 'Rename this button',
+        }),
+      ).resolves.toMatchObject({ replacement: '<button>確認</button>' });
     },
   );
   it('cancels work during a switch and rejects further work after shutdown', async () => {

@@ -4,6 +4,9 @@ export type {
   AIProvider,
   AnalysisProvider,
   QaDraftRequest,
+  EditRequest,
+  EditSource,
+  EditingProvider,
   ClaudeCodeProvider,
   ClaudeReadiness,
   ExplanationRequest,
@@ -11,6 +14,7 @@ export type {
   TranslationRequest,
   TranslationResult,
 } from './contracts.js';
+export { previewEditSources } from './context.js';
 export { claudeModels } from './options.js';
 export type { ClaudeCodeOptions, CodexOptions, ClaudeTask } from './options.js';
 export { createAIRouter, type AIRouter } from './router.js';

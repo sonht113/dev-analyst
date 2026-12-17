@@ -6,8 +6,14 @@ import {
   type ProviderName,
 } from '@sonht113/core';
 import { createClaudeCodeProvider, createCodexProvider } from './claude.js';
-import type { AnalysisProvider } from './contracts.js';
-import { aiError, claudeModels, type ClaudeCodeOptions, type ClaudeTask } from './options.js';
+import type { EditingProvider } from './contracts.js';
+import {
+  aiError,
+  claudeModels,
+  codingModels,
+  type ClaudeCodeOptions,
+  type ClaudeTask,
+} from './options.js';
 import { Deadline, RequestGate } from './process.js';
 
 type Routing = NonNullable<AiStatus['routing']>;
@@ -82,7 +88,7 @@ export function createAIRouter(settings: Settings) {
       : createClaudeCodeProvider({
           ...base,
           ...settings.claude,
-          ai: { ...ai, models },
+          ai: { ...ai, models: { ...ai.models, ...claude?.models, ...models } },
           executable: claude?.executable ?? settings.claude?.executable ?? 'claude',
         });
   }
@@ -103,6 +109,7 @@ export function createAIRouter(settings: Settings) {
   async function dispatch<T>(
     signal: AbortSignal | undefined,
     work: (name: ProviderName, signal: AbortSignal) => Promise<T>,
+    pinned?: ProviderName,
   ): Promise<T> {
     if (!ai.enabled) throw aiError('AI_DISABLED');
     if (signal !== undefined && !(signal instanceof AbortSignal))
@@ -114,6 +121,13 @@ export function createAIRouter(settings: Settings) {
     );
     try {
       return await gate.run(deadline.signal, async () => {
+        if (pinned) {
+          deadline.check();
+          if (!order.includes(pinned)) throw aiError('AI_DISABLED');
+          const result = await work(pinned, deadline.signal);
+          deadline.check();
+          return result;
+        }
         const candidates = selection === 'auto' ? order : [selection];
         let failure: DevAnalystError | undefined;
         for (const name of candidates) {
@@ -149,7 +163,10 @@ export function createAIRouter(settings: Settings) {
   }
   function provider(
     limits: Limits = {},
-  ): Pick<AnalysisProvider, 'explain' | 'explainDetailed' | 'translate' | 'draftCase'> {
+  ): Pick<
+    EditingProvider,
+    'explain' | 'explainDetailed' | 'translate' | 'draftCase' | 'proposeEdit'
+  > {
     // Validate configured CLI options at service creation, before accepting any requests.
     const providers = new Map(order.map((name) => [name, build(name, limits)] as const));
     function get(name: ProviderName) {
@@ -166,6 +183,12 @@ export function createAIRouter(settings: Settings) {
         ),
       translate: (request) =>
         dispatch(request.signal, (name, signal) => get(name).translate({ ...request, signal })),
+      proposeEdit: (request) =>
+        dispatch(
+          request.signal,
+          (name, signal) => get(name).proposeEdit({ ...request, signal }),
+          request.coding?.provider,
+        ),
       draftCase: (request) =>
         dispatch(request.signal, (name, signal) => get(name).draftCase({ ...request, signal })),
     };
@@ -226,6 +249,18 @@ export function createAIRouter(settings: Settings) {
       available: usable?.[0] ?? null,
     };
   }
-  return { provider, identity, snapshot, check, select, diagnostics, stop: () => epoch.abort() };
+  const editModels = order.flatMap((name) =>
+    codingModels(ai, name, name === 'claude' ? models.explain : codexModel),
+  );
+  return {
+    editModels,
+    provider,
+    identity,
+    snapshot,
+    check,
+    select,
+    diagnostics,
+    stop: () => epoch.abort(),
+  };
 }
 export type AIRouter = ReturnType<typeof createAIRouter>;

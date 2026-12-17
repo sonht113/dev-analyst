@@ -6,6 +6,10 @@ The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test
 
 Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vue/Vite and Nuxt/Vite verification was removed with their support on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Nine library packages and two applications participate. Historical phase results below, including [Phase 11 validation](phase-11-validation.md), retain their original scope; the [framework guide](frameworks.md) describes current support.
 
+## Reviewed source edits
+
+Run `pnpm test` and `pnpm test:e2e --grep "source edit"`. The provider tests check consent, source hashes, path restrictions, secret screening and bounded structured output. Use the Source controls to preview the component and related files, remove a reference and verify the requested model, effort and exact CLI input. Router fixtures also check pinned requests on quota exhaustion. The writer tests cover stale selections, changed references, later saves, hard links, concurrent approvals, CRLF and syntax. Chromium checks Enter, progress, cancellation of a delayed CLI, retry in the same inspection, the isolated iframe, single-tab review, visibility and click guards, full-screen controls, keyboard rejection, approval, HMR and undo against temporary React files and approval on Next with both bundlers. Diff unit tests cover line numbering, escaping and bounded comparisons. CLI fixtures produce deterministic replacements.
+
 ## Chạy test suite của repository
 
 ```sh

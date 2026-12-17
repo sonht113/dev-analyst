@@ -77,6 +77,8 @@ export async function discoverCodex(
   if (
     help.code !== 0 ||
     [
+      '--model',
+      '--config',
       '--ignore-user-config',
       '--ignore-rules',
       '--strict-config',
@@ -165,6 +167,7 @@ export async function invokeCodex<T>(
 ) {
   const sandbox = await isolation(executable, cwd, options.workspaceRoot);
   await writeFile(join(cwd, 'schema.json'), contract.jsonSchema, { mode: 0o600 });
+  const model = contract.coding?.model ?? options.model;
   const args = [
     '--no-daemon',
     'exec',
@@ -190,8 +193,8 @@ export async function invokeCodex<T>(
     '-c',
     'check_for_update_on_startup=false',
     '-c',
-    'model_reasoning_effort="low"',
-    ...(options.model ? ['--model', options.model] : []),
+    'model_reasoning_effort=' + JSON.stringify(contract.coding?.effort ?? 'low'),
+    ...(model ? ['--model', model] : []),
     '-',
   ];
   const stream = new CodexStream();

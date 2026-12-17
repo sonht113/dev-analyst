@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { translationLanguageSchema } from '@sonht113/core';
 import type {
   DevAnalystConfig,
+  CodingSelection,
   QaDraft,
+  SourceReference,
   Finding,
   SerializedError,
   TranslationLanguage,
@@ -92,6 +94,21 @@ export interface QaDraftRequest {
   readonly files: readonly string[];
   readonly sourceHashes: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+}
+export interface EditSource {
+  readonly source: SourceReference;
+  readonly revision: string;
+}
+export interface EditRequest extends EditSource {
+  readonly progress?: (phase: 'thinking' | 'validating') => void;
+  readonly coding?: Pick<CodingSelection, 'provider' | 'model' | 'effort'>;
+  readonly context?: readonly EditSource[];
+  readonly instruction: string;
+  readonly signal?: AbortSignal;
+}
+export interface EditingProvider extends AnalysisProvider {
+  /** Offsets are derived locally from the verified range. The model supplies only replacement text. */
+  proposeEdit(request: EditRequest): Promise<{ start: number; end: number; replacement: string }>;
 }
 export interface AnalysisProvider extends AIProvider {
   draftCase(request: QaDraftRequest): Promise<QaDraft>;

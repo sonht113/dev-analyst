@@ -9,6 +9,7 @@ export default defineConfig({
   // Only "auto" grants both CLIs access to permitted evidence and screen texts.
   ai: {
     enabled: provider === '1' || provider === 'auto' || provider === 'codex',
+    editSource: process.env['DEVANALYST_EDIT_SOURCE'] === '1',
     translateRuntimeText: process.env['DEVANALYST_RUNTIME_TEXT'] === '1',
     permittedPaths: ['src/**'],
     provider: provider === 'codex' ? 'codex' : 'claude-code',

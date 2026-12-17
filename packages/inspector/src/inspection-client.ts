@@ -26,7 +26,9 @@ export interface FollowUpTurn {
   readonly askedAt: string;
   readonly lane: InspectionLane;
 }
+export type ReviewEdit = (requestId: string) => { origin: string; key: string } | false;
 export interface InspectionSnapshot {
+  readonly canEdit?: boolean;
   readonly requestId: string;
   readonly elementId: string;
   readonly revision: string;
@@ -92,6 +94,11 @@ export function isInspectorUpdate(value: unknown): value is InspectorUpdate {
     !/^[a-f0-9]{64}$/.test(value['elementId']) ||
     typeof value['revision'] !== 'string' ||
     !/^[a-f0-9]{64}$/.test(value['revision']) ||
+    (value['editKey'] !== undefined &&
+      (value['lane'] !== 'analysis' ||
+        value['state'] !== 'READY' ||
+        typeof value['editKey'] !== 'string' ||
+        !/^[a-f0-9-]{36}$/.test(value['editKey']))) ||
     !['translation', 'analysis', 'ai', 'followup'].includes(String(value['lane'])) ||
     !(
       value['questionId'] === undefined ||
@@ -216,6 +223,7 @@ export function createInspectionClient(options: {
     generation = 0,
     version = 0,
     stopped = false;
+  let editKey: string | undefined;
   let accepting = false,
     expandedSelection = false;
   const cache = new Map<string, InspectionSnapshot>();
@@ -226,6 +234,7 @@ export function createInspectionClient(options: {
     fragments: string[];
   } | null = null;
   function cancel(): void {
+    editKey = undefined;
     selectedDigests = null;
     if (current) options.send('inspector.cancel', { requestId: current.requestId });
     generation++;
@@ -358,6 +367,10 @@ export function createInspectionClient(options: {
         options.changed();
         return true;
       }
+      if (input.lane === 'analysis') {
+        editKey = input.editKey;
+        current = { ...current, canEdit: !!editKey };
+      }
       current = { ...current, [input.lane]: merge(current[input.lane], input), version: ++version };
       if (cache.size >= 16 && !cache.has(signature)) cache.delete(cache.keys().next().value ?? '');
       cache.set(signature, current);
@@ -391,7 +404,13 @@ export function createInspectionClient(options: {
       if (manual) cancel();
       options.changed();
     },
+    editGrant(requestId: string) {
+      return accepting && current?.requestId === requestId && expandedSelection
+        ? editKey
+        : undefined;
+    },
     invalidate(): void {
+      editKey = undefined;
       cache.clear();
       signature = '';
       generation++;
@@ -399,6 +418,7 @@ export function createInspectionClient(options: {
       if (current) {
         current = {
           ...current,
+          canEdit: false,
           translation: stale(current.translation),
           analysis: stale(current.analysis),
           ai: stale(current.ai),

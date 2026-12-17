@@ -61,6 +61,7 @@ const providerName = z.enum(['claude', 'codex']);
 const models = z.strictObject({
   translate: claudeModelSchema.optional(),
   explain: claudeModelSchema.optional(),
+  coding: claudeModelSchema.optional(),
 });
 const cli = z.strictObject({
   enabled: z.boolean(),
@@ -138,7 +139,12 @@ export const configSchema = z
         providers: z
           .strictObject({
             claude: cli.extend({ models: models.optional() }).optional(),
-            codex: cli.extend({ model: claudeModelSchema.optional() }).optional(),
+            codex: cli
+              .extend({
+                model: claudeModelSchema.optional(),
+                codingModel: claudeModelSchema.optional(),
+              })
+              .optional(),
           })
           .optional(),
         priority: z.array(providerName).min(1).max(2).optional(),
@@ -162,6 +168,11 @@ export const configSchema = z
          * hover, and keeps the result in memory only. Requires `enabled`.
          */
         translateRuntimeText: z.boolean().default(false),
+        /** Allow explicit proposals and developer-approved edits of selected source ranges. */
+        editSource: z.boolean().default(false),
+        effort: z
+          .strictObject({ coding: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional() })
+          .optional(),
         /**
          * Model per task. Unset tasks use `preanalysis.claude.model` when given, otherwise `haiku`
          * for translations and `sonnet` for explanations.

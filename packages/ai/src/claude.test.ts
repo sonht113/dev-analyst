@@ -24,6 +24,94 @@ async function until(work: () => Promise<boolean>) {
   throw new Error('Fixture did not start');
 }
 describe('Claude CLI provider', () => {
+  it('requires separate edit consent, exact permitted source and a safe instruction', async () => {
+    const f = await fixture();
+    const ai = { ...f.options.ai, editSource: true };
+    const provider = createClaudeCodeProvider({ ...f.options, ai });
+    const start = f.code.indexOf('<button');
+    const end = f.code.indexOf(';');
+    const request = {
+      source: {
+        file: f.file,
+        start: { line: 1, column: start + 1 },
+        end: { line: 1, column: end + 1 },
+      },
+      revision: createHash('sha256').update(f.code).digest('hex'),
+      instruction: 'Rename the action',
+    };
+    await expect(createClaudeCodeProvider(f.options).proposeEdit(request)).rejects.toMatchObject({
+      code: 'AI_CONTEXT_REJECTED',
+    });
+    const denied = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...ai, permittedPaths: ['other/**'] },
+    });
+    await expect(denied.proposeEdit(request)).rejects.toMatchObject({
+      code: 'AI_CONTEXT_REJECTED',
+    });
+    await expect(
+      provider.proposeEdit({ ...request, instruction: 'token = "private-value"' }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    await expect(
+      provider.proposeEdit({ ...request, revision: '0'.repeat(64) }),
+    ).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(await f.calls()).toHaveLength(0);
+    for (const coding of [
+      { provider: 'claude', model: '--model', effort: 'medium' },
+      { provider: 'claude', model: 'custom', effort: 'high' },
+      { provider: 'claude', model: 'sonnet', effort: 'max' },
+      { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+    ] as const)
+      await expect(provider.proposeEdit({ ...request, coding })).rejects.toMatchObject({
+        code: 'AI_CONTEXT_REJECTED',
+      });
+    const related = 'export function save() { return 1 }';
+    const relatedFile = 'src/save.ts';
+    await writeFile(join(f.root, relatedFile), related);
+    const reference = {
+      source: {
+        file: relatedFile,
+        start: { line: 1, column: 1 },
+        end: { line: 1, column: related.length + 1 },
+      },
+      revision: createHash('sha256').update(related).digest('hex'),
+    };
+    await expect(
+      provider.proposeEdit({ ...request, context: [{ ...reference, revision: '0'.repeat(64) }] }),
+    ).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    const restricted = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...ai, permittedPaths: [f.file] },
+    });
+    await expect(
+      restricted.proposeEdit({ ...request, context: [reference] }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    const privateCode = '<section data-private>private example</section>';
+    await writeFile(join(f.root, relatedFile), privateCode);
+    await expect(
+      provider.proposeEdit({
+        ...request,
+        context: [
+          { ...reference, revision: createHash('sha256').update(privateCode).digest('hex') },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    expect(await f.calls()).toHaveLength(0);
+    const fragment = f.code.slice(start, end);
+    await expect(provider.proposeEdit(request)).resolves.toEqual({
+      start,
+      end,
+      replacement: fragment.replace('保存', '確認'),
+    });
+    const call = (await f.calls()).find((item) => item.input);
+    expect(call?.args[call.args.indexOf('--effort') + 1]).toBe('medium');
+    expect(JSON.parse(call?.input ?? 'null')).toEqual({
+      instruction: request.instruction,
+      fragment,
+    });
+    expect(await readFile(join(f.root, f.file), 'utf8')).toBe(f.code);
+  });
+
   it('limits explicit QA rewrites to permitted current sources, screens secrets and validates output', async () => {
     const f = await fixture();
     const provider = createClaudeCodeProvider(f.options);

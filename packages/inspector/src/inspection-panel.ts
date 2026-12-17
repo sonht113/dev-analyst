@@ -11,10 +11,14 @@ import {
   FOLLOWUP_LIMIT,
   FOLLOWUP_QUESTION_MAX_LENGTH,
   type AskResult,
+  type ReviewEdit,
+  normalizeQuestion,
   type InspectionSnapshot,
   type PreparedTranslation,
   type InspectionLane,
 } from './inspection-client.js';
+import { createEditReview } from './edit-review.js';
+import { createEditControls, type EditControlsOptions } from './edit-controls.js';
 import { paintBlock } from './code-view.js';
 import { glossaryTranslation } from './glossary.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
@@ -134,6 +138,9 @@ export function createInspectionPanel(
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
     ask?: (question: string) => AskResult;
+    surface: HTMLElement;
+    reviewEdit?: ReviewEdit;
+    coding?: EditControlsOptions;
   },
 ) {
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, container: Node = parent) => {
@@ -374,6 +381,76 @@ export function createInspectionPanel(
   const technical = make('details', deep);
   technical.className = 'technical-details';
   const technicalHeading = make('summary', technical);
+  const editElement = make('button', technical);
+  editElement.type = 'button';
+  const composer = make('div', technical);
+  composer.className = 'edit-source';
+  const location = make('strong', composer);
+  const editRow = make('div', composer);
+  editRow.className = 'followup-form';
+  const instruction = make('textarea', editRow);
+  instruction.rows = 2;
+  instruction.maxLength = FOLLOWUP_QUESTION_MAX_LENGTH;
+  instruction.autocomplete = 'off';
+  const review = make('button', editRow);
+  review.type = 'button';
+  const coding = options.coding ? createEditControls(composer, review, options.coding) : null;
+  const notice = make('p', composer);
+  notice.setAttribute('role', 'status');
+  const reviewPopup = createEditReview(options.surface, composer, instruction, notice);
+  let editTarget = 'element';
+  function updateCoding() {
+    if (technical.open && snapshot?.canEdit)
+      coding?.update(snapshot.requestId, editTarget, language);
+  }
+  technical.addEventListener('toggle', updateCoding);
+  function editAt(button: HTMLButtonElement, id: string, source: SourceReference) {
+    if (editTarget !== id) {
+      reviewPopup.cancel();
+      instruction.value = '';
+    }
+    editTarget = id;
+    updateCoding();
+    if (button.nextElementSibling !== composer) button.after(composer);
+    editElement.hidden = id === 'element';
+    set(
+      location,
+      label(language, 'editSource') +
+        ' · ' +
+        source.file +
+        ':' +
+        source.start?.line +
+        ':' +
+        source.start?.column,
+    );
+    set(notice, label(language, 'editNotice'));
+  }
+  editElement.addEventListener('click', () => {
+    if (metadata?.mapping.status === 'VERIFIED') {
+      editAt(editElement, 'element', metadata.mapping.source);
+      instruction.focus();
+    }
+  });
+  function submitEdit() {
+    const text = normalizeQuestion(instruction.value);
+    if (!text) {
+      set(notice, label(language, 'followupInvalid'));
+      instruction.focus();
+      return;
+    }
+    const selection = coding?.selection();
+    if (!selection) return;
+    const grant = snapshot?.canEdit && options.reviewEdit?.(snapshot.requestId);
+    set(notice, label(language, grant ? 'editNotice' : 'followupNoSelection'));
+    if (grant) reviewPopup.start(grant, editTarget, text, language, selection);
+  }
+  review.addEventListener('click', submitEdit);
+  instruction.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      submitEdit();
+    }
+  });
   const filters = make('div', technical);
   filters.className = 'inspection-filters';
   const search = make('input', filters);
@@ -513,6 +590,17 @@ export function createInspectionPanel(
       });
     }
   }
+  function editButton(container: HTMLElement, id: string, source: SourceReference) {
+    if (!snapshot?.canEdit || !options.reviewEdit || !source.start || !source.end) return;
+    const button = make('button', container);
+    button.type = 'button';
+    button.textContent = label(language, 'editSource');
+    button.addEventListener('click', () => {
+      editAt(button, id, source);
+      instruction.focus();
+    });
+    if (editTarget === id) editAt(button, id, source);
+  }
   function followupState(): Label | null {
     if (!snapshot || metadata?.mapping.status !== 'VERIFIED') return 'followupNoSelection';
     if (snapshot.ai.error === 'AI_DISABLED') return 'aiDisabled';
@@ -610,6 +698,19 @@ export function createInspectionPanel(
         ? focused.dataset['evidenceId']
         : undefined;
     const focusedFlow = focused instanceof HTMLElement ? focused.dataset['flowFocus'] : undefined;
+    composer.hidden =
+      !coding ||
+      !options.reviewEdit ||
+      !snapshot?.canEdit ||
+      metadata?.mapping.status !== 'VERIFIED';
+    editElement.hidden = composer.hidden || editTarget === 'element';
+    if (!composer.hidden && metadata?.mapping.status === 'VERIFIED') {
+      set(editElement, label(language, 'editSource') + ' · JSX');
+      instruction.placeholder = label(language, 'editPlaceholder');
+      instruction.setAttribute('aria-label', instruction.placeholder);
+      set(review, label(language, 'reviewEdit'));
+      if (editTarget === 'element') editAt(editElement, editTarget, metadata.mapping.source);
+    }
     cards.replaceChildren();
     const items = [...(snapshot?.ai.items ?? []), ...(snapshot?.analysis.items ?? [])];
     const openedFlow = new Set(
@@ -717,6 +818,8 @@ export function createInspectionPanel(
         const body = make('p', article);
         body.textContent = item.description;
         if (item.evidence) evidence(article, item.evidence.source, item.evidence.code, item.id);
+        const editable = snapshot?.analysis.items.includes(item);
+        if (editable && item.evidence) editButton(article, item.id, item.evidence.source);
         if (item.trace.length) {
           const path = make('ol', article);
           path.className = 'call-trace';
@@ -734,6 +837,7 @@ export function createInspectionPanel(
                 : '',
               item.id + '-' + sourceIndex,
             );
+            if (editable) editButton(li, item.id + '-' + sourceIndex, source);
           }
         }
         const time = make('small', article);
@@ -747,6 +851,8 @@ export function createInspectionPanel(
         const code = link.nextElementSibling;
         if (code instanceof HTMLElement) reveal(code);
       }
+    if (focused === instruction && instruction.isConnected)
+      instruction.focus({ preventScroll: true });
     if (focusedId)
       deep
         .querySelector<HTMLAnchorElement>(`a[data-evidence-id="${CSS.escape(focusedId)}"]`)
@@ -904,6 +1010,7 @@ export function createInspectionPanel(
     renderFollowups();
   }
   return {
+    reviewPopup,
     update(
       next: ElementMetadata | null,
       nextSnapshot: InspectionSnapshot | null,
@@ -926,6 +1033,12 @@ export function createInspectionPanel(
         followupInput.value = '';
         followupMessage = null;
         selectedElement = element;
+      }
+      if (snapshot?.requestId !== nextSnapshot?.requestId || !nextSnapshot?.canEdit) {
+        reviewPopup.cancel();
+        instruction.value = '';
+        editTarget = 'element';
+        coding?.reset();
       }
       snapshot = nextSnapshot;
       runtime =

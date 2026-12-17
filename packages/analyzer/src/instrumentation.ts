@@ -291,6 +291,10 @@ export function instrumentReactSource(
     mappings: map.mappings,
   });
 }
+export function validSourceSyntax(file: string, code: string): boolean {
+  const ast = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  return !hasSyntaxErrors(ast);
+}
 /**
  * Syntactic diagnostics (including malformed JSX) for an already parsed file, through the public
  * program API. The single-file host serves the existing AST, so nothing is parsed twice, bound,
@@ -315,6 +319,7 @@ function hasSyntaxErrors(ast: ts.SourceFile): boolean {
       jsx: ts.JsxEmit.Preserve,
       target: ts.ScriptTarget.ES2022,
       noLib: true,
+      allowJs: true,
       noResolve: true,
       isolatedModules: true,
       types: [],

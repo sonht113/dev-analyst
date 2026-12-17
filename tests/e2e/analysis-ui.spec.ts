@@ -36,6 +36,7 @@ async function start(
   codex?: string,
   layout: 'classic' | 'ide' = 'classic',
   translateRuntimeText = false,
+  editSource = false,
 ) {
   plugin = devanalyst({
     config: {
@@ -44,6 +45,7 @@ async function start(
       ai: {
         enabled: true,
         translateRuntimeText,
+        editSource,
         permittedPaths: ['src/**'],
         timeoutMs: 8000,
         ...(codex
@@ -85,7 +87,7 @@ test.beforeAll(async () => {
     cli.script,
     executable.replace(
       marker,
-      'setTimeout(finish,context.texts?.some(({text})=>text==="本日の受付は終了しました") ? 800 : context.texts || context.uiText?.length ? 30 : 800);',
+      'setTimeout(finish,context.instruction==="Cancel this edit" ? 30000 : context.texts?.some(({text})=>text==="本日の受付は終了しました") ? 800 : context.texts || context.uiText?.length ? 30 : 800);',
     ),
   );
   await writeFile(
@@ -909,6 +911,181 @@ test('runtime text is sent only by the translate button and the answer stays wit
     expect(sent).toEqual([text]);
   } finally {
     await server.close();
+    await start();
+  }
+});
+
+test('AI source edit requires isolated approval, applies only the selected JSX and allows guarded undo', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = app + '\n// local work\n';
+  await writeFile(file, original);
+  try {
+    await start('standard', await codexFixture(cli.root), 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await open(page);
+    const card = panel(page);
+    await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+    const composer = card.locator('.edit-source');
+    await expect(composer).toBeVisible();
+    const disabled = card.locator('[data-group=disabled] .finding').first();
+    await disabled.getByRole('button', { name: 'Edit with AI' }).first().click();
+    await expect(disabled.locator('.edit-source textarea')).toBeFocused();
+    const dialog = page.locator('devanalyst-inspector .edit-dialog:modal');
+    const toast = page.frameLocator('devanalyst-inspector .edit-dialog.toast iframe');
+    const progress = composer.locator('.edit-progress');
+    const submit = composer.getByRole('button', { name: 'Review diff' });
+    const textarea = composer.locator('textarea');
+    await textarea.fill('Cancel this edit');
+    await expect(submit).toBeEnabled();
+    await textarea.press('Enter');
+    await expect(progress).toContainText('Thinking');
+    await expect(progress.locator('time')).toHaveText(/\d+\.\d+s/);
+    await expect(submit).toBeDisabled();
+    await expect
+      .poll(async () =>
+        (await cli.calls()).some((call) => call.input?.includes('Cancel this edit')),
+      )
+      .toBe(true);
+    await progress.getByRole('button', { name: 'Stop' }).click();
+    await expect(progress).toBeHidden();
+    await expect(submit).toBeEnabled();
+    await expect(textarea).toHaveValue('Cancel this edit');
+    await expect(dialog).toHaveCount(0);
+    async function review(instruction: string) {
+      await textarea.fill(instruction);
+      await submit.click();
+      await expect(dialog).toBeVisible();
+      const frame = dialog.frameLocator('iframe');
+      await expect(frame.locator('.new').first()).toContainText('disabled={busy || !visible}');
+      expect(context.pages()).toHaveLength(1);
+      expect(
+        await dialog
+          .locator('iframe')
+          .evaluate((node) => node instanceof HTMLIFrameElement && node.contentDocument === null),
+      ).toBe(true);
+      expect(await readFile(file, 'utf8')).toBe(original);
+      return frame;
+    }
+    const model = composer.getByLabel('Model', { exact: true });
+    const effort = composer.getByLabel('Effort', { exact: true });
+    const scope = composer.getByLabel('Context', { exact: true });
+    await expect(model).toHaveValue('sonnet');
+    await expect(effort).toHaveValue('medium');
+    await expect(scope).toHaveValue('selection');
+    const codingProvider = composer.getByLabel('Provider', { exact: true });
+    await codingProvider.selectOption('codex');
+    await expect(model).toHaveValue('gpt-6.3-astra');
+    await effort.selectOption('xhigh');
+    await model.selectOption('gpt-6.1-terra');
+    await expect(effort).toHaveValue('medium');
+    await expect(effort.locator('option[value=xhigh]')).toHaveCount(0);
+    await codingProvider.selectOption('claude');
+    await model.selectOption('opus');
+    await effort.selectOption('high');
+    await scope.selectOption('component');
+    const snippets = composer.locator('.coding-preview pre');
+    await expect(snippets).toHaveCount(2);
+    await expect(snippets.last()).toContainText('function App');
+    const reference = composer.locator('.coding-preview input:enabled');
+    await reference.uncheck();
+    await expect(composer.getByRole('button', { name: 'Review diff' })).toBeDisabled();
+    await reference.check();
+    const rejected = await review('Disable when !visible too');
+    await expect(rejected.locator('small')).toContainText('claude · opus · high · component');
+    const invocation = (await cli.calls()).find((call) =>
+      call.input?.includes('Disable when !visible too'),
+    );
+    expect(invocation?.args).toContain('opus');
+    expect(invocation?.args).toContain('high');
+    expect(JSON.parse(invocation?.input ?? 'null')).toMatchObject({
+      fragment: 'disabled={busy}',
+      context: [expect.stringContaining('function App')],
+    });
+    await expect(rejected.locator('.old code')).toHaveText('- disabled={busy}');
+    await expect(rejected.getByRole('button', { name: 'Apply' })).toBeEnabled();
+    const apply = rejected.getByRole('button', { name: 'Apply' });
+    await apply.evaluate((button) => {
+      if (button instanceof HTMLButtonElement) button.click();
+    });
+    await expect(dialog).toBeVisible();
+    await dialog.locator('iframe').evaluate((node) => {
+      node.style.opacity = '0';
+    });
+    await expect(apply).toBeDisabled();
+    await dialog.locator('iframe').evaluate((node) => {
+      node.style.opacity = '1';
+    });
+    await expect(apply).toBeEnabled();
+    await rejected.getByRole('button', { name: 'Full screen' }).click();
+    await expect(dialog).toHaveClass(/large/);
+    await rejected.getByRole('button', { name: 'Restore' }).press('Enter');
+    await expect(dialog).not.toHaveClass(/large/);
+    const decision = new URL(
+      '/__devanalyst/decision',
+      await rejected.locator('body').evaluate(() => location.href),
+    );
+    expect(decision.origin).not.toBe(url);
+    const key = await rejected.locator('input[name=key]').inputValue();
+    async function attempt(origin: string) {
+      const response = await context.request.post(decision.href, {
+        headers: { Origin: origin, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-User': '?1' },
+        form: { key, action: 'apply', parent: url },
+      });
+      return response;
+    }
+    expect((await attempt(url)).status()).toBe(404);
+    await rejected.getByRole('button', { name: 'Reject' }).press('Enter');
+    await expect(toast.locator('h1')).toHaveText('Proposal discarded');
+    await expect(dialog).toHaveCount(0);
+    await toast.getByRole('button', { name: 'Close' }).press('Enter');
+    expect(await (await attempt(decision.origin)).text()).toContain('session expired');
+    expect(await readFile(file, 'utf8')).toBe(original);
+    await card.getByRole('button', { name: 'Edit with AI · JSX' }).click();
+    await scope.selectOption('related');
+    await expect(composer.locator('.coding-preview')).toContainText('src/service.ts');
+    const checks = composer.locator('.coding-preview input:enabled');
+    await checks.last().uncheck();
+    const selected = await composer
+      .locator('.coding-preview label:has(input:enabled:checked) + pre')
+      .allTextContents();
+    expect(selected.length).toBeGreaterThan(0);
+    const approved = await review('Change 保存 to 確認 and disable when !visible');
+    const sent = (await cli.calls()).find((call) =>
+      call.input?.includes('Change 保存 to 確認 and disable when !visible'),
+    );
+    expect(JSON.parse(sent?.input ?? 'null')).toMatchObject({ context: selected });
+    await expect(approved.locator('.old')).toContainText('保存');
+    await expect(approved.locator('.new')).toContainText('確認');
+    await approved.getByRole('button', { name: 'Apply' }).click();
+    await expect(toast.locator('h1')).toHaveText('File updated');
+    expect(await readFile(file, 'utf8')).toBe(
+      original.replace('保存', '確認').replace('disabled={busy}', 'disabled={busy || !visible}'),
+    );
+    await expect(page.locator('#save')).toHaveText('確認');
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(toast.locator('h1')).toHaveText('Change undone');
+    expect(await readFile(file, 'utf8')).toBe(original);
+    await expect(page.locator('#save')).toHaveText('保存');
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await open(page);
+    await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+    await expect(model).toHaveValue('opus');
+    await expect(effort).toHaveValue('high');
+    await expect(scope).toHaveValue('related');
+  } finally {
+    await server.close();
+    await writeFile(file, app);
     await start();
   }
 });

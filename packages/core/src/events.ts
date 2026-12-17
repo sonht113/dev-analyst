@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { editContextSchema, editPreviewSchema } from './coding.js';
 import { serializedErrorSchema } from './errors.js';
 import { findingSchema, sourceReferenceSchema } from './findings.js';
 import { workspacePathSchema } from './config.js';
@@ -135,6 +136,16 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...envelope,
+    type: z.literal('edit.context'),
+    payload: z.strictObject({
+      id: z.uuid(),
+      requestId: z.uuid(),
+      target: z.string().min(1).max(48),
+      context: editContextSchema,
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
     type: z.literal('inspector.ask'),
     payload: z.strictObject({
       /** The active expanded inspection this question follows. */
@@ -229,6 +240,11 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     ...envelope,
     type: z.literal('editor.result'),
     payload: z.strictObject({ requestId: z.uuid(), error: serializedErrorSchema.nullable() }),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('edit.preview'),
+    payload: editPreviewSchema,
   }),
   z.strictObject({
     ...envelope,

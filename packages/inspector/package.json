@@ -59,6 +59,14 @@
       "import": "./dist/glossary.js",
       "default": "./dist/glossary.js"
     },
+    "./edit-review": {
+      "types": "./dist/edit-review.d.ts",
+      "default": "./dist/edit-review.js"
+    },
+    "./edit-controls": {
+      "types": "./dist/edit-controls.d.ts",
+      "default": "./dist/edit-controls.js"
+    },
     "./inspection-client": {
       "types": "./dist/inspection-client.d.ts",
       "import": "./dist/inspection-client.js",
@@ -103,6 +111,10 @@
       "types": "./dist/component-view.d.ts",
       "import": "./dist/component-view.js",
       "default": "./dist/component-view.js"
+    },
+    "./tokenize": {
+      "types": "./dist/tokenize.d.ts",
+      "default": "./dist/tokenize.js"
     },
     "./code-view": {
       "types": "./dist/code-view.d.ts",

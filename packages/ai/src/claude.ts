@@ -4,10 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { DevAnalystError, findingSchema, providerOrder } from '@sonht113/core';
+import { DevAnalystError, findingSchema, isSafeSourceContent, providerOrder } from '@sonht113/core';
 import type {
-  ClaudeCodeProvider,
-  AnalysisProvider,
+  EditingProvider,
   ClaudeReadiness,
   ExplanationRequest,
   ExplanationResult,
@@ -18,6 +17,7 @@ import type {
 import {
   aiError,
   claudeOptionsSchema,
+  codingModels,
   requiredFlags,
   safetyArguments,
   type ClaudeCodeOptions,
@@ -35,12 +35,14 @@ import {
   ClaudeStream,
   explanationContract,
   qaContract,
+  editContract,
   inferenceArguments,
   type Contract,
 } from './protocol.js';
 import {
   prepareContext,
   prepareCase,
+  prepareEdit,
   prepareTranslation,
   sensitiveText,
   verifySnapshots,
@@ -55,18 +57,18 @@ function samePlaceholders(source: string, translation: string): boolean {
 const globalGate = new RequestGate(4, 32);
 const authSchema = z.looseObject({ loggedIn: z.boolean() });
 /** No side effects at import/factory time. AI context transmission requires explicit enabled + permitted paths. */
-export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodeProvider {
+export function createClaudeCodeProvider(input: ClaudeCodeOptions): EditingProvider {
   return createProvider(input, 'claude-code');
 }
 
-export function createCodexProvider(input: CodexOptions): AnalysisProvider {
+export function createCodexProvider(input: CodexOptions): EditingProvider {
   return createProvider({ ...input, executable: input.executable ?? 'codex' }, 'codex');
 }
 
 function createProvider(
   input: ClaudeCodeOptions,
   id: ExplanationResult['provider'],
-): AnalysisProvider {
+): EditingProvider {
   const parsed = claudeOptionsSchema.safeParse(input);
   if (!parsed.success || (parsed.data.ai.enabled && !parsed.data.ai.permittedPaths.length))
     throw new DevAnalystError(
@@ -289,7 +291,7 @@ function createProvider(
     }
     return { findings, citations };
   }
-  const provider: AnalysisProvider = {
+  const provider: EditingProvider = {
     id,
     async checkReadiness(input = {}): Promise<ClaudeReadiness> {
       let available = false,
@@ -371,6 +373,39 @@ function createProvider(
             durationMs: performance.now() - deadline.started,
           },
         };
+      });
+    },
+    async proposeEdit(request) {
+      guard(true);
+      return job(request.signal, async (deadline, cwd) => {
+        const provider = id === 'codex' ? 'codex' : 'claude';
+        const models = codingModels(options.ai, provider, options.model);
+        const model = request.coding?.model ?? models[0]?.model;
+        const effort = request.coding?.effort ?? options.ai.effort?.coding ?? 'medium';
+        if (
+          !model ||
+          (request.coding && request.coding.provider !== provider) ||
+          !models.some((entry) => entry.model === model && entry.efforts.includes(effort))
+        )
+          throw aiError('AI_CONTEXT_REJECTED');
+        const context = await prepareEdit(options, request, deadline);
+        request.progress?.('thinking');
+        const { response } = await converse(
+          { ...editContract, coding: { provider, model, effort } },
+          context,
+          deadline,
+          cwd,
+        );
+        request.progress?.('validating');
+        const replacement = response.replacement;
+        if (
+          !replacement?.trim() ||
+          sensitiveText(replacement) ||
+          !isSafeSourceContent(replacement) ||
+          /[\ud800-\udfff]/u.test(replacement)
+        )
+          throw aiError('AI_INVALID_OUTPUT');
+        return { start: context.start, end: context.end, replacement };
       });
     },
     async draftCase(request) {

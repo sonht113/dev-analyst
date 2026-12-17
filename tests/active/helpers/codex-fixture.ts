@@ -13,6 +13,7 @@ export async function codexFixture(root: string) {
     language: 'vi',
     translations: [{ id: 't1', text: 'Codex translation' }],
   });
+  const edit = answer({ replacement: '<button>確認</button>' });
   const draft = answer({
     kind: 'qaDraft',
     language: 'vi',
@@ -38,7 +39,7 @@ export async function codexFixture(root: string) {
     `#!/bin/sh
 case "$1" in
   --version) echo "codex-cli 0.177.4"; exit 0 ;;
-  exec) echo "--ignore-user-config --ignore-rules --strict-config --ephemeral --output-schema --sandbox --json"; exit 0 ;;
+  exec) echo "--model --config --ignore-user-config --ignore-rules --strict-config --ephemeral --output-schema --sandbox --json"; exit 0 ;;
   login) echo "Logged in using ChatGPT" >&2; exit 0 ;;
 esac
 case "$*" in
@@ -55,6 +56,11 @@ echo '{"type":"turn.started"}'
 case "$input" in
   *'"texts"'*) printf '%s\\n' '${translation}' ;;
   *'"qaCase"'*) printf '%s\\n' '${draft}' ;;
+  *'"fragment"'*) case "$*" in
+    *'model_reasoning_effort="high" --model gpt-6.3-astra'*) ;;
+    *) exit 2 ;;
+  esac
+  printf '%s\\n' '${edit}' ;;
   *) printf '%s\\n' '${explanation}' ;;
 esac
 echo '{"type":"turn.completed","usage":{"input_tokens":36,"output_tokens":18}}'
