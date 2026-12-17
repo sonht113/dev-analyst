@@ -64,6 +64,21 @@
       "import": "./dist/inspection-client.js",
       "default": "./dist/inspection-client.js"
     },
+    "./ide-panel": {
+      "types": "./dist/ide-panel.d.ts",
+      "import": "./dist/ide-panel.js",
+      "default": "./dist/ide-panel.js"
+    },
+    "./ide-styles": {
+      "types": "./dist/ide-styles.d.ts",
+      "import": "./dist/ide-styles.js",
+      "default": "./dist/ide-styles.js"
+    },
+    "./ide-window": {
+      "types": "./dist/ide-window.d.ts",
+      "import": "./dist/ide-window.js",
+      "default": "./dist/ide-window.js"
+    },
     "./inspection-panel": {
       "types": "./dist/inspection-panel.d.ts",
       "import": "./dist/inspection-panel.js",

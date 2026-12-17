@@ -156,6 +156,7 @@ export async function runProcess(
   signal: AbortSignal,
   input = '',
   observe?: (chunk: string, final: boolean) => void,
+  sandbox?: { profile: string; env: NodeJS.ProcessEnv },
 ): Promise<ProcessResult> {
   if (signal.aborted) throw cancellation(signal);
   try {
@@ -166,9 +167,11 @@ export async function runProcess(
   }
   if (signal.aborted) throw cancellation(signal);
   return new Promise((resolve, reject) => {
-    const child = spawn(executable.path, [...args], {
+    const command = sandbox ? '/usr/bin/sandbox-exec' : executable.path;
+    const argv = sandbox ? ['-p', sandbox.profile, executable.path, ...args] : [...args];
+    const child = spawn(command, argv, {
       cwd,
-      env: processEnvironment(options),
+      env: sandbox?.env ?? processEnvironment(options),
       shell: false,
       detached: !windows,
       windowsHide: true,

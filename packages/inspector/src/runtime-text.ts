@@ -3,26 +3,18 @@ import type { ElementMetadata } from './metadata.js';
 
 /** Matches `runtimeTextLimit` in core, which the server enforces; a value import would pull in zod. */
 const runtimeTextLimit = 200;
-/**
- * The visible Japanese text of a selected element, as it is shown: the fragments in order while
- * they fit. Private elements and text of form controls never reach here: metadata is already
- * redacted for them.
- */
+/** Send the full text shown in the card only when the visible Japanese fragments cover it. */
 export function selectedText(metadata: ElementMetadata): string | null {
-  if (metadata.redacted) return null;
-  const parts: string[] = [];
-  let length = 0;
-  for (const part of metadata.japaneseText) {
-    if (length + part.length + 1 > runtimeTextLimit) continue;
-    parts.push(part);
-    length += part.length + 1;
-  }
-  return parts.length ? parts.join(' ') : null;
+  if (metadata.redacted || metadata.truncated) return null;
+  const text = metadata.text.replace(/\s+/g, ' ').trim();
+  return text && text.length <= runtimeTextLimit && text === metadata.japaneseText.join(' ')
+    ? text
+    : null;
 }
 
 export interface RuntimeTextSnapshot {
   readonly text: string;
-  readonly state: RuntimeTranslation['state'];
+  readonly state: RuntimeTranslation['state'] | 'AVAILABLE' | 'BUSY';
   readonly translation: string | null;
   readonly error: string | null;
 }
@@ -39,10 +31,9 @@ export function createRuntimeTextClient(options: {
 }) {
   let enabled = false,
     stopped = false;
-  let pending: { readonly requestId: string; readonly text: string } | null = null;
+  let pending: { readonly requestId: string; readonly key: string } | null = null;
   const answers = new Map<string, RuntimeTextSnapshot>();
   const key = (language: TranslationLanguage, text: string): string => `${language}\n${text}`;
-  const remembered = new Map<string, string>();
   return {
     setEnabled(value: boolean): void {
       if (enabled === value) return;
@@ -50,27 +41,32 @@ export function createRuntimeTextClient(options: {
       if (!value) {
         pending = null;
         answers.clear();
-        remembered.clear();
       }
       options.changed();
     },
-    /** Called for an explicit selection. A text is requested once per language until it fails. */
-    select(metadata: ElementMetadata): void {
+    /** Called only by the Translate button. Failed requests can be retried by the user. */
+    translate(metadata: ElementMetadata): void {
       const text = selectedText(metadata);
       if (stopped || !enabled || !text || pending) return;
       const language = options.language();
-      const known = answers.get(key(language, text));
-      // A failed text is not asked again by selecting it again; the answer is shown as it was.
-      if (known) return;
+      const entry = key(language, text);
+      const known = answers.get(entry);
+      if (known && known.state !== 'FAILED') return;
       const requestId = crypto.randomUUID();
-      if (!options.send('runtime.text', { requestId, language, text })) return;
-      pending = { requestId, text };
-      remembered.set(requestId, key(language, text));
-      answers.set(key(language, text), {
+      const sent = options.send('runtime.text', { requestId, language, text });
+      if (sent) {
+        pending = { requestId, key: entry };
+      }
+      answers.delete(entry);
+      if (answers.size >= 128) {
+        const first = answers.keys().next().value;
+        if (first !== undefined) answers.delete(first);
+      }
+      answers.set(entry, {
         text,
-        state: 'TRANSLATING',
+        state: sent ? 'TRANSLATING' : 'FAILED',
         translation: null,
-        error: null,
+        error: sent ? null : 'BRIDGE_DISCONNECTED',
       });
       options.changed();
     },
@@ -87,15 +83,13 @@ export function createRuntimeTextClient(options: {
       )
         return false;
       // An answer for a request this tab did not make is ignored, not trusted.
-      const entry = remembered.get(requestId);
-      if (!entry || pending?.requestId !== requestId) return true;
-      const text = pending.text;
-      if (state !== 'TRANSLATING') {
-        pending = null;
-        remembered.delete(requestId);
-      }
+      if (pending?.requestId !== requestId) return true;
+      const entry = pending.key;
+      const current = answers.get(entry);
+      if (!current || entry !== key(language, current.text)) return false;
+      if (state !== 'TRANSLATING') pending = null;
       answers.set(entry, {
-        text,
+        text: current.text,
         state: state as RuntimeTranslation['state'],
         translation: translation as string | null,
         error: error as string | null,
@@ -105,14 +99,17 @@ export function createRuntimeTextClient(options: {
     },
     /** What is known about this element's text in the language shown now. */
     get(metadata: ElementMetadata): RuntimeTextSnapshot | null {
+      if (!enabled || stopped) return null;
       const text = selectedText(metadata);
-      return text ? (answers.get(key(options.language(), text)) ?? null) : null;
+      if (!text) return null;
+      const known = answers.get(key(options.language(), text));
+      if (known && (known.state !== 'FAILED' || !pending)) return known;
+      return { text, state: pending ? 'BUSY' : 'AVAILABLE', error: null, translation: null };
     },
     stop(): void {
       stopped = true;
       pending = null;
       answers.clear();
-      remembered.clear();
     },
   };
 }

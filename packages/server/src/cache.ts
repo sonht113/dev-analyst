@@ -24,6 +24,7 @@ export function createViteAnalysisCache(options: {
   config: DevAnalystConfig;
   analyzer: ViteAnalyzerOptions;
   model: string;
+  provider?: string;
   enabledAI: boolean;
   report: (error: DevAnalystError) => void;
 }) {
@@ -107,7 +108,7 @@ export function createViteAnalysisCache(options: {
       revision: element.revision,
       policy: ai ? aiPolicy : staticPolicy,
       runtime,
-      provider: ai ? 'claude-code' : 'deterministic',
+      provider: ai ? (options.provider ?? 'claude-code') : 'deterministic',
       model: ai ? options.model : 'typescript-6.0.3',
       schemaVersion: ai ? 'claude-analysis-2' : 'react-static-4',
       language: ai ? 'vi' : null,

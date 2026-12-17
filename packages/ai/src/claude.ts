@@ -1,11 +1,13 @@
+import { discoverCodex, invokeCodex } from './codex.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { DevAnalystError, findingSchema } from '@sonht113/core';
+import { DevAnalystError, findingSchema, providerOrder } from '@sonht113/core';
 import type {
   ClaudeCodeProvider,
+  AnalysisProvider,
   ClaudeReadiness,
   ExplanationRequest,
   ExplanationResult,
@@ -19,6 +21,7 @@ import {
   requiredFlags,
   safetyArguments,
   type ClaudeCodeOptions,
+  type CodexOptions,
 } from './options.js';
 import {
   Deadline,
@@ -53,17 +56,39 @@ const globalGate = new RequestGate(4, 32);
 const authSchema = z.looseObject({ loggedIn: z.boolean() });
 /** No side effects at import/factory time. AI context transmission requires explicit enabled + permitted paths. */
 export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodeProvider {
+  return createProvider(input, 'claude-code');
+}
+
+export function createCodexProvider(input: CodexOptions): AnalysisProvider {
+  return createProvider({ ...input, executable: input.executable ?? 'codex' }, 'codex');
+}
+
+function createProvider(
+  input: ClaudeCodeOptions,
+  id: ExplanationResult['provider'],
+): AnalysisProvider {
   const parsed = claudeOptionsSchema.safeParse(input);
   if (!parsed.success || (parsed.data.ai.enabled && !parsed.data.ai.permittedPaths.length))
     throw new DevAnalystError(
       'INVALID_CONFIG',
-      'Provide bounded Claude options and explicit AI permitted paths.',
+      `Provide bounded ${id === 'codex' ? 'Codex' : 'Claude'} options and explicit AI permitted paths.`,
     );
   const options = parsed.data,
     gate = new RequestGate(options.ai.concurrency, options.maxQueue);
   function guard(inference: boolean): void {
     if (process.env['NODE_ENV'] === 'production') throw aiError('DEVELOPMENT_ONLY');
-    if (inference && !options.ai.enabled) throw aiError('AI_DISABLED');
+    const name = id === 'codex' ? 'codex' : 'claude';
+    if (
+      inference &&
+      (!options.ai.enabled ||
+        !providerOrder(options.ai).includes(name) ||
+        (options.ai.providers && !options.ai.providers[name]?.enabled))
+    )
+      throw aiError('AI_DISABLED');
+    if (id === 'codex') {
+      if (process.platform !== 'darwin') throw aiError('AI_CLI_INCOMPATIBLE');
+      return;
+    }
     if (
       process.env['ANTHROPIC_BASE_URL'] ||
       ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'].some(
@@ -83,7 +108,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
       return await gate.run(deadline.signal, () =>
         globalGate.run(deadline.signal, async () => {
           deadline.check();
-          const cwd = await mkdtemp(join(tmpdir(), 'devanalyst-claude-'));
+          const cwd = await mkdtemp(join(tmpdir(), `devanalyst-${id}-`));
           try {
             return await work(deadline, cwd);
           } finally {
@@ -99,6 +124,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
   }
   async function discover(deadline: Deadline, cwd: string, detected?: (release: string) => void) {
     const executable = await resolveExecutable(options.executable);
+    if (id === 'codex') return discoverCodex(executable, cwd, options, deadline.signal, detected);
     const version = await runProcess(executable, ['--version'], cwd, options, deadline.signal);
     const match = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?) \(Claude Code\)\s*$/.exec(
       version.stdout,
@@ -144,6 +170,11 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
       supplied + options.maxOutputTokens > options.maxTotalTokens
     )
       throw aiError('AI_BUDGET_EXCEEDED');
+    if (id === 'codex') {
+      const result = await invokeCodex(executable, cwd, options, deadline.signal, contract, prompt);
+      account?.(result);
+      return result;
+    }
     const stream = new ClaudeStream(release);
     const process = await runProcess(
       executable,
@@ -184,6 +215,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
         throw aiError('AI_BUDGET_EXCEEDED');
       attempts++;
       try {
+        await verifySnapshots(context, deadline);
         const result = await invoke(
           contract,
           found.executable,
@@ -257,8 +289,8 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
     }
     return { findings, citations };
   }
-  const provider: ClaudeCodeProvider = {
-    id: 'claude-code',
+  const provider: AnalysisProvider = {
+    id,
     async checkReadiness(input = {}): Promise<ClaudeReadiness> {
       let available = false,
         authenticated: boolean | null = null,
@@ -328,7 +360,7 @@ export function createClaudeCodeProvider(input: ClaudeCodeOptions): ClaudeCodePr
         const result = await converse(explanationContract, context, deadline, cwd);
         return {
           requestId: request.requestId,
-          provider: 'claude-code',
+          provider: id,
           language: 'vi',
           ...convert(context, result.response),
           usage: {

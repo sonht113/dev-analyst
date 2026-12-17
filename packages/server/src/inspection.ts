@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { claudeModels, createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
+import { type AIRouter } from '@sonht113/ai';
 import {
   createPageOrchestrator,
   createWorkerAnalyzer,
@@ -68,7 +68,7 @@ export function createInspectionService(options: {
     StaticAnalyzerOptions,
     'aliases' | 'tsconfig' | 'compilerOptions' | 'limits' | 'framework'
   >;
-  claude?: Pick<ClaudeCodeOptions, 'executable' | 'model'>;
+  router: AIRouter;
   mapping: ReturnType<typeof createSourceMapping>;
   access: Promise<WorkspaceAccess>;
   glossary?: Lookup;
@@ -99,24 +99,10 @@ export function createInspectionService(options: {
       persistence: options.persistence.hooks,
       limits: { maxEntries: 32, maxPages: 32, concurrency: 1 },
     });
-  const provider = options.config.ai.enabled
-    ? createClaudeCodeProvider({
-        ...options.claude,
-        workspaceRoot: options.workspaceRoot,
-        source: options.config.source,
-        ai: { ...options.config.ai, concurrency: 1 },
-      })
-    : null;
-  const translator = options.config.ai.enabled
-    ? createClaudeCodeProvider({
-        ...options.claude,
-        workspaceRoot: options.workspaceRoot,
-        source: options.config.source,
-        ai: { ...options.config.ai, concurrency: 1 },
-      })
-    : null;
+  const provider = options.config.ai.enabled ? options.router.provider() : null;
+  const translator = provider;
   const memories = new Map<string, readonly Finding[]>();
-  const models = claudeModels(options.config.ai, options.claude?.model);
+
   // Each identity names its own model, so changing one task's model keeps the other's answers.
   const policy = cacheFingerprint({
     analyzer: options.analyzer ?? {},
@@ -274,8 +260,9 @@ export function createInspectionService(options: {
         revision: request.element.revision,
         policy: glossary ? cacheFingerprint([policy, glossary]) : policy,
         runtime: request.textDigest,
-        provider: glossary ? 'glossary' : 'claude-code',
-        model: glossary ? `ja-${language}-ui-1` : models.translate,
+        ...(glossary
+          ? { provider: 'glossary', model: `ja-${language}-ui-1` }
+          : options.router.identity('translate')),
         schemaVersion: 'inspector-translation-1',
         language,
       };
@@ -370,7 +357,8 @@ export function createInspectionService(options: {
         });
         return;
       }
-      if (findings.length) remember(key, findings);
+      const cacheable = identity.provider === options.router.identity('translate').provider;
+      if (cacheable && findings.length) remember(key, findings);
       send(
         client,
         session,
@@ -385,7 +373,7 @@ export function createInspectionService(options: {
               : 'AI_INVALID_OUTPUT',
         },
       );
-      if (!findings.length) return;
+      if (!findings.length || !cacheable) return;
       try {
         if (cache && generation !== undefined)
           await cache.put({
@@ -543,8 +531,7 @@ export function createInspectionService(options: {
       revision: request.element.revision,
       policy,
       runtime: cacheFingerprint('selected-source-only-v1'),
-      provider: 'claude-code',
-      model: models.explain,
+      ...options.router.identity('explain'),
       schemaVersion: 'inspector-analysis-3',
       language: 'vi',
     };
@@ -600,7 +587,8 @@ export function createInspectionService(options: {
         return;
       }
       if (session.controller.signal.aborted) return;
-      remember(key, findings);
+      const cacheable = identity.provider === options.router.identity('explain').provider;
+      if (cacheable) remember(key, findings);
       send(
         client,
         session,
@@ -610,7 +598,7 @@ export function createInspectionService(options: {
         { error: findings.length ? null : 'AI_INVALID_OUTPUT' },
       );
       try {
-        if (store && generation !== undefined)
+        if (cacheable && store && generation !== undefined)
           await store.put({
             identity,
             payload: { type: 'explanation', findings: [...findings] },
@@ -673,7 +661,11 @@ export function createInspectionService(options: {
         evidence,
         sourceHashes: result.sourceHashes,
         depth: options.config.ai.depth,
-        question: followUpQuestion(ask.question, session.history),
+        // A fallback must never transfer another provider's conversation history.
+        question: followUpQuestion(
+          ask.question,
+          options.router.snapshot().routing?.switchable ? [] : session.history,
+        ),
         signal: turn.controller.signal,
       })
     ).filter((finding) => finding.type !== 'translation');

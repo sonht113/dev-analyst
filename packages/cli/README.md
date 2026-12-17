@@ -21,6 +21,8 @@ Project `dev` and `doctor` are Vite-specific. `setup` creates configuration with
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
 
+Development builds support manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires macOS, native CLI 0.177.4 and a ChatGPT file login. Both destinations can receive permitted source and questions when auto fallback is enabled. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
+
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 
 License: MIT.

@@ -106,6 +106,7 @@ const resultSchema = z.looseObject({
   is_error: z.boolean(),
   structured_output: z.unknown().optional(),
   result: z.string().optional(),
+  errors: z.array(z.string()).optional(),
   permission_denials: z.array(z.unknown()).optional(),
   usage: z
     .looseObject({
@@ -217,8 +218,16 @@ export class ClaudeStream {
     const result = this.result;
     if (!result && process.code === 0) throw aiError('AI_INVALID_OUTPUT');
     if (process.code !== 0 || result?.is_error || result?.subtype !== 'success') {
-      const text = [process.stderr, result?.result ?? '', process.stdout].join('\n');
-      throw classifyFailure(text);
+      if (result?.subtype === 'error_max_budget_usd') throw aiError('AI_BUDGET_EXCEEDED');
+      if (
+        result?.subtype === 'error_max_turns' ||
+        result?.subtype === 'error_max_structured_output_retries'
+      )
+        throw aiError('AI_INVALID_OUTPUT');
+      // Session identifiers, usage counters and model content can contain e.g. 401 or 429.
+      // Only error fields should authorize sending the request to a second provider.
+      const detail = result?.is_error ? result.result : undefined;
+      throw classifyFailure([detail, ...(result?.errors ?? []), process.stderr].join('\n'));
     }
     if (!this.initialized || !result.usage) throw aiError('AI_INVALID_OUTPUT');
     const response = schema.safeParse(result.structured_output);
@@ -230,16 +239,24 @@ export class ClaudeStream {
   }
 }
 export function classifyFailure(text: string) {
+  if (/budget.limit|maximum budget|max.budget.usd/i.test(text))
+    return aiError('AI_BUDGET_EXCEEDED');
   if (
-    /not logged in|authentication|unauthorized|invalid.api.key|login required|please.*log.?in|credential|401/i.test(
+    /not logged in|authentication|unauthorized|invalid.api.key|login required|please.*log.?in|credential|\b401\b/i.test(
       text,
     )
   )
     return aiError('AI_AUTH_UNAVAILABLE');
-  if (/quota|credit balance|billing|usage limit|spend limit|budget.limit/i.test(text))
+  if (
+    /quota|credit balance|billing|usage.limit|spend.limit|(?:hit|reached) (?:your |the )?(?:session |weekly |claude )?limit|out of (?:extra )?usage/i.test(
+      text,
+    )
+  )
     return aiError('AI_QUOTA_EXHAUSTED');
-  if (/rate.limit|too many requests|429/i.test(text)) return aiError('AI_RATE_LIMITED');
-  if (/overloaded|temporarily unavailable|503|502|connection|network|ECONN|ETIMEDOUT/i.test(text))
+  if (/rate.limit|too many requests|\b429\b/i.test(text)) return aiError('AI_RATE_LIMITED');
+  if (
+    /overloaded|temporarily unavailable|\b50[23]\b|connection|network|ECONN|ETIMEDOUT/i.test(text)
+  )
     return aiError('AI_PROVIDER_UNAVAILABLE');
   if (/max.turns|structured.output|json.schema/i.test(text)) return aiError('AI_INVALID_OUTPUT');
   return aiError('AI_CLI_FAILED');

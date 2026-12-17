@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { bridgeOptionsSchema, configSchema, DevAnalystError } from '@sonht113/core';
-import { createClaudeCodeProvider } from '@sonht113/ai';
+import { createAIRouter } from '@sonht113/ai';
 import {
   createDevelopmentIntegration,
   loadConfiguration,
@@ -18,6 +18,7 @@ export {
   analysisLimits,
   openSource,
   inspectClaude,
+  inspectProviders,
   manageCache,
   analyzeSource,
 } from '@sonht113/server';
@@ -115,13 +116,15 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
             'Configured workspaceRoot is unavailable. Choose an existing source workspace directory and retry doctor.',
           );
         }
-        const claude = await createClaudeCodeProvider({
-          ...resolvedOptions.preanalysis?.claude,
+        const routing = await createAIRouter({
+          ...(resolvedOptions.preanalysis?.claude
+            ? { claude: resolvedOptions.preanalysis.claude }
+            : {}),
           workspaceRoot: resolve(configuredRoot, config.workspaceRoot),
-          source: config.source,
-          ai: config.ai,
-        }).checkReadiness();
-        return { aiEnabled: config.ai.enabled, claude };
+          config,
+        }).diagnostics();
+        const claude = routing.providers['claude'];
+        return { aiEnabled: config.ai.enabled, ...(claude ? { claude } : {}), routing };
       },
       getMappingDiagnostics: () => current?.getMappingDiagnostics() ?? [],
       getPageAnalysis: (clientId) => current?.getPageAnalysis(clientId) ?? null,

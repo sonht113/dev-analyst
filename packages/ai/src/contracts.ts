@@ -33,7 +33,7 @@ export interface ClaudeReadiness {
 }
 export interface ExplanationResult {
   readonly requestId: string;
-  readonly provider: 'claude-code';
+  readonly provider: 'claude-code' | 'codex';
   readonly language: 'vi';
   readonly findings: readonly Finding[];
   readonly citations: readonly {
@@ -93,7 +93,7 @@ export interface QaDraftRequest {
   readonly sourceHashes: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
-export interface ClaudeCodeProvider extends AIProvider {
+export interface AnalysisProvider extends AIProvider {
   draftCase(request: QaDraftRequest): Promise<QaDraft>;
   /** Translates Japanese source texts to Vietnamese or English. Sends no code, paths or runtime values. */
   translate(request: TranslationRequest): Promise<TranslationResult>;
@@ -134,3 +134,6 @@ export const translationResponseSchema = z.strictObject({
     .max(64),
 });
 export type TranslationResponse = z.infer<typeof translationResponseSchema>;
+
+/** Kept for existing Claude integrations. */
+export type ClaudeCodeProvider = AnalysisProvider;

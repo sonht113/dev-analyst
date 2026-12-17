@@ -1,5 +1,19 @@
 # Translation and AI inspector
 
+Bản đang phát triển hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS hoặc tự chuyển khi hết quota. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+
+## IDE preview
+
+Hai playground bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.
+
+- Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
+- **Developer** có **Tổng quan**, **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng và đi đến editor.
+- **Tester** mở thẳng **Kiểm thử**, nơi bạn xem ca kiểm thử, ghi kết quả và xuất báo cáo. Ca có vị trí JSX trùng với phần tử được chọn lên đầu danh sách. Mã ca và thứ tự xuất báo cáo được giữ nguyên.
+- Hai mode dùng chung cài đặt giao diện, bố cục cửa sổ và nhà cung cấp AI.
+- **Chat AI** dùng bằng chứng của phần tử đã chọn. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
+- Dùng ba nút trên thanh tiêu đề để gắn trái, thả nổi hoặc gắn phải. Khi thả nổi, kéo tên DevAnalyst để di chuyển, kéo cạnh hoặc góc để đổi kích thước. Khi gắn cạnh, kéo mép phía trong. Dùng Tab tới tay nắm và phím mũi tên để điều chỉnh bằng bàn phím. Hai nút cạnh nút đóng cho phép thu nhỏ, phóng to và khôi phục.
+- Trình duyệt nhớ mode, vị trí, kích thước và cạnh gắn theo từng origin. Chọn **Đặt lại bố cục** trong cài đặt để trở về cửa sổ nổi mặc định. Ghi chú và trạng thái QA chỉ ở trong bộ nhớ của popup. Sao chép báo cáo trước khi đổi component, đổi ngôn ngữ, đóng hoặc tải lại trang.
+
 ## Thao tác với inspector
 
 Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](playgrounds.md).
@@ -37,6 +51,14 @@ Nhấn link source để mở excerpt trong panel. Nút **Open source in editor 
 - **INFERRED**: cách diễn giải/dịch hoặc suy luận có giới hạn; AI prose không vượt mức này.
 - **UNKNOWN**: thiếu bằng chứng, phần tử không được instrument, mapping mơ hồ/đã cũ hoặc cấu hình chưa hỗ trợ.
 
+**Tổng quan** hiển thị bản dịch của phần tử đang chọn ở đầu popup. Ngay bên dưới, **Bản dịch trong component** liệt kê các dòng như khi hover. Dòng trùng với văn bản đang chọn được tô nền. Mở nhóm **Chưa hiển thị trên màn hình** để xem các nhãn khác tìm thấy trong mã nguồn. Nhấn tiêu đề danh sách để thu gọn khi cần xem luồng hoạt động.
+
+Khi đang ghim **Tổng quan**, click trái trực tiếp vào chữ trên trang trong vùng của component đang kiểm tra để chọn phần tử chứa chữ đó. Hai ô văn bản gốc và bản dịch cập nhật theo lựa chọn mới, và viền nét đứt chuyển sang phần tử vừa chọn. Click vào chữ trong vùng này dùng để chọn, kể cả chữ trên nút hoặc liên kết. Dùng **Alt + Click** để chọn component khác, hoặc **Esc** để đóng popup.
+
+Nếu đoạn tiếng Nhật chưa có bản dịch và dự án đã bật `ai.translateRuntimeText`, bấm **Dịch đoạn này** ngay trong ô bản dịch. Nút gửi riêng đoạn đang chọn đến AI và điền câu trả lời vào ô đó. Kết quả thuộc về đoạn đã gửi và ngôn ngữ dịch lúc bấm.
+
+Popup dùng lại bản dịch màn hình theo ngôn ngữ đang chọn khi nội dung khớp, kể cả nhãn truyền qua props. Nếu chỉ khớp từng đoạn tiếng Nhật, popup ghi **Kết quả một phần**. Với mẫu có một biến số duy nhất khớp rõ ràng, trình duyệt điền số vào bản dịch tại chỗ. Việc đối chiếu này không gửi thêm văn bản DOM. `UNKNOWN` ở phần luồng hoạt động thể hiện bằng chứng còn thiếu về hành vi.
+
 Original UI text được giữ nguyên. Translation có thể đến từ glossary/cache; nhãn chưa có bản dịch vẫn UNKNOWN khi AI tắt. Không thu thập password/form values; đánh dấu subtree riêng tư bằng `data-private` hoặc `data-devanalyst-private`. Cross-origin frames, closed shadow roots, canvas internals và một số hình học phức tạp có giới hạn riêng trong [inspector guide](inspector-ui.md).
 
 ## Công cụ phân tích mã nguồn
@@ -54,7 +76,7 @@ Ghim popup của khu vực duyệt đơn hàng loạt. Trong **Ca kiểm thử**
 
 Chọn **Markdown** hoặc **Excel (TSV)** để sao chép tối đa 200 ca, bao gồm cả ghi chú, trạng thái và nguồn. Hãy sao chép trước khi đóng popup, đổi component, đổi ngôn ngữ giao diện hoặc cập nhật source. Dữ liệu nhập chỉ giữ tạm trong popup. Không ghi thông tin nhạy cảm vào báo cáo. Các ca là gợi ý theo logic hiện có, cần đối chiếu với đặc tả nghiệp vụ. Điều kiện phức tạp có thể còn ở dạng biểu thức. Công cụ không tự chạy ca kiểm thử.
 
-Mở các công cụ không gọi Claude. Khi AI được bật và sẵn sàng, bấm **Viết lại ca này bằng Claude** để gửi nhãn, sự kiện, tình huống và bằng chứng của một ca từ mã nguồn được phép. Ngôn ngữ đầu ra theo giao diện inspector (Việt, Nhật hoặc Anh). Không gửi trạng thái, ghi chú, văn bản DOM hay đường dẫn file. Bản Claude được đánh dấu `INFERRED`. Bấm **Dùng bản gốc** để quay lại. Bản đang chọn được dùng khi sao chép. Nếu Claude không khả dụng hoặc quyền truy cập không đủ, có thể tiếp tục dùng bản tạo cục bộ.
+Mở các công cụ không gọi AI. Khi AI được bật và sẵn sàng, bấm **Viết lại ca này bằng AI** để gửi nhãn, sự kiện, tình huống và bằng chứng của một ca từ mã nguồn được phép. Ngôn ngữ đầu ra theo giao diện inspector (Việt, Nhật hoặc Anh). Không gửi trạng thái, ghi chú, văn bản DOM hay đường dẫn file. Bản AI được đánh dấu `INFERRED`. Bấm **Dùng bản gốc** để quay lại. Bản đang chọn được dùng khi sao chép. Nếu AI không khả dụng hoặc quyền truy cập không đủ, có thể tiếp tục dùng bản tạo cục bộ.
 
 Có thể thêm [từ điển dự án](configuration.md#project-glossary) để dịch thuật ngữ khi AI tắt.
 
@@ -112,7 +134,7 @@ devanalyst({
 });
 ```
 
-AI is disabled by default. With this configuration, opening a screen sends the Japanese texts in its permitted source files to Claude Code, so translations are ready before you hover. Only the texts are sent, not code, paths or page data. Results are cached, and hover itself never starts AI. Set `ai.autoTranslate: false` to keep AI for explicit selection only. Texts are sent in the order the screen shows them (shared layout first), each with the name of the component that shows it as context. Text that does not come from source, for example from an API, is translated only after you select its element and only with `ai.translateRuntimeText: true` ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
+AI is disabled by default. With this configuration, opening a screen sends the Japanese texts in its permitted source files to Claude Code, so translations are ready before you hover. Only the texts are sent, not code, paths or page data. Results are cached, and hover itself never starts AI. Set `ai.autoTranslate: false` to keep AI for explicit selection only. Texts are sent in the order the screen shows them (shared layout first), each with the name of the component that shows it as context. To translate a Japanese text that comes from an API, enable `ai.translateRuntimeText` and press **Translate this text** on the selected element. See [ADR 0044](adr/0044-runtime-translation-button.md).
 
 Expanded inspection may also transmit permitted source evidence and a matching **static source literal** to Claude Code. It uses the [existing fixed read-only provider policy](claude-code.md); installation, supported native CLI version, authentication and entitlement are still required. Automatic background explanations have the separate `preanalysis.backgroundAI` switch; it is not required for a selected inspection.
 

@@ -83,6 +83,8 @@ for (const target of [
             '__DEVANALYST_BRIDGE__',
             '__DEVANALYST_INSPECTOR__',
             'analysis-toggle',
+            'ide-panel.js',
+            'devanalyst.ide.v1',
             'DevAnalyst Inter',
             'DevAnalyst Mono',
             'devanalyst.auth.',
@@ -93,6 +95,11 @@ for (const target of [
             'devanalyst-compiler-',
             'analysis.sqlite',
             'createClaudeCodeProvider',
+            'createCodexProvider',
+            'createAIRouter',
+            'ai.select',
+            '--ignore-user-config',
+            '/usr/bin/sandbox-exec',
           ])
             expect(text, file).not.toContain(marker);
           if (directory === '.next/static' || file.includes('/public/'))

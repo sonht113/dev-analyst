@@ -7,12 +7,14 @@
 - Tạo ca kiểm thử thủ công, ghi trạng thái và sao chép kết quả sang Markdown hoặc Excel.
 - Ghim rồi kéo popup sang vị trí thuận tiện để xem giao diện bên dưới.
 - Giao diện tiếng Việt/Anh/Nhật; dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh.
-- Phân tích nguồn deterministic, mở VS Code/Cursor/Zed và hỏi Claude khi chủ động bật AI.
+- Phân tích nguồn deterministic, mở VS Code/Cursor/Zed và hỏi AI khi chủ động bật tính năng này.
 - Chỉ hoạt động khi phát triển; giữ nguyên UI của ứng dụng.
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
 DevAnalyst phát hành theo giấy phép **MIT**. Cả hai tag npm `@beta` và `@latest` của 9 package `@sonht113/*` đều trỏ tới **`0.1.0-beta.7`**. Xem [ghi chú phát hành](docs/releasing.md#010-beta7).
+
+Bản đang phát triển cho phép đổi Claude Code và Codex CLI ngay trong Inspector hoặc tự chuyển khi hết hạn mức. Codex hiện hỗ trợ macOS với CLI native `0.177.4`. Xem [cấu hình và phạm vi dữ liệu gửi đi](docs/configuration.md#ai-providers).
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -88,7 +90,7 @@ Bốn công cụ hoạt động khi AI tắt. Dùng [từ điển dự án](docs
 
 **VERIFIED** là có bằng chứng nguồn, không chứng minh code đã thực thi. **INFERRED** là diễn giải có giới hạn; **UNKNOWN** là chưa đủ bằng chứng. Xem [hướng dẫn inspector](docs/inspector-ui.md) cho phím tắt, bản dịch, theme, quyền riêng tư và giới hạn mapping.
 
-AI là tùy chọn. Khi bật, source/text được cho phép và câu hỏi có thể được gửi tới Claude provider; đọc [consent và thời điểm truyền dữ liệu](docs/claude-code.md#khi-nào-ai-chạy) trước khi bật. Không đưa secrets hoặc dữ liệu riêng tư vào source được cho phép.
+AI là tùy chọn. Khi bật, source/text được cho phép và câu hỏi có thể được gửi tới nhà cung cấp đã bật; đọc [consent và thời điểm truyền dữ liệu](docs/claude-code.md#khi-nào-ai-chạy) trước khi bật. Không đưa secrets hoặc dữ liệu riêng tư vào source được cho phép.
 
 ## Tài liệu
 

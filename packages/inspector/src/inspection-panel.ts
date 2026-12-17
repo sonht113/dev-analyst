@@ -6,11 +6,13 @@ import type {
 } from '@sonht113/core';
 import type { ElementMetadata } from './metadata.js';
 import type { ComponentBoundary } from './mapping-runtime.js';
+import type { RuntimeTextSnapshot } from './runtime-text.js';
 import {
   FOLLOWUP_LIMIT,
   FOLLOWUP_QUESTION_MAX_LENGTH,
   type AskResult,
   type InspectionSnapshot,
+  type PreparedTranslation,
   type InspectionLane,
 } from './inspection-client.js';
 import { paintBlock } from './code-view.js';
@@ -87,6 +89,16 @@ const ICONS = {
   source: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   details: 'M4 6h16M4 12h16M4 18h10',
   compact: 'M4 9h16M4 15h10',
+  left: 'M3 4h18v16H3zM10 4v16M6.5 8v8',
+  right: 'M3 4h18v16H3zM14 4v16M17.5 8v8',
+  float: 'M8 8h13v12H8zM4 16H3V4h13v1',
+  minimize: 'M5 17h14',
+  maximize: 'M4 4h16v16H4z',
+  restore: 'M4 8h12v12H4zM8 4h12v12',
+  settings: 'M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z',
+  overview: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z',
+  qa: 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6',
+  chat: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
   close: 'M6 6l12 12M18 6L6 18',
 } as const;
 /** Icon button content; the accessible name and tooltip come from the localized label. */
@@ -118,6 +130,7 @@ export function createInspectionPanel(
     translation: TranslationLanguage;
     /** The developer chose another target language for Japanese texts. */
     translate: (language: TranslationLanguage) => void;
+    translateRuntime?: (metadata: ElementMetadata) => void;
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
     ask?: (question: string) => AskResult;
@@ -133,6 +146,8 @@ export function createInspectionPanel(
     target = options.translation,
     metadata: ElementMetadata | null = null,
     snapshot: InspectionSnapshot | null = null,
+    prepared: PreparedTranslation | null = null,
+    runtime: RuntimeTextSnapshot | null = null,
     boundary: ComponentBoundary | null = null,
     expanded = false,
     /** Declaration of the component described by the component view, when it is shown. */
@@ -143,6 +158,7 @@ export function createInspectionPanel(
   editorNotice.setAttribute('role', 'status');
   editorNotice.setAttribute('aria-label', 'Editor navigation');
   const openOrigin = make('button', actions);
+  openOrigin.className = 'developer-action';
   openOrigin.type = 'button';
   openOrigin.hidden = !options.openSource;
   const open = async (reference: SourceReference): Promise<void> => {
@@ -177,6 +193,7 @@ export function createInspectionPanel(
   // Outside the component view, which is redrawn while results arrive and would close an open list.
   const targetRow = make('label');
   targetRow.className = 'translation-target';
+  targetRow.classList.add('developer-action');
   const targetLabel = make('span', targetRow),
     targetSelect = make('select', targetRow);
   for (const [value, text] of [
@@ -192,6 +209,9 @@ export function createInspectionPanel(
     const value = targetSelect.value;
     if (value === 'vi' || value === 'en') {
       target = value;
+      prepared = null;
+      runtime = null;
+      snapshot = null;
       options.translate(target);
       refresh();
     }
@@ -267,8 +287,17 @@ export function createInspectionPanel(
   const translationStatus = make('p', translationSection);
   translationStatus.className = 'cache-chip';
   translationStatus.dataset['testid'] = 'translation-status';
+  translationStatus.setAttribute('aria-live', 'polite');
+  const translateRuntime = make('button', translationSection);
+  translateRuntime.type = 'button';
+  translateRuntime.className = 'translate-runtime';
+  translateRuntime.hidden = true;
+  translateRuntime.addEventListener('click', () => {
+    if (metadata && !translateRuntime.hidden && !translateRuntime.disabled)
+      options.translateRuntime?.(metadata);
+  });
   const copyRow = make('div', more);
-  copyRow.className = 'inspection-copy';
+  copyRow.className = 'inspection-copy developer-action';
   const buttons = new Map<Label, HTMLButtonElement>();
   for (const key of ['copyOriginal', 'copyTranslation', 'copyAnalysis'] as const) {
     const button = make('button', copyRow);
@@ -369,15 +398,40 @@ export function createInspectionPanel(
   function set(node: HTMLElement, value: string): void {
     if (node.textContent !== value) node.textContent = value;
   }
+  function sourceTranslation(): string {
+    if (
+      !metadata ||
+      metadata.redacted ||
+      snapshot?.translation.error === 'PRIVATE_CONTEXT' ||
+      snapshot?.translation.error === 'ROUTE_EXCLUDED'
+    )
+      return '';
+    if (prepared) return prepared.text;
+    const lane = snapshot?.translation;
+    if (lane?.state === 'READY' || lane?.state === 'STALE') {
+      const text = lane.items
+        .filter((item) => item.group === 'translation')
+        .map((item) => item.description)
+        .join('\n');
+      if (text) return text;
+    }
+    return glossaryTranslation(originalNode.textContent ?? '', target) ?? '';
+  }
   function translatedText(): string {
-    return snapshot?.translation.state === 'READY'
-      ? snapshot.translation.items
-          .filter((item) => item.group === 'translation')
-          .map((item) => item.description)
-          .join('\n')
-      : snapshot?.translation.state === 'STALE' && snapshot.translation.items.length
-        ? snapshot.translation.items.map((item) => item.description).join('\n')
-        : (glossaryTranslation(originalNode.textContent ?? '', target) ?? '');
+    return sourceTranslation() || (runtime?.state === 'READY' ? (runtime.translation ?? '') : '');
+  }
+  function translationNote(translated: string): string {
+    if (prepared) {
+      const origin = label(language, prepared.origin === 'ai' ? 'originAi' : 'originGlossary');
+      const parts = ['INFERRED', origin, label(language, 'screenCache')];
+      if (prepared.partial) parts.push(label(language, 'partial'));
+      return parts.join(' · ');
+    }
+    const lane = snapshot?.translation;
+    if (!translated && (!lane || ['NOT_ANALYZED', 'ANALYZING', 'QUEUED'].includes(lane.state)))
+      return status(lane);
+    if (translated && !lane?.items.length) return `UNKNOWN · ${label(language, 'originGlossary')}`;
+    return `${lane?.items[0]?.confidence ?? 'UNKNOWN'} · ${status(lane)}`;
   }
   function analysisText(): string {
     return JSON.stringify(
@@ -481,7 +535,14 @@ export function createInspectionPanel(
     followupInput.placeholder = label(language, 'followupPlaceholder');
     followupInput.setAttribute('aria-label', label(language, 'followupLabel'));
     set(followupSend, label(language, 'followupSend'));
-    set(followupNotice, label(language, 'followupNotice'));
+    const routing = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing;
+    const recipient =
+      routing?.selection === 'auto'
+        ? 'Claude Code / Codex'
+        : routing?.active === 'codex'
+          ? 'Codex'
+          : 'Claude Code';
+    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', recipient));
     const blocked = followupState();
     followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
     followupSend.disabled = blocked !== null;
@@ -785,16 +846,35 @@ export function createInspectionPanel(
     set(originalHeading, label(language, 'original'));
     set(translationHeading, translationTitle());
     translation.lang = target;
+    const source = sourceTranslation();
     const translated = translatedText();
+    const state = source ? undefined : runtime?.state;
+    const lane = snapshot?.translation;
+    const canRequest =
+      expanded &&
+      !!options.translateRuntime &&
+      (lane?.state === 'READY' || lane?.state === 'FAILED') &&
+      (state === 'AVAILABLE' || state === 'BUSY' || state === 'FAILED');
+    translateRuntime.hidden = !canRequest;
+    translateRuntime.disabled = state === 'BUSY';
+    set(translateRuntime, label(language, state === 'FAILED' ? 'retry' : 'translateRuntime'));
     set(
       translation,
       translated || label(language, metadata?.redacted ? 'private' : 'noTranslation'),
     );
     set(
       translationStatus,
-      translated && (!snapshot || !snapshot.translation.items.length)
-        ? `UNKNOWN · ${label(language, 'glossary')}`
-        : `${snapshot?.translation.items[0]?.confidence ?? 'UNKNOWN'} · ${status(snapshot?.translation)}`,
+      state === 'READY' && translated
+        ? `INFERRED · ${label(language, 'runtimeText')}`
+        : state === 'TRANSLATING'
+          ? label(language, 'runtimeTranslating')
+          : state === 'BUSY'
+            ? label(language, 'runtimeBusy')
+            : state === 'FAILED' || state === 'SKIPPED'
+              ? `${label(language, 'runtimeFailed')}${runtime?.error ? ` (${runtime.error})` : ''}`
+              : canRequest
+                ? label(language, 'runtimeConsent')
+                : translationNote(translated),
     );
     for (const [key, button] of buttons) {
       set(button, label(language, key));
@@ -806,7 +886,7 @@ export function createInspectionPanel(
             : !snapshot?.analysis.items.length && !snapshot?.ai.items.length;
     }
     // The analysis line below already explains that AI is off.
-    translationStatus.hidden = !translated && snapshot?.translation.error === 'AI_DISABLED';
+    translationStatus.hidden = !state && !translated && lane?.error === 'AI_DISABLED';
     set(
       analysisStatus,
       `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`,
@@ -831,7 +911,10 @@ export function createInspectionPanel(
       interactive: boolean,
       nextBoundary: ComponentBoundary | null,
       nextDescribed: ComponentReference | null = null,
+      nextPrepared: PreparedTranslation | null = null,
+      nextRuntime: RuntimeTextSnapshot | null = null,
     ): void {
+      prepared = nextPrepared;
       metadata = next;
       described = nextDescribed;
       boundary = nextBoundary;
@@ -845,9 +928,22 @@ export function createInspectionPanel(
         selectedElement = element;
       }
       snapshot = nextSnapshot;
+      runtime =
+        metadata?.mapping.status === 'VERIFIED' &&
+        !metadata.redacted &&
+        snapshot?.translation.error !== 'ROUTE_EXCLUDED' &&
+        snapshot?.translation.error !== 'PRIVATE_CONTEXT'
+          ? nextRuntime
+          : null;
       expanded = isExpanded;
       const key = [
         selectedElement,
+        prepared?.text,
+        prepared?.origin,
+        prepared?.partial,
+        runtime?.state,
+        runtime?.translation,
+        runtime?.error,
         snapshot?.requestId,
         metadata?.mapping.status,
         metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.revision : '',
@@ -874,8 +970,15 @@ export function createInspectionPanel(
     },
     /** Secondary controls; hidden behind one disclosure in the details view. */
     more,
-    /** Place for the component view in the compact card. */
+    moreHeading,
+    technical,
+    targetRow,
+    followup,
     component,
+    placeComponent(overview: boolean): void {
+      if (overview && component.parentElement !== details) translationSection.after(component);
+      if (!overview && component.parentElement === details) card.before(component);
+    },
     getLanguage: () => language,
   };
 }

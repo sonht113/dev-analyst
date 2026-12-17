@@ -1,5 +1,7 @@
 export {
   claudeModelSchema,
+  providerOrder,
+  type ProviderName,
   configSchema,
   defineConfig,
   logLevelSchema,

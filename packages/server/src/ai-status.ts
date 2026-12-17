@@ -1,13 +1,4 @@
 import type { AiStatus, DevAnalystConfig, LogLevel } from '@sonht113/core';
-import type { ClaudeReadiness } from '@sonht113/ai';
-
-/** Installed and signed in. It does not prove that the next request will succeed. */
-export function statusOfReadiness(readiness: ClaudeReadiness): AiStatus {
-  return readiness.error === null && readiness.authenticated
-    ? { state: 'ready', error: null }
-    : { state: 'unavailable', error: readiness.error?.code ?? 'AI_AUTH_UNAVAILABLE' };
-}
-
 type Language = DevAnalystConfig['inspector']['language'];
 type Message =
   | 'off'
@@ -64,5 +55,13 @@ export function aiStatusLine(
       : code in table
         ? table[code as Message]
         : table.other.replace('{code}', code);
-  return { severity, message: `[DevAnalyst] ${text}` };
+  const message =
+    status.routing?.active === 'codex'
+      ? text
+          .replaceAll('Claude Code', 'Codex')
+          .replaceAll('Claude', 'Codex')
+          .replaceAll('`claude`', '`codex login`')
+      : text;
+  const reason = status.routing?.reason;
+  return { severity, message: `[DevAnalyst] ${message}${reason ? ' · ' + reason : ''}` };
 }

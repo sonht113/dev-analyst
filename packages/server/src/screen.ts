@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { claudeModels, createClaudeCodeProvider, type ClaudeCodeOptions } from '@sonht113/ai';
+import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@sonht113/ai';
 import { componentKey, type ScreenAnalyzer } from '@sonht113/analyzer';
 import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@sonht113/cache';
 import {
@@ -93,6 +93,7 @@ export function createScreenService(options: {
   readonly mapping: ReturnType<typeof createSourceMapping>;
   readonly analyze: ScreenAnalyzer;
   readonly persistence: ReturnType<typeof createViteAnalysisCache>;
+  readonly router?: AIRouter;
   readonly claude?: Pick<ClaudeCodeOptions, 'executable' | 'model'>;
   readonly maxMessageBytes: number;
   readonly sendComponent: (client: string, update: ComponentUpdate) => void;
@@ -102,12 +103,9 @@ export function createScreenService(options: {
   readonly onAiFailure?: (code: string) => void;
 }) {
   const { ai } = options.config;
+  const router = options.router ?? createAIRouter(options);
   const writer = ai.enabled
-    ? createClaudeCodeProvider({
-        ...options.claude,
-        workspaceRoot: options.workspaceRoot,
-        source: options.config.source,
-        ai,
+    ? router.provider({
         maxFiles: 16,
         maxSourceBytes: 256 * 1024,
       })
@@ -189,26 +187,11 @@ export function createScreenService(options: {
   }
   const provider =
     ai.enabled && ai.autoTranslate
-      ? createClaudeCodeProvider({
-          ...options.claude,
-          workspaceRoot: options.workspaceRoot,
-          source: options.config.source,
-          ai,
-          maxOutputTokens: 8192,
-          maxTotalTokens: 80_000,
-        })
+      ? router.provider({ maxOutputTokens: 8192, maxTotalTokens: 80_000 })
       : null;
-  // Opt-in and separate from the source translation above: it sends one selected visible text.
   const runtimeProvider =
     ai.enabled && ai.translateRuntimeText
-      ? createClaudeCodeProvider({
-          ...options.claude,
-          workspaceRoot: options.workspaceRoot,
-          source: options.config.source,
-          ai,
-          maxOutputTokens: 2048,
-          maxTotalTokens: 20_000,
-        })
+      ? router.provider({ maxOutputTokens: 2048, maxTotalTokens: 20_000 })
       : null;
   /** Held in memory only, per language, for the life of the dev server. */
   const runtimeKnown: Record<TranslationLanguage, Map<string, string>> = {
@@ -384,8 +367,7 @@ export function createScreenService(options: {
     revision,
     // A translation depends on the text and the model only, not on analysis settings.
     policy: cacheFingerprint('screen-translation-2'),
-    provider: 'claude-code',
-    model: claudeModels(ai, options.claude?.model).translate,
+    ...router.identity('translate'),
     schemaVersion: 'screen-translation-2',
     language,
   });
@@ -396,6 +378,7 @@ export function createScreenService(options: {
     hashes: Run['result']['hashes'],
   ) {
     const { loaded } = shelves[language];
+    const destination = router.identity('translate').provider;
     const files = new Map<string, ComponentText[]>();
     for (const text of texts)
       if (!lookup(language, text))
@@ -412,6 +395,7 @@ export function createScreenService(options: {
           const hit = await store.get(identity(language, file, revision, part), {
             allowStale: true,
           });
+          if (router.identity('translate').provider !== destination) return;
           if (hit.status === 'miss' || hit.payload.type !== 'translation') break;
           for (const finding of hit.payload.findings) {
             const text = byText.get(finding.evidence?.code ?? '');
@@ -427,6 +411,7 @@ export function createScreenService(options: {
     }
   }
   async function save(language: TranslationLanguage, run: Run): Promise<void> {
+    const destination = router.identity('translate').provider;
     const { known, saved } = shelves[language];
     const store = await options.persistence.store();
     if (!store || stopped) return;
@@ -461,6 +446,7 @@ export function createScreenService(options: {
       const list = [...findings.values()];
       try {
         for (let part = 0; part * 64 < Math.min(list.length, 256); part++) {
+          if (router.identity('translate').provider !== destination) return;
           const key = identity(language, file, revision, part);
           const { generation } = await store.get(key);
           await store.put({
@@ -770,6 +756,7 @@ export function createScreenService(options: {
     const text = request.text.replace(/\s+/g, ' ').trim();
     if (
       !/[\u3040-\u30ff\u3400-\u9fff]/u.test(text) ||
+      !isSafeCacheContent(text) ||
       // Already prepared from source for this screen.
       pages.get(client)?.texts.some((item) => item.text.replace(/\s+/g, ' ').trim() === text)
     )
@@ -860,6 +847,17 @@ export function createScreenService(options: {
       // Nothing is requested for this page until stored translations have been read.
       page.texts = [];
       schedule(client, page, 0);
+    },
+    providerChanged(manual: boolean): void {
+      blocked = null;
+      for (const shelf of Object.values(shelves))
+        for (const store of Object.values(shelf)) store.clear();
+      for (const map of Object.values(runtimeKnown)) map.clear();
+      if (manual) {
+        demand.abort();
+        demand = new AbortController();
+      }
+      for (const [client, page] of pages) schedule(client, page, 0);
     },
     remove: leave,
     disconnect(client: string): void {

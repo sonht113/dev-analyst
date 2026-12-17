@@ -1,3 +1,4 @@
+import type { PreparedTranslation } from './inspection-client.js';
 import { toolBar, showTool, type Tool, type ToolOptions } from './analysis-tools.js';
 import type {
   ComponentAction,
@@ -9,6 +10,7 @@ import type {
   ComponentReference,
   ComponentStep,
   ComponentText,
+  SourceReference,
 } from '@sonht113/core';
 import {
   componentChain,
@@ -199,6 +201,35 @@ export function groupConditions(items: readonly ComponentCondition[]): readonly 
   return [...groups.values()];
 }
 
+// Only one numeric slot may be filled locally. Never infer a template from a partial label.
+export function numericTranslation(
+  original: string,
+  items: readonly ComponentItem[],
+  screen: TranslationSnapshot,
+): PreparedTranslation | null {
+  let match: PreparedTranslation | null = null;
+  for (const item of items) {
+    if (item.kind !== 'text') continue;
+    const slots = item.text.match(/\{[^{}]+\}/g);
+    const slot = slots?.[0];
+    if (!slot || slots?.length !== 1) continue;
+    const start = item.text.indexOf(slot);
+    const prefix = item.text.slice(0, start).trimEnd();
+    const suffix = item.text.slice(start + slot.length).trimStart();
+    if (!original.startsWith(prefix) || !original.endsWith(suffix)) continue;
+    const value = original.slice(prefix.length, original.length - suffix.length).trim();
+    if (!/^[0-9０-９]{1,16}$/.test(value)) continue;
+    const translated = screen.texts.get(item.id);
+    if (match || !translated || !translated.text.includes(slot)) return null;
+    match = {
+      text: translated.text.replace(slot, value),
+      origin: translated.origin,
+      partial: false,
+    };
+  }
+  return match;
+}
+
 /** Renders what one component does in sections; a section without content is left out. */
 export function createComponentView(
   container: HTMLElement,
@@ -219,6 +250,7 @@ export function createComponentView(
     language: DisplayLanguage = 'en',
     translations: TranslationSnapshot | null = null;
   let tool: Tool | null = null;
+  let ideControls = false;
   const filter: Parameters<typeof showTool>[5] = { query: '' };
   const opened = new Map<string, boolean>();
   container.className = 'component-view';
@@ -303,9 +335,10 @@ export function createComponentView(
     if (state === 'TRANSLATING') return fill('translating', { completed, total });
     return t('waitingTranslation');
   }
-  function row(text: ComponentText, parent: HTMLElement): void {
+  function row(text: ComponentText, parent: HTMLElement, selected?: string): void {
     const item = make('li', parent);
     item.dataset['testid'] = 'translation-row';
+    if (text.text === selected) item.setAttribute('aria-current', 'true');
     make('span', item, 'ja', text.text).lang = 'ja';
     const translated = translations?.texts.get(text.id);
     const value = make(
@@ -319,21 +352,32 @@ export function createComponentView(
     if (translated)
       value.title = t(translated.origin === 'glossary' ? 'originGlossary' : 'originAi');
   }
-  function renderTexts(texts: readonly ComponentText[], name: string): void {
+  function renderTexts(texts: readonly ComponentText[], name: string, selected?: string): void {
     const unique = [...new Map(texts.map((text) => [text.id, text])).values()];
     if (!unique.length) return;
-    const node = section('translation', 'sectionTranslation', unique.length);
+    const node =
+      selected === undefined
+        ? section('translation', 'sectionTranslation', unique.length)
+        : disclosure(container, 'overview:texts', true);
+    if (selected !== undefined) {
+      node.dataset['section'] = 'translation';
+      const summary = node.querySelector('summary');
+      if (summary) {
+        summary.textContent = t('componentTranslations');
+        make('span', summary, 'section-count', String(unique.length));
+      }
+    }
     const missing = unique.filter((text) => !translations?.texts.has(text.id)).length;
     const note = translationNote(missing);
     if (note) make('p', node, 'section-note', note).dataset['testid'] = 'translation-note';
     // Order is a local reading aid; which texts exist is decided by source only.
-    const element = !path.length ? boundary : shownBoundary();
+    const element = selected !== undefined || !path.length ? boundary : shownBoundary();
     const rendered = element ? renderedText(element) : '';
     const shown = rendered ? unique.filter((text) => isRendered(text.text, rendered)) : unique;
     const hidden = unique.filter((text) => !shown.includes(text));
     const list = (items: readonly ComponentText[], parent: HTMLElement) => {
       const node = make('ul', parent, 'translations');
-      items.forEach((text) => row(text, node));
+      items.forEach((text) => row(text, node, selected));
     };
     const groups = new Map<string, ComponentText[]>();
     for (const text of shown)
@@ -809,6 +853,9 @@ export function createComponentView(
   function render(
     snapshot: ComponentSnapshot | null,
     active: ReturnType<typeof activeLabel>,
+    qaPanel: boolean,
+    selectedControl: SourceReference | null,
+    overviewText: string | undefined,
   ): void {
     const root = container.getRootNode();
     const focused = root instanceof ShadowRoot ? root.activeElement : null;
@@ -819,9 +866,26 @@ export function createComponentView(
     const scroller = container.closest('#panel');
     const scroll = scroller?.scrollTop ?? 0;
     container.replaceChildren();
+    if (overviewText !== undefined && hovered) {
+      if (snapshot?.state === 'READY')
+        renderTexts(only(snapshot.items, 'text'), hovered.component.name, overviewText);
+    } else renderComponent(snapshot, active, qaPanel, selectedControl);
+    if (scroller) scroller.scrollTop = scroll;
+    if (focus)
+      container
+        .querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
+        ?.focus({ preventScroll: true });
+  }
+
+  function renderComponent(
+    snapshot: ComponentSnapshot | null,
+    active: ReturnType<typeof activeLabel>,
+    qaPanel: boolean,
+    selectedControl: SourceReference | null,
+  ): void {
     const target = current();
     if (!target) return;
-    if (target.ancestors.length || path.length) {
+    if (!qaPanel && (target.ancestors.length || path.length)) {
       const trail = make('nav', container, 'component-trail');
       trail.setAttribute('aria-label', t('trail'));
       if (path.length) {
@@ -863,7 +927,7 @@ export function createComponentView(
       make('span', trail, 'tree-root', target.component.name);
     }
     const items = snapshot?.items ?? [];
-    if (tool || snapshot?.state === 'READY')
+    if (!qaPanel && (tool || snapshot?.state === 'READY'))
       toolBar(container, language, tool, (next) => {
         tool = next;
         options.navigated();
@@ -889,7 +953,7 @@ export function createComponentView(
     if (tool) {
       if (snapshot?.state === 'READY') {
         notes(snapshot);
-        showTool(container, language, tool, items, options, filter);
+        showTool(container, language, tool, items, options, filter, selectedControl);
       }
     } else {
       const matches = (item: ComponentCondition | ComponentAction) =>
@@ -929,22 +993,19 @@ export function createComponentView(
         notes(snapshot);
       }
     }
-    if (scroller) scroller.scrollTop = scroll;
-    if (focus)
-      container
-        .querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
-        ?.focus({ preventScroll: true });
   }
 
   return {
     update(
       next: ComponentBoundary | null,
-      active: boolean,
+      mode: 'compact' | 'overview' | 'tester' | null,
       nextLanguage: DisplayLanguage,
       snapshot: () => ComponentSnapshot | null,
       prepared: TranslationSnapshot,
       metadata: ElementMetadata | null,
     ): void {
+      const qaPanel = mode === 'tester';
+      const overview = mode === 'overview';
       const mapping = next ? resolveElementSource(next.element) : null;
       const key = next
         ? `${next.component.id}:${mapping?.status === 'VERIFIED' ? mapping.revision : ''}`
@@ -957,6 +1018,7 @@ export function createComponentView(
         hovered = componentTarget(chain);
         if (moved) {
           tool = null;
+          ideControls = false;
           delete filter.cases;
           filter.query = '';
           path = [];
@@ -965,17 +1027,46 @@ export function createComponentView(
           if (scroller) scroller.scrollTop = 0;
         }
       }
-      const target = current();
-      container.hidden = !active || !target;
+      if (qaPanel) {
+        if (path.length) {
+          path = [];
+          delete filter.cases;
+        }
+        if (tool !== 'qa') ideControls = true;
+        tool = 'qa';
+      } else if (mode === 'compact' && ideControls) {
+        tool = null;
+        ideControls = false;
+      }
+      const target = overview ? hovered : current();
+      container.hidden =
+        !mode ||
+        !target ||
+        (overview &&
+          (!metadata ||
+            metadata.redacted ||
+            metadata.mapping.status !== 'VERIFIED' ||
+            !boundary ||
+            privateElement(boundary.element)));
       if (container.hidden || !target) return;
+      // A controls snapshot also carries the component texts. Keep live QA drafts intact.
+      const explore = overview && tool !== 'qa' ? null : tool;
       options.describe(
-        tool ? { ...target, explore: tool === 'impact' ? 'impact' : 'controls' } : target,
+        explore ? { ...target, explore: explore === 'impact' ? 'impact' : 'controls' } : target,
       );
       language = nextLanguage;
       translations = prepared;
       const value = snapshot();
-      const matched = path.length ? null : activeLabel(value?.items ?? [], metadata);
+      const matched = overview || path.length ? null : activeLabel(value?.items ?? [], metadata);
+      const overviewText = overview ? metadata?.text : undefined;
+      const selectedControl =
+        qaPanel && metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.source : null;
       const nextStamp = [
+        mode,
+        overviewText,
+        selectedControl?.file,
+        selectedControl?.start?.line,
+        selectedControl?.start?.column,
         tool,
         matched?.start.line,
         matched?.start.column,
@@ -985,18 +1076,35 @@ export function createComponentView(
         target.component.name,
         value?.requestId,
         value?.version,
-        tool ? 0 : prepared.version,
+        tool && !overview ? 0 : prepared.version,
         tool === 'qa' ? options.aiState?.() : '',
         language,
       ].join('|');
       if (nextStamp === stamp && container.childElementCount) return;
       stamp = nextStamp;
-      render(value, matched);
+      render(value, matched, qaPanel, selectedControl, overviewText);
+    },
+    numericLabel(
+      text: string,
+      snapshot: () => ComponentSnapshot | null,
+      screen: TranslationSnapshot,
+    ) {
+      if (!hovered || !/[0-9０-９]/.test(text)) return null;
+      // Overview already requested the same component, including numeric templates.
+      const source = snapshot();
+      if (
+        source?.state !== 'READY' ||
+        source.component.file !== hovered.component.file ||
+        source.component.name !== hovered.component.name
+      )
+        return null;
+      return numericTranslation(text, source.items, screen);
     },
     /** Component currently described; differs from the hovered one after following a name. */
     current: (): ComponentReference | null => current()?.component ?? null,
     reset(): void {
       tool = null;
+      ideControls = false;
       filter.query = '';
       boundary = null;
       chainKey = '';

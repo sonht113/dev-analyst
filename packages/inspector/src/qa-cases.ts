@@ -29,16 +29,16 @@ export function words(lang: Language) {
       'Results stay in this popup. Copy before closing or changing components.',
       '結果はこのポップアップ内のみ保存されます。閉じる前にコピーしてください。',
     ),
-    ai: t('Viết lại ca này bằng Claude', 'Rewrite this case with Claude', 'Claude で書き直す'),
+    ai: t('Viết lại ca này bằng AI', 'Rewrite this case with AI', 'AI で書き直す'),
     notice: t(
-      'Gửi nhãn, điều kiện và tác động của riêng ca này từ mã nguồn cho Claude. Ghi chú và trạng thái luôn ở máy.',
-      'Sends only this case’s label, conditions and effects from source to Claude. Notes and status stay local.',
-      'このケースのソース由来のラベル、条件、処理だけを Claude に送信します。メモと結果は送信しません。',
+      'Gửi nhãn, điều kiện và tác động của riêng ca này từ mã nguồn cho AI. Ghi chú và trạng thái luôn ở máy.',
+      'Sends only this case’s label, conditions and effects from source to AI. Notes and status stay local.',
+      'このケースのソース由来のラベル、条件、処理だけを AI に送信します。メモと結果は送信しません。',
     ),
     suggestion: t(
-      'Gợi ý từ Claude · cần đối chiếu',
-      'Claude suggestion · review required',
-      'Claude の提案・要確認',
+      'Gợi ý từ AI · cần đối chiếu',
+      'AI suggestion · review required',
+      'AI の提案・要確認',
     ),
     use: t('Dùng bản gợi ý', 'Use suggestion', '提案を使う'),
     original: t('Dùng bản gốc', 'Use original', '元に戻す'),
@@ -499,7 +499,7 @@ export function exportCases(data: ReturnType<typeof qaCases>, format: 'Markdown'
         w.states[row.state] ?? '',
         location(row.source),
         row.evidence,
-        shown === row ? 'AST' : 'Claude · INFERRED',
+        shown === row ? 'AST' : 'AI · INFERRED',
       ];
     }),
   ];
