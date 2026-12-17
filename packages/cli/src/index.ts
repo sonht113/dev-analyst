@@ -55,7 +55,8 @@ const help = `DevAnalyst — AI-Powered Frontend Code Inspector
 Usage: devanalyst [--help | --version]
   dev [root] [--port PORT] [--strict-port] [--mode MODE]
   setup [root]
-  doctor [root] [--mode MODE]
+  doctor [root] [--mode MODE] [--probe-codex]
+    --probe-codex sends a synthetic greeting to the enabled Codex model and can consume quota.
   status [root] [--url http://127.0.0.1:5173/] [--mode MODE]
   cache [inspect|clear] [root] [--mode MODE]
   analyze <workspace-relative-file> [root] [--mode MODE]
@@ -145,19 +146,22 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
           line: { type: 'string' },
           column: { type: 'string' },
           'strict-port': { type: 'boolean' },
+          'probe-codex': { type: 'boolean' },
         },
       });
       const command = args[0];
       const allowed =
         command === 'dev'
           ? ['port', 'strict-port', 'mode']
-          : command === 'status'
-            ? ['url', 'mode']
-            : command === 'open'
-              ? ['line', 'column', 'mode']
-              : command === 'setup'
-                ? []
-                : ['mode'];
+          : command === 'doctor'
+            ? ['mode', 'probe-codex']
+            : command === 'status'
+              ? ['url', 'mode']
+              : command === 'open'
+                ? ['line', 'column', 'mode']
+                : command === 'setup'
+                  ? []
+                  : ['mode'];
       const hasSubject = ['cache', 'analyze', 'open'].includes(command ?? '');
       if (
         Object.keys(parsed.values).some((key) => !allowed.includes(key)) ||
@@ -231,14 +235,36 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
               'Invalid DevAnalyst options in Vite configuration. Check inline config and loopback bridge settings, then retry doctor.',
             );
         }
-        const diagnostics = doctorApi(pluginApi) ? await pluginApi.getDoctorDiagnostics() : null;
+        const probe = parsed.values['probe-codex'] === true ? 'codex' : undefined;
+        const diagnostics = doctorApi(pluginApi)
+          ? await pluginApi.getDoctorDiagnostics(probe)
+          : null;
         const routing =
-          diagnostics?.routing ?? (diagnostics ? undefined : await inspectProviders(root, mode));
+          diagnostics?.routing ??
+          (diagnostics ? undefined : await inspectProviders(root, mode, probe));
         const claude = diagnostics?.claude ?? routing?.providers['claude'];
         const aiEnabled = diagnostics?.aiEnabled ?? settings.ai.enabled;
-        output.stdout(
-          `${JSON.stringify({ viteVersion, nodeVersion: process.versions.node, pluginConfigured: configured, configurationValid: true, aiEnabled, bridgeStarted: false, aiStarted: false, claude, routing, recovery: configured ? 'Run your Vite dev command, then devanalyst status --url <Vite URL>. CLI compatibility/authentication is separate from live inference readiness.' : 'Add devanalyst() from @sonht113/vite-plugin to Vite plugins.' })}\n`,
-        );
+        const codex = routing?.providers['codex'];
+        const aiStarted = !!probe && codex?.diagnostics?.probeAttempted === true;
+        const recovery = !configured
+          ? 'Add devanalyst() from @sonht113/vite-plugin to Vite plugins.'
+          : codex?.error && codex.diagnostics
+            ? codex.diagnostics.recovery
+            : 'Run your Vite dev command, then devanalyst status --url <Vite URL>. CLI compatibility/authentication is separate from live inference readiness.';
+        const report = {
+          viteVersion,
+          nodeVersion: process.versions.node,
+          pluginConfigured: configured,
+          configurationValid: true,
+          aiEnabled,
+          bridgeStarted: false,
+          aiStarted,
+          claude,
+          routing,
+          recovery,
+        };
+        output.stdout(`${JSON.stringify(report)}\n`);
+        if (probe) return configured && aiStarted && codex?.nonInteractive === 'ready' ? 0 : 1;
         return configured &&
           (!aiEnabled ||
             (routing

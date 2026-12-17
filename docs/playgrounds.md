@@ -32,9 +32,33 @@ DEVANALYST_AI=1 pnpm dev:react
 DEVANALYST_AI=1 pnpm dev:next
 ```
 
-Translations can be reused from the local cache. In the beta.8 candidate, `DEVANALYST_AI=codex` selects Codex alone. Use `DEVANALYST_AI=auto` to permit both providers, Claude first. Opening a page can send permitted Japanese source texts to either provider. Codex requires native CLI `0.177.4` on macOS and a ChatGPT file login. See [AI providers](configuration.md#ai-providers).
+Translations can be reused from the local cache. In the beta.8 candidate, `DEVANALYST_AI=codex` selects Codex alone. Use `DEVANALYST_AI=auto` to permit both providers, Claude first. Opening a page can send permitted Japanese source texts to either provider. Codex requires native CLI `0.177.4` on macOS or `0.177.3`/`0.177.4` on Windows x64 and a ChatGPT file login. See [AI providers](configuration.md#ai-providers).
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
+
+## Codex on Windows
+
+Run these checks in PowerShell. Use native `codex.exe` 0.177.3 or 0.177.4 with the ChatGPT file login for this session. Windows reads `auth.json` under `$env:CODEX_HOME` if set or `$env:USERPROFILE\.codex` otherwise. Run `codex.exe login` separately if needed.
+
+```powershell
+Get-Command codex.exe
+codex.exe --version
+codex.exe login status
+Test-Path "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+```
+
+In a fresh PowerShell session at the repository root, enable Codex for one playground. Opening a page can send allowed Japanese source texts to OpenAI.
+
+```powershell
+$env:DEVANALYST_AI = 'codex'
+pnpm dev:react
+```
+
+To diagnose the Vite playground without opening a page, set `$env:DEVANALYST_AI = 'codex'` and run `node packages/cli/dist/bin.js doctor apps/playground-react` after building the packages. This reads CLI compatibility and login only. Add `--probe-codex` only to send a synthetic greeting to the model. This consumes account quota when the model processes the request. See [diagnostics](adr/0050-codex-diagnostics.md).
+
+The terminal and Inspector initially report a detected login. After a validated answer, the status confirms inference for that provider. **Check** repeats the login check without spending inference quota.
+
+Use `pnpm dev:next` for Next.js. To try reviewed edits, also set `$env:DEVANALYST_EDIT_SOURCE = '1'` before starting the server. Close the session to drop the environment settings. See [Windows requirements](adr/0048-windows-codex.md).
 
 ## Review a source edit
 

@@ -25,6 +25,18 @@
 
 File config là trusted executable code như Vite/Next config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
 
+## Codex trên Windows
+
+Với Vite, chạy `pnpm exec devanalyst doctor .` trong dự án đã cấu hình Codex. Đọc `routing.providers.codex` để xem phiên bản CLI và trạng thái đăng nhập. Trong `diagnostics`, xem `stage` để biết bước dừng, `recovery` để biết cách xử lý, `testedVersions` để chọn phiên bản và `missingFlags` để tìm tùy chọn còn thiếu. `loginSource` cho biết phiên này dùng `CODEX_HOME` hay hồ sơ mặc định mà không in đường dẫn.
+
+Nếu đã đăng nhập nhưng cần thử model, `pnpm exec devanalyst doctor . --probe-codex` gửi một lời chào mẫu, có thể tốn quota. Lệnh yêu cầu bật AI và Codex, không gửi mã nguồn dự án. Khi `authenticated` là `true` nhưng `stage` là `inference`, xem mã lỗi trước khi đăng nhập lại. Ví dụ, `AI_QUOTA_EXHAUSTED` cho biết tài khoản gặp giới hạn sử dụng.
+
+Trạng thái đã nhận đăng nhập chỉ xác nhận kết quả kiểm tra của CLI. Sau khi nhận phản hồi hợp lệ từ model, DevAnalyst mới xác nhận AI đã phản hồi. Nút **Kiểm tra** chỉ chạy lại bước kiểm tra đăng nhập. Xem [cách xác minh](adr/0049-codex-direct-launch.md).
+
+Chạy [kiểm tra trong PowerShell](playgrounds.md#codex-on-windows). Nếu báo `AI_CLI_INCOMPATIBLE`, kiểm tra phiên bản native và quyền chạy trình biên dịch .NET Framework x64. Khi gặp `AI_AUTH_UNAVAILABLE`, đăng nhập lại bằng `codex.exe login` trong cùng phiên PowerShell. Kiểm tra `CODEX_HOME` nếu model khác với dự kiến. DevAnalyst chỉ lấy file đăng nhập từ thư mục này.
+
+Với `AI_PERMISSION_DENIED`, kiểm tra thư mục dự án, thư mục tạm và file đăng nhập có quyền riêng tư. Dùng bản checkout riêng trong hồ sơ người dùng với quyền kế thừa mặc định. Nếu mạng doanh nghiệp yêu cầu chứng chỉ riêng, CLI bị giới hạn quyền có thể gặp lỗi kết nối vì dùng bộ chứng chỉ công khai của Node.js. Thư mục chia sẻ công khai, liên kết tới file đăng nhập hoặc chính sách chặn tiến trình bị giới hạn có thể khiến kiểm tra thất bại. Xem [cơ chế bảo vệ](adr/0048-windows-codex.md).
+
 ## Sửa với AI
 
 Dùng [bản trong repository](playgrounds.md#review-a-source-edit) để thử tính năng này. Bản npm beta.7 chưa có ô sửa.

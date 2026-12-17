@@ -72,7 +72,13 @@ export function createAIRouter(settings: Settings) {
     };
   }
   function publish(next: AiStatus, force = false) {
-    if (!force && next.state === status.state && next.error === status.error) return;
+    if (
+      !force &&
+      next.state === status.state &&
+      next.error === status.error &&
+      next.verification === status.verification
+    )
+      return;
     status = next;
     settings.changed?.(snapshot());
   }
@@ -110,6 +116,7 @@ export function createAIRouter(settings: Settings) {
     signal: AbortSignal | undefined,
     work: (name: ProviderName, signal: AbortSignal) => Promise<T>,
     pinned?: ProviderName,
+    verification: (result: T) => AiStatus['verification'] = () => 'inference-verified',
   ): Promise<T> {
     if (!ai.enabled) throw aiError('AI_DISABLED');
     if (signal !== undefined && !(signal instanceof AbortSignal))
@@ -126,6 +133,8 @@ export function createAIRouter(settings: Settings) {
           if (!order.includes(pinned)) throw aiError('AI_DISABLED');
           const result = await work(pinned, deadline.signal);
           deadline.check();
+          if (active === pinned && !cooling.has(pinned))
+            publish({ state: 'ready', error: null, verification: 'inference-verified' });
           return result;
         }
         const candidates = selection === 'auto' ? order : [selection];
@@ -143,7 +152,13 @@ export function createAIRouter(settings: Settings) {
             const result = await work(name, deadline.signal);
             deadline.check();
             if (active !== name || cooling.has(name)) throw aiError('CANCELLED');
-            publish({ state: 'ready', error: null });
+            const evidence = verification(result);
+            // A late login check must not overwrite a completed inference in the same session.
+            if (
+              evidence &&
+              !(evidence === 'login-detected' && status.verification === 'inference-verified')
+            )
+              publish({ state: 'ready', error: null, verification: evidence });
             return result;
           } catch (error) {
             deadline.check();
@@ -182,7 +197,12 @@ export function createAIRouter(settings: Settings) {
           get(name).explainDetailed({ ...request, signal }),
         ),
       translate: (request) =>
-        dispatch(request.signal, (name, signal) => get(name).translate({ ...request, signal })),
+        dispatch(
+          request.signal,
+          (name, signal) => get(name).translate({ ...request, signal }),
+          undefined,
+          (result) => (result.translations.length ? 'inference-verified' : undefined),
+        ),
       proposeEdit: (request) =>
         dispatch(
           request.signal,
@@ -197,10 +217,15 @@ export function createAIRouter(settings: Settings) {
     if (!ai.enabled) return;
     const session = epoch.signal;
     try {
-      await dispatch(session, async (name, signal) => {
-        const result = await build(name, {}).checkReadiness({ signal });
-        if (result.error) throw aiError(result.error.code);
-      });
+      await dispatch(
+        session,
+        async (name, signal) => {
+          const result = await build(name, {}).checkReadiness({ signal });
+          if (result.error) throw aiError(result.error.code);
+        },
+        undefined,
+        () => 'login-detected',
+      );
     } catch (error) {
       if (!session.aborted && status.state === 'checking')
         publish({
@@ -230,18 +255,27 @@ export function createAIRouter(settings: Settings) {
     publish({ state: 'checking', error: null }, true);
     return true;
   }
-  async function diagnostics() {
+  async function diagnostics(probe?: 'codex') {
+    if (probe === 'codex' && (!ai.enabled || !order.includes('codex')))
+      throw aiError('AI_DISABLED');
     const results = await Promise.all(
       order.map(
         async (name) =>
-          [name, await build(name, {}).checkReadiness({ signal: epoch.signal })] as const,
+          [
+            name,
+            await build(name, {}).checkReadiness({
+              signal: epoch.signal,
+              probe: probe === 'codex' && name === 'codex',
+            }),
+          ] as const,
       ),
     );
     const usable = results.find(
       ([name, result]) =>
         (name === primary || (automatic && ai.fallback.onUnavailable)) &&
         result.authenticated &&
-        result.compatible,
+        result.compatible &&
+        !result.error,
     );
     return {
       providers: Object.fromEntries(results),

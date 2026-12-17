@@ -1,3 +1,4 @@
+import type { CodexDiagnostics } from './codex-policy.js';
 import { z } from 'zod';
 import { translationLanguageSchema } from '@sonht113/core';
 import type {
@@ -26,6 +27,7 @@ export interface AIProvider {
   explain(request: ExplanationRequest): Promise<readonly Finding[]>;
 }
 export interface ClaudeReadiness {
+  readonly diagnostics?: CodexDiagnostics;
   readonly available: boolean;
   readonly version: string | null;
   readonly compatible: boolean;

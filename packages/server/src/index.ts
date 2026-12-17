@@ -84,7 +84,7 @@ export interface DevelopmentApi {
   readonly ready: Promise<{ readonly host: '127.0.0.1'; readonly port: number } | null>;
   getSnapshot(): DevelopmentSnapshot;
   getConfigurationDiagnostic(): SerializedError | null;
-  getDoctorDiagnostics(): Promise<{
+  getDoctorDiagnostics(probe?: 'codex'): Promise<{
     readonly aiEnabled: boolean;
     readonly claude?: ClaudeReadiness;
     readonly routing?: Awaited<ReturnType<AIRouter['diagnostics']>>;

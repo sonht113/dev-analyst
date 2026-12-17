@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { openPersistentCache, cacheFingerprint, type CacheIdentityInput } from '@sonht113/cache';
 import { defineConfig } from '@sonht113/core';
 import { claudeFixture } from '../helpers/claude-fixture.js';
+import { codexFixture } from '../helpers/codex-fixture.js';
 import { bridgeBootstrapSchema } from '@sonht113/core';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -56,6 +57,7 @@ function launch(
   args: string[],
   root: string,
   production = false,
+  profile?: string,
 ): {
   process: ChildProcess;
   done: Promise<number | null>;
@@ -66,6 +68,7 @@ function launch(
     ...process.env,
     NODE_ENV: production ? 'production' : 'development',
     NO_COLOR: '1',
+    ...(profile ? { USERPROFILE: profile, CODEX_HOME: join(profile, '.codex') } : {}),
   };
   delete environment['FORCE_COLOR'];
   const windows = process.platform === 'win32';
@@ -279,6 +282,82 @@ describe('actual CLI and consumer npm dev startup', () => {
     });
     expect((await cli.calls()).some((call) => call.input)).toBe(false);
   });
+
+  it.runIf(process.platform === 'win32')(
+    'doctor probes only the enabled Codex on explicit consent',
+    async () => {
+      const { root } = await fixture();
+      const profile = await mkdtemp(join(tmpdir(), 'devanalyst-private-check-'));
+      cleanup.push(() => rm(profile, { recursive: true, force: true }));
+      const executable = await codexFixture(root, '0.177.3', profile);
+      const cli = resolve('packages/cli/dist/bin.js');
+      const configure = (enabled: boolean) => {
+        const config = {
+          ai: {
+            enabled,
+            provider: 'codex',
+            permittedPaths: ['src/**'],
+            providers: { codex: { enabled: true, executable } },
+          },
+        };
+        return writeFile(
+          join(root, 'vite.config.mjs'),
+          `import {devanalyst} from '@sonht113/vite-plugin';export default {plugins:[devanalyst({config:${JSON.stringify(config)}})]};`,
+        );
+      };
+      const doctor = (probe: boolean) =>
+        launch(
+          process.execPath,
+          [cli, 'doctor', root, ...(probe ? ['--probe-codex'] : [])],
+          root,
+          false,
+          profile,
+        );
+      await configure(false);
+      const refused = doctor(true);
+      expect(await refused.done).toBe(1);
+      expect(JSON.parse(refused.stderr())).toMatchObject({ code: 'AI_DISABLED' });
+      await configure(true);
+      for (const probe of [false, true]) {
+        const result = doctor(probe);
+        expect(await result.done).toBe(0);
+        expect(JSON.parse(result.stdout())).toMatchObject({
+          aiStarted: probe,
+          bridgeStarted: false,
+          routing: {
+            available: 'codex',
+            providers: {
+              codex: {
+                version: '0.177.3',
+                authenticated: true,
+                nonInteractive: probe ? 'ready' : 'unverified',
+                diagnostics: {
+                  stage: 'complete',
+                  loginSource: 'CODEX_HOME',
+                  probeAttempted: probe,
+                  elapsedMs: { login: expect.any(Number) },
+                },
+              },
+            },
+          },
+        });
+        expect(result.stdout()).not.toMatch(
+          /devanalyst-private-check-|codex-fixture|Codex translation|こんにちは|fixture":true/,
+        );
+      }
+      await codexFixture(root, '0.1.0', profile);
+      const rejected = doctor(true);
+      expect(await rejected.done).toBe(1);
+      expect(JSON.parse(rejected.stdout())).toMatchObject({
+        aiStarted: false,
+        routing: {
+          available: null,
+          providers: { codex: { version: '0.1.0', diagnostics: { stage: 'compatibility' } } },
+        },
+      });
+    },
+    20000,
+  );
 
   it('status inspects a running bridge and reports stopped or unsafe destinations', async () => {
     const { root, port } = await fixture();

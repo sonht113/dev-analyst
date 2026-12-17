@@ -409,8 +409,11 @@ export function startBridgeRuntime(options: {
             sendTranslationLanguage();
             capture(snapshot.serverRoute === null ? 'initial' : 'reconnect');
           } else if (message['type'] === 'ai.status') {
-            const { state, error } = payload;
+            const { state, error, verification } = payload;
             if (
+              (verification !== undefined &&
+                (state !== 'ready' ||
+                  (verification !== 'login-detected' && verification !== 'inference-verified'))) ||
               (state !== 'off' &&
                 state !== 'checking' &&
                 state !== 'ready' &&
@@ -450,7 +453,14 @@ export function startBridgeRuntime(options: {
             }
             // Only an explicit server opt-in lets this tab send a selected element's text.
             runtimeText?.setEnabled(payload['runtimeText'] === true);
-            publish({ ai: { state, error, ...(routing ? { routing } : {}) } });
+            publish({
+              ai: {
+                state,
+                error,
+                ...(verification ? { verification } : {}),
+                ...(routing ? { routing } : {}),
+              },
+            });
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
               throw new Error('Invalid route');

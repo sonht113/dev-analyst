@@ -104,7 +104,7 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
         return current?.ready ?? firstReady;
       },
       getConfigurationDiagnostic: () => configFailure?.toJSON() ?? null,
-      getDoctorDiagnostics: async () => {
+      getDoctorDiagnostics: async (probe) => {
         if (configuredRoot === undefined || configFailure) return null;
         const config = configSchema.parse(resolvedOptions.config ?? {});
         try {
@@ -122,7 +122,7 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
             : {}),
           workspaceRoot: resolve(configuredRoot, config.workspaceRoot),
           config,
-        }).diagnostics();
+        }).diagnostics(probe);
         const claude = routing.providers['claude'];
         return { aiEnabled: config.ai.enabled, ...(claude ? { claude } : {}), routing };
       },

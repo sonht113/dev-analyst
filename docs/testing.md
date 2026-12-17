@@ -1,10 +1,23 @@
 # DevAnalyst testing and acceptance
 
-Provider tests for the beta.8 candidate run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS tests exercise a fixture under the real sandbox. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
+Provider tests for the beta.8 candidate run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS and Windows x64 run executable fixtures under the actual OS restrictions. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
 
 The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test:e2e` and `pnpm test:production` commands. They cover feature stock/role guards, commerce workflows, error/retry, mobile containment, exact nested-component mapping and production asset exclusion against the installed npm plugin. They are outside root aggregate commands; see the [example guide](../examples/react-ja/README.md#kiểm-thử-tự-động) and [ADR 0039](adr/0039-react-ja-feature-architecture.md). AI stays disabled in that fixture.
 
 Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vue/Vite and Nuxt/Vite verification was removed with their support on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Nine library packages and two applications participate. Historical phase results below, including [Phase 11 validation](phase-11-validation.md), retain their original scope; the [framework guide](frameworks.md) describes current support.
+
+## Native Windows Codex compatibility
+
+Use a trusted native CLI on Windows x64 with a private NTFS temporary directory. Build packages, then run the [standalone verification script](../scripts/verify-codex-windows.mjs). It uses the CLI from PATH by default. Pass one absolute executable path to test a second installation without changing PATH.
+
+```powershell
+pnpm build:packages
+node scripts/verify-codex-windows.mjs
+```
+
+The script creates a temporary profile, dummy file login and empty project. It redirects the CLI model provider to an ephemeral loopback HTTP fixture inside this test process. It verifies zero inference requests for discovery, one for the explicit probe, one for a synthetic translation, capability reuse and removal of request directories. The ordinary test suite uses controlled executables and requires no Codex account.
+
+For a candidate release, update the platform list locally, review the CLI options and stream events, and run this check and the sandbox regression suite before retaining it. Keep unsupported versions rejected. Record model checks separately since the local fixture cannot establish real account access. See [ADR 0050](adr/0050-codex-diagnostics.md).
 
 ## Reviewed source edits
 
@@ -125,6 +138,8 @@ Run lint after transient fixture suites finish; a concurrently removed fixture c
 ## Windows test environment
 
 Git checks out text files with LF on new clones. For existing Windows checkouts, `pnpm lint` accepts either LF or CRLF within each file and still flags mixed endings. `pnpm format` writes LF as specified by `.editorconfig`. No global Git configuration change is required.
+
+The [Windows Codex tests](adr/0048-windows-codex.md) use a compiled fixture and a temporary profile with a fake login. They check that project reads and writes, access to the original login, modifying the snapshot and launching child processes fail. They also cover a public root, a missing or empty login, cancellation with cleanup, provider switching, translation, QA and edit proposals. [Direct launch tests](../packages/ai/src/codex-windows.test.ts) exercise concurrent reuse, executable changes, handle identity mismatches, replaced and linked credentials, independently shared source files, non-ASCII paths and status transitions. The managed test executable needs a read/execute grant to reopen its own assembly. That grant applies only to the temporary fixture. The browser and bridge tests use controlled responses. No real account is needed.
 
 On native Windows, Vitest uses up to three workers to leave capacity for Next builds and subprocess tests. Test fixtures compile a temporary launcher with the system .NET Framework 4 compiler (`Framework64/v4.0.30319/csc.exe`). The launcher passes quoted arguments and standard streams to Node. Directory junctions exercise real link resolution without elevated symlink permissions. Cache tests inspect ACLs with Windows PowerShell. See [ADR 0040](adr/0040-native-windows.md).
 

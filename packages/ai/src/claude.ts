@@ -1,3 +1,4 @@
+import { CodexCheck, IncompatibleCodex } from './codex-policy.js';
 import { discoverCodex, invokeCodex } from './codex.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -34,6 +35,7 @@ import {
 import {
   ClaudeStream,
   explanationContract,
+  translationContracts,
   qaContract,
   editContract,
   inferenceArguments,
@@ -88,7 +90,11 @@ function createProvider(
     )
       throw aiError('AI_DISABLED');
     if (id === 'codex') {
-      if (process.platform !== 'darwin') throw aiError('AI_CLI_INCOMPATIBLE');
+      if (
+        process.platform !== 'darwin' &&
+        !(process.platform === 'win32' && process.arch === 'x64')
+      )
+        throw aiError('AI_CLI_INCOMPATIBLE');
       return;
     }
     if (
@@ -114,7 +120,7 @@ function createProvider(
           try {
             return await work(deadline, cwd);
           } finally {
-            await rm(cwd, { recursive: true, force: true });
+            await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
           }
         }),
       );
@@ -124,9 +130,16 @@ function createProvider(
       deadline.dispose();
     }
   }
-  async function discover(deadline: Deadline, cwd: string, detected?: (release: string) => void) {
-    const executable = await resolveExecutable(options.executable);
-    if (id === 'codex') return discoverCodex(executable, cwd, options, deadline.signal, detected);
+  async function discover(
+    deadline: Deadline,
+    cwd: string,
+    detected?: (release: string) => void,
+    diagnostics?: CodexCheck,
+    resolved?: Executable,
+  ) {
+    const executable = resolved ?? (await resolveExecutable(options.executable));
+    if (id === 'codex')
+      return discoverCodex(executable, cwd, options, deadline.signal, detected, diagnostics);
     const version = await runProcess(executable, ['--version'], cwd, options, deadline.signal);
     const match = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?) \(Claude Code\)\s*$/.exec(
       version.stdout,
@@ -163,6 +176,7 @@ function createProvider(
     deadline: Deadline,
     prompt: string,
     account?: (usage: { inputTokens: number; outputTokens: number }) => void,
+    sources?: Iterable<string>,
   ) {
     deadline.check();
     const supplied = Buffer.byteLength(prompt + contract.systemPrompt + contract.jsonSchema);
@@ -173,7 +187,15 @@ function createProvider(
     )
       throw aiError('AI_BUDGET_EXCEEDED');
     if (id === 'codex') {
-      const result = await invokeCodex(executable, cwd, options, deadline.signal, contract, prompt);
+      const result = await invokeCodex(
+        executable,
+        cwd,
+        options,
+        deadline.signal,
+        contract,
+        prompt,
+        sources,
+      );
       account?.(result);
       return result;
     }
@@ -231,6 +253,7 @@ function createProvider(
             if (inputTokens + outputTokens > options.maxTotalTokens)
               throw aiError('AI_BUDGET_EXCEEDED');
           },
+          context.snapshots.keys(),
         );
         await verifySnapshots(context, deadline);
         return { response: result.response, attempts, inputTokens, outputTokens };
@@ -294,22 +317,49 @@ function createProvider(
   const provider: EditingProvider = {
     id,
     async checkReadiness(input = {}): Promise<ClaudeReadiness> {
+      const diagnostics = id === 'codex' ? new CodexCheck() : undefined;
       let available = false,
         authenticated: boolean | null = null,
         compatible = false,
         release: string | null = null;
       try {
         guard(input.probe ?? false);
+        diagnostics?.enter('executable');
         return await job(input.signal, async (deadline, cwd) => {
-          await resolveExecutable(options.executable);
+          const executable = await resolveExecutable(options.executable);
           available = true;
-          const found = await discover(deadline, cwd, (value) => {
-            release = value;
-          });
+          const found = await discover(
+            deadline,
+            cwd,
+            (value) => {
+              release = value;
+            },
+            diagnostics,
+            executable,
+          );
           compatible = true;
           authenticated = found.authenticated;
           if (!authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
-          if (input.probe) {
+          if (input.probe && id === 'codex') {
+            diagnostics?.enter('inference');
+            // One fixed synthetic request, independent of source context, retries and routing.
+            const { response } = await invoke(
+              translationContracts.vi,
+              found.executable,
+              found.version,
+              cwd,
+              deadline,
+              JSON.stringify({ language: 'vi', texts: [{ id: 't1', text: 'こんにちは' }] }),
+            );
+            const [item] = response.translations;
+            if (
+              response.translations.length !== 1 ||
+              item?.id !== 't1' ||
+              sensitiveText(item.text) ||
+              !samePlaceholders('こんにちは', item.text)
+            )
+              throw aiError('AI_INVALID_OUTPUT');
+          } else if (input.probe) {
             const result = await invoke(
               explanationContract,
               found.executable,
@@ -332,7 +382,9 @@ function createProvider(
             )
               throw aiError('AI_INVALID_OUTPUT');
           }
+          diagnostics?.enter('complete');
           return {
+            ...(diagnostics ? { diagnostics: diagnostics.report() } : {}),
             available: true,
             version: found.version,
             compatible: true,
@@ -345,8 +397,9 @@ function createProvider(
         const failure =
           error instanceof DevAnalystError ? error : aiError('AI_PROVIDER_UNAVAILABLE');
         return {
+          ...(diagnostics ? { diagnostics: diagnostics.report(failure) } : {}),
           available,
-          version: release,
+          version: failure instanceof IncompatibleCodex ? failure.version : release,
           compatible,
           authenticated,
           nonInteractive: 'unavailable',

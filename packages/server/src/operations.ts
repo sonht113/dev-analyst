@@ -6,12 +6,12 @@ import { openPersistentCache } from '@sonht113/cache';
 import { DevAnalystError } from '@sonht113/core';
 import { loadConfiguration, analysisLimits } from './configuration.js';
 
-export async function inspectProviders(root: string, mode: string) {
+export async function inspectProviders(root: string, mode: string, probe?: 'codex') {
   const config = await loadConfiguration(root, mode);
   return createAIRouter({
     workspaceRoot: resolve(root, config.workspaceRoot),
     config,
-  }).diagnostics();
+  }).diagnostics(probe);
 }
 
 export async function inspectClaude(root: string, mode: string) {

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig, type DevAnalystConfigInput } from '@sonht113/core';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
-import { codexFixture } from '../../../tests/active/helpers/codex-fixture.js';
+import { codexFixture, hasCodexSandbox } from '../../../tests/active/helpers/codex-fixture.js';
 import { createAIRouter, createCodexProvider } from './index.js';
 import { CodexStream } from './codex.js';
 import { ClaudeStream } from './protocol.js';
@@ -18,7 +20,13 @@ afterEach(async () => {
 async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) {
   const f = await claudeFixture({ mode });
   cleanup.push(f.root);
-  const executable = await codexFixture(f.root);
+  const profile = await mkdtemp(join(tmpdir(), 'devanalyst-login-'));
+  cleanup.push(profile);
+  const executable = await codexFixture(f.root, '0.177.4', profile);
+  if (process.platform === 'win32') {
+    vi.stubEnv('USERPROFILE', profile);
+    vi.stubEnv('CODEX_HOME', undefined);
+  }
   const config = defineConfig({
     ai: {
       enabled: true,
@@ -32,7 +40,7 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
     },
   });
   const router = createAIRouter({ config, workspaceRoot: f.root });
-  return { ...f, router, provider: router.provider(), codex: executable };
+  return { ...f, router, provider: router.provider(), codex: executable, profile };
 }
 describe('AI provider routing', () => {
   it.each([
@@ -93,23 +101,22 @@ describe('AI provider routing', () => {
     const f = await setup('quota');
     await rm(f.codex);
     await expect(f.provider.explain(f.request)).rejects.toMatchObject({
-      code: process.platform === 'darwin' ? 'CLI_NOT_INSTALLED' : 'AI_CLI_INCOMPATIBLE',
+      code: hasCodexSandbox ? 'CLI_NOT_INSTALLED' : 'AI_CLI_INCOMPATIBLE',
     });
     expect(f.router.snapshot().state).toBe('unavailable');
     await expect(f.provider.explain(f.request)).rejects.toBeDefined();
     expect((await f.calls()).filter((entry) => entry.input)).toHaveLength(1);
   });
-  it.runIf(process.platform === 'darwin')(
+  it.runIf(hasCodexSandbox)(
     'honors reversed priority and switches back on a successful request after cooldown',
     async () => {
       const f = await setup('quota', { priority: ['codex', 'claude'] });
-      const original = await readFile(f.codex, 'utf8');
-      await writeFile(f.codex, original.replace('codex-cli 0.177.4', 'codex-cli 0.1.0'));
+      await codexFixture(f.root, '0.1.0', f.profile);
       const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
       await expect(f.provider.explain(f.request)).rejects.toMatchObject({
         code: 'AI_QUOTA_EXHAUSTED',
       });
-      await writeFile(f.codex, original);
+      await codexFixture(f.root, '0.177.4', f.profile);
       time.mockReturnValue(Date.now() + 31 * 60_000);
       await expect(f.provider.explainDetailed(f.request)).resolves.toMatchObject({
         provider: 'codex',
@@ -159,12 +166,36 @@ describe('AI provider routing', () => {
       stream.observe('{"type":"item.started","item":{"type":"command_execution"}}\n', false),
     ).toThrow(expect.objectContaining({ code: 'AI_PERMISSION_DENIED' }));
   });
-  it.runIf(process.platform === 'darwin')(
+  it('only allows the exact disabled host notice once before a Windows turn', () => {
+    const start = '{"type":"thread.started"}\n';
+    const notice =
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'item_0',
+          type: 'error',
+          message:
+            'Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.',
+        },
+      }) + '\n';
+    for (const [windows, data] of [
+      [false, notice],
+      [true, notice + notice],
+      [true, notice.replace('disabled', 'enabled')],
+      [true, '{"type":"turn.started"}\n' + notice],
+    ] as const) {
+      expect(() => new CodexStream(windows).observe(start + data, true)).toThrow(
+        expect.objectContaining({ code: 'AI_PERMISSION_DENIED' }),
+      );
+    }
+  });
+  it.runIf(hasCodexSandbox)(
     'handles quota, cooldown, expiry and manual switching in a real sandbox',
     async () => {
       const f = await setup('quota', { editSource: true });
       vi.stubEnv('ANTHROPIC_API_KEY', 'test-only');
       vi.stubEnv('OPENAI_API_KEY', 'test-only');
+      vi.stubEnv('CODEX_CA_CERTIFICATE', 'must-not-be-inherited');
       const count = async () => (await f.calls()).filter((call) => call.input).length;
       const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
       const reply = await f.provider.explainDetailed(f.request);
@@ -227,7 +258,80 @@ describe('AI provider routing', () => {
     f.router.stop();
     await expect(f.provider.explain(f.request)).rejects.toMatchObject({ code: 'CANCELLED' });
   });
-  it.runIf(process.platform !== 'darwin')('declines Codex without OS isolation', async () => {
+  it.runIf(process.platform === 'win32')(
+    'isolates login checks and fails closed without a private home',
+    async () => {
+      const f = await setup('unused');
+      const provider = createCodexProvider({ workspaceRoot: f.root, executable: f.codex });
+      expect(await provider.checkReadiness()).toMatchObject({
+        authenticated: true,
+        compatible: true,
+      });
+      const auth = join(f.profile, '.codex', 'auth.json');
+      expect(await readFile(auth, 'utf8')).toBe('{"fixture":true}');
+      vi.stubEnv('CODEX_HOME', f.root);
+      expect((await provider.checkReadiness()).error?.code).toBe('AI_PERMISSION_DENIED');
+      vi.stubEnv('CODEX_HOME', join(f.profile, 'absent'));
+      expect((await provider.checkReadiness()).error?.code).toBe('AI_AUTH_UNAVAILABLE');
+      vi.stubEnv('CODEX_HOME', join(f.profile, '.codex'));
+      const publicRoot = createCodexProvider({
+        workspaceRoot: join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32'),
+        executable: f.codex,
+      });
+      expect((await publicRoot.checkReadiness()).error?.code).toBe('AI_PERMISSION_DENIED');
+      await writeFile(auth, ' { } ');
+      expect((await provider.checkReadiness()).error?.code).toBe('AI_AUTH_UNAVAILABLE');
+      await rm(auth);
+      expect((await provider.checkReadiness()).error?.code).toBe('AI_AUTH_UNAVAILABLE');
+      vi.stubEnv('TEMP', f.root);
+      expect((await provider.checkReadiness()).error?.code).toBe('AI_PERMISSION_DENIED');
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    'terminates the restricted CLI and removes its temporary login on cancellation',
+    async () => {
+      const f = await setup('unused');
+      const temp = join(f.root, 'temporary directory');
+      const workspaceRoot = join(f.root, 'src');
+      await mkdir(temp);
+      vi.stubEnv('TEMP', temp);
+      const provider = createCodexProvider({
+        workspaceRoot,
+        executable: f.codex,
+        ai: {
+          enabled: true,
+          provider: 'codex',
+          permittedPaths: ['src/**'],
+          translateRuntimeText: true,
+        },
+      });
+      const controller = new AbortController();
+      const pending = provider.translate({
+        requestId: 'cancel',
+        runtime: true,
+        texts: [{ id: 'x', text: '待機テスト' }],
+        sourceHashes: {},
+        signal: controller.signal,
+      });
+      const rejected = expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
+      try {
+        await expect
+          .poll(
+            async () =>
+              (await readdir(temp, { recursive: true })).some((file) =>
+                file.endsWith('waiting.txt'),
+              ),
+            { timeout: 7000 },
+          )
+          .toBe(true);
+      } finally {
+        controller.abort();
+        await rejected;
+      }
+      expect(await readdir(temp)).toEqual([]);
+    },
+  );
+  it.runIf(!hasCodexSandbox)('declines Codex without OS isolation', async () => {
     const result = await createCodexProvider({ workspaceRoot: process.cwd() }).checkReadiness();
     expect(result.error?.code).toBe('AI_CLI_INCOMPATIBLE');
   });

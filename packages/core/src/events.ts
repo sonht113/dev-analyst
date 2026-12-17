@@ -20,6 +20,8 @@ export const PROTOCOL_VERSION = 1;
 /** Whether the active CLI can be used. Carries a stable code, never CLI output. */
 export const aiStatusSchema = z.strictObject({
   state: z.enum(['off', 'checking', 'ready', 'unavailable']),
+  /** Ready permits dispatch. Only a validated answer verifies inference. */
+  verification: z.enum(['login-detected', 'inference-verified']).optional(),
   error: z
     .string()
     .regex(/^[A-Z_]{1,64}$/)
