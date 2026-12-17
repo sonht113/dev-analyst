@@ -151,13 +151,17 @@ export function createInspectionService(options: {
     let batch: InspectorItem[] = [];
     let reset = true;
     let limited = extra.limited ?? false;
-    const payload = (items: InspectorItem[], reset: boolean): InspectorUpdate => ({
+    const payload = (
+      items: InspectorItem[],
+      reset: boolean,
+      batchState: InspectorUpdate['state'] = state,
+    ): InspectorUpdate => ({
       requestId: session.request.requestId,
       elementId: session.request.element.elementId,
       revision: session.request.element.revision,
       lane,
       ...(extra.questionId ? { questionId: extra.questionId } : {}),
-      state,
+      state: batchState,
       cache: extra.cache ?? 'miss',
       completion: extra.completion ?? 'complete',
       error: extra.error ?? null,
@@ -183,7 +187,9 @@ export function createInspectionService(options: {
       }
       if (!fits([item])) continue;
       if (batch.length === 4 || !fits([...batch, item])) {
-        options.send(client, payload(batch, reset));
+        // Clients can read the lane between WebSocket frames. Only the last
+        // batch marks the result complete so READY includes all delivered evidence.
+        options.send(client, payload(batch, reset, state === 'READY' ? 'ANALYZING' : state));
         reset = false;
         batch = [];
       }

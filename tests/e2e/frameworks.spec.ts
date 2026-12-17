@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { serverEventSchema, type InspectorUpdate } from '@sonht113/core';
 import { stopChild } from '../active/helpers/child.js';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -169,7 +170,21 @@ for (const entry of [
     const app = await fixture(entry.framework, entry.bundler);
     try {
       const failures: string[] = [];
+      const analysisFrames: InspectorUpdate[] = [];
       page.on('pageerror', (error) => failures.push(error.message));
+      page.on('websocket', (socket) => {
+        const url = new URL(socket.url());
+        if (!url.pathname.endsWith('/__devanalyst/ws')) return;
+        socket.on('framereceived', ({ payload }) => {
+          const event = serverEventSchema.safeParse(JSON.parse(payload.toString()));
+          if (
+            event.success &&
+            event.data.type === 'inspector.update' &&
+            event.data.payload.lane === 'analysis'
+          )
+            analysisFrames.push(event.data.payload);
+        });
+      });
       await page.goto(app.url);
       await connected(page);
       expect(failures).toEqual([]);
@@ -191,17 +206,28 @@ for (const entry of [
         )
         .toBe('READY');
       const selectedAnalysisMs = performance.now() - analysisStarted;
-      const selectedItems = await page.evaluate(
-        () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.analysis.items ?? [],
+      const inspection = await page.evaluate(
+        () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection,
       );
-      expect(
-        selectedItems.some(
-          (item) =>
-            item.group === 'api' &&
-            item.confidence === 'VERIFIED' &&
-            item.evidence?.code.includes('/api/next-orders'),
-        ),
-      ).toBe(true);
+      expect(inspection?.analysis.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            group: 'api',
+            confidence: 'VERIFIED',
+            evidence: expect.objectContaining({
+              code: expect.stringContaining('/api/next-orders'),
+            }),
+          }),
+        ]),
+      );
+      const batches = analysisFrames.filter(
+        (frame) => frame.requestId === inspection?.requestId && frame.items.length > 0,
+      );
+      expect(batches.length).toBeGreaterThan(1);
+      expect(batches.slice(0, -1).map((frame) => frame.state)).toEqual(
+        batches.slice(0, -1).map(() => 'ANALYZING'),
+      );
+      expect(batches.at(-1)?.state).toBe('READY');
       const source = await readFile(join(app.root, mapping.source.file), 'utf8');
       expect(source.split('\n')[(mapping.source.start?.line ?? 0) - 1]).toContain('save');
       await page.keyboard.press('Escape');
