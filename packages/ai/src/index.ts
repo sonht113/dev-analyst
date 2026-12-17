@@ -1,4 +1,5 @@
 export { createClaudeCodeProvider, createCodexProvider } from './claude.js';
+export type { CodexDiagnostics } from './codex-policy.js';
 export { modelResponseSchema } from './contracts.js';
 export type {
   AIProvider,

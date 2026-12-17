@@ -1,6 +1,13 @@
 import { realpath, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { prepareWindowsLauncher, windowsCapabilities } from './codex-windows.js';
+import {
+  IncompatibleCodex,
+  missingCodexFlags,
+  requireCodexVersion,
+  type CodexCheck,
+} from './codex-policy.js';
 import { z } from 'zod';
 import { aiError, type Options } from './options.js';
 import { runProcess, type Executable } from './process.js';
@@ -25,13 +32,51 @@ const disabled = [
   'artifact',
 ];
 
+function inside(root: string, candidate: string) {
+  const path = relative(root, candidate);
+  return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+}
+
+// A desktop session can have a different account from the default file login. Use its
+// login only, never its config, hooks or history. Do not silently substitute another account.
+async function windowsLogin(profile: string, workspace: string) {
+  const home = process.env['CODEX_HOME'] || join(profile, '.codex');
+  if (!/^[a-z]:[\\/]/i.test(home) || !inside(profile, home) || inside(workspace, home))
+    throw aiError('AI_PERMISSION_DENIED');
+  const canonical = await realpath(home).catch(() => {
+    throw aiError('AI_AUTH_UNAVAILABLE');
+  });
+  if (relative(home, canonical) || !inside(profile, canonical) || inside(workspace, canonical))
+    throw aiError('AI_PERMISSION_DENIED');
+  return join(canonical, 'auth.json');
+}
+
 /** Read-only shell mode alone still allows project reads. Apply an outer OS policy even to discovery. */
 async function isolation(executable: Executable, directory: string, workspaceRoot: string) {
-  if (process.platform !== 'darwin') throw aiError('AI_CLI_INCOMPATIBLE');
   const cwd = await realpath(directory);
   const workspace = await realpath(workspaceRoot);
-  if (cwd === workspace || cwd.startsWith(workspace + '/')) throw aiError('AI_PERMISSION_DENIED');
-  const auth = join(await realpath(homedir()), '.codex', 'auth.json');
+  if (inside(workspace, cwd)) throw aiError('AI_PERMISSION_DENIED');
+  const profileRoot = await realpath(homedir());
+  if (process.platform === 'win32') {
+    const auth = await windowsLogin(profileRoot, workspace);
+    const SystemRoot = process.env['SystemRoot'] ?? 'C:\\Windows';
+    return {
+      launcher: { command: join(cwd, 'isolate.exe'), prefix: [] },
+      env: {
+        SystemRoot,
+        PATH: join(SystemRoot, 'System32'),
+        TEMP: cwd,
+        TMP: cwd,
+        DEVANALYST_BINARY: executable.path,
+        DEVANALYST_IDENTITY: executable.identity,
+        DEVANALYST_LOGIN: auth,
+        DEVANALYST_ROOT: workspace,
+      },
+      auth,
+    };
+  }
+  if (process.platform !== 'darwin') throw aiError('AI_CLI_INCOMPATIBLE');
+  const auth = join(profileRoot, '.codex', 'auth.json');
   const literal = (path: string) => {
     if (/["\\]/.test(path) || [...path].some((char) => char.charCodeAt(0) < 32))
       throw aiError('AI_PERMISSION_DENIED');
@@ -55,7 +100,11 @@ async function isolation(executable: Executable, directory: string, workspaceRoo
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     LANG: 'en_US.UTF-8',
   };
-  return { profile, env, auth };
+  return {
+    launcher: { command: '/usr/bin/sandbox-exec', prefix: ['-p', profile, executable.path] },
+    env,
+    auth,
+  };
 }
 
 export async function discoverCodex(
@@ -64,33 +113,40 @@ export async function discoverCodex(
   options: Options,
   signal: AbortSignal,
   detected?: (version: string) => void,
+  diagnostics?: CodexCheck,
 ) {
+  diagnostics?.enter('isolation');
   const sandbox = await isolation(executable, cwd, options.workspaceRoot);
-  const run = (args: string[]) =>
-    runProcess(executable, args, cwd, options, signal, '', undefined, sandbox);
-  const version = await run(['--version']);
-  const release = /^codex-cli (\d+\.\d+\.\d+)\s*$/.exec(version.stdout)?.[1];
-  // The disabled feature names and JSONL lifecycle are version-specific.
-  if (version.code !== 0 || release !== '0.177.4') throw aiError('AI_CLI_INCOMPATIBLE');
+  const run = async (args: string[]) => {
+    const result = await runProcess(executable, args, cwd, options, signal, '', undefined, sandbox);
+    if (process.platform === 'win32' && result.code === 125) throw aiError('AI_PERMISSION_DENIED');
+    return result;
+  };
+  const check = async () => {
+    const version = await run(['--version']);
+    const release = requireCodexVersion(version.stdout, version.code);
+    const help = await run(['exec', '--help']);
+    const missing = missingCodexFlags(help.stdout);
+    if (help.code !== 0 || missing.length) throw new IncompatibleCodex(release, missing);
+    return release;
+  };
+  let launcher: string | undefined;
+  if (process.platform === 'win32') {
+    diagnostics?.enter('launcher');
+    launcher = await prepareWindowsLauncher(cwd, options, signal, (reused) =>
+      diagnostics?.lookup('launcher', reused),
+    );
+  }
+  diagnostics?.enter('compatibility');
+  const release = launcher
+    ? await windowsCapabilities(executable, launcher, signal, check, (reused) =>
+        diagnostics?.lookup('capabilities', reused),
+      )
+    : await check();
   detected?.(release);
-  const help = await run(['exec', '--help']);
-  if (
-    help.code !== 0 ||
-    [
-      '--model',
-      '--config',
-      '--ignore-user-config',
-      '--ignore-rules',
-      '--strict-config',
-      '--ephemeral',
-      '--output-schema',
-      '--sandbox',
-      '--json',
-    ].some((flag) => !help.stdout.includes(flag))
-  )
-    throw aiError('AI_CLI_INCOMPATIBLE');
+  diagnostics?.enter('login');
   // A private home excludes project/user hooks, plugins, instructions and saved sessions.
-  await symlink(sandbox.auth, join(cwd, 'auth.json'));
+  if (process.platform === 'darwin') await symlink(sandbox.auth, join(cwd, 'auth.json'));
   const login = await run(['login', 'status']);
   const authenticated =
     login.code === 0 && /^Logged in using ChatGPT\s*$/m.test(login.stdout + '\n' + login.stderr);
@@ -110,9 +166,22 @@ const message = z.looseObject({
   }),
 });
 const event = z.looseObject({ type: z.string() });
+// Native 0.177.4 can report a disabled host before turn.started, even with code_mode off.
+const disabledHostNotice = z.strictObject({
+  type: z.literal('item.completed'),
+  item: z.strictObject({
+    id: z.literal('item_0'),
+    type: z.literal('error'),
+    message: z.literal(
+      'Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.',
+    ),
+  }),
+});
 
 /** Reject all tool events, partial turns and trailing messages, including on successful CLI exit. */
 export class CodexStream {
+  constructor(private readonly windows = process.platform === 'win32') {}
+  private sawNotice = false;
   private pending = '';
   private stage = 0;
   private answer = '';
@@ -129,6 +198,13 @@ export class CodexStream {
         throw classifyFailure(error.success ? error.data.message : '');
       }
       if (this.stage === 0 && value.type === 'thread.started') this.stage++;
+      else if (
+        this.windows &&
+        this.stage === 1 &&
+        !this.sawNotice &&
+        disabledHostNotice.safeParse(value).success
+      )
+        this.sawNotice = true;
       else if (this.stage === 1 && value.type === 'turn.started') this.stage++;
       else if (this.stage === 2 && value.type === 'item.completed') {
         const result = message.safeParse(value);
@@ -164,8 +240,16 @@ export async function invokeCodex<T>(
   signal: AbortSignal,
   contract: Contract<T>,
   prompt: string,
+  sources: Iterable<string> = [],
 ) {
   const sandbox = await isolation(executable, cwd, options.workspaceRoot);
+  if (process.platform === 'win32') {
+    const files = [...sources];
+    if (files.length > 128 || files.some((file) => /[\r\n\0]/.test(file)))
+      throw aiError('AI_CONTEXT_REJECTED');
+    // Private to the launcher. The restricted process receives neither filenames nor this file.
+    await writeFile(join(cwd, 'sources.txt'), files.join('\n'));
+  }
   await writeFile(join(cwd, 'schema.json'), contract.jsonSchema, { mode: 0o600 });
   const model = contract.coding?.model ?? options.model;
   const args = [
@@ -184,6 +268,7 @@ export async function invokeCodex<T>(
     '--output-schema',
     'schema.json',
     ...disabled.flatMap((name) => ['--disable', name]),
+    ...(process.platform === 'win32' ? ['--disable', 'code_mode_host'] : []),
     '-c',
     'web_search="disabled"',
     '-c',
@@ -208,6 +293,8 @@ export async function invokeCodex<T>(
     stream.observe,
     sandbox,
   );
+  if (process.platform === 'win32' && result.code === 125) throw aiError('AI_PERMISSION_DENIED');
+  if (process.platform === 'win32' && result.code === 126) throw aiError('AI_AUTH_UNAVAILABLE');
   if (result.code !== 0) throw classifyFailure(result.stderr);
   return stream.finish(contract.schema, options);
 }

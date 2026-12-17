@@ -888,7 +888,11 @@ export function startElementInspector(
     if (!ai) return '';
     if (ai.state === 'off') return label(displayLanguage, 'aiStatusOff');
     if (ai.state === 'checking') return label(displayLanguage, 'aiStatusChecking');
-    if (ai.state === 'ready') return label(displayLanguage, 'aiStatusReady');
+    if (ai.state === 'ready')
+      return label(
+        displayLanguage,
+        ai.verification === 'inference-verified' ? 'aiStatusVerified' : 'aiStatusLogin',
+      );
     const known: Readonly<Record<string, Label>> = {
       CLI_NOT_INSTALLED: 'aiStatusNotInstalled',
       AI_AUTH_UNAVAILABLE: 'aiStatusSignedOut',

@@ -3,6 +3,7 @@ type Language = DevAnalystConfig['inspector']['language'];
 type Message =
   | 'off'
   | 'ready'
+  | 'verified'
   | 'CLI_NOT_INSTALLED'
   | 'AI_AUTH_UNAVAILABLE'
   | 'AI_CLI_INCOMPATIBLE'
@@ -11,7 +12,8 @@ type Message =
 const messages: Readonly<Record<Language, Readonly<Record<Message, string>>>> = {
   en: {
     off: 'AI: off. Set ai.enabled and ai.permittedPaths to use Claude.',
-    ready: 'AI: ready (Claude CLI is signed in)',
+    ready: 'AI: Claude login detected · inference unverified',
+    verified: 'AI: Claude inference verified',
     CLI_NOT_INSTALLED: 'AI: Claude CLI is not installed',
     AI_AUTH_UNAVAILABLE: 'AI: not signed in. Run `claude` to sign in, then restart.',
     AI_CLI_INCOMPATIBLE: 'AI: this Claude CLI version is not supported. Update Claude Code.',
@@ -20,7 +22,8 @@ const messages: Readonly<Record<Language, Readonly<Record<Message, string>>>> = 
   },
   vi: {
     off: 'AI: đang tắt. Đặt ai.enabled và ai.permittedPaths để dùng Claude.',
-    ready: 'AI: sẵn sàng (đã đăng nhập Claude CLI)',
+    ready: 'AI: đã nhận đăng nhập Claude · chưa xác minh phản hồi',
+    verified: 'AI: Claude đã trả lời thành công',
     CLI_NOT_INSTALLED: 'AI: chưa cài Claude CLI',
     AI_AUTH_UNAVAILABLE: 'AI: chưa đăng nhập. Chạy `claude` để đăng nhập rồi khởi động lại.',
     AI_CLI_INCOMPATIBLE: 'AI: phiên bản Claude CLI không được hỗ trợ. Hãy cập nhật Claude Code.',
@@ -29,7 +32,8 @@ const messages: Readonly<Record<Language, Readonly<Record<Message, string>>>> = 
   },
   ja: {
     off: 'AI: オフ。Claude を使うには ai.enabled と ai.permittedPaths を設定してください。',
-    ready: 'AI: 利用可能（Claude CLI にログイン済み）',
+    ready: 'AI: Claude のログインを検出 · 応答未確認',
+    verified: 'AI: Claude の応答を確認済み',
     CLI_NOT_INSTALLED: 'AI: Claude CLI がインストールされていません',
     AI_AUTH_UNAVAILABLE: 'AI: 未ログインです。`claude` でログインして再起動してください。',
     AI_CLI_INCOMPATIBLE: 'AI: この Claude CLI は未対応です。Claude Code を更新してください。',
@@ -51,7 +55,11 @@ export function aiStatusLine(
   const code = status.error ?? 'UNKNOWN';
   const text =
     status.state !== 'unavailable'
-      ? table[status.state]
+      ? table[
+          status.state === 'ready' && status.verification === 'inference-verified'
+            ? 'verified'
+            : status.state
+        ]
       : code in table
         ? table[code as Message]
         : table.other.replace('{code}', code);

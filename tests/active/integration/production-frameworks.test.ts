@@ -100,6 +100,10 @@ for (const target of [
             'ai.select',
             '--ignore-user-config',
             '/usr/bin/sandbox-exec',
+            'codex-windows.cs',
+            '--probe-codex',
+            'probeAttempted',
+            'DEVANALYST_LOGIN',
           ])
             expect(text, file).not.toContain(marker);
           if (directory === '.next/static' || file.includes('/public/'))

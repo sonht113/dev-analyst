@@ -85,6 +85,7 @@ for (const { directory, manifest } of workspaces) {
       'package/dist/index.js',
       'package/dist/index.d.ts',
       'package/src/index.ts',
+      ...(manifest.name === '@sonht113/ai' ? ['package/src/codex-windows.cs'] : []),
       'package/README.md',
       'package/LICENSE',
     ]) {

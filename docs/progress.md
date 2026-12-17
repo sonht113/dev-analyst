@@ -1,5 +1,27 @@
 # DevAnalyst progress
 
+## Windows Codex compatibility and diagnostics — 2026-12-17
+
+[ADR 0050](adr/0050-codex-diagnostics.md) adds per-platform release checks, exact required flags, diagnostics and an explicit Vite doctor probe. On Windows x64, the [native check](testing.md#native-windows-codex-compatibility) passed with both the installed CLI 0.177.4 and a temporary 0.177.3 executable from the official Windows npm distribution. The latter passed the package SHA-512 integrity check and Windows reported a valid OpenAI signature. Both used a dummy login, synthetic input and a loopback model fixture. No new authenticated inference ran. The earlier live result applies to 0.177.4 only.
+
+Default doctor in the React playground detected the current login on 0.177.4 with both `aiStarted` and `probeAttempted` false. Type checking, both playground builds and packaging checks for nine packages passed. The unit and integration suites passed 562 tests and skipped the case for platforms without a Codex sandbox. Seven targeted Chromium tests passed, covering translation, follow-up questions, provider failure and switching, and reviewed source editing. This run covered Windows x64 only.
+
+## Windows Codex direct launch — 2026-12-17
+
+[ADR 0049](adr/0049-codex-direct-launch.md) removes the executable copy, shares compiled launcher bytes and compatible CLI checks in memory and distinguishes login detection from inference in the terminal and Inspector.
+
+With the native CLI, a dummy login and a loopback HTTP fixture, the first translation took 1,396 ms. The next seven took 1,146–1,593 ms with a median of 1,209 ms. The previous copy-and-compile implementation measured 2,428 ms median in a separate seven-sample run on the same machine. Across the eight new translations the launcher compiled once, version and help ran once each, and login ran eight times. These measurements include local CLI execution and exclude remote model latency.
+
+On Windows 11 x64, Node 24.22.1 and native Codex CLI 0.177.4, one authenticated request to `gpt-6.3-astra` translated `こんにちは` to `Xin chào` in 7.739 s. It used an empty temporary workspace, synthetic text and zero retries. This single observation verifies that path for the tested account and model. It does not establish a latency target or validate other models.
+
+Type checking, the package and playground builds, and packaging checks for all nine packages passed on Windows. The unit and integration suites passed 556 tests. One test for systems without a supported sandbox was skipped. All 30 Chromium tests in `analysis-ui.spec.ts` and `frameworks.spec.ts` passed, including provider fallback and switching with controlled CLI responses. macOS and Linux were not exercised in this run.
+
+## Windows Codex CLI — 2026-12-17
+
+[ADR 0048](adr/0048-windows-codex.md) adds Windows x64 support for the native 0.177.4 CLI. The launcher runs version, help, login and inference with restricted permissions. It uses the file login for the current session, a temporary home and Node's public certificate roots. See the [PowerShell walkthrough](playgrounds.md#codex-on-windows).
+
+On Windows 11 with Node 24.22.1 and pnpm 10.33.0, discovery recognized the installed CLI and the ChatGPT login. A separate restricted catalog check refreshed the model list for the session. The provider and native CLI also completed a synthetic translation against a local HTTP fixture with a dummy login. Two earlier live greeting attempts stopped at an unexpected Code Mode notice and a connection failure. The decoder, DNS access, certificate roots and login selection were subsequently corrected. The subsequent live check is recorded above.
+
 ## In-page source review — 2026-12-17
 
 [ADR 0047](adr/0047-in-page-source-review.md) replaces the review tab with an isolated modal frame, progress and cancellation in the composer, inline line diffs, viewport expansion and an undo notification after approval. The [follow-up plan](diff-review-plan.md) covers chat on proposals and side-by-side diffs.

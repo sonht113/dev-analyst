@@ -14,6 +14,7 @@
     "dist/**/*.d.ts",
     "dist/**/*.d.ts.map",
     "src/**/*.ts",
+    "src/codex-windows.cs",
     "!src/**/*.test.ts"
   ],
   "main": "./dist/index.js",

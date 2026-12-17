@@ -431,7 +431,7 @@ export default defineConfig({
       {
         id: 'chon-nha-cung-cap',
         title: 'Chọn nhà cung cấp trong bản dự kiến cho beta.8',
-        body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex trên macOS với CLI native <code>0.177.4</code> và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
+        body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex với CLI native <code>0.177.4</code> trên macOS hoặc <code>0.177.3</code> và <code>0.177.4</code> trên Windows x64 và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
         <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
       },
       {

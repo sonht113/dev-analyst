@@ -86,10 +86,11 @@ export interface Executable {
   readonly path: string;
   readonly identity: string;
 }
-async function identity(file: string): Promise<string> {
-  const item = await stat(file);
+export async function fileIdentity(file: string): Promise<string> {
+  const item = await stat(file, { bigint: true });
   if (!item.isFile()) throw aiError('CLI_NOT_INSTALLED');
-  return `${item.dev}:${item.ino}:${item.size}:${item.mtimeMs}`;
+  // Keep the full NTFS file ID and timestamps. The Windows launcher compares the opened handle.
+  return [item.dev, item.ino, item.size, item.mtimeNs, item.ctimeNs].join(':');
 }
 const windows = process.platform === 'win32';
 const systemRoot = process.env['SystemRoot'] ?? 'C:\\Windows';
@@ -111,7 +112,7 @@ export async function resolveExecutable(command: string): Promise<Executable> {
       const path = await realpath(candidate);
       if (windows && extname(path).toLowerCase() !== '.exe') throw aiError('AI_CLI_INCOMPATIBLE');
       await access(path, constants.X_OK);
-      return { path, identity: await identity(path) };
+      return { path, identity: await fileIdentity(path) };
     } catch (error) {
       if (error instanceof DevAnalystError && error.code === 'AI_CLI_INCOMPATIBLE') throw error;
       /* Try only the remaining explicit PATH candidates. */
@@ -156,19 +157,19 @@ export async function runProcess(
   signal: AbortSignal,
   input = '',
   observe?: (chunk: string, final: boolean) => void,
-  sandbox?: { profile: string; env: NodeJS.ProcessEnv },
+  sandbox?: { env: NodeJS.ProcessEnv; launcher?: { command: string; prefix: string[] } },
 ): Promise<ProcessResult> {
   if (signal.aborted) throw cancellation(signal);
   try {
-    if ((await identity(executable.path)) !== executable.identity)
+    if ((await fileIdentity(executable.path)) !== executable.identity)
       throw aiError('AI_CLI_INCOMPATIBLE');
   } catch (error: unknown) {
     throw error instanceof DevAnalystError ? error : aiError('CLI_NOT_INSTALLED');
   }
   if (signal.aborted) throw cancellation(signal);
   return new Promise((resolve, reject) => {
-    const command = sandbox ? '/usr/bin/sandbox-exec' : executable.path;
-    const argv = sandbox ? ['-p', sandbox.profile, executable.path, ...args] : [...args];
+    const command = sandbox?.launcher?.command ?? executable.path;
+    const argv = [...(sandbox?.launcher?.prefix ?? []), ...args];
     const child = spawn(command, argv, {
       cwd,
       env: sandbox?.env ?? processEnvironment(options),

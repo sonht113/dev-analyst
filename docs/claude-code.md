@@ -1,6 +1,6 @@
 # Claude Code provider API
 
-Bản dự kiến cho beta.8 hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS. Khi cho phép tự chuyển, DevAnalyst có thể thử nhà cung cấp thứ hai cho tác vụ dịch, giải thích hoặc soạn ca kiểm thử. Mỗi yêu cầu sửa mã luôn ghim một nhà cung cấp. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Bản dự kiến cho beta.8 hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS và Windows x64. Khi cho phép tự chuyển, DevAnalyst có thể thử nhà cung cấp thứ hai cho tác vụ dịch, giải thích hoặc soạn ca kiểm thử. Mỗi yêu cầu sửa mã luôn ghim một nhà cung cấp. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## Bật Claude Code khi cần
 
@@ -40,12 +40,12 @@ Restart app. Với Vite, kiểm tra effective config và CLI bằng:
 node packages/cli/dist/bin.js doctor apps/playground-react
 ```
 
-`doctor` không khởi chạy inference. Khi bật AI, compatibility/auth failure khiến doctor báo không sẵn sàng. Với Next, dùng provider readiness API trong [Claude guide](claude-code.md); project/plugin doctor hiện là Vite-specific.
+Mặc định `doctor` chỉ kiểm tra CLI và đăng nhập. Riêng [`doctor --probe-codex`](adr/0050-codex-diagnostics.md) gửi một lời chào mẫu tới Codex đã bật và có thể tốn quota. Khi bật AI, compatibility/auth failure khiến doctor báo không sẵn sàng. Với Next, dùng provider readiness API trong [Claude guide](claude-code.md); project/plugin doctor hiện là Vite-specific.
 
 ### Khi nào AI chạy?
 
 - Hover không khởi chạy inference mới.
-- Khi AI bật, dev server kiểm tra Claude CLI một lần lúc khởi động, không gọi model. Terminal và popup hiện một dòng `AI: sẵn sàng` hoặc lý do chưa dùng được. “Sẵn sàng” nghĩa là đã cài và đăng nhập, chưa chắc request sẽ thành công ([ADR 0036](adr/0036-ai-status-line.md)).
+- Khi bật AI, dev server kiểm tra CLI lúc khởi động. Terminal và popup báo đã nhận đăng nhập hoặc lý do chưa dùng được. Chỉ khi nhà cung cấp đang chọn trả lời thành công thì trạng thái mới xác nhận phản hồi. Nút **Kiểm tra** chỉ kiểm tra đăng nhập, không gọi model ([ADR 0049](adr/0049-codex-direct-launch.md)).
 - Giải thích và hỏi đáp gửi kèm các khai báo biến cùng file mà biểu thức được chọn sử dụng, ví dụ `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)).
 - Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](adr/0027-component-flow-popup.md)). Các text được gửi theo thứ tự hiển thị trên màn hình (layout dùng chung trước) kèm tên component chứa text để dịch nhất quán.
 - Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và nhấn **Dịch đoạn này** trên phần tử đã chọn ở chế độ mở rộng. Khi đó, chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
@@ -144,7 +144,7 @@ Select relevant findings before calling rather than sending an entire graph. The
 
 ## Status at startup
 
-With `ai.enabled`, the dev server checks the CLI once after the bridge is ready and reports the result in the terminal and in the popup: `AI: ready`, or why Claude cannot be used. The check does not call a model. "Ready" means installed and signed in, not that a request has succeeded ([ADR 0036](adr/0036-ai-status-line.md)).
+With `ai.enabled`, the dev server checks the CLI after the bridge is ready. The terminal and popup distinguish login detection from a validated provider response. Login checks never invoke a model. A manual check clears earlier inference evidence ([ADR 0049](adr/0049-codex-direct-launch.md)).
 
 ## Configuration and errors
 

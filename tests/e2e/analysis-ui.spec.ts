@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { codexFixture } from '../active/helpers/codex-fixture.js';
+import { codexFixture, hasCodexSandbox } from '../active/helpers/codex-fixture.js';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
 
 let root: string, url: string, server: ViteDevServer, plugin: DevAnalystPlugin;
@@ -613,10 +613,16 @@ test('changing configured analysis depth invalidates selected AI persistence', a
 test('recovers from quota and switches providers in the same tab without resetting React', async ({
   page,
 }) => {
-  test.skip(process.platform !== 'darwin', 'Codex execution requires the macOS sandbox');
+  test.skip(!hasCodexSandbox, 'Codex execution requires OS isolation');
   await server.close();
   const script = await readFile(cli.script, 'utf8');
+  const profile = process.env['USERPROFILE'];
+  const codexHome = process.env['CODEX_HOME'];
   try {
+    if (process.platform === 'win32') {
+      process.env['USERPROFILE'] = cli.root;
+      process.env['CODEX_HOME'] = join(cli.root, '.codex');
+    }
     await writeFile(
       cli.script,
       script.replace('const scenario = {};', 'const scenario = {mode:"quota"};'),
@@ -632,7 +638,7 @@ test('recovers from quota and switches providers in the same tab without resetti
     const line = panel(page).locator('#ai-status');
     await expect(menu).toHaveValue('auto');
     await expect(line).toContainText('AI_QUOTA_EXHAUSTED', { timeout: 15000 });
-    await expect(line).toContainText('Codex');
+    await expect(line).toContainText('Codex inference verified');
     await expect
       .poll(async () => (await state(page))?.ai.items.map((item) => item.description).join(' '), {
         timeout: 15000,
@@ -644,12 +650,16 @@ test('recovers from quota and switches providers in the same tab without resetti
     await expect.poll(async () => (await state(page))?.analysis.state).toBe('READY');
     await menu.selectOption('codex');
     await expect(menu).toHaveValue('codex');
-    await expect(line).toContainText('signed in to Codex');
+    await expect(line).toContainText('Codex inference verified', { timeout: 12000 });
     await expect.poll(async () => (await state(page))?.ai.state, { timeout: 12000 }).toBe('READY');
     await expect(page.locator('#counter')).toHaveText('Count 1');
   } finally {
     await writeFile(cli.script, script);
     await server.close();
+    if (profile === undefined) delete process.env['USERPROFILE'];
+    else process.env['USERPROFILE'] = profile;
+    if (codexHome === undefined) delete process.env['CODEX_HOME'];
+    else process.env['CODEX_HOME'] = codexHome;
     await start();
   }
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -11,7 +11,7 @@ import {
   type DevAnalystConfigInput,
 } from '@sonht113/core';
 import { devanalyst } from '../../../packages/vite-plugin/src/index.js';
-import { codexFixture } from '../helpers/codex-fixture.js';
+import { codexFixture, hasCodexSandbox } from '../helpers/codex-fixture.js';
 import { claudeFixture } from '../helpers/claude-fixture.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -82,9 +82,11 @@ describe('AI status line', () => {
     const app = await start(enabled);
     await expect
       .poll(app.statusLines, { timeout: 8000 })
-      .toEqual(['[DevAnalyst] AI: ready (Claude CLI is signed in)']);
+      .toEqual(['[DevAnalyst] AI: Claude login detected · inference unverified']);
     const received = await statuses(app.server);
-    await expect.poll(() => received).toEqual([{ state: 'ready', error: null }]);
+    await expect
+      .poll(() => received)
+      .toEqual([{ state: 'ready', error: null, verification: 'login-detected' }]);
     expect((await app.cli.calls()).filter((call) => call.input)).toEqual([]);
   });
 
@@ -112,7 +114,7 @@ describe('AI status line', () => {
     const vietnamese = await start({ ...enabled, inspector: { language: 'vi' } });
     await expect
       .poll(vietnamese.statusLines, { timeout: 8000 })
-      .toEqual(['[DevAnalyst] AI: sẵn sàng (đã đăng nhập Claude CLI)']);
+      .toEqual(['[DevAnalyst] AI: đã nhận đăng nhập Claude · chưa xác minh phản hồi']);
     const silent = await start({ ...enabled, logLevel: 'silent' });
     const received = await statuses(silent.server);
     await expect.poll(() => received.at(-1), { timeout: 8000 }).toMatchObject({ state: 'ready' });
@@ -120,11 +122,18 @@ describe('AI status line', () => {
   });
 });
 
-it.runIf(process.platform === 'darwin')(
+it.runIf(hasCodexSandbox)(
   'advertises only allowed providers and recovers when Claude is signed out',
   async () => {
     const temp = await mkdtemp(join(tmpdir(), 'devanalyst-provider-'));
     cleanup.push(() => rm(temp, { recursive: true, force: true }));
+    if (process.platform === 'win32') {
+      vi.stubEnv('USERPROFILE', temp);
+      vi.stubEnv('CODEX_HOME', undefined);
+      cleanup.push(async () => {
+        vi.unstubAllEnvs();
+      });
+    }
     const app = await start(
       {
         ai: {
@@ -143,6 +152,7 @@ it.runIf(process.platform === 'darwin')(
       .poll(() => received.at(-1), { timeout: 8000 })
       .toMatchObject({
         state: 'ready',
+        verification: 'login-detected',
         routing: {
           active: 'codex',
           selection: 'auto',
@@ -151,6 +161,9 @@ it.runIf(process.platform === 'darwin')(
         },
       });
     expect(JSON.stringify(received)).not.toContain(temp);
+    expect(app.statusLines()).toContainEqual(
+      expect.stringContaining('Codex login detected · inference unverified'),
+    );
     expect((await app.cli.calls()).filter((entry) => entry.input)).toEqual([]);
   },
 );

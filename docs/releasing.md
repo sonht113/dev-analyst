@@ -38,7 +38,7 @@ Verified registry outcome (2026-12-01):
 The target for these repository changes is `0.1.0-beta.8`. Publication is pending owner authorization. Use the [workspace playgrounds](playgrounds.md#review-a-source-edit) to try the changes.
 
 - The [IDE preview](inspector-ui.md#ide-preview) separates Developer and Tester tools.
-- [CLI routing](adr/0043-cli-provider-routing.md) adds opt-in Codex support on macOS, manual selection and automatic fallback.
+- [CLI routing](adr/0043-cli-provider-routing.md) adds opt-in Codex support on macOS and [Windows x64](adr/0048-windows-codex.md), manual selection and automatic fallback.
 - [Reviewed source edits](inspector-ui.md#sửa-với-ai) add per-request model, effort and context choices, cancellation, an inline diff, explicit approval and guarded undo. Editing defaults to off. Each proposal stays with the chosen provider.
 
 See [verification results](progress.md#in-page-source-review--2026-12-17). [Chat on a diff and side-by-side comparison](diff-review-plan.md) remain proposals for later work.
