@@ -32,13 +32,32 @@ DEVANALYST_AI=1 pnpm dev:react
 DEVANALYST_AI=1 pnpm dev:next
 ```
 
-The texts of the open screen are sent once and cached locally.
-
-For [reviewed source edits](inspector-ui.md#sửa-với-ai), run `DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react` or `DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:next`. Alt+Click the **保存** button in Inspector Lab, open Source and request a label change. The in-page dialog shows a diff before approval. After applying, keep the notification open to undo for up to five minutes while the file still matches.
-
-In this workspace, use `DEVANALYST_AI=codex` for Codex alone or `DEVANALYST_AI=auto` to allow both providers, Claude first. For example, run `DEVANALYST_AI=auto pnpm dev:react` or `DEVANALYST_AI=auto pnpm dev:next`. Opening a page can send permitted Japanese source texts to either provider. Pin the inspector to switch providers for all tabs. See [AI providers](configuration.md#ai-providers).
+Translations can be reused from the local cache. In the beta.8 candidate, `DEVANALYST_AI=codex` selects Codex alone. Use `DEVANALYST_AI=auto` to permit both providers, Claude first. Opening a page can send permitted Japanese source texts to either provider. Codex requires native CLI `0.177.4` on macOS and a ChatGPT file login. See [AI providers](configuration.md#ai-providers).
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
+
+## Review a source edit
+
+Use the repository playgrounds for the [beta.8 candidate](releasing.md#010-beta8-candidate). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
+
+```sh
+# React + Vite with Claude Code
+DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
+
+# React + Vite with Codex on macOS
+DEVANALYST_AI=codex DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
+
+# Next.js with both providers on macOS
+DEVANALYST_AI=auto DEVANALYST_EDIT_SOURCE=1 pnpm dev:next
+```
+
+Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Omit the edit flag and restart to keep AI available without source edits.
+
+1. Alt+Click **保存** in Inspector Lab. In **Developer → Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
+2. Ask to replace `保存` with `確認` and preserve `onClick`. Press **Review diff** or Enter. Use **Stop** to cancel. Each edit stays with the chosen provider even when the shared setting uses automatic fallback.
+3. Check the highlighted lines in the in-page dialog. **Reject** discards the proposal. **Apply** changes the actual playground file. After HMR, choose **Undo** in the notification to restore the original file. Undo requires matching file contents and expires after five minutes. A full page reload removes the notification.
+
+See [the inspector guide](inspector-ui.md#sửa-với-ai) for other contexts and [troubleshooting](troubleshooting.md#sửa-với-ai) if the editor or diff is unavailable.
 
 ## Reading and using a hover panel
 

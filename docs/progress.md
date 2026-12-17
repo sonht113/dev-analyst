@@ -4,19 +4,21 @@
 
 [ADR 0047](adr/0047-in-page-source-review.md) replaces the review tab with an isolated modal frame, progress and cancellation in the composer, inline line diffs, viewport expansion and an undo notification after approval. The [follow-up plan](diff-review-plan.md) covers chat on proposals and side-by-side diffs.
 
+For [d79906d](https://github.com/sonht113/dev-analyst/commit/d79906d03f549c9f6f8fe011d02badc48dc69d7f), a clean snapshot on macOS with Node 24.15.0 and pnpm 10.33.0 passed `pnpm check` (547 tests passed, one platform-specific skip), four Chromium tests matching `source edit` and independent builds of all nine packages. [Linux CI](https://github.com/sonht113/dev-analyst/actions/runs/50068984095) passed. The edit tests used controlled CLI responses. A full page reload removes the undo notification.
+
 ## Coding model, effort and context — 2026-12-17
 
 [ADR 0046](adr/0046-coding-model-effort-context.md) adds per-project coding preferences, a local source preview with optional references, and explicit provider/model pinning for each edit. Context uses the selected fragment, its owning component or statically related source. Approval rechecks referenced files before writing the target.
 
 ## Reviewed source edits — 2026-12-17
 
-[ADR 0045](adr/0045-reviewed-source-edits.md) records option A and the future designs for immediate edits (B) and agent tasks (C). With explicit edit consent, Source accepts one instruction for a mapped JSX or analysis range. The local review tab offers approval, rejection and guarded undo. Browser fixtures exercise React/Vite and both Next bundlers using a controlled CLI. Authenticated model quality remains unverified.
+[ADR 0045](adr/0045-reviewed-source-edits.md) records option A and the future designs for immediate edits (B) and agent tasks (C). With explicit edit consent, Source accepts one instruction for a mapped JSX or analysis range. The original review tab was replaced by the [in-page dialog](adr/0047-in-page-source-review.md) for approval, rejection and guarded undo. Browser fixtures exercise React/Vite and both Next bundlers using a controlled CLI. Authenticated model quality remains unverified.
 
-## CLI provider switching and inspector layout — 2026-12-17
+## 0.1.0-beta.8 candidate – 2026-12-17
 
 The owner authorized Claude Code and Codex CLI integration, manual selection and automatic fallback. [ADR 0043](adr/0043-cli-provider-routing.md) records the supported macOS Codex build and runtime controls. The [playgrounds](playgrounds.md) opt in with `DEVANALYST_AI=auto`. npm publication remains pending.
 
-On macOS, lint, type checking, both playground builds, all nine package checks and the CLI smoke test passed. Vitest passed 533 tests and skipped one for other platforms. Chromium passed 73 tests after the inspector fixtures were created before Vite started watching for changes. A separate smoke test simulated a Claude quota failure and used the signed-in Codex CLI to translate a synthetic label. A real Claude quota exhaustion was not tested.
+During the earlier provider-switching checks on macOS, lint, type checking, both playground builds, all nine package checks and the CLI smoke test passed. Vitest passed 533 tests and skipped one for other platforms. Chromium passed 73 tests after the inspector fixtures were created before Vite started watching for changes. A separate smoke test simulated a Claude quota failure and used the signed-in Codex CLI to translate a synthetic label. A real Claude quota exhaustion was not tested.
 
 The [IDE preview](inspector-ui.md#ide-preview) is enabled in both playgrounds. Chromium verified role switching, retaining QA notes between views, resizing, docking, restoring layout and returning to the main switch. The first 74-test run passed 71 tests. Three Next.js checks failed after the playground locale changed. Restoring its English default and rerunning all seven Next.js checks passed on webpack and Turbopack.
 

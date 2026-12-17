@@ -1,6 +1,6 @@
 # ADR 0043 – Claude Code and Codex CLI routing
 
-Accepted on 2026-12-17.
+Accepted for the beta.8 candidate, 2026-12-17.
 
 ## Context
 
@@ -11,6 +11,8 @@ A developer with both CLI subscriptions needs to continue inspecting an element 
 One Node router per dev server owns the allowed destinations, manual choice, cooldowns and bounded queue. It serves selected explanations, follow-up questions, QA drafts, screen and selected translations, and explicitly enabled background explanations. Claude is the default for legacy configurations. The configured provider list replaces that grant. Auto fallback requires both providers and explicit mode selection. The authenticated browser sends only a fixed choice or a login check. Other tabs receive a sanitized status. The server cancels queued and active operations when the choice changes. Restarting restores project settings.
 
 A request shares one deadline across the queue, transient retries and at most one provider change. Only recognized availability, auth, rate and quota errors qualify, subject to configuration. The next eligible request after cooldown tries the preferred provider again. Exhausted destinations leave deterministic results available. No timer sends data to probe quota. With both destinations enabled, follow-ups use the current question and selected evidence to avoid forwarding prior turns. Browser translations and runtime text caches reset on destination changes. Selected and screen persistence use provider and model keys. Skip a selected cache write if routing changed during the request. Background AI persistence requires a fixed destination.
+
+[ADR 0046](0046-coding-model-effort-context.md) adds a coding-specific choice in the source editor. Each proposal stays with the selected provider and model even in automatic mode. The shared choice for other tabs remains unchanged.
 
 ## CLI boundary
 

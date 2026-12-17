@@ -1,13 +1,13 @@
 # Translation and AI inspector
 
-Bản đang phát triển hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS hoặc tự chuyển khi hết quota. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này áp dụng cho [bản đang phát triển cho beta.8](releasing.md#010-beta8-candidate). Bản npm beta.7 chưa có Sửa với AI và chuyển đổi giữa Claude Code và Codex. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## IDE preview
 
-Hai playground bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.
+Hai playground beta.8 bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.
 
 - Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
-- **Developer** có **Tổng quan**, **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng và đi đến editor.
+- **Developer** có **Tổng quan**, **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
 - **Tester** mở thẳng **Kiểm thử**, nơi bạn xem ca kiểm thử, ghi kết quả và xuất báo cáo. Ca có vị trí JSX trùng với phần tử được chọn lên đầu danh sách. Mã ca và thứ tự xuất báo cáo được giữ nguyên.
 - Hai mode dùng chung cài đặt giao diện, bố cục cửa sổ và nhà cung cấp AI.
 - **Chat AI** dùng bằng chứng của phần tử đã chọn. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
@@ -16,18 +16,20 @@ Hai playground bật `inspector.layout: 'ide'` và mặc định dùng giao di�
 
 ## Sửa với AI
 
-Bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình](configuration.md#typed-configuration-and-environments). Khởi động lại dev server.
+Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
+
+**Chat AI** dùng để hỏi về phần tử. **Sửa với AI** trong **Mã nguồn** tạo đề xuất thay thế một vùng mã. Nếu muốn đổi yêu cầu, từ chối đề xuất rồi sửa nội dung trong ô nhập. [Chat tiếp trên diff và Side by side](diff-review-plan.md) đang ở giai đoạn kế hoạch.
 
 1. Nhấn **Alt + Click** vào phần tử. Mở **Mã nguồn** trong chế độ Developer hoặc **Bằng chứng và chi tiết mã nguồn** trong giao diện classic.
 2. Dùng ô **Sửa với AI** ở đầu mục để sửa JSX của phần tử. Bấm **Sửa với AI** cạnh vị trí khác để chuyển ô nhập tới đoạn mã tương ứng, ví dụ một hàm xử lý.
-3. Chọn **Nhà cung cấp**, **Model** và **Effort**. Mặc định là Medium. Các mức có thể chọn tùy model. Trình duyệt nhớ các lựa chọn cho dự án trên origin hiện tại.
+3. Chọn **Nhà cung cấp**, **Model** và **Effort**. Effort mặc định là Medium. Yêu cầu sửa luôn dùng đúng nhà cung cấp hiển thị tại đây, kể cả khi **AI · mọi tab** đang tự chuyển. Các mức có thể chọn tùy model. Trình duyệt nhớ các lựa chọn cho dự án trên origin hiện tại.
 4. Chọn **Ngữ cảnh**. **Đoạn đang chọn** dùng đúng vùng cần sửa. **Component** thêm khai báo component chứa phần tử. **Mã liên quan** tìm handler, khai báo dữ liệu và lời gọi hàm theo bằng chứng có sẵn. Mở **Xem ngữ cảnh** để kiểm tra từng đoạn và bỏ dấu chọn ở phần tham khảo không cần thiết. Bản xem trước được tạo cục bộ.
 5. Nhập yêu cầu như “Đổi nhãn 保存 thành 確認 và giữ nguyên onClick”. Nhấn **Xem diff** hoặc Enter. Dùng Shift + Enter để xuống dòng. Chỉ dẫn, vùng đích và các đoạn được đánh dấu sẽ gửi đến nhà cung cấp đang chọn. Khi hết quota, có thể chọn model hoặc nhà cung cấp khác rồi gửi lại.
 6. Theo dõi trạng thái chuẩn bị, xử lý và kiểm tra thay đổi ngay dưới ô nhập. **Dừng** hủy tác vụ đang chờ và giữ nội dung đã nhập. Các đoạn đã gửi đến nhà cung cấp không thể thu hồi.
 7. Khi có kết quả, popup **Duyệt thay đổi** mở ngay trên trang. Đối chiếu file, số dòng, phần xóa màu đỏ và phần thêm màu xanh. Chọn **Toàn màn hình** để đọc đoạn dài. **Từ chối** hoặc Esc để bỏ đề xuất. **Áp dụng** ghi thay đổi sau khi kiểm tra lại nguồn.
 8. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
 
-Giữ phần tử đang chọn đến khi duyệt. Đề xuất hết hạn sau 5 phút. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0047-in-page-source-review.md).
+Giữ phần tử đang chọn đến khi duyệt. Đề xuất hết hạn sau 5 phút. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0047-in-page-source-review.md) và [xử lý lỗi khi sửa mã](troubleshooting.md#sửa-với-ai).
 
 ## Thao tác với inspector
 
@@ -44,7 +46,7 @@ Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, 
 | Escape                                       | Đóng selection/menu                                                                                                                                                       |
 | Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                                                                              |
 | Alt+C trong inspector                        | Sao chép metadata                                                                                                                                                         |
-| **Ask about this element** (chế độ mở rộng)  | Hỏi Claude về phần tử đang chọn; cần bật AI                                                                                                                               |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi AI về phần tử đang chọn khi đã cấp quyền                                                                                                                              |
 
 Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
 
@@ -153,7 +155,7 @@ AI is disabled by default. With this configuration, opening a screen sends the J
 
 Expanded inspection may also transmit permitted source evidence and a matching **static source literal** to Claude Code. It uses the [existing fixed read-only provider policy](claude-code.md); installation, supported native CLI version, authentication and entitlement are still required. Automatic background explanations have the separate `preanalysis.backgroundAI` switch; it is not required for a selected inspection.
 
-The browser sends source IDs/revisions and a normalized text digest, never raw DOM text or form values. Node only translates bounded public JSX literals/labels whose text matches that digest and whose source hash is current. Dynamic expressions, private/editable content, form controls, custom children or unsupported source mappings do not become provider text. A local glossary candidate can still appear immediately with UNKNOWN/source-unverified status. Missing translation is displayed explicitly. The inspector never changes the Japanese text in the application.
+For source-backed translations, the browser sends source IDs, revisions and a normalized text digest. Only the separate **Translate this text** action can send eligible visible Japanese text. Form values stay local. Node only translates bounded public JSX literals/labels whose text matches that digest and whose source hash is current. Dynamic expressions, private/editable content, form controls, custom children or unsupported source mappings do not become provider text. A local glossary candidate can still appear immediately with UNKNOWN/source-unverified status. Missing translation is displayed explicitly. Translations leave the application text unchanged. Changing a source label requires a separate [reviewed edit](#sửa-với-ai).
 
 ## Progressive results and cache meaning
 
@@ -163,7 +165,7 @@ VERIFIED indicates evidenced source syntax/reference. INFERRED includes translat
 
 Displayed value sources cover direct JSX child expressions/display attributes. Up to four lexical variable/parameter declarations are shown where resolved. They describe declarations such as `useState(0)` or props, not current runtime values or complete API-to-state dataflow. Native anchor destinations are included; dynamic destinations retain their expression and uncertainty. An absence of rendering findings does not prove unconditional visibility. Each summary entry retains expandable evidence, timestamp and cache state. The compact summary shows up to three conditions/values and six action findings; additional findings remain in source details. See [ADR 0015](adr/0015-element-flow-summary.md).
 
-Cached · current source means guarded hashes/dependencies validated reuse. Freshly analyzed means a new result. Stale · revalidating retains historical content with UNKNOWN confidence; stale results are never silently promoted. HMR, route changes, disconnection and replacement selection cancel/downgrade obsolete work; late old messages are ignored. Failure of Claude leaves deterministic facts and the host application usable. Source changes may require selecting an element again if React replaced its DOM node.
+Cached · current source means guarded hashes/dependencies validated reuse. Freshly analyzed means a new result. Stale · revalidating retains historical content with UNKNOWN confidence; stale results are never silently promoted. HMR, route changes, disconnection and replacement selection cancel/downgrade obsolete work; late old messages are ignored. Provider failure leaves deterministic facts and the host application usable. Source changes may require selecting an element again if React replaced its DOM node.
 
 SQLite separates translation from selected code explanations and survives dev server restart. See [persistent cache controls and recovery](persistent-cache.md). Node plugin `api.clearCache()` clears persistent records and invalidates inspector memory. The UI offers no filesystem/cache-administration RPC. Inline evidence is source-only. Follow-up questions and answers are never cached; see below.
 
@@ -171,10 +173,10 @@ Bounds include 32 active selections, one AST worker for the fallback selected qu
 
 ## Follow-up questions
 
-In expanded inspection with AI enabled, **Ask about this element** accepts a question of up to 500 characters. Press Enter or **Ask** to send it; Shift+Enter adds a line. The question and the selected element's permitted source evidence are sent to Claude Code. Rendered page text is not sent. Answers appear below the question, are at most INFERRED and link to the cited source.
+In expanded inspection with AI enabled, **Ask about this element** accepts a question of up to 500 characters. Press Enter or **Ask** to send it; Shift+Enter adds a line. The question and the selected element's permitted source evidence are sent to the configured provider. Rendered page text is not sent. Answers appear below the question, are at most INFERRED and link to the cited source.
 
 - One question runs at a time, with at most eight per selection. Selecting the element again starts a new conversation.
-- The last two exchanges are included as context for the next question. They are kept in memory only and cleared when the selection, route or source changes.
+- With one enabled provider, up to two previous exchanges are included as context for the next question. With both providers enabled, each request omits earlier turns. The history stays in memory and clears when the selection, route or source changes.
 - A question that looks like it contains a secret is rejected before transmission.
 - Hover and panel entry never send questions.
 

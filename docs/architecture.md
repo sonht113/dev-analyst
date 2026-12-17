@@ -87,7 +87,7 @@ Each significant finding includes type, explanation, confidence, source evidence
 
 ## Claude Code CLI, pre-analysis, and cache
 
-The development server owns one shared AI router. It enforces provider consent, manual choice, bounded failover and recovery across translation, QA, explanation and background lanes. See [ADR 0043](adr/0043-cli-provider-routing.md) for the Codex sandbox, platform scope, session lifecycle and cache boundaries.
+In the beta.8 candidate, each dev server owns one shared AI router. It enforces provider consent, manual choice, bounded failover and recovery across translation, QA, explanation and background lanes. A [coding request](adr/0046-coding-model-effort-context.md) shares the queue and deadline but pins the selected provider for the entire request. See [ADR 0043](adr/0043-cli-provider-routing.md) for the Codex sandbox, platform scope, session lifecycle and cache boundaries.
 
 Claude Code CLI remains the primary AI integration for complex explanations, Japanese-to-Vietnamese or Japanese-to-English translation, call-chain summaries, and follow-up questions. AI access is opt-in with explicit permitted paths and disclosure of provider transmission. Enforce read-only execution through runtime controls, not prompts alone. Detect installation/authentication/quota failures; use supported non-interactive invocation without shell interpolation, validate output, and support cancellation/timeouts.
 

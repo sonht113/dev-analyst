@@ -44,6 +44,8 @@ Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ 
 
 ### Phiên bản trên npm
 
+Để thử **Sửa với AI** hoặc chọn Codex trong [bản dự kiến cho beta.8](releasing.md#010-beta8-candidate), dùng [playground của repository](playgrounds.md#review-a-source-edit). Bản npm beta.7 chưa nhận cấu hình `ai.editSource`.
+
 Ngày 16/12/2026, npm xác nhận cả hai tag `beta` và `latest` trỏ tới **`0.1.0-beta.7`** cho cả 9 package đang phát hành. Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.7` để cố định phiên bản. Xem [ghi chú phát hành](releasing.md#010-beta7).
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.

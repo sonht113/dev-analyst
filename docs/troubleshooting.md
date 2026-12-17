@@ -24,3 +24,14 @@
 | Next demo báo `/favicon.ico` 404             | Playground chưa có favicon; thông báo resource này tách biệt với mapping/bridge, có thể thêm favicon ở host app khi cần                                                                                                                   |
 
 File config là trusted executable code như Vite/Next config. Chỉ chạy config/CLI trong checkout bạn tin cậy. DevAnalyst source analysis parse-only, không cung cấp browser file-read/shell RPC; AI cần consent và đường dẫn cho phép riêng.
+
+## Sửa với AI
+
+Dùng [bản trong repository](playgrounds.md#review-a-source-edit) để thử tính năng này. Bản npm beta.7 chưa có ô sửa.
+
+- **Không thấy ô Sửa với AI.** Chọn phần tử JSX bằng Alt+Click, mở **Developer → Mã nguồn** và kiểm tra vị trí nguồn đã được xác minh. Trong playground cần cả `DEVANALYST_AI` và `DEVANALYST_EDIT_SOURCE=1`. Với dự án riêng, kiểm tra [cấu hình](configuration.md#reviewed-source-edits) rồi khởi động lại server.
+- **Xem diff bị khóa.** Chờ bản xem trước tải xong. Nếu không có đoạn tham khảo hợp lệ hoặc đã bỏ chọn tất cả, chuyển về **Đoạn đang chọn**. Khi chính đoạn đích bị từ chối, kiểm tra quyền đọc, phạm vi AI và nội dung nhạy cảm. Giữ các vùng riêng tư ngoài phạm vi gửi.
+- **CLI sẵn sàng nhưng báo hết hạn mức.** Chọn nhà cung cấp hoặc model khác trong ô sửa rồi gửi lại. Chế độ tự chuyển ở **AI · mọi tab** không đổi nhà cung cấp của yêu cầu sửa.
+- **Không mở được popup duyệt.** Kiểm tra kết nối bridge và lỗi CSP trong trình duyệt. Nếu dự án giới hạn `frame-src` hoặc `form-action`, cấu hình phát triển cần cho phép đúng origin HTTP của bridge loopback. Giữ các giới hạn của môi trường production.
+- **Áp dụng hoặc Hoàn tác bị khóa.** Để vùng nút hiển thị đầy đủ và ổn định. Nhập mã trong khung nếu được yêu cầu. Nếu phiên hết hạn hoặc file đích hay file tham khảo thay đổi trước khi áp dụng, chọn lại phần tử và tạo diff mới.
+- **Mất nút Hoàn tác.** Nút nằm trong thông báo sau khi áp dụng. Thông báo mất khi đóng, tải lại toàn trang, áp dụng thay đổi khác hoặc sau 5 phút. Nếu file đã thay đổi tiếp, hãy đối chiếu bằng editor hoặc `git diff` để giữ các chỉnh sửa khác.

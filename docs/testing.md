@@ -1,6 +1,6 @@
 # DevAnalyst testing and acceptance
 
-AI provider routing tests run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS tests exercise a fixture under the real sandbox. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
+Provider tests for the beta.8 candidate run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS tests exercise a fixture under the real sandbox. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
 
 The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test:e2e` and `pnpm test:production` commands. They cover feature stock/role guards, commerce workflows, error/retry, mobile containment, exact nested-component mapping and production asset exclusion against the installed npm plugin. They are outside root aggregate commands; see the [example guide](../examples/react-ja/README.md#kiểm-thử-tự-động) and [ADR 0039](adr/0039-react-ja-feature-architecture.md). AI stays disabled in that fixture.
 
@@ -8,7 +8,14 @@ Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vu
 
 ## Reviewed source edits
 
-Run `pnpm test` and `pnpm test:e2e --grep "source edit"`. The provider tests check consent, source hashes, path restrictions, secret screening and bounded structured output. Use the Source controls to preview the component and related files, remove a reference and verify the requested model, effort and exact CLI input. Router fixtures also check pinned requests on quota exhaustion. The writer tests cover stale selections, changed references, later saves, hard links, concurrent approvals, CRLF and syntax. Chromium checks Enter, progress, cancellation of a delayed CLI, retry in the same inspection, the isolated iframe, single-tab review, visibility and click guards, full-screen controls, keyboard rejection, approval, HMR and undo against temporary React files and approval on Next with both bundlers. Diff unit tests cover line numbering, escaping and bounded comparisons. CLI fixtures produce deterministic replacements.
+From the repository root, run the following commands with Chromium installed.
+
+```sh
+pnpm test
+pnpm test:e2e --grep "source edit"
+```
+
+For a manual check, follow the [playground walkthrough](playgrounds.md#review-a-source-edit). The provider tests check consent, source hashes, path restrictions, secret screening and bounded structured output. Use the Source controls to preview the component and related files, remove a reference and verify the requested model, effort and exact CLI input. Router fixtures also check pinned requests on quota exhaustion. The writer tests cover stale selections, changed references, later saves, hard links, concurrent approvals, CRLF and syntax. Chromium checks Enter, progress, cancellation of a delayed CLI, retry in the same inspection, the isolated iframe, single-tab review, visibility and click guards, full-screen controls, keyboard rejection, approval, HMR and undo against temporary React files and approval on Next with both bundlers. Diff unit tests cover line numbering, escaping and bounded comparisons. CLI fixtures produce deterministic replacements.
 
 ## Chạy test suite của repository
 
