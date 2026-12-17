@@ -25,7 +25,7 @@ const packages = [
   ['analyzer', 'Phân tích TypeScript/JSX và truy vết nguồn trong Node.js.'],
   ['server', 'Bridge local, source mapping, phân tích và điều phối editor.'],
   ['cache', 'Cache SQLite theo hash nguồn; dữ liệu runtime thô không được lưu.'],
-  ['ai', 'Provider Node.js gọi Claude Code khi người dùng bật AI và cấp quyền.'],
+  ['ai', 'Gọi CLI đã được cấp quyền để dịch, giải thích hoặc đề xuất thay đổi.'],
 ];
 
 export const guides = [
@@ -222,7 +222,7 @@ npm view @sonht113/next-plugin dist-tags`,
     slug: 'inspector',
     group: 'Sử dụng',
     title: 'Dùng inspector',
-    description: 'Chọn phần tử, đọc source và hiểu mức độ chắc chắn của từng kết quả.',
+    description: 'Chọn phần tử, đọc bằng chứng nguồn và duyệt đề xuất sửa mã.',
     source: 'docs/inspector-ui.md',
     sections: [
       {
@@ -256,10 +256,24 @@ npm view @sonht113/next-plugin dist-tags`,
         </dl>`,
       },
       {
+        id: 'sua-voi-ai',
+        title: 'Sửa với AI trong bản thử nghiệm beta.8',
+        body: `<p>Tính năng này có trong <a href="${upstream('docs/playgrounds.md#review-a-source-edit')}">playground của repository</a>. Bản npm beta.7 chưa có ô sửa. Chỉ bật trên dự án phát triển mà bạn tin cậy.</p>
+        <p>Sau khi đăng nhập Claude Code, chạy lệnh sau tại thư mục gốc. Khi mở trang, playground mặc định gửi các chuỗi tiếng Nhật trong mã nguồn được phép để dịch.</p>
+${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react')}
+        <ol>
+          <li>Dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>. Mở <strong>Developer → Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
+          <li>Chọn nhà cung cấp, model, effort và ngữ cảnh. Để thay nhãn, dùng <strong>Đoạn đang chọn</strong>. Mở <strong>Xem ngữ cảnh</strong> để kiểm tra các đoạn mã trước khi gửi.</li>
+          <li>Nhấn <strong>Xem diff</strong> hoặc <kbd>Enter</kbd>. Ô nhập hiển thị tiến trình, thời gian và nút <strong>Dừng</strong>. Khi có kết quả, popup duyệt mở ngay trên trang.</li>
+          <li>Đọc các dòng thêm và xóa rồi chọn <strong>Từ chối</strong> hoặc <strong>Áp dụng</strong>. Thao tác áp dụng ghi vào file thật. Giữ thông báo để <strong>Hoàn tác</strong> trong 5 phút nếu file còn khớp. Tải lại toàn trang làm mất thông báo.</li>
+        </ol>
+        <p>Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
+      },
+      {
         id: 'dich-va-rieng-tu',
         title: 'Dịch tiếng Nhật và quyền riêng tư',
         body: `<p>Trong <strong>Dịch sang</strong>, chọn tiếng Việt hoặc tiếng Anh. Ngôn ngữ giao diện (<code>vi</code>, <code>en</code>, <code>ja</code>) là tùy chọn riêng. Khi AI tắt, <a href="{{base}}guide/configuration/#tu-dien">từ điển dự án</a> và cache vẫn có thể cung cấp bản dịch. Văn bản gốc trong app được giữ nguyên.</p>
-        <p>Đánh dấu vùng riêng tư bằng <code>data-private</code> hoặc <code>data-devanalyst-private</code>. Inspector không thu thập giá trị password/form. Đọc <a href="{{base}}guide/claude/#du-lieu">thời điểm và dữ liệu gửi tới Claude</a> trước khi bật AI.</p>`,
+        <p>Đánh dấu vùng riêng tư bằng <code>data-private</code> hoặc <code>data-devanalyst-private</code>. Inspector không thu thập giá trị password/form. Đọc <a href="{{base}}guide/claude/#du-lieu">thời điểm và dữ liệu gửi tới AI</a> trước khi bật AI.</p>`,
       },
     ],
   },
@@ -391,7 +405,7 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
   {
     slug: 'claude',
     group: 'Sử dụng',
-    title: 'Claude Code và quyền riêng tư',
+    title: 'Claude Code, Codex và quyền riêng tư',
     description:
       'Bật AI khi cần dịch hoặc hỏi thêm về phần tử, với nguồn và thời điểm gửi được giới hạn.',
     source: 'docs/claude-code.md',
@@ -415,6 +429,12 @@ export default defineConfig({
         <p>Với Next, đổi import sang <code>@sonht113/next-plugin</code> và chọn thư mục phù hợp, ví dụ <code>app/**</code>. Khởi động lại app. Trạng thái AI trong terminal/popup phản ánh khả năng dùng CLI và xác thực; request thực tế còn phụ thuộc model và quota.</p>`,
       },
       {
+        id: 'chon-nha-cung-cap',
+        title: 'Chọn nhà cung cấp trong bản dự kiến cho beta.8',
+        body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex trên macOS với CLI native <code>0.177.4</code> và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
+        <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
+      },
+      {
         id: 'du-lieu',
         title: 'Khi nào dữ liệu được gửi?',
         body: `<ul>
@@ -422,7 +442,8 @@ export default defineConfig({
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
           <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
           <li><strong>Viết lại ca kiểm thử.</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
-          <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị của phần tử được chọn ở chế độ mở rộng. Tùy chọn này mặc định tắt.</li>
+          <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (bản dự kiến cho beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
+          <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị khi bạn nhấn <strong>Dịch đoạn này</strong> trên phần tử đã chọn. Tùy chọn này mặc định tắt.</li>
           <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>
         </ul>
         <p>DevAnalyst gọi Claude Code với no-tools, giới hạn ngữ cảnh và lọc secrets. Chỉ cho phép thư mục cần thiết và giữ secrets, dữ liệu riêng tư ngoài source được phép.</p>`,

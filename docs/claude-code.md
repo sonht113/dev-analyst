@@ -1,6 +1,6 @@
 # Claude Code provider API
 
-Bản đang phát triển hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS hoặc tự chuyển khi hết quota. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Bản dự kiến cho beta.8 hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS. Khi cho phép tự chuyển, DevAnalyst có thể thử nhà cung cấp thứ hai cho tác vụ dịch, giải thích hoặc soạn ca kiểm thử. Mỗi yêu cầu sửa mã luôn ghim một nhà cung cấp. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## Bật Claude Code khi cần
 
@@ -48,7 +48,7 @@ node packages/cli/dist/bin.js doctor apps/playground-react
 - Khi AI bật, dev server kiểm tra Claude CLI một lần lúc khởi động, không gọi model. Terminal và popup hiện một dòng `AI: sẵn sàng` hoặc lý do chưa dùng được. “Sẵn sàng” nghĩa là đã cài và đăng nhập, chưa chắc request sẽ thành công ([ADR 0036](adr/0036-ai-status-line.md)).
 - Giải thích và hỏi đáp gửi kèm các khai báo biến cùng file mà biểu thức được chọn sử dụng, ví dụ `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)).
 - Khi AI bật, mở một màn hình sẽ gửi các text tiếng Nhật trong source được phép để dịch trước. Chỉ gửi text, không gửi code hay dữ liệu API. Tắt bằng `ai.autoTranslate: false` ([ADR 0027](adr/0027-component-flow-popup.md)). Các text được gửi theo thứ tự hiển thị trên màn hình (layout dùng chung trước) kèm tên component chứa text để dịch nhất quán.
-- Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và chọn phần tử đó ở chế độ mở rộng: chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
+- Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và nhấn **Dịch đoạn này** trên phần tử đã chọn ở chế độ mở rộng. Khi đó, chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
 - Popup của action đặt API lên đầu, hiển thị payload và nêu điều xảy ra khi API thành công, lỗi hoặc kết thúc (chuyển đến màn hình nào, cập nhật gì), dựa trên phân tích tĩnh nên không chứng minh code đã chạy.
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
 - Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](adr/0032-model-per-task.md)).
@@ -62,7 +62,11 @@ const inspector = devanalyst({
 });
 ```
 
-Provider giữ no-tools runtime enforcement, source/hash/range validation, secret filtering, bounded context/queue/time và cancellation. Khi bật thêm `ai.editSource`, **Xem diff** gửi chỉ dẫn, đoạn cần sửa và mã tham khảo được đánh dấu đến đúng nhà cung cấp đã chọn cho tác vụ coding. Chỉ server cục bộ ghi file sau khi bạn duyệt trong popup ngay trên trang. Xem [Sửa với AI](inspector-ui.md#sửa-với-ai). Không có live authenticated inference claim trong [validation hiện tại](phase-11-validation.md); xem [Claude controls](claude-code.md) trước khi bật transmission.
+### Đề xuất sửa mã
+
+Bật riêng [`ai.editSource`](configuration.md#reviewed-source-edits) để dùng [Sửa với AI](inspector-ui.md#sửa-với-ai). **Xem ngữ cảnh** đọc các đoạn mã cục bộ. **Xem diff** gửi chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được chọn đến CLI đang hiển thị trong ô sửa. Dừng yêu cầu sẽ hủy phần xử lý đang chờ. Dữ liệu đã gửi không thể thu hồi.
+
+CLI chạy với quyền chỉ đọc và trả về đoạn thay thế. DevAnalyst kiểm tra phạm vi, nội dung nhạy cảm, phiên bản mã nguồn và cú pháp. Khi bạn bấm **Áp dụng** trong popup, server cục bộ kiểm tra lại các file liên quan trước khi ghi. Hãy chạy kiểm thử của ứng dụng để xác nhận hành vi.
 
 ### Viết lại ca kiểm thử
 

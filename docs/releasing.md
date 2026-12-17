@@ -1,5 +1,9 @@
 # DevAnalyst beta releases
 
+The [beta.8 candidate](#010-beta8-candidate) describes work in the repository. The most recent published release recorded here is [beta.7](#010-beta7). Nine packages are active. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
+
+## 0.1.0-beta.1
+
 The owner authorized a first public beta under the MIT license. Version **`0.1.0-beta.1` is published and verified on npm** for all eleven active packages under `@sonht113/*`, with public access and the `beta` tag. The release source is [commit 94bc580](https://github.com/sonht113/dev-analyst/commit/94bc580). Root and playground manifests stay private. Preparation and successful archive checks alone are not proof of publication.
 
 The owner selected the personal npm scope `@sonht113/*` after the `devanalyst` organization check returned `Scope not found`. The authenticated npm account is `sonht113`, establishing ownership of this personal scope. Imports, manifests, workspace filters and current setup documentation use the chosen scope. The product remains DevAnalyst, with the `devanalyst` binary and `devanalyst.config.ts`. See [ADR 0017](adr/0017-mit-beta-publication.md).
@@ -28,6 +32,16 @@ Verified registry outcome (2026-12-01):
 - A fresh copy of [`examples/react-ja`](../examples/react-ja/README.md) installed from the public registry (lockfile with registry integrity hashes, no archives or overrides). It resolved `@sonht113/vite-plugin` and `@sonht113/cli` `0.1.0-beta.2` with **a single Vite 8.4.0**. The CLI printed `0.1.0-beta.2`, and `devanalyst doctor` reported `viteVersion: 8.4.0`. The app typechecked.
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
+
+## 0.1.0-beta.8 candidate
+
+The target for these repository changes is `0.1.0-beta.8`. Publication is pending owner authorization. Use the [workspace playgrounds](playgrounds.md#review-a-source-edit) to try the changes.
+
+- The [IDE preview](inspector-ui.md#ide-preview) separates Developer and Tester tools.
+- [CLI routing](adr/0043-cli-provider-routing.md) adds opt-in Codex support on macOS, manual selection and automatic fallback.
+- [Reviewed source edits](inspector-ui.md#sửa-với-ai) add per-request model, effort and context choices, cancellation, an inline diff, explicit approval and guarded undo. Editing defaults to off. Each proposal stays with the chosen provider.
+
+See [verification results](progress.md#in-page-source-review--2026-12-17). [Chat on a diff and side-by-side comparison](diff-review-plan.md) remain proposals for later work.
 
 ## 0.1.0-beta.7
 

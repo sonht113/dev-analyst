@@ -12,9 +12,9 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst phát hành theo giấy phép **MIT**. Cả hai tag npm `@beta` và `@latest` của 9 package `@sonht113/*` đều trỏ tới **`0.1.0-beta.7`**. Xem [ghi chú phát hành](docs/releasing.md#010-beta7).
+DevAnalyst dùng giấy phép **MIT**. Xem [ghi nhận phát hành npm beta.7](docs/releasing.md#010-beta7) cho 9 package `@sonht113/*`.
 
-Bản đang phát triển cho phép đổi Claude Code và Codex CLI ngay trong Inspector hoặc tự chuyển khi hết hạn mức. Codex hiện hỗ trợ macOS với CLI native `0.177.4`. Xem [cấu hình và phạm vi dữ liệu gửi đi](docs/configuration.md#ai-providers).
+**[Bản đang phát triển cho beta.8](docs/releasing.md#010-beta8-candidate)** có [Sửa với AI](docs/inspector-ui.md#sửa-với-ai) và [lựa chọn Claude Code hoặc Codex](docs/configuration.md#ai-providers). Các tính năng này có trong mã nguồn repository. Bản npm beta.7 chưa hỗ trợ chúng.
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -70,6 +70,18 @@ pnpm dev:react
 Mở <http://127.0.0.1:5173>. Với Next, chạy `pnpm dev:next` và mở <http://127.0.0.1:3000>. Các lệnh này tự build package prerequisites.
 
 Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry và form chi tiết. Xem [hướng dẫn phát triển](docs/development.md), [các hành trình playground](docs/playgrounds.md) hoặc [example bán hàng tiếng Nhật](examples/react-ja/README.md) dùng package từ npm.
+
+### Thử sửa mã trong playground React
+
+Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ thư mục gốc thay cho `pnpm dev:react`. Khi bật AI, playground mặc định gửi chuỗi tiếng Nhật trong mã nguồn được phép để dịch khi mở trang.
+
+```sh
+DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
+```
+
+Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Developer → Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
+
+Xem [cách chạy với Codex, cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
 
 ## Dùng inspector
 

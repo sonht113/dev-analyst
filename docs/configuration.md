@@ -228,31 +228,39 @@ export default defineConfig({
 
 `ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection. The target language, Vietnamese or English, is chosen in the popup and is not a configuration option.
 
-`ai.editSource` defaults to `false`. Set `ai: { enabled: true, editSource: true, permittedPaths: ['src/**'] }` to allow [reviewed source edits](inspector-ui.md#sửa-với-ai) within the configured source policy. Use `app/**` for a Next app under `app/`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
-
-```ts
-export default {
-  ai: {
-    enabled: true,
-    editSource: true,
-    permittedPaths: ['src/**'],
-    models: { coding: 'opus' },
-    effort: { coding: 'high' },
-  },
-};
-```
-
-For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models.coding`, then the resolved explanation model. For Codex, `ai.providers.codex.codingModel` takes precedence over `ai.providers.codex.model` and the built-in default. Each CLI must be enabled before it appears. The menu includes the configured model plus presets. Model availability depends on the account. The default effort is `medium`. The menu offers `low`, `medium`, `high`, plus `xhigh` and `max` for the `opus` and `gpt-6.3-astra` presets. Saved choices are checked against the project menu. See [ADR 0046](adr/0046-coding-model-effort-context.md).
-
 `ai.translateRuntimeText` defaults to `false` and applies only when `ai.enabled` is true. When on, an eligible Japanese text without a prepared translation gets a **Translate this text** button in Overview. Pressing it sends the selected visible text of up to 200 characters to the configured AI provider. The answer appears in the same translation box. Private elements, editable fields, excluded routes and text that looks like a secret are skipped. Results stay in memory. Each browser connection allows one request at a time and up to 20 new provider requests per minute. See [ADR 0044](adr/0044-runtime-translation-button.md).
 
-`ai.models` selects the Claude Code model of each task: `translate` (default `haiku`) and `explain` (default `sonnet`, also used for follow-up questions). Use an alias or a full model name, for example `ai: { models: { translate: 'sonnet' } }`. A task left unset uses `preanalysis.claude.model` when that is given. See [ADR 0032](adr/0032-model-per-task.md).
+For Claude Code, `ai.models.translate` defaults to `haiku` and `ai.models.explain` to `sonnet`, including follow-up questions. See [reviewed edits](#reviewed-source-edits) for `ai.models.coding`. Use an alias or a full model name, for example `ai: { models: { translate: 'sonnet' } }`. A task left unset uses `preanalysis.claude.model` when that is given. See [ADR 0032](adr/0032-model-per-task.md).
 
 Resolution order: safe defaults → file base → `environments[Vite mode]` → inline `devanalyst({ config })`. Objects merge by section; arrays replace. Mandatory sensitive-file exclusions are always added back. Inline `bridge` settings override `config.bridge`. Explicit `preanalysis.analyzer.limits` override the depth profile. Environments use the Vite mode (`--mode testing`), not an implicit `.env`/`NODE_ENV` overlay. `NODE_ENV=production`, Vite production mode and builds disable runtime injection regardless of environment overrides. Every declared environment is validated; nested environments are invalid.
 
 The helper exported by `@sonht113/vite-plugin` types the **file input** including environments. `defineConfig` in `@sonht113/core` remains the browser-safe immediate schema/default validator; it does not load files or accept environments.
 
 Configuration is **trusted executable project code**, loaded through Vite's public TypeScript loader, just like `vite.config.ts`. Do not run CLI/configuration commands in an untrusted checkout. Application sources used for analysis remain parse-only. The entry file must be a regular non-symlink file up to 64 KiB. Missing files use defaults; syntax/import/schema errors report safe option names and recovery without printing supplied values. Imported configuration modules share the trusted-code boundary. Restart Vite after changing configuration or imported configuration helpers. Invalid plugin configuration leaves the host application usable and disables DevAnalyst; `doctor` and CLI `dev` fail with actionable errors.
+
+## Reviewed source edits
+
+`ai.editSource` defaults to `false`. Enable it only in a trusted development project using the [beta.8 candidate](releasing.md#010-beta8-candidate). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+
+```ts
+import { defineConfig } from '@sonht113/vite-plugin';
+
+export default defineConfig({
+  source: { include: ['src/**'] },
+  ai: {
+    enabled: true,
+    editSource: true,
+    autoTranslate: false,
+    permittedPaths: ['src/**'],
+    models: { coding: 'opus' },
+    effort: { coding: 'high' },
+  },
+});
+```
+
+For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models.coding`, then the resolved explanation model. For Codex, `ai.providers.codex.codingModel` takes precedence over `ai.providers.codex.model` and the built-in default. Each CLI must be enabled before it appears. The menu includes the configured model plus presets. Model availability depends on the account. The default effort is `medium`. The menu offers `low`, `medium`, `high`, plus `xhigh` and `max` for the `opus` and `gpt-6.3-astra` presets. Saved choices are checked against the project menu. See [ADR 0046](adr/0046-coding-model-effort-context.md).
+
+The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Only **Apply** writes to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
 
 ## Options
 
@@ -273,7 +281,9 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `ai.fallback`                | all three reasons enabled, 30 minutes | Applied only in automatic mode                                                                                                                                                                                        |
 | `ai.permittedPaths`          | `[]`                                  | Up to 100 workspace-relative patterns intersected with source policy; source may be transmitted to provider                                                                                                           |
 | `ai.depth`                   | `'standard'`                          | Independent AI context depth: `shallow`, `standard`, `deep`                                                                                                                                                           |
-| `ai.models`                  | `{}`                                  | Claude model per task: `translate` (`haiku`) and `explain` (`sonnet`); alias or full model name                                                                                                                       |
+| `ai.models`                  | `{}`                                  | Claude models for `translate` (`haiku`), `explain` (`sonnet`) and `coding` (inherits the explanation model unless overridden)                                                                                         |
+| `ai.editSource`              | `false`                               | Enable [reviewed edits](#reviewed-source-edits) with explicit AI and path consent                                                                                                                                     |
+| `ai.effort.coding`           | `medium`                              | Initial effort for source edits, subject to the selected model’s menu                                                                                                                                                 |
 | `ai.concurrency`             | `1`                                   | 1–4; selected inspector/provider lanes retain their narrower concurrency controls                                                                                                                                     |
 | `ai.timeoutMs`               | `60000`                               | 1000–300000 ms                                                                                                                                                                                                        |
 | `cache.enabled`              | `true`                                | SQLite persistence; disabled leaves bounded in-memory analysis                                                                                                                                                        |
@@ -346,7 +356,7 @@ The same configuration contract is shared by React/Vite and Next/React. Import `
 
 ## AI providers
 
-AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@sonht113/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
+Trong bản dự kiến cho beta.8, AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@sonht113/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
 
 ```ts
 import { defineConfig } from '@sonht113/vite-plugin';
@@ -373,5 +383,6 @@ export default defineConfig({
 
 - **Quyền gửi dữ liệu.** `providers` thay thế lựa chọn đơn. Chỉ các CLI có `enabled: true` trong danh sách được phép nhận dữ liệu. Khi tự chuyển, cùng câu hỏi, bằng chứng source, dữ liệu ca kiểm thử hoặc nội dung dịch có thể được gửi tới cả Anthropic và OpenAI. Khi bật hai CLI, mỗi câu hỏi chỉ kèm bằng chứng của lựa chọn hiện tại, bỏ qua các lượt trò chuyện trước. Dịch màn hình từ source mặc định bật. Tắt bằng `autoTranslate: false`. Dịch text runtime và giải thích nền vẫn cần quyền riêng. Hover chỉ đọc dữ liệu đã chuẩn bị.
 - **Chọn thủ công.** Đặt `mode: 'manual'` để chỉ cho phép đổi bằng tay. Ghim popup hoặc Alt+Click, chọn Claude Code hoặc Codex ở dòng **AI · mọi tab**. Lựa chọn áp dụng cho mọi tab của dev server và hủy yêu cầu cũ. Khởi động lại server sẽ dùng cấu hình ban đầu. Nút **Kiểm tra** kiểm tra đăng nhập, không gọi model để đo quota.
+- **Sửa với AI.** Mỗi yêu cầu sửa dùng riêng nhà cung cấp và model hiển thị trong ô sửa. Khi hết hạn mức, chọn lại tại đó rồi gửi lại. Thay đổi này không đổi cấu hình chung của các tab. Xem [cấu hình sửa mã](#reviewed-source-edits).
 - **Tự chuyển.** Cần bật cả hai CLI. Dùng **Tự chuyển** để quay về thứ tự ưu tiên sau khi chọn tay. Khi gặp giới hạn tốc độ hoặc lỗi mạng tạm thời, DevAnalyst thử lại có giới hạn. Hết quota, thiếu CLI, phiên bản không tương thích hoặc chưa đăng nhập có thể chuyển ngay. Mỗi yêu cầu đổi tối đa một lần và dùng chung thời hạn. Sau `cooldownMinutes` (1–1440), yêu cầu kế tiếp thử lại CLI ưu tiên. Lỗi quyền, dữ liệu nhạy cảm, source thay đổi, kết quả sai schema và hủy yêu cầu đều dừng lượt đó. Khi cả hai CLI đều lỗi, vẫn dùng được AST, từ điển và ca kiểm thử thủ công.
 - **Codex.** Dùng bản native macOS `0.177.4` với `/usr/bin/sandbox-exec`, đăng nhập ChatGPT qua `codex login` và kiểm tra bằng `codex login status`. Cần file đăng nhập mặc định `~/.codex/auth.json`. CLI dùng thư mục tạm riêng và liên kết chỉ đọc tới file đăng nhập. Nếu hết hạn, đăng nhập lại bằng CLI. Mặc định router dùng `gpt-6.3-astra`, đổi qua `providers.codex.model`. Các thiết lập `providers.claude.models.translate` và `providers.claude.models.explain` ưu tiên hơn `ai.models`. Tài khoản phải có quyền dùng model đã chọn. Codex sử dụng hạn mức của tài khoản ChatGPT. Xem [phạm vi kiểm soát](adr/0043-cli-provider-routing.md).
