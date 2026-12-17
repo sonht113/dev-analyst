@@ -6,6 +6,8 @@ Both playground applications display Japanese UI (`lang="ja"`), including naviga
 
 Each dashboard is split into small components (`Sidebar`, `PageHeading`, `InspectorLab`, `StatsCards`, `OrderFilters`, `BulkActions`, `OrderTable`, `OrderRow`, `Pagination`, `DemoOptions`, `StatusBreakdown`, `ActivityPanel` and `OrderDrawer`), so hovering an area describes the component that owns it. State stays in `Home`. Only the Next page declares `'use client'`; its children need no directive. A handler received as a prop is shown as UNKNOWN in the child, since its body belongs to the parent.
 
+Both playgrounds enable the [IDE preview](inspector-ui.md#ide-preview). Alt+Click **保存** in Inspector Lab, compare Developer and Tester, then dock the window on either side. The IDE settings are local to each playground origin.
+
 ## A realistic source-analysis journey
 
 Each dashboard starts with 36 synthetic orders and derived KPI/pipeline counts. The same-origin API keeps data only in the server process; restarting the server or using **デモをリセット** resets the dataset. Vite provides the demo API in development and local preview. Next uses its native application API routes. This is demo infrastructure, not a production commerce/authentication backend.
@@ -31,6 +33,10 @@ DEVANALYST_AI=1 pnpm dev:next
 ```
 
 The texts of the open screen are sent once and cached locally.
+
+In this workspace, use `DEVANALYST_AI=codex` for Codex alone or `DEVANALYST_AI=auto` to allow both providers, Claude first. For example, run `DEVANALYST_AI=auto pnpm dev:react` or `DEVANALYST_AI=auto pnpm dev:next`. Opening a page can send permitted Japanese source texts to either provider. Pin the inspector to switch providers for all tabs. See [AI providers](configuration.md#ai-providers).
+
+Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
 
 ## Reading and using a hover panel
 

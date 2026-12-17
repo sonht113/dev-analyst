@@ -166,6 +166,7 @@ export function showTool(
   items: readonly ComponentItem[],
   options: ToolOptions,
   filter: { query: string; cases?: { observed: string; data: ReturnType<typeof qaCases> } },
+  selectedControl: SourceReference | null = null,
 ) {
   const t = labels[language],
     w = words(language);
@@ -351,14 +352,14 @@ export function showTool(
         options.aiState?.() === 'off'
           ? label(language, 'aiStatusOff')
           : w.t(
-              'Claude chưa sẵn sàng. Vẫn có thể kiểm thử thủ công.',
-              'Claude is not ready. Manual cases remain available.',
-              'Claude は未接続です。手動テストは可能です。',
+              'AI chưa sẵn sàng. Vẫn có thể kiểm thử thủ công.',
+              'AI is not ready. Manual cases remain available.',
+              'AI は未接続です。手動テストは可能です。',
             ),
         'section-note',
       );
-    function renderCase(row: QaCase, index: number) {
-      const details = group(root, '', index === 0);
+    function renderCase(row: QaCase, index: number, first: boolean) {
+      const details = group(root, '', first);
       details.dataset['case'] = row.id;
       const heading = details.querySelector('summary');
       const body = node(details, 'div');
@@ -446,7 +447,18 @@ export function showTool(
         });
       }
     }
-    data.cases.forEach(renderCase);
+    // Keep original case indexes for AI draft requests and exported IDs.
+    const ordered = data.cases.map((row, index) => {
+      const { file, start } = row.control.source;
+      const matches =
+        selectedControl?.start &&
+        file === selectedControl.file &&
+        start?.line === selectedControl.start.line &&
+        start.column === selectedControl.start.column;
+      return { row, index, priority: matches ? 0 : 1 };
+    });
+    ordered.sort((a, b) => a.priority - b.priority);
+    ordered.forEach(({ row, index }, position) => renderCase(row, index, position === 0));
     return;
   }
   function summary(parent: HTMLElement, c: ComponentControl) {

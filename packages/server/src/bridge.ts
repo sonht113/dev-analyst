@@ -42,6 +42,11 @@ export type BridgeLifecycleEvent =
       readonly event: Extract<ClientEvent, { type: 'component.request' }>;
     }
   | {
+      readonly type: 'provider';
+      readonly clientId: string;
+      readonly event: Extract<ClientEvent, { type: 'ai.select' }>;
+    }
+  | {
       readonly type: 'translation';
       readonly clientId: string;
       readonly event: Extract<ClientEvent, { type: 'translation.language' }>;
@@ -49,6 +54,7 @@ export type BridgeLifecycleEvent =
   | {
       readonly type: 'runtime';
       readonly clientId: string;
+      readonly route: RoutePayload;
       readonly event: Extract<ClientEvent, { type: 'runtime.text' }>;
     }
   | {
@@ -369,7 +375,16 @@ export async function startLocalBridge(options: {
         )
           options.onEvent({ type: 'component', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'runtime.text') {
-        options.onEvent({ type: 'runtime', clientId: peer.id, event: parsed.data });
+        if (peer.route)
+          options.onEvent({
+            type: 'runtime',
+            clientId: peer.id,
+            route: peer.route,
+            event: parsed.data,
+          });
+      } else if (parsed.data.type === 'ai.select') {
+        if (peer.route)
+          options.onEvent({ type: 'provider', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'translation.language') {
         options.onEvent({ type: 'translation', clientId: peer.id, event: parsed.data });
       } else if (parsed.data.type === 'page.index' || parsed.data.type === 'page.priority') {

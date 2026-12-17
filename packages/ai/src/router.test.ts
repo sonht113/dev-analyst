@@ -1,0 +1,203 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rm, writeFile, readFile } from 'node:fs/promises';
+import { defineConfig, type DevAnalystConfigInput } from '@sonht113/core';
+import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
+import { codexFixture } from '../../../tests/active/helpers/codex-fixture.js';
+import { createAIRouter, createCodexProvider } from './index.js';
+import { CodexStream } from './codex.js';
+import { ClaudeStream } from './protocol.js';
+import { z } from 'zod';
+
+const cleanup: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  for (const root of cleanup.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) {
+  const f = await claudeFixture({ mode });
+  cleanup.push(f.root);
+  const executable = await codexFixture(f.root);
+  const config = defineConfig({
+    ai: {
+      enabled: true,
+      permittedPaths: ['src/**'],
+      mode: 'auto-fallback',
+      providers: {
+        claude: { enabled: true, executable: f.executable },
+        codex: { enabled: true, executable },
+      },
+      ...overrides,
+    },
+  });
+  const router = createAIRouter({ config, workspaceRoot: f.root });
+  return { ...f, router, provider: router.provider(), codex: executable };
+}
+describe('AI provider routing', () => {
+  it.each([
+    ['error_during_execution', 'Unknown failure', 'AI_CLI_FAILED'],
+    ['error_max_budget_usd', 'Budget limit reached', 'AI_BUDGET_EXCEEDED'],
+    ['error_during_execution', "You've hit your session limit", 'AI_QUOTA_EXHAUSTED'],
+  ])('classifies %s from error fields only (%s)', (subtype, result, code) => {
+    const stream = new ClaudeStream('2.1.349');
+    const stdout = JSON.stringify({
+      type: 'result',
+      subtype,
+      is_error: true,
+      result,
+      session_id: '401-429-503',
+    });
+    stream.observe(stdout, true);
+    expect(() => stream.finish({ code: 1, stderr: '', stdout }, z.unknown())).toThrow(
+      expect.objectContaining({ code }),
+    );
+  });
+  it('requires explicit consent for both destinations and denies browser overrides', () => {
+    expect(() => defineConfig({ ai: { mode: 'auto-fallback' } })).toThrow();
+    expect(() =>
+      defineConfig({ ai: { providers: { codex: { enabled: false } }, priority: ['codex'] } }),
+    ).toThrow();
+    expect(() => defineConfig({ ai: { priority: ['claude', 'claude'] } })).toThrow();
+    const router = createAIRouter({
+      config: defineConfig({ ai: { enabled: true, permittedPaths: ['src/**'] } }),
+      workspaceRoot: process.cwd(),
+    });
+    expect(router.select('codex')).toBe(false);
+    expect(router.select('auto')).toBe(false);
+    expect(router.identity('explain')).toEqual({ provider: 'claude-code', model: 'sonnet' });
+  });
+  it.each(['tools', 'permission', 'schema', 'citation'])(
+    'never reroutes rejected output or permissions (%s)',
+    async (mode) => {
+      const f = await setup(mode);
+      await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+        code:
+          mode === 'tools' || mode === 'permission' ? 'AI_PERMISSION_DENIED' : 'AI_INVALID_OUTPUT',
+      });
+      expect(f.router.snapshot().routing?.active).toBe('claude');
+    },
+  );
+  it('never dispatches excluded source and respects disabled fallback reasons', async () => {
+    const f = await setup('quota', { fallback: { onQuotaExceeded: false } });
+    await expect(f.provider.explain({ ...f.request, sourceHashes: {} })).rejects.toMatchObject({
+      code: 'AI_CONTEXT_REJECTED',
+    });
+    expect(await f.calls()).toHaveLength(0);
+    await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+      code: 'AI_QUOTA_EXHAUSTED',
+    });
+    expect(f.router.snapshot().routing?.active).toBe('claude');
+  });
+  it('stops both failed destinations until cooldown and keeps deterministic errors local', async () => {
+    const f = await setup('quota');
+    await rm(f.codex);
+    await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+      code: process.platform === 'darwin' ? 'CLI_NOT_INSTALLED' : 'AI_CLI_INCOMPATIBLE',
+    });
+    expect(f.router.snapshot().state).toBe('unavailable');
+    await expect(f.provider.explain(f.request)).rejects.toBeDefined();
+    expect((await f.calls()).filter((entry) => entry.input)).toHaveLength(1);
+  });
+  it.runIf(process.platform === 'darwin')(
+    'honors reversed priority and switches back on a successful request after cooldown',
+    async () => {
+      const f = await setup('quota', { priority: ['codex', 'claude'] });
+      const original = await readFile(f.codex, 'utf8');
+      await writeFile(f.codex, original.replace('codex-cli 0.177.4', 'codex-cli 0.1.0'));
+      const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+      await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+        code: 'AI_QUOTA_EXHAUSTED',
+      });
+      await writeFile(f.codex, original);
+      time.mockReturnValue(Date.now() + 31 * 60_000);
+      await expect(f.provider.explainDetailed(f.request)).resolves.toMatchObject({
+        provider: 'codex',
+      });
+      expect(f.router.snapshot().state).toBe('ready');
+    },
+  );
+  it('respects disabled AI, authentication, provider priority and manual-only configuration', async () => {
+    const f = await setup('auth-failure', { mode: 'manual' });
+    expect(f.router.select('auto')).toBe(false);
+    await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+      code: 'AI_AUTH_UNAVAILABLE',
+    });
+    const disabled = await setup('unused', { enabled: false });
+    expect(disabled.router.select('codex')).toBe(false);
+    await expect(disabled.provider.explain(disabled.request)).rejects.toMatchObject({
+      code: 'AI_DISABLED',
+    });
+    expect(await disabled.calls()).toHaveLength(0);
+  });
+  it('fails closed on unexpected Codex events', () => {
+    const stream = new CodexStream();
+    stream.observe('{"type":"thread.started"}\n{"type":"turn.started"}\n', false);
+    expect(() =>
+      stream.observe('{"type":"item.started","item":{"type":"command_execution"}}\n', false),
+    ).toThrow(expect.objectContaining({ code: 'AI_PERMISSION_DENIED' }));
+  });
+  it.runIf(process.platform === 'darwin')(
+    'handles quota, cooldown, expiry and manual switching in a real sandbox',
+    async () => {
+      const f = await setup('quota');
+      vi.stubEnv('ANTHROPIC_API_KEY', 'test-only');
+      vi.stubEnv('OPENAI_API_KEY', 'test-only');
+      const count = async () => (await f.calls()).filter((call) => call.input).length;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+      const reply = await f.provider.explainDetailed(f.request);
+      expect(reply.provider).toBe('codex');
+      expect(reply.findings[0]?.explanation).toBe('Codex response');
+      expect(f.router.snapshot()).toMatchObject({
+        state: 'ready',
+        routing: { active: 'codex', reason: 'AI_QUOTA_EXHAUSTED' },
+      });
+      const translation = await f.router.provider().translate({
+        requestId: 't',
+        texts: [{ id: 'x', text: '保存', file: f.file }],
+        sourceHashes: f.request.sourceHashes,
+      });
+      expect(translation.translations).toEqual([{ id: 'x', text: 'Codex translation' }]);
+      expect(await count()).toBe(1);
+      clock.mockReturnValue(Date.now() + 31 * 60_000);
+      await f.router.check();
+      expect(f.router.snapshot()).toMatchObject({
+        state: 'ready',
+        routing: { active: 'claude', reason: null },
+      });
+      expect(f.router.select('claude')).toBe(true);
+      await expect(f.provider.explain(f.request)).rejects.toMatchObject({
+        code: 'AI_QUOTA_EXHAUSTED',
+      });
+      expect(await count()).toBe(2);
+      expect(f.router.select('codex')).toBe(true);
+      await expect(
+        f.provider.draftCase({
+          files: [f.file],
+          sourceHashes: f.request.sourceHashes,
+          facts: {
+            language: 'vi',
+            label: '保存',
+            event: 'onClick',
+            scenario: 'Click',
+            evidence: '!busy',
+          },
+        }),
+      ).resolves.toMatchObject({ title: 'Codex QA' });
+    },
+  );
+  it('cancels work during a switch and rejects further work after shutdown', async () => {
+    const f = await setup('hang');
+    const result = f.provider.explain(f.request);
+    const rejected = expect(result).rejects.toMatchObject({ code: 'CANCELLED' });
+    await expect.poll(async () => (await f.calls()).some((entry) => entry.input)).toBe(true);
+    f.router.select('codex');
+    await rejected;
+    f.router.stop();
+    await expect(f.provider.explain(f.request)).rejects.toMatchObject({ code: 'CANCELLED' });
+  });
+  it.runIf(process.platform !== 'darwin')('declines Codex without OS isolation', async () => {
+    const result = await createCodexProvider({ workspaceRoot: process.cwd() }).checkReadiness();
+    expect(result.error?.code).toBe('AI_CLI_INCOMPATIBLE');
+  });
+});

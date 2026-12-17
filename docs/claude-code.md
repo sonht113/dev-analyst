@@ -1,5 +1,7 @@
 # Claude Code provider API
 
+Bản đang phát triển hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS hoặc tự chuyển khi hết quota. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+
 ## Bật Claude Code khi cần
 
 Mapping, source facts và inspector hoạt động khi AI tắt. Chỉ thực hiện phần này nếu muốn cho phép gửi source context tới Claude provider; tài khoản/model/quota và chi phí thuộc cấu hình Claude của bạn.
@@ -64,7 +66,7 @@ Provider giữ no-tools runtime enforcement, source/hash/range validation, secre
 
 ### Viết lại ca kiểm thử
 
-Mở **Ca kiểm thử** để tạo danh sách cục bộ theo mã nguồn. Khi AI sẵn sàng, chọn **Viết lại ca này bằng Claude** trong một ca cụ thể. Claude nhận nhãn, sự kiện, tình huống và điều kiện hoặc tác động của ca đó. Ngôn ngữ đầu ra theo giao diện inspector. Trạng thái, ghi chú của tester, nội dung DOM và đường dẫn file không được gửi cho Claude.
+Mở **Ca kiểm thử** để tạo danh sách cục bộ theo mã nguồn. Khi AI sẵn sàng, chọn **Viết lại ca này bằng AI** trong một ca cụ thể. Claude nhận nhãn, sự kiện, tình huống và điều kiện hoặc tác động của ca đó. Ngôn ngữ đầu ra theo giao diện inspector. Trạng thái, ghi chú của tester, nội dung DOM và đường dẫn file không được gửi cho Claude.
 
 Do điều kiện có thể lấy từ module import, các file mã nguồn trong lượt phân tích phải nằm trong phạm vi nguồn và AI cho phép. DevAnalyst kiểm tra phiên bản các file tham chiếu trước và sau khi gọi CLI. Mỗi tab có tối đa một yêu cầu viết lại đang chạy và mười yêu cầu mỗi phút. Nếu bị từ chối hoặc hết thời gian, tiếp tục dùng bản cục bộ. Đối chiếu bản gợi ý `INFERRED` với yêu cầu nghiệp vụ trước khi sử dụng. Xem [hướng dẫn kiểm thử](inspector-ui.md#thử-một-ca-trên-react-playground).
 

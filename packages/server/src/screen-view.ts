@@ -334,6 +334,11 @@ export function exploreComponent(
             )
               add({ ...control, related: true });
         }
+    // Preserve the same translation scope as hover when returning from QA. Controls
+    // come first so adding text cannot displace a case or change its index.
+    const texts = screenTexts(current.index, [flow]);
+    if (texts.length > maxTexts) limited = true;
+    for (const text of texts.slice(0, maxTexts)) add(text);
   }
   return { items, candidates, limited };
 }

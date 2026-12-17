@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { codexFixture } from '../active/helpers/codex-fixture.js';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
 
 let root: string, url: string, server: ViteDevServer, plugin: DevAnalystPlugin;
@@ -14,13 +15,14 @@ declare global {
   }
 }
 const app = `import {useState} from 'react';import {postOrder} from './service';import Private from './Private';
+function Metric({title,n}){return <section><span id="metric">{title}</span><span id="total">合計: {n}</span><span id="combined">★ {title}</span></section>}
 export default function App(){const [n,setN]=useState(0),[busy,setBusy]=useState(false),[visible]=useState(true);
 function save(){setBusy(true);postOrder();window.location.assign('/orders')}
 return <main><h1>日本語の注文画面</h1><button id="counter" onClick={()=>setN(n+1)}>Count {n}</button>
 {visible&&<button id="save" disabled={busy} onClick={save}>保存</button>}
 <button id="rare" onClick={save}>申請内容を承認する</button>
 <button id="failure" onClick={save}>失敗を試す</button>
-<button id="unknown" onClick={externalHandler}>確認処理</button><button id="analysis-switch" onClick={save}>解析の切り替え</button><Private/></main>}
+<button id="unknown" onClick={externalHandler}>確認処理</button><button id="analysis-switch" onClick={save}>解析の切り替え</button><Private/><Metric title="注文総数" n={n}/></main>}
 const externalHandler=globalThis.unresolvedHandler;`;
 const state = (page: Page) =>
   page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection ?? null);
@@ -29,11 +31,29 @@ async function open(page: Page, selector = '#save') {
   await page.locator(selector).click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
   await expect.poll(() => state(page)).not.toBeNull();
 }
-async function start(depth: 'shallow' | 'standard' | 'deep' = 'standard') {
+async function start(
+  depth: 'shallow' | 'standard' | 'deep' = 'standard',
+  codex?: string,
+  layout: 'classic' | 'ide' = 'classic',
+  translateRuntimeText = false,
+) {
   plugin = devanalyst({
     config: {
       analysis: { depth },
-      ai: { enabled: true, permittedPaths: ['src/**'], timeoutMs: 8000 },
+      inspector: { layout },
+      ai: {
+        enabled: true,
+        translateRuntimeText,
+        permittedPaths: ['src/**'],
+        timeoutMs: 8000,
+        ...(codex
+          ? {
+              mode: 'auto-fallback',
+              autoTranslate: false,
+              providers: { claude: { enabled: true }, codex: { enabled: true, executable: codex } },
+            }
+          : {}),
+      },
     },
     preanalysis: { claude: { executable: cli.executable } },
   });
@@ -65,7 +85,7 @@ test.beforeAll(async () => {
     cli.script,
     executable.replace(
       marker,
-      'setTimeout(finish,context.texts || context.uiText?.length ? 30 : 800);',
+      'setTimeout(finish,context.texts?.some(({text})=>text==="本日の受付は終了しました") ? 800 : context.texts || context.uiText?.length ? 30 : 800);',
     ),
   );
   await writeFile(
@@ -200,9 +220,12 @@ test('choosing English in the popup translates the screen, applies to details an
   await expect(page.getByRole('heading', { name: 'English translation' })).toBeVisible();
   const text = panel(page).locator('[data-testid="translation-text"]');
   await expect(text).toHaveText('EN 確認処理', { timeout: 15000 });
+  await expect(row('日本語の注文画面')).toBeVisible();
+  await expect(row('日本語の注文画面')).toContainText('EN 日本語の注文画面');
   await target.selectOption('vi');
   await expect(page.getByRole('heading', { name: 'Vietnamese translation' })).toBeVisible();
   await expect(text).toHaveText('VI 確認処理', { timeout: 15000 });
+  await expect(row('日本語の注文画面')).toContainText('VI 日本語の注文画面');
   await page.screenshot({ path: testInfo.outputPath('details-vietnamese.png') });
 });
 
@@ -448,6 +471,7 @@ test('private runtime data stays local and dynamic unsupported behavior is UNKNO
   const before = await inferenceCount();
   await page.locator('#private').click({ modifiers: ['Alt'] });
   await expect(panel(page).locator('#details')).toHaveText('Private content omitted');
+  await expect(panel(page).locator('[data-testid=translation-row]:visible')).toHaveCount(0);
   expect(await state(page)).toBeNull();
   expect(frames.join('')).not.toMatch(/PRIVATE_RUNTIME_TEXT|PRIVATE_PASSWORD|確認処理/);
   expect(await inferenceCount()).toBe(before);
@@ -582,4 +606,309 @@ test('changing configured analysis depth invalidates selected AI persistence', a
   await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
   expect((await state(page))?.ai.cache).toBe('miss');
   expect(await inferenceCount()).toBeGreaterThan(before);
+});
+
+test('recovers from quota and switches providers in the same tab without resetting React', async ({
+  page,
+}) => {
+  test.skip(process.platform !== 'darwin', 'Codex execution requires the macOS sandbox');
+  await server.close();
+  const script = await readFile(cli.script, 'utf8');
+  try {
+    await writeFile(
+      cli.script,
+      script.replace('const scenario = {};', 'const scenario = {mode:"quota"};'),
+    );
+    await start('standard', await codexFixture(cli.root));
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.state))
+      .toBe('ready');
+    await page.locator('#counter').click();
+    await open(page);
+    const menu = panel(page).locator('#ai-provider');
+    const line = panel(page).locator('#ai-status');
+    await expect(menu).toHaveValue('auto');
+    await expect(line).toContainText('AI_QUOTA_EXHAUSTED', { timeout: 15000 });
+    await expect(line).toContainText('Codex');
+    await expect
+      .poll(async () => (await state(page))?.ai.items.map((item) => item.description).join(' '), {
+        timeout: 15000,
+      })
+      .toContain('Codex response');
+    await menu.selectOption('claude');
+    await expect(menu).toHaveValue('claude');
+    await expect(line).toContainText('no remaining Claude quota', { timeout: 12000 });
+    await expect.poll(async () => (await state(page))?.analysis.state).toBe('READY');
+    await menu.selectOption('codex');
+    await expect(menu).toHaveValue('codex');
+    await expect(line).toContainText('signed in to Codex');
+    await expect.poll(async () => (await state(page))?.ai.state, { timeout: 12000 }).toBe('READY');
+    await expect(page.locator('#counter')).toHaveText('Count 1');
+  } finally {
+    await writeFile(cli.script, script);
+    await server.close();
+    await start();
+  }
+});
+
+test('IDE panel keeps work across roles, resizes, docks, restores preferences and releases the main switch', async ({
+  page,
+}) => {
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await open(page);
+    const card = panel(page);
+    const icon = (key: string) => card.locator('[data-icon="' + key + '"]');
+    const role = (name: string) => card.getByRole('button', { name, exact: true });
+    const tabs = card.locator('.ide-tabs button:visible');
+    const box = async () =>
+      card.evaluate((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return { x, y, width, height };
+      });
+    await expect(card).toHaveAttribute('data-mode', 'developer');
+    await expect(tabs).toHaveText(['Overview', 'Source', 'AI Chat']);
+    await expect(card.locator('[data-result=qa]')).toBeHidden();
+    await expect(card.locator('.flow-summary')).toContainText('save');
+    const before = await box();
+    const se = card.locator('[data-edge=se]');
+    await se.hover({ position: { x: 13, y: 13 } });
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width - 83, before.y + before.height - 73);
+    await page.mouse.up();
+    expect((await box()).width).toBeLessThan(before.width - 65);
+    expect((await box()).height).toBeLessThan(before.height - 55);
+    const resized = await box();
+    await role('Tester').click();
+    await expect(tabs).toHaveText(['Tests']);
+    await expect(card.locator('#details')).toBeHidden();
+    await expect(card.locator('.followup')).toBeHidden();
+    await expect(card.getByRole('button', { name: 'Open source in editor' })).toBeHidden();
+    const first = card.locator('[data-case]').first();
+    await expect(first.locator('summary').first()).toContainText('保存');
+    const note = first.locator('textarea').first();
+    await note.fill('Local tester note');
+    await icon('settings').click();
+    await expect(card.getByRole('button', { name: 'Reset window layout' })).toBeVisible();
+    await expect(card.getByLabel('Translate to', { exact: true })).toBeHidden();
+    await icon('settings').click();
+    await expect(note).toHaveValue('Local tester note');
+    await role('Developer').click();
+    await expect(tabs).toHaveText(['Overview', 'Source', 'AI Chat']);
+    await expect(note).toBeHidden();
+    await icon('chat').click();
+    await expect(card.locator('.followup textarea')).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(card.locator('.inspection-filters input')).toBeVisible();
+    await role('Tester').click();
+    await expect(note).toHaveValue('Local tester note');
+    await icon('left').click();
+    expect((await box()).x).toBe(8);
+    await icon('right').click();
+    const dock = await box();
+    expect(dock.x + dock.width).toBe(1272);
+    await card.locator('[data-edge=w]').press('ArrowLeft');
+    expect((await box()).width).toBe(dock.width + 16);
+    await icon('float').click();
+    expect(await box()).toEqual(resized);
+    await icon('minimize').click();
+    expect((await box()).height).toBeLessThan(60);
+    await icon('restore').click();
+    await icon('maximize').click();
+    expect((await box()).width).toBe(1264);
+    await icon('restore').click();
+    await icon('close').click();
+    await expect(page.locator('devanalyst-inspector #analysis-toggle')).toBeVisible();
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await page.locator('#save').click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
+    await expect(card).toHaveAttribute('data-mode', 'tester');
+    await expect(note).toHaveValue('');
+    expect(await state(page)).toBeNull();
+    expect(await box()).toEqual(resized);
+    await page.setViewportSize({ width: 375, height: 580 });
+    await expect.poll(async () => (await box()).width).toBe(359);
+    await expect.poll(() => card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await icon('settings').click();
+    await role('Reset window layout').click();
+    await card.locator('#analysis-toggle').click();
+    await expect(card).toBeHidden();
+    await expect(page.locator('devanalyst-inspector #analysis-toggle')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  } finally {
+    await server.close();
+    await start();
+  }
+});
+
+test('IDE overview reuses screen translations for props, separate text nodes and numeric labels', async ({
+  page,
+}) => {
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    const card = panel(page);
+    const text = card.locator('[data-testid="translation-text"]');
+    const status = card.locator('[data-testid="translation-status"]');
+    await page.locator('#metric').hover({ modifiers: ['Alt'] });
+    await expect(
+      card.locator('[data-testid=translation-row]').filter({ hasText: '注文総数' }),
+    ).toContainText('VI 注文総数');
+    const rows = card.locator('[data-testid=translation-row]');
+    const compact = await rows.allTextContents();
+    expect(compact.length).toBeGreaterThan(1);
+    await open(page, '#metric');
+    await expect.poll(async () => (await state(page))?.translation.error).toBe('NO_STATIC_TEXT');
+    await expect(text).toHaveText('VI 注文総数');
+    await expect(status).toContainText('INFERRED');
+    const group = card.locator('.inspection-details [data-section=translation]');
+    await expect(group).toBeVisible();
+    await expect(group.locator('[data-testid=translation-row]')).toHaveText(compact);
+    await expect(group.locator('[aria-current=true]')).toHaveText('注文総数VI 注文総数');
+    const total = rows.filter({ hasText: '合計' });
+    await expect(total).toBeVisible();
+    await group.locator(':scope > summary').click();
+    await expect(total).toBeHidden();
+    await expect(text).toBeVisible();
+    await group.locator(':scope > summary').click();
+    await card.locator('.ide-prefs').click();
+    await expect(group).toBeHidden();
+    await card.getByLabel('Translate to', { exact: true }).selectOption('en');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(text).toHaveText('EN 注文総数', { timeout: 15000 });
+    await expect(total).toContainText('EN 合計');
+    const original = card.locator('#details');
+    const outline = page.locator('devanalyst-inspector #boxes .text-selection');
+    await page.locator('#total').click();
+    await expect(original).toHaveText(/合計:\s*0/);
+    await expect(text).toHaveText('EN 合計: 0');
+    const fragments = await page
+      .locator('#total')
+      .evaluate((el) =>
+        [...el.getClientRects()].map(({ x, y, width, height }) => [x, y, width, height]),
+      );
+    expect(
+      await outline.evaluateAll((boxes) =>
+        boxes.map((box) => {
+          const { x, y, width, height } = box.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+      ),
+    ).toEqual(fragments);
+    await expect(outline.first()).toHaveCSS('border-top-style', 'dashed');
+    await page.locator('#combined').click();
+    await expect(original).toHaveText('★ 注文総数');
+    await expect(text).toHaveText('EN 注文総数');
+    await expect(status).toContainText('Partial result');
+    await expect(group.locator('[data-testid=translation-row]')).toHaveCount(compact.length);
+    await page.locator('#counter').click();
+    await expect(page.locator('#counter')).toHaveText('Count 1');
+    await expect(original).toHaveText('★ 注文総数');
+    await page.keyboard.press('Escape');
+    await expect(outline).toHaveCount(0);
+    await open(page, '#total');
+    await expect(text).toHaveText('EN 合計: 1');
+    const english = await rows.allTextContents();
+    expect(english.length).toBe(compact.length);
+    await card.getByRole('button', { name: 'Tester', exact: true }).click();
+    await expect(card.locator('[data-result=qa]')).toBeVisible();
+    await page.locator('#metric').click();
+    await card.getByRole('button', { name: 'Developer', exact: true }).click();
+    await expect(text).toHaveText('EN 合計: 1');
+    await expect(group.locator('[data-testid=translation-row]')).toHaveText(english);
+    await card.getByRole('button', { name: 'Compact view', exact: true }).click();
+    await expect(rows).toHaveText(english);
+    await card.locator('[data-icon=details]').click();
+    await expect(group).toBeVisible();
+    await page.locator('#total').evaluate((el) => {
+      el.textContent = '動的な未登録文字列';
+    });
+    await expect(text).toHaveText('No translation yet.');
+    await expect(status).toContainText('UNKNOWN');
+    await expect(card.getByRole('button', { name: 'Translate this text' })).toHaveCount(0);
+    expect(JSON.stringify(await cli.calls())).not.toContain('動的な未登録文字列');
+  } finally {
+    await server.close();
+    await start();
+  }
+});
+
+test('runtime text is sent only by the translate button and the answer stays with its selection', async ({
+  page,
+}) => {
+  await server.close();
+  const text = '本日の受付は終了しました';
+  const other = '明日の受付は準備中です';
+  const sent: string[] = [];
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const frame: { type?: string; payload?: { text?: string } } = JSON.parse(payload);
+      if (frame.type === 'runtime.text' && frame.payload?.text) sent.push(frame.payload.text);
+    }),
+  );
+  try {
+    await start('standard', undefined, 'ide', true);
+    await page.goto(url);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+      )
+      .toBe('READY');
+    await page.locator('#total').evaluate((el, value) => {
+      el.textContent = value;
+    }, text);
+    await page.locator('#combined').evaluate((el, value) => {
+      el.textContent = value;
+    }, other);
+    await open(page, '#total');
+    const card = panel(page);
+    const result = card.locator('[data-testid=translation-text]');
+    const status = card.locator('[data-testid=translation-status]');
+    const action = card.getByRole('button', { name: 'Translate this text', exact: true });
+    await expect(action).toBeVisible();
+    await expect(result).toHaveText('No translation yet.');
+    expect(sent).toEqual([]);
+    await action.click();
+    await expect(status).toContainText('Translating');
+    await page.locator('#combined').click();
+    await expect(card.locator('#details')).toHaveText(other);
+    await expect(action).toBeVisible();
+    await expect(result).toHaveText('No translation yet.');
+    await expect(action).toBeEnabled();
+    expect(sent).toEqual([text]);
+    await page.locator('#total').click();
+    await expect(result).toHaveText('VI ' + text);
+    await expect(action).toBeHidden();
+    await page.locator('#metric').click();
+    await expect(result).toHaveText('VI 注文総数');
+    await expect(action).toBeHidden();
+    expect(sent).toEqual([text]);
+    await page.keyboard.press('Escape');
+    await page.locator('#private').click({ modifiers: ['Alt'] });
+    await expect(card.locator('#details')).toHaveText('Private content omitted');
+    await expect(action).toBeHidden();
+    expect(sent).toEqual([text]);
+  } finally {
+    await server.close();
+    await start();
+  }
 });

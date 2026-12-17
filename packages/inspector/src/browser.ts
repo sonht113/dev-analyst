@@ -1,6 +1,7 @@
 import type { DevAnalystConfig, SourceReference, TranslationLanguage } from '@sonht113/core';
+import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
-import type { AskResult, InspectionSnapshot } from './inspection-client.js';
+import type { AskResult, InspectionSnapshot, PreparedTranslation } from './inspection-client.js';
 import type { createComponentClient } from './component-client.js';
 import { createComponentView } from './component-view.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';
@@ -10,25 +11,34 @@ import {
   resolveElementSource,
   type ComponentBoundary,
 } from './mapping-runtime.js';
-import { extractElementMetadata, privateElement, type ElementMetadata } from './metadata.js';
+import {
+  extractElementMetadata,
+  hitsVisibleText,
+  privateElement,
+  type ElementMetadata,
+} from './metadata.js';
 
 export interface ElementInspectorOptions {
   readonly onAnalysisEnabled?: (enabled: boolean) => void;
   readonly shortcuts?: DevAnalystConfig['inspector']['shortcuts'];
   readonly openSource?: (source: SourceReference, revision?: string) => Promise<string>;
+  readonly layout?: 'classic' | 'ide';
   readonly theme?: 'system' | 'light' | 'dark';
   readonly language?: DisplayLanguage;
   /** Time the pointer rests on an element before its popup opens. */
   readonly hoverDelayMs?: number;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
+  readonly getPreparedTranslation?: () => PreparedTranslation | null;
   readonly getInspection?: () => InspectionSnapshot | null;
-  /** Translation of the selected element's visible text when it is not in the source (opt-in). */
+  /** Translation of selected visible text requested by the user (opt-in). */
+  readonly onTranslateRuntimeText?: (metadata: ElementMetadata) => void;
   readonly getRuntimeText?: (metadata: ElementMetadata) => RuntimeTextSnapshot | null;
   /** Prepared component facts and translations; without it hover shows element facts only. */
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
     'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
   >;
+  readonly onProvider?: (selection: 'claude' | 'codex' | 'auto' | 'check') => boolean;
   /** Target language of translations: once at start with the saved choice, then on each change. */
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
   /** Explicit follow-up question about the current expanded selection. */
@@ -193,6 +203,7 @@ export function startElementInspector(
     #panel a{color:var(--accent);overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
     .inspection-controls,.inspection-copy,.inspection-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.inspection-filters input{flex:1;width:100%}
     .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.translated-text{border-left:3px solid #14b8a6;padding-left:10px}
+    #panel .translate-runtime{margin-top:8px;color:var(--accent)}
     .confidence{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:1px 6px;margin:4px;font-size:10px;font-weight:650}.verified{color:#047857}.inferred{color:#a16207}.unknown{color:#64748b}
     .finding{padding:8px;border:1px solid #8190a555;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}.finding-time,.cache-chip,.source-notice,.empty-evidence{font-size:11px;opacity:.85}
     .source-code{font:11.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
@@ -242,6 +253,11 @@ export function startElementInspector(
     .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85}
     .component-view code{font:11.5px/1.5 var(--mono);background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);border-radius:5px;padding:0 4px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone} .component-view code.long{display:block;padding:4px 8px;margin:4px 0;border-radius:7px}
     .component-view summary{cursor:pointer;padding:3px 0;overflow-wrap:anywhere} .component-view details>:not(summary){margin-left:14px}
+    .inspection-details .component-view{min-width:0}
+    .inspection-details .component-view>details>summary{font-weight:600;padding:6px 0}
+    .inspection-details .component-view>details>:not(summary){margin-left:0}
+    .inspection-details .translations li{padding:5px 0}
+    .inspection-details .translations [aria-current=true]{background:color-mix(in srgb,var(--accent) 10%,transparent)}
     .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .translated{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
     .translation-target{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:12px} #panel .translation-target select{padding:2px 4px}
     .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:var(--accent);text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
@@ -251,7 +267,7 @@ export function startElementInspector(
     .phase{border-left:2px solid #8190a555;padding-left:10px;margin-top:6px} .phase[data-moment=error]{border-color:#b45309} #surface[data-theme=dark] .phase[data-moment=error]{border-color:#fcd34d} .component-view .phase-title{font-weight:600;font-size:11.5px;margin:0} .phase-title .section-note{font-weight:400}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
-    .box.component{background:transparent;border-style:dashed}
+    .box:is(.component,.text-selection){background:transparent;border-style:dashed}
     .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
     #surface[data-theme=dark] .verified{color:#6ee7b7} #surface[data-theme=dark] .inferred{color:#fde68a} #surface[data-theme=dark] .unknown{color:#cbd5e1}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] .verified{color:#6ee7b7} #surface[data-theme=system] .inferred{color:#fde68a} #surface[data-theme=system] .unknown{color:#cbd5e1}}
@@ -310,10 +326,28 @@ export function startElementInspector(
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   const aiLine = make('div', 'ai-status', body);
+  aiLine.setAttribute('role', 'status');
+  const providerControls = make('div', 'provider-controls', body);
+  providerControls.className = 'translation-target';
+  const providerLabel = make('label', '', providerControls);
+  providerLabel.htmlFor = 'ai-provider';
+  const providerSelect = make('select', 'ai-provider', providerControls);
+  const autoOption = make('option', '', providerSelect);
+  autoOption.value = 'auto';
+  for (const name of ['claude', 'codex']) {
+    const option = make('option', '', providerSelect);
+    option.value = name;
+    option.textContent = name === 'claude' ? 'Claude Code' : 'Codex';
+  }
+  providerSelect.addEventListener('change', () => {
+    const choice = providerSelect.value;
+    if (choice === 'auto' || choice === 'claude' || choice === 'codex')
+      options.onProvider?.(choice);
+    providerSelect.value = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing?.selection ?? '';
+  });
+  const checkProvider = button('', providerControls, () => options.onProvider?.('check'));
   const details = make('pre', 'details', body);
   details.tabIndex = 0;
-  const runtimeLine = make('p', 'runtime-text', body);
-  runtimeLine.setAttribute('aria-live', 'polite');
   const hoverHelp = make('p', 'hover-help', body);
   function button(label: string, parent: Node, action: () => void): HTMLButtonElement {
     const node = make('button', '', parent);
@@ -369,6 +403,8 @@ export function startElementInspector(
   let selected: Element | null = null;
   /** Component around the hovered element; hover describes and outlines this, not the element. */
   let boundary: ComponentBoundary | null = null;
+  /** Preserve the inspected component instance while changing its selected text. */
+  let translationScope: ComponentBoundary | null = null;
   /** Alt+hover and inspection mode outline the exact element that a click would select. */
   let exact = false;
   let lastExact = false;
@@ -471,6 +507,7 @@ export function startElementInspector(
       options.onTranslationLanguage?.(language);
       schedule();
     },
+    ...(options.onTranslateRuntimeText ? { translateRuntime: options.onTranslateRuntimeText } : {}),
     copy: (value) => {
       void copyValue(value);
     },
@@ -504,12 +541,34 @@ export function startElementInspector(
   const copyAction = button('', extra, () => {
     void copy();
   });
+  copyAction.classList.add('developer-action');
   const launch = button('', extra, () => setInspecting(!inspecting));
   launch.id = 'launch';
   launch.setAttribute('aria-pressed', 'false');
   launch.setAttribute('aria-keyshortcuts', shortcuts.toggle.replace('Key', ''));
   const diagnostics = make('p', 'diagnostics', content.more);
 
+  const ide =
+    options.layout === 'ide'
+      ? createIdePanel(
+          panel,
+          body,
+          content,
+          {
+            header,
+            actions,
+            close: closeAction,
+            aiLine,
+            providerControls,
+            tools,
+            toggle: analysisToggle,
+          },
+          render,
+          () => {
+            notice = 'Display preferences use session memory.';
+          },
+        )
+      : null;
   function chrome(): void {
     text(analysisToggle, label(displayLanguage, analysisEnabled ? 'analysisOn' : 'analysisOff'));
     analysisToggle.setAttribute('aria-pressed', String(analysisEnabled));
@@ -629,6 +688,7 @@ export function startElementInspector(
     };
   }
   function close(): void {
+    ide?.close();
     movement.stop();
     hidePanel();
     options.onClose?.();
@@ -643,6 +703,7 @@ export function startElementInspector(
     releaseTimer = undefined;
     selected = null;
     boundary = null;
+    translationScope = null;
     anchor = null;
     exact = false;
     candidate = null;
@@ -718,6 +779,7 @@ export function startElementInspector(
     full: boolean,
     priority: 'hovered' | 'selected' = 'selected',
     precise = full,
+    scope: ComponentBoundary | null = null,
   ): void {
     if (!element || element === host || disposed || !analysisEnabled) return;
     try {
@@ -727,7 +789,9 @@ export function startElementInspector(
     }
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
-    if (element === selected && full === detailed && precise === exact) return;
+    const scopeChanged = scope?.element !== translationScope?.element;
+    translationScope = scope;
+    if (element === selected && full === detailed && precise === exact && !scopeChanged) return;
     exact = precise;
     if (element === selected && full === detailed) {
       render();
@@ -776,7 +840,20 @@ export function startElementInspector(
     if (snapshot?.status !== 'connected') return 'Disconnected · DOM inspection remains local';
     return 'Connected · Source-backed inspection';
   }
-  /** Whether Claude can be used; empty while the server has not said. */
+  function renderProviders() {
+    const ai = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai;
+    const route = ai?.routing;
+    providerControls.hidden = !route;
+    if (!route) return;
+    providerLabel.hidden = providerSelect.hidden = !route.switchable;
+    text(providerLabel, label(displayLanguage, 'aiProvider'));
+    text(autoOption, label(displayLanguage, 'aiAuto'));
+    text(checkProvider, label(displayLanguage, 'aiCheck'));
+    checkProvider.disabled = ai?.state === 'checking';
+    autoOption.disabled = autoOption.hidden = !route.automatic;
+    if (providerSelect.value !== route.selection) providerSelect.value = route.selection;
+  }
+  /** Whether the configured CLI can be used; empty while the server has not said. */
   function aiSummary(): string {
     const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
     const ai = snapshot?.status === 'connected' ? snapshot.ai : null;
@@ -908,10 +985,14 @@ export function startElementInspector(
     closeAction.hidden = !pinned && !detailed;
     if (boundary && !boundary.element.isConnected) boundary = resolveComponentBoundary(selected);
     const owner = boundary?.component ?? null;
+    const overview = detailed && (!ide || !pinned || ide.overview);
+    if (!detailed || !pinned || !translationScope?.element.isConnected) translationScope = null;
+    content.placeComponent(overview);
+    ide?.update(pinned && detailed, displayLanguage, selected);
     if (view && components)
       view.update(
-        boundary,
-        !detailed,
+        (overview && translationScope) || boundary,
+        !detailed ? 'compact' : overview ? 'overview' : (ide?.qa ?? null),
         displayLanguage,
         components.getSnapshot,
         components.getTranslations(),
@@ -920,7 +1001,7 @@ export function startElementInspector(
     const described = !detailed ? (view?.current() ?? null) : null;
     text(
       heading,
-      `${described ? described.name : detailed || !owner ? `<${selected.localName}>${owner ? ' · ' + owner.name : ''}` : owner.name}${pinned ? ' · ' + label(displayLanguage, 'pinned') : ''}`,
+      `${described ? described.name : detailed || !owner ? `<${selected.localName}>${owner ? ' · ' + owner.name : ''}` : owner.name}${pinned && !ide?.active ? ' · ' + label(displayLanguage, 'pinned') : ''}`,
     );
     const mapping = resolveElementSource(selected);
     text(
@@ -934,7 +1015,7 @@ export function startElementInspector(
               ? `${mapping.source.file}:${mapping.source.start?.line ?? 'UNKNOWN'}`
               : label(displayLanguage, 'sourceUnknown')
           : mapping.status === 'VERIFIED'
-            ? `${mapping.component?.name ?? 'Component unavailable'} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
+            ? `${ide?.active ? '' : (mapping.component?.name ?? 'Component unavailable') + ' · '}${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
             : `Source UNKNOWN · ${mapping.reason} · No cache`,
     );
     if (
@@ -958,7 +1039,21 @@ export function startElementInspector(
       : '';
     text(status, error ?? (notice || problem()));
     status.hidden = !status.textContent;
-    text(aiLine, aiSummary());
+    const routing = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing;
+    const summary =
+      routing?.active === 'codex'
+        ? aiSummary()
+            .replaceAll('Claude Code', 'Codex')
+            .replaceAll('Claude', 'Codex')
+            .replaceAll('`claude`', '`codex login`')
+        : aiSummary();
+    const fallback = routing?.reason
+      ? label(displayLanguage, 'aiFallback')
+          .replace('{code}', routing.reason)
+          .replace('{provider}', routing.active === 'codex' ? 'Codex' : 'Claude')
+      : '';
+    text(aiLine, fallback ? summary + ' · ' + fallback : summary);
+    renderProviders();
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
@@ -974,33 +1069,50 @@ export function startElementInspector(
         : label(displayLanguage, 'loading'),
     );
     details.lang = metadata?.japaneseText.length ? 'ja' : 'und';
-    {
-      const runtime = metadata && detailed ? options.getRuntimeText?.(metadata) : null;
-      runtimeLine.hidden = !runtime || runtime.state === 'DISABLED' || runtime.state === 'SKIPPED';
-      if (runtime && !runtimeLine.hidden)
-        text(
-          runtimeLine,
-          runtime.state === 'READY' && runtime.translation
-            ? `${label(displayLanguage, 'runtimeText')}: ${runtime.translation}`
-            : runtime.state === 'TRANSLATING'
-              ? label(displayLanguage, 'runtimeTranslating')
-              : `${label(displayLanguage, 'runtimeFailed')}${runtime.error ? ` (${runtime.error})` : ''}`,
-        );
-    }
     // The component view replaces element analysis while hovering, so hover asks for one thing.
-    if (metadata && !described)
+    if (metadata && !described && !ide?.tester)
       options.onInspection?.(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
       );
+    const inspection = options.getInspection?.() ?? null;
+    let prepared: PreparedTranslation | null = null;
+    if (
+      detailed &&
+      metadata &&
+      !metadata.redacted &&
+      !metadata.truncated &&
+      metadata.mapping.status === 'VERIFIED'
+    ) {
+      prepared = options.getPreparedTranslation?.() ?? null;
+      if (
+        !prepared &&
+        components &&
+        view &&
+        !ide?.qa &&
+        metadata.japaneseText.length &&
+        inspection?.translation.error === 'NO_STATIC_TEXT' &&
+        inspection.translation.state === 'READY'
+      ) {
+        prepared = view.numericLabel(
+          metadata.text,
+          components.getSnapshot,
+          components.getTranslations(),
+        );
+      }
+    }
+    const runtime = overview && metadata ? options.getRuntimeText?.(metadata) : null;
     content.update(
       metadata,
-      options.getInspection?.() ?? null,
+      inspection,
       detailed,
       interactive,
       boundary,
       described,
+      prepared,
+      runtime,
     );
+    ide?.refresh();
     panel.classList.toggle('expanded', detailed);
     const component = described && components?.getSnapshot();
     const loading = component?.state === 'ANALYZING' && !component.items.length;
@@ -1012,11 +1124,17 @@ export function startElementInspector(
     boxes.replaceChildren(
       ...rects(outlined).map((rect) => {
         const box = document.createElement('div');
-        box.className = outlined === selected ? 'box' : 'box component';
+        box.className =
+          overview && translationScope
+            ? 'box text-selection'
+            : outlined === selected
+              ? 'box'
+              : 'box component';
         box.style.cssText = `left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px`;
         return box;
       }),
     );
+    if (ide?.active) return;
     const moved = panel.classList.contains('moved');
     if (pinned && moved) {
       movement.fit();
@@ -1326,6 +1444,31 @@ export function startElementInspector(
     if (owned(event)) return;
     if (!inspecting && !event.altKey) {
       if (!pinned) close();
+      else if (
+        detailed &&
+        menu.hidden &&
+        (!ide?.active || (ide.overview && panel.dataset['window'] !== 'min')) &&
+        event.button === 0 &&
+        event.detail > 0 &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+      ) {
+        const scope = translationScope ?? boundary;
+        const element = target(event);
+        if (
+          element &&
+          scope?.element.contains(element) &&
+          resolveElementSource(scope.element).status === 'VERIFIED' &&
+          resolveElementSource(element).status === 'VERIFIED' &&
+          element.ownerDocument.getSelection()?.isCollapsed !== false &&
+          hitsVisibleText(element, event.clientX, event.clientY)
+        ) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          select(element, true, 'selected', true, scope);
+        }
+      }
       return;
     }
     const element = target(event);

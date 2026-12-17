@@ -60,6 +60,9 @@ test.beforeAll(async () => {
     join(root, 'terms.json'),
     JSON.stringify({ 保存: { vi: 'Ghi đơn', en: 'Record order' } }),
   );
+  // Adding HTML entry points once Vite is watching can reload a page during the first hover.
+  await writeToolsFixture();
+  await writeCheckoutFixture();
   server = await createServer({
     root,
     cacheDir: join(root, 'node_modules/.vite'),
@@ -84,11 +87,7 @@ test.beforeEach(async ({ page }) => {
     .toBe('connected');
 });
 
-test('source tools expose unmounted actions, offline terms, QA, dialog flow and local API impact', async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+async function writeToolsFixture() {
   await writeFile(
     join(root, 'tools.html'),
     '<div id="root"></div><script type="module" src="/src/tools.tsx"></script>',
@@ -114,6 +113,13 @@ test('source tools expose unmounted actions, offline terms, QA, dialog flow and 
     }
     createRoot(document.getElementById('root')).render(<Orders/>);`,
   );
+}
+
+test('source tools expose unmounted actions, offline terms, QA, dialog flow and local API impact', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(url + '/tools.html');
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
@@ -174,9 +180,7 @@ test('source tools expose unmounted actions, offline terms, QA, dialog flow and 
   await expect(page.locator('#title')).toHaveText('Orders');
 });
 
-test('immediate SPA hover follows hook callbacks and labels the mapped button instance', async ({
-  page,
-}) => {
+async function writeCheckoutFixture() {
   await writeFile(
     join(root, 'checkout.html'),
     '<div id="root"></div><script type="module" src="/src/checkout.tsx"></script>',
@@ -209,6 +213,11 @@ test('immediate SPA hover follows hook callbacks and labels the mapped button in
     }
     createRoot(document.getElementById('root')).render(<Shop/>);`,
   );
+}
+
+test('immediate SPA hover follows hook callbacks and labels the mapped button instance', async ({
+  page,
+}) => {
   await page.goto(url + '/checkout.html');
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))

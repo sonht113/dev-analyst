@@ -6,7 +6,7 @@ export { openSource } from './editor.js';
 import { createInspectionService } from './inspection.js';
 import { createScreenService } from './screen.js';
 import { loadGlossary, type Lookup } from './glossary.js';
-import { aiStatusLine, statusOfReadiness } from './ai-status.js';
+import { aiStatusLine } from './ai-status.js';
 import { createHash } from 'node:crypto';
 import {
   createPageOrchestrator,
@@ -16,10 +16,10 @@ import {
   type StaticAnalyzerOptions,
 } from '@sonht113/analyzer';
 import {
-  claudeModels,
-  createClaudeCodeProvider,
+  createAIRouter,
   type ClaudeCodeOptions,
   type ClaudeReadiness,
+  type AIRouter,
 } from '@sonht113/ai';
 import type { CacheInspection, CacheIdentity } from '@sonht113/cache';
 import { createViteAnalysisCache } from './cache.js';
@@ -85,7 +85,8 @@ export interface DevelopmentApi {
   getConfigurationDiagnostic(): SerializedError | null;
   getDoctorDiagnostics(): Promise<{
     readonly aiEnabled: boolean;
-    readonly claude: ClaudeReadiness;
+    readonly claude?: ClaudeReadiness;
+    readonly routing?: Awaited<ReturnType<AIRouter['diagnostics']>>;
   } | null>;
   getMappingDiagnostics(): readonly SourceMappingDiagnostic[];
   getPageAnalysis(clientId: string): PageAnalysisSnapshot | null;
@@ -289,20 +290,30 @@ export function createDevelopmentIntegration(
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let pending = 0;
   let overflowReported = false;
-  const readinessCheck = new AbortController();
-  let aiStatus: AiStatus = {
-    state: configuration.data.ai.enabled ? 'checking' : 'off',
-    error: null,
-  };
+  const router = createAIRouter({
+    workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
+    config: configuration.data,
+    ...(options.preanalysis?.claude ? { claude: options.preanalysis.claude } : {}),
+    changed: publishAiStatus,
+  });
+  let aiStatus = router.snapshot();
+  let selections: number[] = [];
   function publishAiStatus(status: AiStatus): void {
     if (disposed || !configuration.success) return;
-    aiStatus = status;
-    // Tells the browser whether it may send the text of a selected element for translation.
-    bridge?.aiStatus(
+    const before = aiStatus.routing;
+    aiStatus =
       configuration.data.ai.enabled && configuration.data.ai.translateRuntimeText
         ? { ...status, runtimeText: true }
-        : status,
-    );
+        : status;
+    if (status.routing && before) {
+      const selected = before.revision !== status.routing.revision;
+      if (selected || before.active !== status.routing.active) {
+        screen?.providerChanged(selected);
+        if (selected) inspection?.invalidate('*');
+      }
+    }
+    // Tells the browser whether it may send the text of a selected element for translation.
+    bridge?.aiStatus(aiStatus);
     const line = aiStatusLine(
       status,
       configuration.data.inspector.language,
@@ -320,25 +331,6 @@ export function createDevelopmentIntegration(
       );
     }
   }
-  /** Looks for an installed, signed-in CLI. Nothing is sent to the model. */
-  async function checkAi(): Promise<void> {
-    if (!configuration.success) return;
-    let status: AiStatus;
-    try {
-      status = statusOfReadiness(
-        await createClaudeCodeProvider({
-          ...options.preanalysis?.claude,
-          workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
-          source: configuration.data.source,
-          ai: configuration.data.ai,
-        }).checkReadiness({ signal: readinessCheck.signal }),
-      );
-    } catch {
-      status = { state: 'unavailable', error: 'INVALID_CONFIG' };
-    }
-    // A request that already failed says more than this check.
-    if (aiStatus.state === 'checking') publishAiStatus(status);
-  }
   const changes = new Map<string, 'add' | 'change' | 'unlink'>();
   const debug = createLogger({
     scope: 'server',
@@ -346,6 +338,16 @@ export function createDevelopmentIntegration(
     sink: (record) => server.logger.info(JSON.stringify(record)),
   });
   const emit = (event: BridgeLifecycleEvent): void => {
+    if (event.type === 'provider') {
+      if (disposed) return;
+      const choice = event.event.payload.selection;
+      const now = Date.now();
+      selections = selections.filter((at) => now - at < 60000);
+      if (selections.length >= 12 || !router.select(choice)) return;
+      selections.push(now);
+      readiness = router.check();
+      return;
+    }
     const logged = debug.log('debug', `bridge.${event.type}`);
     if (logged.status === 'failed') report(logged.error);
     if (
@@ -422,7 +424,16 @@ export function createDevelopmentIntegration(
       return;
     }
     if (event.type === 'runtime') {
-      screen?.translateText(event.clientId, event.event.payload);
+      if (routeExcluded(configuration.data, event.route)) {
+        const { requestId, language } = event.event.payload;
+        bridge?.runtimeTranslation(event.clientId, {
+          requestId,
+          language,
+          state: 'FAILED',
+          translation: null,
+          error: 'ROUTE_EXCLUDED',
+        });
+      } else screen?.translateText(event.clientId, event.event.payload);
       return;
     }
     if (
@@ -548,8 +559,13 @@ export function createDevelopmentIntegration(
       ? { ...configuration.data, cache: { ...configuration.data.cache, enabled: false } }
       : configuration.data,
     analyzer: { ...options.preanalysis?.analyzer, framework: options.framework ?? 'react-vite' },
-    model: claudeModels(configuration.data.ai, options.preanalysis?.claude?.model).explain,
-    enabledAI: options.preanalysis?.backgroundAI === true && configuration.data.ai.enabled,
+    model: router.identity('explain').model,
+    provider: router.identity('explain').provider,
+    // Background jobs can finish after a manual switch. Only persist these for a fixed destination.
+    enabledAI:
+      options.preanalysis?.backgroundAI === true &&
+      configuration.data.ai.enabled &&
+      !aiStatus.routing?.switchable,
     report,
   });
   if (options.preanalysis?.enabled !== false) {
@@ -562,12 +578,7 @@ export function createDevelopmentIntegration(
       }));
       const provider =
         options.preanalysis?.backgroundAI === true && configuration.data.ai.enabled
-          ? createClaudeCodeProvider({
-              ...options.preanalysis?.claude,
-              workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
-              source: configuration.data.source,
-              ai: configuration.data.ai,
-            })
+          ? router.provider()
           : null;
       orchestrator = createPageOrchestrator({
         ...(options.preanalysis?.limits ? { limits: options.preanalysis.limits } : {}),
@@ -668,7 +679,7 @@ export function createDevelopmentIntegration(
       persistence,
       ...(orchestrator ? { orchestrator } : {}),
       analyzer: { ...options.preanalysis?.analyzer, framework: options.framework ?? 'react-vite' },
-      ...(options.preanalysis?.claude ? { claude: options.preanalysis.claude } : {}),
+      router,
       maxMessageBytes: settings.data.maxMessageBytes,
       send: (client, payload) => bridge?.inspection(client, payload),
     });
@@ -676,7 +687,7 @@ export function createDevelopmentIntegration(
     report(
       new DevAnalystError(
         'INVALID_CONFIG',
-        'Inspector analysis is unavailable. Check analyzer and Claude CLI settings; local DOM inspection remains available.',
+        'Inspector analysis is unavailable. Check analyzer and AI CLI settings; local DOM inspection remains available.',
       ),
     );
   }
@@ -694,20 +705,17 @@ export function createDevelopmentIntegration(
       mapping: mapping.service,
       analyze: analysisWorkers.analyzeScreen,
       persistence,
-      ...(options.preanalysis?.claude ? { claude: options.preanalysis.claude } : {}),
+      router,
       maxMessageBytes: settings.data.maxMessageBytes,
       sendComponent: (client, payload) => bridge?.component(client, payload),
       sendTranslation: (client, payload) => bridge?.translation(client, payload),
       sendRuntimeTranslation: (client, payload) => bridge?.runtimeTranslation(client, payload),
-      onAiFailure: (code) => {
-        if (aiStatus.error !== code) publishAiStatus({ state: 'unavailable', error: code });
-      },
     });
   } catch {
     report(
       new DevAnalystError(
         'INVALID_CONFIG',
-        'Component analysis is unavailable. Check analyzer and Claude CLI settings.',
+        'Component analysis is unavailable. Check analyzer and AI CLI settings.',
       ),
     );
   }
@@ -745,7 +753,7 @@ export function createDevelopmentIntegration(
     bridge = local;
     state = 'ready';
     publishAiStatus(aiStatus);
-    if (aiStatus.state === 'checking') readiness = checkAi();
+    if (aiStatus.state === 'checking') readiness = router.check();
     resolveReady({ host: '127.0.0.1', port: local.port });
   })().catch((cause: unknown) => {
     if (!disposed) {
@@ -855,6 +863,9 @@ export function createDevelopmentIntegration(
     'code-view.js': '@sonht113/inspector/code-view',
     'metadata.js': '@sonht113/inspector/metadata',
     'inspection-client.js': '@sonht113/inspector/inspection-client',
+    'ide-panel.js': '@sonht113/inspector/ide-panel',
+    'ide-styles.js': '@sonht113/inspector/ide-styles',
+    'ide-window.js': '@sonht113/inspector/ide-window',
     'inspection-panel.js': '@sonht113/inspector/inspection-panel',
     'inspection-strings.js': '@sonht113/inspector/inspection-strings',
     'glossary.js': '@sonht113/inspector/glossary',
@@ -955,7 +966,7 @@ export function createDevelopmentIntegration(
           response.setHeader('Content-Type', 'text/javascript');
           const bootstrapUrl = JSON.stringify(`${namespace}bootstrap`).replaceAll('<', '\\u003c');
           response.end(
-            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({bootstrapUrl:${bootstrapUrl},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
+            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({bootstrapUrl:${bootstrapUrl},layout:${JSON.stringify(configuration.data.inspector.layout ?? 'classic')},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
           );
         })
         .catch(() => {
@@ -983,7 +994,7 @@ export function createDevelopmentIntegration(
       resolveReady(null);
       server.httpServer?.off('listening', hostListening);
       releaseListening();
-      readinessCheck.abort();
+      router.stop();
       stopWatching();
       clearTimeout(flushTimer);
       changes.clear();
@@ -1006,5 +1017,5 @@ export function createDevelopmentIntegration(
   return context;
 }
 
-export { inspectClaude, manageCache, analyzeSource } from './operations.js';
+export { inspectClaude, inspectProviders, manageCache, analyzeSource } from './operations.js';
 export { startCompilerService, requestCompiler } from './compiler.js';

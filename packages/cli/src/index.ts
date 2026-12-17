@@ -1,7 +1,7 @@
 import { DevAnalystError } from '@sonht113/core';
 import {
   loadConfiguration,
-  inspectClaude,
+  inspectProviders,
   manageCache,
   analyzeSource,
   openSource,
@@ -232,12 +232,18 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
             );
         }
         const diagnostics = doctorApi(pluginApi) ? await pluginApi.getDoctorDiagnostics() : null;
-        const claude = diagnostics?.claude ?? (await inspectClaude(root, mode));
+        const routing =
+          diagnostics?.routing ?? (diagnostics ? undefined : await inspectProviders(root, mode));
+        const claude = diagnostics?.claude ?? routing?.providers['claude'];
         const aiEnabled = diagnostics?.aiEnabled ?? settings.ai.enabled;
         output.stdout(
-          `${JSON.stringify({ viteVersion, nodeVersion: process.versions.node, pluginConfigured: configured, configurationValid: true, aiEnabled, bridgeStarted: false, aiStarted: false, claude, recovery: configured ? 'Run your Vite dev command, then devanalyst status --url <Vite URL>. Claude compatibility/authentication is separate from live inference readiness.' : 'Add devanalyst() from @sonht113/vite-plugin to Vite plugins.' })}\n`,
+          `${JSON.stringify({ viteVersion, nodeVersion: process.versions.node, pluginConfigured: configured, configurationValid: true, aiEnabled, bridgeStarted: false, aiStarted: false, claude, routing, recovery: configured ? 'Run your Vite dev command, then devanalyst status --url <Vite URL>. CLI compatibility/authentication is separate from live inference readiness.' : 'Add devanalyst() from @sonht113/vite-plugin to Vite plugins.' })}\n`,
         );
-        return configured && (!aiEnabled || (claude.compatible && claude.authenticated === true))
+        return configured &&
+          (!aiEnabled ||
+            (routing
+              ? routing.available !== null
+              : claude?.compatible && claude.authenticated === true))
           ? 0
           : 1;
       }

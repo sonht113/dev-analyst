@@ -38,6 +38,7 @@ export const claudeOptionsSchema = z.strictObject({
     .default(256 * 1024),
 });
 export type ClaudeCodeOptions = z.input<typeof claudeOptionsSchema>;
+export type CodexOptions = Omit<ClaudeCodeOptions, 'maxBudgetUsd'>;
 export type Options = z.output<typeof claudeOptionsSchema>;
 export type ClaudeTask = 'translate' | 'explain';
 /**
@@ -56,34 +57,34 @@ export function claudeModels(
 export function aiError(code: ConstructorParameters<typeof DevAnalystError>[0]): DevAnalystError {
   const messages: Partial<Record<typeof code, string>> = {
     AI_DISABLED:
-      'Enable AI explicitly with permitted paths before sending context to the Claude provider.',
-    CLI_NOT_INSTALLED: 'Install the native Claude Code CLI or configure its executable path.',
+      'Enable AI explicitly with permitted paths before sending context to the AI provider.',
+    CLI_NOT_INSTALLED: 'Install the native AI CLI or configure its executable path.',
     AI_CLI_INCOMPATIBLE:
-      'This Claude Code CLI does not provide the restricted no-tools and structured-output options this adapter requires. Update Claude Code, then retry.',
+      'This AI CLI does not provide the restricted no-tools and structured-output options this adapter requires. Update the CLI, then retry.',
     AI_AUTH_UNAVAILABLE:
-      'Claude CLI authentication is unavailable. Authenticate the CLI separately; SDK access is not assumed.',
+      'CLI authentication is unavailable. Authenticate the CLI separately; SDK access is not assumed.',
     AI_QUOTA_EXHAUSTED:
-      'Claude reported a billing or quota restriction. Check the configured CLI account.',
-    AI_RATE_LIMITED: 'Claude rate-limited this request. Retry later.',
+      'AI provider reported a billing or quota restriction. Check the configured CLI account.',
+    AI_RATE_LIMITED: 'AI provider rate-limited this request. Retry later.',
     AI_PROVIDER_UNAVAILABLE:
-      'Claude could not complete the request. Check CLI/provider availability.',
+      'AI provider could not complete the request. Check CLI/provider availability.',
     AI_CLI_FAILED:
-      'Claude exited unsuccessfully. Check the CLI separately; raw CLI output is intentionally omitted.',
+      'AI provider exited unsuccessfully. Check the CLI separately; raw CLI output is intentionally omitted.',
     AI_PERMISSION_DENIED:
-      'Claude did not preserve the required no-tools execution policy. No result was accepted.',
+      'AI provider did not preserve the required no-tools execution policy. No result was accepted.',
     AI_INVALID_OUTPUT:
-      'Claude returned missing, malformed or unsupported structured output. No result was accepted.',
+      'AI provider returned missing, malformed or unsupported structured output. No result was accepted.',
     AI_CONTEXT_REJECTED:
       'Context was excluded, sensitive, stale, too large or lacked matching source evidence.',
     AI_BUDGET_EXCEEDED: 'The request exceeded a configured context, output or token budget.',
-    AI_QUEUE_FULL: 'The bounded Claude request queue is full. Retry later.',
-    AI_TIMEOUT: 'The Claude request exceeded its deadline and was terminated.',
-    CANCELLED: 'The Claude request was cancelled and terminated.',
-    DEVELOPMENT_ONLY: 'Claude integration is available only outside production.',
+    AI_QUEUE_FULL: 'The bounded AI provider request queue is full. Retry later.',
+    AI_TIMEOUT: 'The AI provider request exceeded its deadline and was terminated.',
+    CANCELLED: 'The AI provider request was cancelled and terminated.',
+    DEVELOPMENT_ONLY: 'AI provider integration is available only outside production.',
   };
   return new DevAnalystError(
     code,
-    messages[code] ?? 'Claude integration could not safely complete this request.',
+    messages[code] ?? 'AI provider integration could not safely complete this request.',
   );
 }
 /**

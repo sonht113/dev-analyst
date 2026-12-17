@@ -53,6 +53,29 @@ function hidden(element: Element): boolean {
   );
 }
 
+/** A plain click in Overview can select the text of its hit element. */
+export function hitsVisibleText(element: Element, x: number, y: number): boolean {
+  if (privateElement(element) || hidden(element)) return false;
+  const range = element.ownerDocument.createRange();
+  let remaining = 64;
+  for (let node = element.firstChild; node && remaining-- > 0; node = node.nextSibling) {
+    if (node.nodeType !== 3 || !node.textContent?.slice(0, 2000).trim()) continue;
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(node.textContent.length, 2000));
+    for (const rect of range.getClientRects())
+      if (
+        rect.width &&
+        rect.height &&
+        x >= rect.left &&
+        x <= rect.right &&
+        y >= rect.top &&
+        y <= rect.bottom
+      )
+        return true;
+  }
+  return false;
+}
+
 /** @internal Allowlisted attribute reads; redacted controls expose only structural type. */
 export function readObservedAttributes(
   element: Pick<Element, 'getAttribute' | 'localName'>,

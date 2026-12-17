@@ -73,6 +73,7 @@ function inspectorFonts(): FontFace[] {
 export function startBridgeRuntime(options: {
   readonly bootstrapUrl: string;
   readonly shortcuts?: DevAnalystConfig['inspector']['shortcuts'];
+  readonly layout?: 'classic' | 'ide';
   readonly theme?: 'system' | 'light' | 'dark';
   readonly language?: 'en' | 'vi' | 'ja';
   readonly hoverDelayMs?: number;
@@ -364,9 +365,39 @@ export function startBridgeRuntime(options: {
               (error !== null && (typeof error !== 'string' || !/^[A-Z_]{1,64}$/.test(error)))
             )
               throw new Error('Invalid AI status');
+            const route = payload['routing'];
+            let routing: AiStatus['routing'];
+            if (route !== undefined) {
+              if (!record(route)) throw new Error('Invalid AI routing');
+              const { active, selection, automatic, switchable, reason, revision } = route;
+              if (
+                (active !== 'claude' && active !== 'codex') ||
+                (selection !== 'claude' && selection !== 'codex' && selection !== 'auto') ||
+                typeof automatic !== 'boolean' ||
+                typeof switchable !== 'boolean' ||
+                (reason !== null &&
+                  (typeof reason !== 'string' || !/^[A-Z_]{1,64}$/.test(reason))) ||
+                typeof revision !== 'number' ||
+                !Number.isSafeInteger(revision) ||
+                revision < 0
+              )
+                throw new Error('Invalid AI routing');
+              routing = { active, selection, automatic, switchable, reason, revision };
+            }
+            const previous = snapshot.ai?.routing;
+            if (
+              routing &&
+              previous &&
+              (routing.active !== previous.active || routing.revision !== previous.revision)
+            ) {
+              components?.resetTranslations();
+              const manual = routing.revision !== previous.revision;
+              inspection?.providerChanged(manual);
+              if (manual) runtimeText?.setEnabled(false);
+            }
             // Only an explicit server opt-in lets this tab send a selected element's text.
-            runtimeText?.setEnabled(payload['runtimeText'] === true && state === 'ready');
-            publish({ ai: { state, error } });
+            runtimeText?.setEnabled(payload['runtimeText'] === true);
+            publish({ ai: { state, error, ...(routing ? { routing } : {}) } });
           } else if (message['type'] === 'route.acknowledged') {
             if (!route(payload['route']) || payload['clientId'] !== snapshot.clientId)
               throw new Error('Invalid route');
@@ -427,6 +458,7 @@ export function startBridgeRuntime(options: {
         clearTimeout(readyTimeout);
         if (socket !== connection) return;
         socket = null;
+        runtimeText?.setEnabled(false);
         preanalysis?.pause();
         refresh();
         if (!disposed && !paused) retry();
@@ -479,6 +511,7 @@ export function startBridgeRuntime(options: {
     retryTimer = undefined;
     const previous = socket;
     socket = null;
+    runtimeText?.setEnabled(false);
     previous?.close(1000, 'Page suspended');
     publish({ status: 'disconnected', clientId: null });
   }
@@ -631,6 +664,7 @@ export function startBridgeRuntime(options: {
     for (const font of fonts) document.fonts.add(font);
     inspector = startElementInspector({
       onAnalysisEnabled: setAnalysisEnabled,
+      onProvider: (selection) => sendFrame('ai.select', { selection }),
       ...(options.shortcuts ? { shortcuts: options.shortcuts } : {}),
       openSource: (source: SourceReference, revision?: string) =>
         new Promise<string>((finish) => {
@@ -662,16 +696,20 @@ export function startBridgeRuntime(options: {
             finishEditorRequests();
           }
         }),
+      layout: options.layout ?? 'classic',
       theme: options.theme ?? 'system',
       language: options.language ?? 'en',
       ...(options.hoverDelayMs === undefined ? {} : { hoverDelayMs: options.hoverDelayMs }),
       components,
       onInspection: (metadata, expanded) => {
         if (analysisEnabled) inspection?.inspect(metadata, expanded);
-        // Explicit selection only: hover never sends a text.
-        if (analysisEnabled && expanded) runtimeText?.select(metadata);
+      },
+      onTranslateRuntimeText: (metadata) => {
+        if (analysisEnabled) runtimeText?.translate(metadata);
       },
       getRuntimeText: (metadata) => runtimeText?.get(metadata) ?? null,
+      getPreparedTranslation: () =>
+        components ? (inspection?.preparedTranslation(components.getTranslations()) ?? null) : null,
       getInspection: () => inspection?.getSnapshot() ?? null,
       // Before the connection is ready nothing is sent here; `bridge.ready` sends the choice.
       onTranslationLanguage: (language) => {

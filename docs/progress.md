@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## CLI provider switching and inspector layout — 2026-12-17
+
+The owner authorized Claude Code and Codex CLI integration, manual selection and automatic fallback. [ADR 0043](adr/0043-cli-provider-routing.md) records the supported macOS Codex build and runtime controls. The [playgrounds](playgrounds.md) opt in with `DEVANALYST_AI=auto`. npm publication remains pending.
+
+On macOS, lint, type checking, both playground builds, all nine package checks and the CLI smoke test passed. Vitest passed 533 tests and skipped one for other platforms. Chromium passed 73 tests after the inspector fixtures were created before Vite started watching for changes. A separate smoke test simulated a Claude quota failure and used the signed-in Codex CLI to translate a synthetic label. A real Claude quota exhaustion was not tested.
+
+The [IDE preview](inspector-ui.md#ide-preview) is enabled in both playgrounds. Chromium verified role switching, retaining QA notes between views, resizing, docking, restoring layout and returning to the main switch. The first 74-test run passed 71 tests. Three Next.js checks failed after the playground locale changed. Restoring its English default and rerunning all seven Next.js checks passed on webpack and Turbopack.
+
 ## Release 0.1.0-beta.7 published — 2026-12-16
 
 The nine active packages are on npm under both `beta` and `latest`. See the [release notes](releasing.md#010-beta7) and [manual QA guide](https://sonht113.github.io/dev-analyst/guide/qa/).

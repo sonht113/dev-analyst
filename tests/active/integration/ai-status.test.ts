@@ -11,6 +11,7 @@ import {
   type DevAnalystConfigInput,
 } from '@sonht113/core';
 import { devanalyst } from '../../../packages/vite-plugin/src/index.js';
+import { codexFixture } from '../helpers/codex-fixture.js';
 import { claudeFixture } from '../helpers/claude-fixture.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -118,3 +119,38 @@ describe('AI status line', () => {
     expect(silent.statusLines()).toEqual([]);
   });
 });
+
+it.runIf(process.platform === 'darwin')(
+  'advertises only allowed providers and recovers when Claude is signed out',
+  async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'devanalyst-provider-'));
+    cleanup.push(() => rm(temp, { recursive: true, force: true }));
+    const app = await start(
+      {
+        ai: {
+          ...enabled.ai,
+          mode: 'auto-fallback',
+          providers: {
+            claude: { enabled: true },
+            codex: { enabled: true, executable: await codexFixture(temp) },
+          },
+        },
+      },
+      { auth: false },
+    );
+    const received = await statuses(app.server);
+    await expect
+      .poll(() => received.at(-1), { timeout: 8000 })
+      .toMatchObject({
+        state: 'ready',
+        routing: {
+          active: 'codex',
+          selection: 'auto',
+          reason: 'AI_AUTH_UNAVAILABLE',
+          switchable: true,
+        },
+      });
+    expect(JSON.stringify(received)).not.toContain(temp);
+    expect((await app.cli.calls()).filter((entry) => entry.input)).toEqual([]);
+  },
+);

@@ -177,6 +177,10 @@ it('isolates retained API evidence by client and drops invalidated runs', async 
     current.describe('Child', child, 1, 1, undefined, 'impact', client);
   const first = await current.describe('App', file, 2, 1, undefined, 'controls');
   expect(first.items.some((item) => item.kind === 'control')).toBe(true);
+  const labels = first.items.flatMap((item) => (item.kind === 'text' ? [item.text] : []));
+  expect(labels).toContain('注文一覧');
+  expect(labels).toContain('子の説明');
+  expect(labels).not.toContain('非公開の情報');
   const own = await view('browser');
   expect(own.items).toContainEqual(
     expect.objectContaining({ kind: 'impact', api: 'POST /api/orders' }),

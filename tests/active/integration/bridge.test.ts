@@ -65,6 +65,7 @@ async function start(
     resolve?: { alias: Record<string, string> };
     customLogger?: ReturnType<typeof createLogger>;
   } = {},
+  prepare?: (root: string) => Promise<void>,
 ): Promise<{
   root: string;
   server: ViteDevServer;
@@ -72,6 +73,7 @@ async function start(
   events: BridgeLifecycleEvent[];
 }> {
   const root = await fixture();
+  await prepare?.(root);
   const events: BridgeLifecycleEvent[] = [];
   const plugin = devanalyst({
     ...options,
@@ -230,7 +232,8 @@ describe('real Vite and authenticated bridge', () => {
   });
 
   it('admits only server-registered JSX sites for the active route, streams progress and removes disconnected pages', async () => {
-    const { server, root, plugin } = await start(
+    const source = 'export function Visible(){return <button>Safe</button>}';
+    const { server, plugin } = await start(
       {},
       {
         resolve: {
@@ -242,8 +245,10 @@ describe('real Vite and authenticated bridge', () => {
           },
         },
       },
+      // The protocol assertions need a stable source site. Watcher notifications
+      // are exercised separately in the source-change tests.
+      (root) => writeFile(join(root, 'src/Visible.tsx'), source),
     );
-    const source = 'export function Visible(){return <button>Safe</button>}';
     const { manifest } = instrumentReactSource(
       source,
       'src/Visible.tsx',
@@ -260,21 +265,6 @@ describe('real Vite and authenticated bridge', () => {
     const ready = connection.messages.find((message) => message.type === 'bridge.ready');
     if (ready?.type !== 'bridge.ready') throw new Error('Missing bridge client');
     const client = ready.payload.clientId;
-    await writeFile(join(root, 'src/Visible.tsx'), source);
-    await expect
-      .poll(
-        () =>
-          connection.messages.some(
-            (message) =>
-              message.type === 'source.changed' &&
-              message.payload.file === 'src/Visible.tsx' &&
-              message.payload.kind === 'add',
-          ),
-        { timeout: 5000 },
-      )
-      .toBe(true);
-    // Register and request analysis only after the genuine add notification has
-    // finished invalidation; a late add must not race this protocol assertion.
     await server.transformRequest('/src/Visible.tsx');
     const send = (type: string, payload: unknown) =>
       connection.socket.send(

@@ -57,6 +57,21 @@ const shortcutSchema = z
 export const claudeModelSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
 
 /** Validated defaults are local, bounded, and do not opt the developer into AI. */
+const providerName = z.enum(['claude', 'codex']);
+const models = z.strictObject({
+  translate: claudeModelSchema.optional(),
+  explain: claudeModelSchema.optional(),
+});
+const cli = z.strictObject({
+  enabled: z.boolean(),
+  executable: z
+    .string()
+    .min(1)
+    .max(4096)
+    .regex(/^[^\0\r\n]+$/)
+    .optional(),
+});
+
 export const configSchema = z
   .strictObject({
     bridge: bridgeOptionsSchema.prefault({}),
@@ -118,7 +133,23 @@ export const configSchema = z
     ai: z
       .strictObject({
         enabled: z.boolean().default(false),
-        provider: z.literal('claude-code').default('claude-code'),
+        provider: z.enum(['claude-code', 'codex']).default('claude-code'),
+        mode: z.enum(['manual', 'auto-fallback']).default('manual'),
+        providers: z
+          .strictObject({
+            claude: cli.extend({ models: models.optional() }).optional(),
+            codex: cli.extend({ model: claudeModelSchema.optional() }).optional(),
+          })
+          .optional(),
+        priority: z.array(providerName).min(1).max(2).optional(),
+        fallback: z
+          .strictObject({
+            onQuotaExceeded: z.boolean().default(true),
+            onRateLimit: z.boolean().default(true),
+            onUnavailable: z.boolean().default(true),
+            cooldownMinutes: z.number().int().min(1).max(1440).default(30),
+          })
+          .prefault({}),
         permittedPaths: z.array(workspacePathSchema).max(100).default([]),
         /**
          * Translate the Japanese texts written in a screen's source when the screen opens, before
@@ -135,12 +166,7 @@ export const configSchema = z
          * Model per task. Unset tasks use `preanalysis.claude.model` when given, otherwise `haiku`
          * for translations and `sonnet` for explanations.
          */
-        models: z
-          .strictObject({
-            translate: claudeModelSchema.optional(),
-            explain: claudeModelSchema.optional(),
-          })
-          .prefault({}),
+        models: models.prefault({}),
         depth: z.enum(['shallow', 'standard', 'deep']).default('standard'),
         concurrency: z.number().int().min(1).max(4).default(1),
         timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
@@ -163,6 +189,7 @@ export const configSchema = z
             copy: shortcutSchema.default('Alt+KeyC'),
           })
           .prefault({}),
+        layout: z.enum(['classic', 'ide']).optional(),
         theme: z.enum(['system', 'light', 'dark']).default('system'),
         language: z.enum(['ja', 'vi', 'en']).default('en'),
         /** How long the pointer stays on an element before its popup opens; 0 opens it at once. */
@@ -172,6 +199,23 @@ export const configSchema = z
     logLevel: logLevelSchema.default('info'),
   })
   .superRefine((config, context) => {
+    const { ai } = config;
+    const allowed = enabledProviders(ai);
+    if (
+      !allowed.length ||
+      (ai.mode === 'auto-fallback' && allowed.length !== 2) ||
+      (ai.priority &&
+        (new Set(ai.priority).size !== ai.priority.length ||
+          ai.priority.length !== allowed.length ||
+          ai.priority.some((name) => !allowed.includes(name))))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ai', 'providers'],
+        message:
+          'Enable each provider explicitly and list each once in priority. Auto fallback requires both.',
+      });
+    }
     const shortcuts = Object.values(config.inspector.shortcuts);
     const normalized = shortcuts.map((shortcut) => shortcut.split('+').sort().join('+'));
     if (
@@ -199,4 +243,16 @@ export type LogLevel = z.infer<typeof logLevelSchema>;
 /** Validate and normalize a configuration without loading files or starting services. */
 export function defineConfig(input: DevAnalystConfigInput): DevAnalystConfig {
   return configSchema.parse(input);
+}
+
+export type ProviderName = z.infer<typeof providerName>;
+/** An explicit provider list replaces the legacy single-provider grant. */
+function enabledProviders(ai: DevAnalystConfig['ai']): ProviderName[] {
+  if (!ai.providers) return [ai.provider === 'codex' ? 'codex' : 'claude'];
+  return providerName.options.filter((name) => ai.providers?.[name]?.enabled);
+}
+export function providerOrder(ai: DevAnalystConfig['ai']): readonly ProviderName[] {
+  if (ai.priority) return ai.priority;
+  const names = enabledProviders(ai);
+  return ai.provider === 'codex' ? names.reverse() : names;
 }

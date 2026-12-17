@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentAction, ComponentCondition, ComponentEffect } from '@sonht113/core';
-import { groupConditions, isMinor, successOutcome } from './component-view.js';
+import { groupConditions, isMinor, successOutcome, numericTranslation } from './component-view.js';
 
 const source = { file: 'src/App.tsx', start: null, end: null };
 const condition = (change: Partial<ComponentCondition>): ComponentCondition => ({
@@ -109,4 +109,27 @@ describe('component view grouping', () => {
       ).toBeUndefined();
     });
   });
+});
+
+it('fills a single unambiguous numeric placeholder locally and refuses unrelated runtime strings', () => {
+  const item = {
+    kind: 'text' as const,
+    id: 'a',
+    component: 'App',
+    source,
+    text: '合計: {count} 件',
+  };
+  const screen = {
+    language: 'vi' as const,
+    state: 'READY' as const,
+    completed: 1,
+    total: 1,
+    error: null,
+    version: 1,
+    texts: new Map([['a', { id: 'a', text: 'Tổng cộng {count} mục', origin: 'ai' as const }]]),
+  };
+  expect(numericTranslation('合計: 12 件', [item], screen)?.text).toBe('Tổng cộng 12 mục');
+  expect(numericTranslation('合計: 12 件', [item, { ...item, id: 'b' }], screen)).toBeNull();
+  expect(numericTranslation('合計: user12 件', [item], screen)).toBeNull();
+  expect(numericTranslation('合計: 12 件です', [item], screen)).toBeNull();
 });

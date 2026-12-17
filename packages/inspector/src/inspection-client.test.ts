@@ -278,3 +278,41 @@ it('normalizes question text without accepting control characters', () => {
   expect(normalizeQuestion('\t')).toBeNull();
   expect(normalizeQuestion('x\u007f')).toBeNull();
 });
+
+it('uses only current screen translations after a safe selection, including late batches', async () => {
+  const { client, update, send } = fixture();
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  const payload = send.mock.calls[0]?.[1];
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('textDigest' in payload) ||
+    typeof payload.textDigest !== 'string'
+  )
+    throw new Error('Missing selection digest');
+  const id = payload.textDigest;
+  const texts = new Map<string, { id: string; text: string; origin: 'ai' }>();
+  const screen = {
+    language: 'vi' as const,
+    state: 'READY' as const,
+    error: null,
+    completed: 1,
+    total: 1,
+    version: 1,
+    texts,
+  };
+  const missing = { ...update, items: [], error: 'NO_STATIC_TEXT' };
+  client.accept(missing);
+  expect(client.preparedTranslation(screen)).toBeNull();
+  texts.set(id, { id, text: 'Lưu lại', origin: 'ai' });
+  expect(client.preparedTranslation(screen)?.text).toBe('Lưu lại');
+  expect(client.preparedTranslation({ ...screen, language: 'en' })).toBeNull();
+  for (const error of ['PRIVATE_CONTEXT', 'ROUTE_EXCLUDED', 'SOURCE_CHANGED']) {
+    client.accept({ ...missing, error });
+    expect(client.preparedTranslation(screen)).toBeNull();
+  }
+  client.accept(missing);
+  client.invalidate();
+  expect(client.preparedTranslation(screen)).toBeNull();
+  client.stop();
+});

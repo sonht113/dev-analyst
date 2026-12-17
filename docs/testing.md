@@ -1,5 +1,7 @@
 # DevAnalyst testing and acceptance
 
+AI provider routing tests run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS tests exercise a fixture under the real sandbox. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
+
 The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test:e2e` and `pnpm test:production` commands. They cover feature stock/role guards, commerce workflows, error/retry, mobile containment, exact nested-component mapping and production asset exclusion against the installed npm plugin. They are outside root aggregate commands; see the [example guide](../examples/react-ja/README.md#kiểm-thử-tự-động) and [ADR 0039](adr/0039-react-ja-feature-architecture.md). AI stays disabled in that fixture.
 
 Active verification covers React/Vite and Next/React (Webpack and Turbopack). Vue/Vite and Nuxt/Vite verification was removed with their support on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Nine library packages and two applications participate. Historical phase results below, including [Phase 11 validation](phase-11-validation.md), retain their original scope; the [framework guide](frameworks.md) describes current support.

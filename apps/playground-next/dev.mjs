@@ -1,12 +1,31 @@
 import process from 'node:process';
 import { startNextDevelopment } from '@sonht113/next-plugin';
-// Opt-in: sends the Japanese texts in app/ to the local Claude Code account for translation.
-const ai = process.env.DEVANALYST_AI === '1';
+// Only "auto" grants both CLIs access to permitted evidence and screen texts.
+const provider = process.env.DEVANALYST_AI;
+const ai = provider === '1' || provider === 'auto' || provider === 'codex';
 const server = await startNextDevelopment({
   root: process.cwd(),
   port: Number(process.env.PORT ?? 3000),
   bundler: process.env.DEVANALYST_TEST_BUNDLER === 'webpack' ? 'webpack' : 'turbopack',
-  ...(ai ? { config: { ai: { enabled: true, permittedPaths: ['app/**'] } } } : {}),
+  config: {
+    inspector: { layout: 'ide', theme: 'dark' },
+    ...(ai
+      ? {
+          ai: {
+            enabled: true,
+            translateRuntimeText: process.env.DEVANALYST_RUNTIME_TEXT === '1',
+            permittedPaths: ['app/**'],
+            provider: provider === 'codex' ? 'codex' : 'claude-code',
+            ...(provider === 'auto'
+              ? {
+                  mode: 'auto-fallback',
+                  providers: { claude: { enabled: true }, codex: { enabled: true } },
+                }
+              : {}),
+          },
+        }
+      : {}),
+  },
 });
 for (const signal of ['SIGINT', 'SIGTERM', 'disconnect'])
   process.once(signal, () => {

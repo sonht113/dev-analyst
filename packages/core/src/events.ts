@@ -16,7 +16,7 @@ import {
 /** Versioned local bridge protocol. */
 export const PROTOCOL_VERSION = 1;
 
-/** Whether the local Claude CLI can be used. Carries a stable code, never CLI output. */
+/** Whether the active CLI can be used. Carries a stable code, never CLI output. */
 export const aiStatusSchema = z.strictObject({
   state: z.enum(['off', 'checking', 'ready', 'unavailable']),
   error: z
@@ -25,6 +25,19 @@ export const aiStatusSchema = z.strictObject({
     .nullable(),
   /** True when the user allowed translating the selected element's visible text (opt-in). */
   runtimeText: z.boolean().optional(),
+  routing: z
+    .strictObject({
+      active: z.enum(['claude', 'codex']),
+      selection: z.enum(['claude', 'codex', 'auto']),
+      automatic: z.boolean(),
+      switchable: z.boolean(),
+      reason: z
+        .string()
+        .regex(/^[A-Z_]{1,64}$/)
+        .nullable(),
+      revision: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type AiStatus = z.infer<typeof aiStatusSchema>;
 
@@ -86,6 +99,11 @@ export const routePayloadSchema = z.strictObject({
 export type RoutePayload = z.infer<typeof routePayloadSchema>;
 
 export const clientEventSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    ...envelope,
+    type: z.literal('ai.select'),
+    payload: z.strictObject({ selection: z.enum(['claude', 'codex', 'auto', 'check']) }),
+  }),
   z.strictObject({
     ...envelope,
     type: z.literal('editor.open'),

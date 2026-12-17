@@ -491,6 +491,19 @@ export function createComponentClient(options: {
       options.changed();
       return true;
     },
+    resetTranslations(): void {
+      texts.vi.clear();
+      texts.en.clear();
+      translation = {
+        ...translation,
+        state: 'WAITING',
+        error: null,
+        completed: 0,
+        total: 0,
+        version: translation.version + 1,
+      };
+      options.changed();
+    },
     /** Shows another target language. The caller tells Node, which prepares the missing texts. */
     setLanguage(language: TranslationLanguage): void {
       if (stopped || language === translation.language) return;

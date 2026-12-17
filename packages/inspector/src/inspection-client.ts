@@ -4,7 +4,13 @@ import type {
   RoutePayload,
   TranslationLanguage,
 } from '@sonht113/core';
+import type { TranslationSnapshot } from './component-client.js';
 import type { ElementMetadata } from './metadata.js';
+export interface PreparedTranslation {
+  readonly text: string;
+  readonly origin: 'glossary' | 'ai';
+  readonly partial: boolean;
+}
 export interface InspectionLane {
   readonly state: InspectorUpdate['state'];
   readonly cache: InspectorUpdate['cache'];
@@ -189,6 +195,11 @@ function merge(previous: InspectionLane, input: InspectorUpdate): InspectionLane
           items: [...combined.values()],
         };
 }
+async function digest(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function createInspectionClient(options: {
   send: (
     type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
@@ -208,7 +219,14 @@ export function createInspectionClient(options: {
   let accepting = false,
     expandedSelection = false;
   const cache = new Map<string, InspectionSnapshot>();
+  // Only the whole-text digest goes on the wire. Fragment matches stay in this tab.
+  let selectedDigests: {
+    language: TranslationLanguage;
+    whole: string | null;
+    fragments: string[];
+  } | null = null;
   function cancel(): void {
+    selectedDigests = null;
     if (current) options.send('inspector.cancel', { requestId: current.requestId });
     generation++;
     signature = '';
@@ -230,6 +248,8 @@ export function createInspectionClient(options: {
           mapping.revision,
           mapping.runtimeId,
           original,
+          metadata.truncated,
+          metadata.japaneseText,
           expanded,
         ]),
         key = `${language}:${selection}`;
@@ -257,17 +277,20 @@ export function createInspectionClient(options: {
       expandedSelection = expanded;
       options.changed();
       void (async () => {
-        const textDigest =
-          original.length > 0 && original.length <= 500
-            ? [
-                ...new Uint8Array(
-                  await crypto.subtle.digest('SHA-256', new TextEncoder().encode(original)),
-                ),
-              ]
-                .map((byte) => byte.toString(16).padStart(2, '0'))
-                .join('')
-            : null;
+        const parts =
+          expanded && !metadata.truncated
+            ? metadata.japaneseText
+                .filter((text) => text !== original && text.length <= 500)
+                .slice(0, 32)
+            : [];
+        const [textDigest, fragments] = await Promise.all([
+          original.length > 0 && original.length <= 500 ? digest(original) : null,
+          Promise.all(parts.map(digest)),
+        ]);
         if (stopped || generation !== epoch || current !== request) return;
+        if (expanded && !metadata.truncated) {
+          selectedDigests = { language, whole: textDigest, fragments };
+        }
         const role = metadata.attributes['role'];
         const kind =
           role === 'tab'
@@ -340,6 +363,33 @@ export function createInspectionClient(options: {
       cache.set(signature, current);
       options.changed();
       return true;
+    },
+    preparedTranslation(screen: TranslationSnapshot): PreparedTranslation | null {
+      const lane = current?.translation;
+      if (
+        !selectedDigests ||
+        !accepting ||
+        !lane ||
+        screen.language !== selectedDigests.language ||
+        !['QUEUED', 'ANALYZING', 'READY', 'FAILED'].includes(lane.state) ||
+        (lane.error !== null && lane.error !== 'NO_STATIC_TEXT' && !lane.error.startsWith('AI_'))
+      )
+        return null;
+      const { whole, fragments } = selectedDigests;
+      const exact = whole && screen.texts.get(whole);
+      if (exact) return { text: exact.text, origin: exact.origin, partial: false };
+      const matches = fragments.flatMap((id) => screen.texts.get(id) ?? []);
+      if (!matches.length || (lane.state === 'READY' && lane.items.length)) return null;
+      return {
+        text: matches.map((item) => item.text).join('\n'),
+        origin: matches.some((item) => item.origin === 'ai') ? 'ai' : 'glossary',
+        partial: true,
+      };
+    },
+    providerChanged(manual: boolean): void {
+      cache.clear();
+      if (manual) cancel();
+      options.changed();
     },
     invalidate(): void {
       cache.clear();
