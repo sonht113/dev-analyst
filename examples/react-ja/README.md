@@ -38,7 +38,20 @@ Mã giảm giá: `WELCOME10` (10%), `VIP20` (20%). API giả chạy trong dev se
 | `/settings` 設定                 | Lưu cài đặt vào `localStorage`, checkbox disable có điều kiện, phần chỉ dành cho 管理者.                                          |
 | Toàn app                         | `AuthContext` (`useContext`), interceptor axios xử lý 401, `ErrorBoundary` (class component), `NavLink`, trang 404.               |
 
-Cách thử: bấm vào nút **DevAnalyst** ở góc dưới bên phải để bật phân tích, rồi **Alt+Click** lên phần tử (ví dụ nút **注文を確定する** trong カート). Inspector hiển thị file/dòng nguồn, handler, điều kiện, API, navigation, và bản dịch tiếng Việt (`inspector.language: 'vi'` trong `devanalyst.config.ts`). AI đang tắt.
+Nếu DevAnalyst đang tắt, bấm nút **DevAnalyst** ở góc dưới bên phải hoặc nhấn **Alt+Shift+I**. Vào **商品一覧** rồi **Alt+Click** (macOS dùng **Option+Click**) lên **カートに追加**. Inspector mở giao diện IDE tiếng Việt, hiển thị `AddToCartButton.tsx` và điều kiện tồn kho. Cả hai chế độ đều dùng phân tích sâu, từ điển [Nhật–Việt–Anh](devanalyst.glossary.json), cache SQLite và hỗ trợ mở mã trong VS Code.
+
+### Chạy đầy đủ với Claude và Codex
+
+`pnpm dev` và các bài kiểm thử mặc định tắt AI. Để bật AI, dừng server cũ trên cổng 5180 rồi chạy trong `examples/react-ja` sau khi đã đăng nhập các CLI.
+
+```sh
+pnpm exec devanalyst doctor . --mode full
+pnpm dev:full
+```
+
+Chế độ `full` bật dịch tự động khi mở trang và phân tích nền. Các yêu cầu có thể tiêu tốn hạn mức và gửi chữ tiếng Nhật, đoạn mã được phép trong `src/**` (trừ file test), câu hỏi hoặc yêu cầu sửa tới Anthropic và OpenAI. Claude được ưu tiên. Codex dự phòng khi Claude không khả dụng, hết hạn mức hoặc bị giới hạn tốc độ. Có thể đổi CLI trong inspector.
+
+Với chữ tiếng Nhật chưa có bản dịch, chọn phần tử rồi bấm nút dịch để gửi chữ đang hiển thị. Khi **Sửa với AI**, hãy chọn nhà cung cấp và model, xem phần chênh lệch rồi duyệt trước khi ghi file. Xem [hướng dẫn cấu hình](../../docs/configuration.md#reviewed-source-edits).
 
 ## Kiến trúc frontend
 
@@ -89,6 +102,17 @@ pnpm test:production
 Playwright tự chạy Vite ở cổng `5186`, dùng API giả thật của example; chỉ test lỗi/retry mới chủ động trả HTTP 503. Các test này chạy độc lập với bộ test root. Để lint/format từ repository root: `pnpm exec eslint examples/react-ja --max-warnings=0` và `pnpm exec prettier examples/react-ja --check`.
 
 AI vẫn tắt; các test không chứng minh chất lượng bản dịch hoặc phân tích AI. Example kiểm tra plugin npm đang cài, không tự dùng source package của repo. API giả chỉ có khi chạy dev server; `preview` production không cung cấp backend.
+
+### Đối chiếu với bản workspace
+
+Sau khi cài dependencies cho cả repository và example, chạy từ thư mục gốc của repository. Lệnh sau dùng bản sao tạm thời và giữ nguyên các package npm trong example.
+
+```sh
+pnpm build:packages
+node examples/react-ja/scripts/test-workspace.mjs
+```
+
+Ngoài các ca kiểm thử mặc định, bản workspace còn kiểm tra thao tác thêm giỏ ở cả hai bố cục, xử lý coupon và phân biệt mở, hủy, xác nhận đặt hàng. AI vẫn tắt. Xem [hướng dẫn riêng cho Codex thật](../../docs/testing.md#kiểm-tra-bằng-codex-thật) nếu muốn kiểm tra giải thích và Chat bằng tài khoản của bạn.
 
 ## Kiểm tra package đã cài
 

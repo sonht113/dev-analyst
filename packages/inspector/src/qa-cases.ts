@@ -54,7 +54,7 @@ type T = ReturnType<typeof words>['t'];
 const neg = (v: string) => '!(' + v + ')';
 const ungroup = (v: string) =>
   v.startsWith('(') && v.endsWith(')') && !v.slice(1, -1).includes(')') ? v.slice(1, -1) : v;
-function conditionText(raw: string, t: T, positive = true) {
+function conditionText(raw: string, t: T, positive = true, notes: readonly string[] = []) {
   let value = raw.trim();
   for (let i = 0; i < 6; i++) {
     value = ungroup(value);
@@ -63,6 +63,20 @@ function conditionText(raw: string, t: T, positive = true) {
       value = value.slice(2, -1);
     else break;
     positive = !positive;
+  }
+  // Only substitute a simple, unambiguous comparison from the matched declaration.
+  if (/^[a-zA-Z_$][\w$]*$/.test(value)) {
+    const prefix = value + ' = ';
+    const expressions = new Set(
+      notes.filter((note) => note.startsWith(prefix)).map((note) => note.slice(prefix.length)),
+    );
+    const [definition] = expressions;
+    if (
+      expressions.size === 1 &&
+      definition &&
+      /^[\w$.]+\s*(?:===|!==|<=|>=|<|>)\s*(?:-?\d+(?:\.\d+)?|[\w$.]+)$/.test(definition)
+    )
+      value = definition;
   }
   const choice = (yes: string, no: string) => (positive ? yes : no);
   const status = (s: string) => (s === 'pending' ? t('chờ xử lý', 'pending', '保留中') : s);
@@ -83,6 +97,13 @@ function conditionText(raw: string, t: T, positive = true) {
       case '>=':
         return choice(minimum, less) + limit;
     }
+  }
+  // Retain the actual operands for identifiers without a known business meaning.
+  const comparison =
+    /^([a-zA-Z_$][\w$.]*)\s*(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?|[a-zA-Z_$][\w$.]*)$/.exec(value);
+  if (comparison && comparison[1] !== 'selected.length' && comparison[1] !== 'selectedIds.length') {
+    const expr = comparison.slice(1).join(' ');
+    return positive ? expr : neg(expr);
   }
   const role = /^(?:[\w.]+\.)?role\s*(===?|!==?)\s*['"]([^'"]+)['"]$/.exec(value);
   if (role) {
@@ -156,13 +177,6 @@ function conditionText(raw: string, t: T, positive = true) {
     );
   if (value === 'open')
     return choice(t('Đang mở', 'Open', '開いている'), t('Đã đóng', 'Closed', '閉じている'));
-  if (value === 'soldOut')
-    return choice(t('Hết hàng', 'Sold out', '在庫切れ'), t('Còn hàng', 'In stock', '在庫あり'));
-  if (value === 'reachedLimit')
-    return choice(
-      t('Đã đạt giới hạn', 'Limit reached', '上限に達した'),
-      t('Chưa đạt giới hạn', 'Below limit', '上限未満'),
-    );
   return (
     choice(
       t('Thỏa điều kiện ', 'Require ', '条件を満たす '),
@@ -170,11 +184,17 @@ function conditionText(raw: string, t: T, positive = true) {
     ) + value
   );
 }
-export function describeGuard(value: string, lang: Language, positive = true) {
-  return conditionText(value, words(lang).t, positive);
+export function describeGuard(
+  value: string,
+  lang: Language,
+  positive = true,
+  notes: readonly string[] = [],
+) {
+  return conditionText(value, words(lang).t, positive, notes);
 }
 export function effectText(e: ComponentEffect, language: Language) {
   const { t } = words(language);
+  if (e.inferred) return 'INFERRED · ' + e.text;
   if (e.type === 'api') return t('Gửi yêu cầu ', 'Send request ', 'リクエストを送信 ') + e.text;
   if (e.type === 'navigation')
     return t('Chuyển đến ', 'Navigate to ', '遷移先 ') + (e.goesTo ?? e.text);
@@ -302,14 +322,18 @@ export function qaCases(controls: readonly ComponentControl[], language: Languag
         c.source,
         ...c.visible.map((g) => g.source),
         ...c.disabled.map((g) => g.source),
-        ...effects.map((e) => e.source),
+        ...effects.flatMap((e) => [e.source, ...(e.via ?? []).map((step) => step.source)]),
+        ...(effects.length && c.action ? [c.action.source] : []),
       ];
       const selection: string[] = [];
       const prerequisites: string[] = [];
       const empty = requirements.some((v) => /^(?:!\()+selected\.length\s*>\s*0\)$/.test(v));
       for (const req of requirements) {
         if (empty && req.includes('selected.every(')) continue;
-        let message = conditionText(req, t);
+        const gate = [...c.visible, ...restrictions].find(
+          (g) => req === g.expression || req === neg(g.expression),
+        );
+        let message = conditionText(req, t, true, gate?.notes);
         if (orderSelection)
           message = message
             .replace('một mục', 'một đơn hàng')
@@ -358,9 +382,19 @@ export function qaCases(controls: readonly ComponentControl[], language: Languag
     };
     const hidden = c.visible.find((g) => g.expression === '!true' || g.expression === 'false');
     const locked = restrictions.find((g) => g.expression === 'true');
-    const hide = t('Không hiển thị ', 'Hidden ', '非表示 ') + label;
+    const hide =
+      t('Không hiển thị tại vị trí JSX này', 'Hidden at this JSX site', 'この JSX 位置では非表示') +
+      ' · ' +
+      label +
+      ' · ' +
+      location(c.source);
     if (hidden) {
-      add(hide, [hidden.expression], hide, hidden.source);
+      add(
+        t('Luôn ẩn tại đây', 'Always hidden here', '常に非表示'),
+        [hidden.expression],
+        hide,
+        hidden.source,
+      );
       continue;
     }
     if (locked)
@@ -389,7 +423,7 @@ export function qaCases(controls: readonly ComponentControl[], language: Languag
       add(
         conditionText(neg(g.expression), t),
         [...visible.slice(0, i), neg(g.expression)],
-        hide,
+        hide + ' · ' + g.expression,
         g.source,
       );
     });
@@ -402,7 +436,7 @@ export function qaCases(controls: readonly ComponentControl[], language: Languag
         (c.action?.target === 'button'
           ? t(' ở trạng thái bị khóa', ' is disabled', ' は無効')
           : t(' bị hạn chế', ' is restricted', ' は制限される'));
-      const name = conditionText(g.expression, t);
+      const name = conditionText(g.expression, t, true, g.notes);
       add(
         orderSelection
           ? name.replace('mục nào', 'đơn hàng nào').replace('no items', 'no orders')

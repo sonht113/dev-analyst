@@ -71,6 +71,16 @@ Mở <http://127.0.0.1:5173>. Với Next, chạy `pnpm dev:next` và mở <http:
 
 Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry và form chi tiết. Xem [hướng dẫn phát triển](docs/development.md), [các hành trình playground](docs/playgrounds.md) hoặc [example bán hàng tiếng Nhật](examples/react-ja/README.md) dùng package từ npm.
 
+### Truy vết một thao tác trong bản workspace
+
+Phần này dùng mã nguồn đang phát triển cho beta.9. Các lệnh cài npm ở trên vẫn dùng bản đã phát hành.
+
+1. Trong playground, chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Developer → Nghiệp vụ** và **Mã nguồn**.
+2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
+3. Đóng inspector, bấm duyệt trong ứng dụng demo và kiểm tra POST ở Network. Trên Next.js, mở thêm `/orders/42` để so sánh tiêu đề phía server với nút trong `OrderClient.tsx`.
+
+Có thể làm các bước này khi tắt AI. Xem [kết quả kiểm chứng bằng Codex](docs/beta9-codex-validation.md) và [cách chạy E2E với tài khoản thật](docs/testing.md#kiểm-tra-bằng-codex-thật). Các lượt gọi thật gửi trích đoạn mã được phép và câu hỏi tới Codex, có dùng hạn mức của tài khoản.
+
 ### Thử sửa mã trong playground React
 
 Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ thư mục gốc thay cho `pnpm dev:react`. Khi bật AI, playground mặc định gửi chuỗi tiếng Nhật trong mã nguồn được phép để dịch khi mở trang.

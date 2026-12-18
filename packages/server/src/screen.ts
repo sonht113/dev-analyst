@@ -16,6 +16,7 @@ import {
   type ScreenTranslation,
   type TranslationLanguage,
 } from '@sonht113/core';
+import { actionSources } from './action-sources.js';
 import { qaCases } from '@sonht113/inspector/qa-cases';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 import type { Lookup } from './glossary.js';
@@ -798,6 +799,39 @@ export function createScreenService(options: {
   }
 
   return {
+    async selectedAction(
+      client: string,
+      request: Extract<ClientEvent, { type: 'inspector.request' }>['payload'],
+    ) {
+      const { placement, element } = request;
+      if (!placement || stopped || request.mode !== 'expanded') return;
+      const site = options.mapping.resolve(element);
+      if (!site?.component || options.mapping.inspect(element)?.private) return;
+      const parents = placement.ancestors.filter((p) => options.mapping.revision(p.file));
+      if (parents.length !== placement.ancestors.length) return;
+      const files = new Set([
+        element.file,
+        ...parents.map((p) => p.file),
+        ...(pages.get(client)?.files ?? []),
+      ]);
+      const routerFile = options.mapping.routeRoot();
+      if (routerFile) files.add(routerFile);
+      // A previous screen may mount the same widget under a different parent.
+      const current =
+        runs.find(
+          (entry) =>
+            entry.roots.length === files.size && entry.roots.every((file) => files.has(file)),
+        ) ?? (await run([...files]));
+      if (
+        !current ||
+        stopped ||
+        current.result.hashes[element.file] !== element.revision ||
+        parents.some((p) => current.result.hashes[p.file] !== options.mapping.revision(p.file))
+      )
+        return;
+      const action = actionSources(current.result, current.index, site.source, placement);
+      return action && { ...action, result: current.result };
+    },
     translateText(
       client: string,
       request: Extract<ClientEvent, { type: 'runtime.text' }>['payload'],

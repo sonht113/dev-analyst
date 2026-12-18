@@ -470,7 +470,7 @@ export function createBusinessFlow(
               column,
               group,
               heading,
-              describeGuard(guard.expression, language),
+              describeGuard(guard.expression, language, true, guard.notes),
               guard.source,
               guard.expression,
             );
@@ -528,4 +528,125 @@ export function createBusinessFlow(
     note([t('sourceOnly'), ...observed].join(' · '));
   }
   return { update, reset, section };
+}
+
+/** Keep the file-local findings below the separate, call-site scoped action path. */
+export function createActionEvidence(
+  parent: HTMLElement,
+  open: ((source: SourceReference) => Promise<void>) | undefined,
+) {
+  const root = make(parent, 'section', 'action-evidence');
+  parent.querySelector('.inspection-filters')?.before(root);
+  let stamp = '';
+  return (
+    language: DisplayLanguage,
+    metadata: ElementMetadata | null,
+    snapshot: ComponentSnapshot | null,
+    inspection: InspectionSnapshot | null,
+  ) => {
+    const mapping = metadata?.mapping;
+    const stale = inspection?.analysis.state === 'STALE';
+    const key = [
+      language,
+      mapping?.status === 'VERIFIED' && mapping.elementId,
+      metadata?.redacted,
+      snapshot?.requestId,
+      snapshot?.version,
+      stale,
+    ].join('|');
+    if (key === stamp) return;
+    stamp = key;
+    root.replaceChildren();
+    root.hidden = true;
+    if (
+      stale ||
+      metadata?.redacted ||
+      mapping?.status !== 'VERIFIED' ||
+      snapshot?.state !== 'READY'
+    )
+      return;
+    const flows = businessFlows(snapshot.items, mapping.source, false);
+    if (!flows.length) return;
+    root.hidden = false;
+    const { t } = words(language);
+    make(root, 'h3', '', t('Đường gọi trong mã', 'Static call path', 'ソース上の呼び出し経路'));
+    if (snapshot.candidates > 1)
+      make(
+        root,
+        'p',
+        'section-note',
+        label(language, 'ambiguousPlace').replace('{count}', String(snapshot.candidates)),
+      );
+    if (snapshot.limited || snapshot.completion === 'partial')
+      make(root, 'p', 'section-note', label(language, 'partialAnalysis'));
+    const row = (name: string, source: SourceReference) => {
+      const line = make(root, 'div', 'flow-step');
+      make(line, 'code', '', name);
+      const ref =
+        source.file + (source.start ? ':' + source.start.line + ':' + source.start.column : '');
+      if (open && source.start) {
+        const link = make(line, 'button', 'source-link', ref);
+        link.type = 'button';
+        link.addEventListener('click', () => void open(source));
+      } else make(line, 'div', 'section-note', ref);
+    };
+    const scope = snapshot.items.find((item) => item.kind === 'scope');
+    make(
+      root,
+      'p',
+      'section-note',
+      [
+        label(language, 'sourceOnly'),
+        scope && label(language, scope.reused ? 'fresh' : 'miss'),
+        scope && new Date(scope.observedAt).toLocaleTimeString(language),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
+    for (const { action, control } of flows) {
+      for (const kind of ['visible', 'disabled'] as const) {
+        for (const gate of control?.[kind] ?? []) {
+          const title =
+            kind === 'visible'
+              ? t('Hiển thị khi', 'Shown when', '表示条件')
+              : t('Bị khóa khi', 'Disabled when', '無効条件');
+          row([title, gate.expression, ...gate.notes].join(' · '), gate.source);
+        }
+      }
+      row(
+        [control?.owner.name, action.event, action.handler, action.when]
+          .filter(Boolean)
+          .join(' · '),
+        action.source,
+      );
+      const seen = new Set<string>();
+      for (const effect of action.effects) {
+        for (const step of effect.via ?? []) {
+          const id = JSON.stringify(step.source);
+          if (!seen.has(id)) row(step.name, step.source);
+          seen.add(id);
+        }
+        row(
+          [
+            effect.inferred
+              ? 'INFERRED'
+              : effect.type === 'unknown' || effect.type === 'call'
+                ? 'UNKNOWN'
+                : label(language, phases[effect.moment]),
+            effect.when,
+            effect.text,
+            effect.payload,
+            ...effect.affects,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          effect.source,
+        );
+        for (const item of effect.derived ?? [])
+          row(t('Phụ thuộc', 'Depends on state', '依存関係') + ' · ' + item.name, item.source);
+      }
+      if (!action.effects.length || action.limited)
+        make(root, 'p', 'section-note', 'UNKNOWN · ' + label(language, 'partialAnalysis'));
+    }
+  };
 }

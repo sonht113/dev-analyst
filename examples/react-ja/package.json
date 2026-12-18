@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5180 --strictPort",
+    "dev:full": "pnpm run dev --mode full",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5181",
     "typecheck": "tsc --noEmit",

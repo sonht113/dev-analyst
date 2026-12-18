@@ -1,5 +1,56 @@
 # DevAnalyst progress
 
+## Beta.9 · [Các phase và điều kiện qua bước](implementation-plan.md#beta9--các-phase-thực-hiện)
+
+### 9.1 · Mốc đối chiếu ngày 18/12/2026
+
+Hai cây source ở `400545c`, plugin workspace beta.8 với thay đổi cache đang có, Node 26.13.1, pnpm 10.33.0, AI tắt. Dùng [tám tình huống](master-plan.md#5-phạm-vi-đề-xuất-cho-beta9) làm đáp án kỹ thuật. Đo `analyzeScreen` với `screenLimits`, mỗi entry một lần trong cùng tiến trình khi đang chạy kiểm thử khác. Số liệu này chỉ đo AST cục bộ.
+
+| Entry           | File | Thời gian | Quan hệ quan sát trong source                                                                          |
+| --------------- | ---: | --------: | ------------------------------------------------------------------------------------------------------ |
+| React App       |   18 |    695 ms | Qua `approve → execute → saveOrder`, `setEditing(order) → OrderDrawer`, probe POST có payload refresh. |
+| ProductListPage |   18 |    245 ms | Hai nơi gọi AddToCartButton. Điểm dừng ở `add(product)`.                                               |
+| CartPage        |   14 |    101 ms | Coupon có success/catch. Mở và hủy chỉ gọi setter. Xác nhận riêng có POST và navigation.               |
+
+Kiểm tra 9.1 đạt. `pnpm check` có 579 test đạt, 11 bỏ qua. Chromium workspace đạt 4/4 với `--grep "commerce filters|Inspector Lab"`, bao gồm Next webpack và Turbopack. Example npm beta.8 đạt 5/5, kể cả coupon 404 và 503, hủy rồi xác nhận đúng một POST. Các bước trình duyệt xác nhận hành vi fixture, chưa chứng minh analyzer tìm đủ quan hệ.
+
+### 9.2 · Nơi gọi và bằng chứng
+
+Source và Business dùng cùng các control theo vị trí JSX. Trường hợp mơ hồ hiện định nghĩa và số ứng viên. `pnpm check` đạt với 579 test, 11 bỏ qua. Chromium đạt 7/7, gồm chọn hai nơi gọi, HMR file cha, khởi động server mới, nguồn cũ, cache sau restart, Business và ba hành trình commerce trên Vite và hai bundler Next.
+
+### 9.3 · Callback, Context và reducer
+
+`pnpm check` đạt với 581 test, 11 bỏ qua. Chromium đạt 10/10 trên workspace, gồm ba cấu hình framework, và 6/6 trên [bản sao example chạy plugin local](testing.md#beta9--example-với-package-local). Test đầu tiên phát hiện đứt liên kết từ nút submit tới form. Sau khi sửa, kiểm tra được tra cứu coupon, setter, phụ thuộc tính tổng và nhánh lỗi. Nút mở và hủy dialog không nhận POST của nút xác nhận. Cả Card và Table có đường tới `dispatch` và `case 'add'`. Nhãn INFERRED áp dụng cho provider ứng viên. Unit test chặn provider lồng nhau, loại action động và vòng gọi.
+
+### 9.4 · Đối chiếu theo vị trí JSX
+
+Đã kiểm tra [tám tình huống và đối chứng](testing.md#beta9--example-với-package-local) trên macOS, Node 26.13.1, pnpm 10.33.0. Điều kiện đơn giản giữ toán hạng của khai báo. Khi đổi bố cục, Tester giới hạn kỳ vọng ẩn theo vị trí JSX. Overview, Business và Source nhận cùng đường gọi cho nút thêm giỏ. Xem [quyết định và giới hạn](adr/0055-selected-action-evidence.md).
+
+| Kiểm tra cuối                | Kết quả                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pnpm check`                 | Lint, typecheck, 583 test đạt, 11 bỏ qua, build hai playground và kiểm tra chín gói cùng CLI đạt.           |
+| `pnpm test:e2e`              | Chromium 90/90, một worker, không retry, 5,6 phút. Có React + Vite, Next Webpack và Turbopack.              |
+| Example npm beta.8           | Typecheck, 11/11 unit test, 5/5 Chromium. 16 tệp production không có dấu inspector hay đường dẫn workspace. |
+| Example với plugin workspace | 6/6 Chromium, có hành trình đối chiếu tab khi tắt AI.                                                       |
+
+Đo lại `analyzeScreen` với cùng entry và giới hạn như 9.1. Mỗi entry 20 lần tuần tự trong một tiến trình sau khi dừng các suite, không dùng cache ứng dụng. p50/p95 theo thứ hạng gần nhất lần lượt là 97,3/126,8 ms cho App, 51,2/61,4 ms cho ProductListPage và 40,1/41,9 ms cho CartPage. Tải máy và số mẫu khác mốc đầu nên không suy ra tốc độ cải thiện. Chưa đo p95 từ click tới panel có cache.
+
+### 9.4 · Kiểm tra lại với Codex thật
+
+Sau [lượt kiểm tra đầu](beta9-codex-validation.md#trước-khi-sửa-phase-94), đã nối giải thích và Chat với các đoạn source của đúng nơi gọi JSX và tách cache theo vị trí. [ADR 0056](adr/0056-selected-ai-context.md) mô tả cách kiểm tra quyền, phiên bản, phạm vi và trường hợp thiếu bằng chứng.
+
+[Đánh giá sau sửa](beta9-codex-validation.md) bao phủ tám tình huống trên React + Vite và kiểm tra thêm hai nút dùng chung JSX sau HMR. Ba [lệnh E2E với Codex](testing.md#kiểm-tra-bằng-codex-thật) đạt, gồm 13 lượt chọn, 8 lượt Chat và một bản nháp QA. `pnpm check` đạt với 588 test thành công và 11 test bỏ qua. Lượt đầu của suite Chromium đạt 88/90. Đã tách hướng dẫn khỏi câu hỏi Chat và kiểm tra lại lỗi chờ biên dịch trang chi tiết trên Next Webpack. Lượt chạy lại đầy đủ đạt 90/90 trong 5,8 phút, giữ nguyên giới hạn thời gian. Example dùng plugin workspace đạt 6/6, bản npm đạt 5/5. Lượt này chỉ đánh giá Codex trên plugin Vite trong workspace. Chưa có xác nhận đáp án của người phụ trách nghiệp vụ. Không thay đổi phiên bản hay phát hành.
+
+Đo riêng `analyzeScreen` sau khi dừng các suite, 20 lần tuần tự mỗi entry, cùng cách tính như lượt trước. p50/p95 lần lượt là 98,8/184,7 ms cho App, 54,8/68,4 ms cho ProductListPage và 42,3/44,1 ms cho CartPage. p95 của App cao hơn mốc 126,8 ms trước sửa. Mẫu nhỏ và không có đối chứng cùng thời điểm nên chưa xác định được nguyên nhân. Số liệu này không bao gồm thời gian chờ Codex.
+
+### 9.4 · Next.js với Codex thật
+
+[Bốn kịch bản trên từng bundler](beta9-codex-validation.md#nextjs-app-router) đạt 4/4 trên Webpack và 4/4 trên Turbopack. Đã kiểm tra luồng duyệt và chi tiết đơn hàng, QA, Inspector Lab, cache bộ nhớ, hai nơi dùng chung JSX sau HMR và ranh giới client/server tại `/orders/42`. Có 14 giải thích mới, 8 lượt Chat, 2 bản nháp QA và 2 lần mở lại từ cache. [Cách chạy](testing.md#nextjs-app-router) dùng plugin workspace và API demo.
+
+Đã đồng nhất cách tạo khóa cache khi thứ tự tìm import thay đổi. Trên macOS, DevAnalyst dùng [phiên Codex đã chọn](adr/0057-macos-codex-login.md) và nhận diện trường hợp workspace hết credit. Quyền backend và chất lượng Codex trên gói npm chưa được kiểm chứng.
+
+Hồi quy sau khi sửa trên macOS, Node 26.13.1 và pnpm 10.33.0. `pnpm check` đạt với 591 test thành công, 11 bỏ qua, build hai playground, kiểm tra chín package và CLI. `pnpm test:e2e` đạt 90/90 trong 5,7 phút. Example dùng plugin workspace đạt 6/6. Ba kết quả hồi quy này được tính riêng với 8 ca Codex thật.
+
 ## Beta.8 release checks — 2026-12-18
 
 The [0.1.0-beta.8 release](releasing.md#010-beta8) combines the IDE preview, scoped source edits, draft comparison, business flows and provider updates. The [inspector guide](inspector-ui.md) covers the component tree, minimized window, persistent selection outline and copying highlighted code.

@@ -16,6 +16,7 @@ Mở [bản xem trước](http://127.0.0.1:4175/dev-analyst/). Server preview m�
 ## Cập nhật nội dung
 
 - `guides.mjs` chứa nội dung hướng dẫn, ví dụ lệnh và liên kết tới tài liệu nguồn trong `docs/`.
+- Sau khi build, thử liên kết **Truy vết nút duyệt đơn** trên trang chủ, mở tiếp phần phân biệt client và server của Next.js rồi tìm `CODEX_HOME` trong ô tìm kiếm. Các mục về beta.9 mô tả [bản workspace đã kiểm thử](../docs/beta9-codex-validation.md), tách riêng với hướng dẫn cài beta.8 từ npm.
 - `templates.mjs` render trang chủ và các trang hướng dẫn. `assets/` chứa giao diện, tìm kiếm, theme và demo. Font Inter tự lưu trữ theo [SIL Open Font License](assets/inter-OFL.txt).
 - `videos.mjs` khai báo hai video từ [playground React + Vite](../docs/playgrounds.md) beta.8, giao diện IDE tiếng Việt. Khi thay video, cập nhật MP4, ảnh đại diện WebP, phụ đề WebVTT, thời lượng và các mốc tua. Kiểm tra cả hai video trên trang chủ và video sửa mã trong hướng dẫn inspector.
   - **Tìm mã nguồn** (32 giây) dùng AI tắt. Bấm bộ đếm bốn lần, ghim nút **保存** rồi mở **Nghiệp vụ** để xem điều kiện khóa và hiển thị. Đóng bảng và bấm lần thứ năm để kiểm chứng.

@@ -466,8 +466,8 @@ export function showTool(
     const flow = node(parent, 'div', '', 'case-summary');
     node(flow, 'strong', actionText(c.action, c.label, language));
     const guard = [
-      ...c.visible.map((g) => describeGuard(g.expression, language)),
-      ...c.disabled.map((g) => describeGuard('!(' + g.expression + ')', language)),
+      ...c.visible.map((g) => describeGuard(g.expression, language, true, g.notes)),
+      ...c.disabled.map((g) => describeGuard(g.expression, language, false, g.notes)),
     ];
     if (guard.length) node(flow, 'p', w.given + ' · ' + guard.join(' · '));
     if (c.action.when)
@@ -523,11 +523,13 @@ export function showTool(
           ' · ' +
           effect.type +
           ' · ' +
-          (['unknown', 'call'].includes(effect.type) || effect.text.startsWith('?')
-            ? 'UNKNOWN'
-            : effect.text.includes('${')
-              ? 'INFERRED'
-              : 'VERIFIED'),
+          (effect.inferred
+            ? 'INFERRED'
+            : ['unknown', 'call'].includes(effect.type) || effect.text.startsWith('?')
+              ? 'UNKNOWN'
+              : effect.text.includes('${')
+                ? 'INFERRED'
+                : 'VERIFIED'),
         'phase-title',
       );
       if (effect.when) node(row, 'code', effect.when, 'long');

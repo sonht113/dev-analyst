@@ -92,23 +92,111 @@ function guardText(expression: string, negative: boolean): string {
   const compound = /&&|\|\||\?/.test(text);
   if (!negative) return /\|\||\?/.test(text) ? `(${text})` : text;
   if (!compound) {
-    if (/^![\w.(]/.test(text)) return text.slice(1);
+    if (/^![\w.]+$/.test(text)) return text.slice(1);
     if (/^[\w.]+$/.test(text)) return `!${text}`;
     const comparison = /^([^=!<>]+?) (===|!==|==|!=) ([^=!<>]+)$/.exec(text);
-    if (comparison)
+    if (comparison && !text.startsWith('!'))
       return `${comparison[1]} ${comparison[2]?.startsWith('!') ? '=' + comparison[2].slice(1) : '!' + comparison[2]?.slice(1)} ${comparison[3]}`;
   }
   return `!(${text})`;
 }
 
+function privateAncestor(node: ts.Node) {
+  for (let current: ts.Node | undefined = node; current; current = current.parent)
+    if (isPrivateElement(current)) return true;
+  return false;
+}
+
+/** A narrowly supported React Router group with one literal child and a local guard. */
+function guardedRoute(usage: Usage, component: ComponentInfo) {
+  const element = usage.element;
+  const role = element.attributes.properties.find(
+    (attr) => ts.isJsxAttribute(attr) && attributeName(attr) === 'role',
+  );
+  if (
+    !role ||
+    !ts.isJsxAttribute(role) ||
+    !role.initializer ||
+    !ts.isStringLiteral(role.initializer) ||
+    !component.fn ||
+    element.attributes.properties.some(ts.isJsxSpreadAttribute)
+  )
+    return {};
+  const expr = element.parent;
+  if (
+    !ts.isJsxExpression(expr) ||
+    !ts.isJsxAttribute(expr.parent) ||
+    attributeName(expr.parent) !== 'element'
+  )
+    return {};
+  const group = expr.parent.parent.parent;
+  if (
+    !ts.isJsxOpeningElement(group) ||
+    textOf(group.tagName) !== 'Route' ||
+    group.attributes.properties.length !== 1
+  )
+    return {};
+  const children = group.parent.children.filter(ts.isJsxSelfClosingElement);
+  const child = children[0];
+  if (
+    children.length !== 1 ||
+    !child ||
+    textOf(child.tagName) !== 'Route' ||
+    isPrivateElement(child)
+  )
+    return {};
+  const path = child.attributes.properties.find(
+    (attr) => ts.isJsxAttribute(attr) && attributeName(attr) === 'path',
+  );
+  if (
+    !path ||
+    !ts.isJsxAttribute(path) ||
+    !path.initializer ||
+    !ts.isStringLiteral(path.initializer)
+  )
+    return {};
+  return {
+    routeGuard: {
+      role: role.initializer.text,
+      path: path.initializer.text,
+      route: sourceOf(group.parent),
+      guard: sourceOf(component.fn),
+    },
+  };
+}
+
 class ScreenDescriber {
   private readonly tracer: ComponentTracer;
+  readonly excerpts: Record<string, SourceReference[]> = {};
+  private readonly linked = new Set<ts.Node>();
+  /** Store coordinates only. Source is read again under provider policy on explicit selection. */
+  private link(anchor: ts.Node, ...nodes: (ts.Node | undefined)[]): void {
+    if (this.linked.size >= 2048 || this.linked.has(anchor)) return;
+    this.linked.add(anchor);
+    const ranges: SourceReference[] = [];
+    for (const node of nodes) {
+      if (!node || node.end - node.getStart() > 2048 || ranges.length >= 6) continue;
+      if (!privateAncestor(node)) ranges.push(sourceOf(node));
+    }
+    if (ranges.length) this.excerpts[JSON.stringify(sourceOf(anchor))] = ranges;
+  }
   constructor(private readonly model: SemanticModel) {
     this.tracer = new ComponentTracer(model);
   }
   /** Emits components one by one, so a reached time limit keeps the ones already described. */
   describe(emit: (flow: ComponentFlow) => void): void {
     for (const component of this.tracer.components.slice(0, maxComponents)) {
+      const parameter = component.fn?.parameters[0]?.name;
+      if (parameter && ts.isObjectBindingPattern(parameter)) {
+        for (const site of (this.tracer.usages.get(component) ?? []).slice(0, 12)) {
+          if (
+            site.parent.fn?.parameters[0]?.name &&
+            ts.isObjectBindingPattern(site.parent.fn.parameters[0].name)
+          ) {
+            this.link(site.element, site.parent.fn.parameters[0].name);
+          }
+        }
+      }
       const usages = this.tracer.usages.get(component) ?? [];
       const { children, routed } = this.children(component);
       emit({
@@ -119,6 +207,9 @@ class ScreenDescriber {
         ...this.facts(component, null),
         usages: usages.slice(0, 12).map((usage) => ({
           parent: this.tracer.referenceOf(usage.parent),
+          mount: sourceOf(usage.element),
+          ...(privateAncestor(usage.element) ? { private: true as const } : {}),
+          ...guardedRoute(usage, component),
           single: this.guards(usage.element, usage.parent).length === 0,
           ...this.facts(component, usage),
         })),
@@ -824,6 +915,13 @@ class ScreenDescriber {
     const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
       for (const guard of this.guards(node, owner).reverse()) {
         if (guard.branch === 'each') continue;
+        if (
+          guard.expression &&
+          ts.isIfStatement(guard.expression.parent) &&
+          ts.isReturnStatement(guard.expression.parent.thenStatement) &&
+          guard.expression.parent.getWidth() <= 512
+        )
+          this.link(guard.expression, guard.expression.parent);
         visible.push({
           expression: guardText(guard.text, guard.branch === 'unless'),
           source: guard.source,
@@ -867,6 +965,13 @@ class ScreenDescriber {
             ) {
               for (const operand of operands) {
                 const condition = codeOf(operand.node, 300);
+                let parent = operand.node;
+                while (
+                  ts.isBinaryExpression(parent.parent) ||
+                  ts.isParenthesizedExpression(parent.parent)
+                )
+                  parent = parent.parent;
+                if (ts.isVariableDeclaration(parent.parent)) this.link(operand.node, parent.parent);
                 const notes = this.notes(operand.node, operand.site);
                 if (!value.includes(condition)) notes.unshift(value);
                 disabled.push({
@@ -912,6 +1017,18 @@ class ScreenDescriber {
         return;
       }
       const { visible, disabled } = this.gates(opening, component, usage);
+      const declarations: ts.Node[] = [];
+      const lookup = (node: ts.Node): void => {
+        if (declarations.length >= 4) return;
+        if (ts.isIdentifier(node)) {
+          const decl = this.model.symbol(node)?.declarations?.find(ts.isVariableDeclaration);
+          if (decl && ts.isIdentifier(decl.name) && this.enclosingFunction(decl) === component.fn)
+            declarations.push(decl);
+        }
+        ts.forEachChild(node, lookup);
+      };
+      lookup(opening.attributes);
+      this.link(opening, component.fn?.parameters[0]?.name, ...declarations);
       if (visible.length > 12 || disabled.length > 8) controlsLimited = true;
       controls.push({
         kind: 'control',
@@ -927,7 +1044,15 @@ class ScreenDescriber {
       });
     };
     const add = (item: ComponentAction, opening?: Opening) => {
-      if (opening) control(opening, item);
+      if (opening) {
+        control(opening, item);
+        if (
+          item.event === 'onSubmit' &&
+          item.target === 'form' &&
+          !opening.attributes.properties.some(ts.isJsxSpreadAttribute)
+        )
+          forms.set(opening, item);
+      }
       const key = (value: ComponentAction) =>
         JSON.stringify([
           value.event,
@@ -940,6 +1065,7 @@ class ScreenDescriber {
         result.push(item);
     };
     const automatic: ComponentAction[] = [];
+    const forms = new Map<Opening, ComponentAction>();
     this.own(component, (node) => {
       if (isPrivateElement(node)) return false;
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -1013,6 +1139,24 @@ class ScreenDescriber {
             node,
           );
         }
+        // Only a literal submit button with a lexical form owner shares that submit action.
+        if (
+          tag === 'button' &&
+          controls.length === before &&
+          !node.attributes.properties.some(
+            (a) => ts.isJsxSpreadAttribute(a) || attributeName(a) === 'form',
+          ) &&
+          node.attributes.properties.some(
+            (a) =>
+              ts.isJsxAttribute(a) &&
+              attributeName(a) === 'type' &&
+              literal(a.initializer) === 'submit',
+          )
+        ) {
+          const parent = this.parentElement(node, component);
+          const submit = parent && forms.get(parent);
+          if (submit) control(node, { ...submit, label, ...dynamic });
+        }
         if (
           controls.length === before &&
           (/^(button|input|select|textarea)$/.test(tag) ||
@@ -1066,7 +1210,10 @@ class ScreenDescriber {
       text: string,
       context: Pick<Context, 'guards' | 'moment' | 'via'>,
       extra: Partial<
-        Pick<ComponentEffect, 'response' | 'affects' | 'payload' | 'goesTo' | 'stateKey'>
+        Pick<
+          ComponentEffect,
+          'response' | 'affects' | 'payload' | 'goesTo' | 'stateKey' | 'inferred' | 'derived'
+        >
       > = {},
     ) => {
       const owner = this.tracer.placeOf(node);
@@ -1077,6 +1224,8 @@ class ScreenDescriber {
         owner: owner === home ? null : owner,
         guards: context.guards,
         ...(context.via?.length ? { via: context.via } : {}),
+        ...(extra.inferred ? { inferred: extra.inferred } : {}),
+        ...(extra.derived?.length ? { derived: extra.derived } : {}),
         ...(extra.stateKey ? { stateKey: extra.stateKey } : {}),
         moment: context.moment ?? settled ?? 'start',
         response: extra.response ?? null,
@@ -1137,16 +1286,65 @@ class ScreenDescriber {
       context: Context,
     ) =>
       add(node, 'state', `${name}(${argument})`, context, {
-        affects: this.affected(state),
+        affects: this.affected(state, node),
+        derived: this.tracer
+          .memoDependencies(state)
+          ?.map((decl) => ({ name: codeOf(decl), source: sourceOf(decl) })),
         stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))),
       });
+    let callsLeft = 64;
     const invoke = (
       expression: ts.Node,
       call: ts.CallExpression | null,
       context: Context,
     ): boolean => {
-      const resolved = this.tracer.callable(expression, usage);
+      const trail: ts.Node[] = [];
+      const resolved = this.tracer.callable(expression, usage, 0, trail);
+      for (const step of trail) {
+        if (ts.isJsxAttribute(step.parent)) this.link(step, step.parent);
+        if (ts.isCallExpression(step.parent) && ts.isVariableDeclaration(step.parent.parent))
+          this.link(step, step.parent.parent);
+      }
+      const path = (steps: ts.Node[]) =>
+        [
+          ...(context.via ?? []),
+          ...steps.map((step) => ({ name: codeOf(step), source: sourceOf(step) })),
+        ].slice(-8);
       if (!resolved) return false;
+      if (resolved.kind === 'context') {
+        const { match } = resolved;
+        this.link(match.clause.expression, match.clause);
+        for (const step of match.path) {
+          let parent = step.parent;
+          while (
+            ts.isCallExpression(parent) ||
+            ts.isArrowFunction(parent) ||
+            ts.isPropertyAssignment(parent)
+          ) {
+            if (ts.isPropertyAssignment(parent)) break;
+            parent = parent.parent;
+          }
+          if (
+            ts.isVariableDeclaration(parent) ||
+            ts.isPropertyAssignment(parent) ||
+            ts.isJsxOpeningElement(parent)
+          )
+            this.link(step, parent);
+        }
+        add(
+          match.clause.expression,
+          'call',
+          codeOf(call ?? expression) +
+            ' → ' +
+            codeOf(match.path.at(-1) ?? expression) +
+            ' · case ' +
+            codeOf(match.clause.expression),
+          { ...context, via: path([...trail, ...match.path]) },
+          { inferred: true },
+        );
+        return true;
+      }
+      if (trail.length) context = { ...context, via: path(trail) };
       if (resolved.kind === 'setter') {
         setter(
           call ?? expression,
@@ -1157,12 +1355,16 @@ class ScreenDescriber {
         );
         return true;
       }
-      if (seen.has(resolved.fn) || context.depth > 8) return true;
+      if (seen.has(resolved.fn) || context.depth > 8 || callsLeft-- <= 0) {
+        add(call ?? expression, 'unknown', codeOf(call ?? expression), context);
+        return true;
+      }
       seen.add(resolved.fn);
       if (resolved.fn.body) {
         const before = settled;
         const fn = resolved.fn;
         const name = fn.name ?? (ts.isVariableDeclaration(fn.parent) ? fn.parent.name : null);
+        if (name) this.link(name, ts.isVariableDeclaration(fn.parent) ? fn.parent : fn);
         const via = context.via ?? [];
         body(resolved.fn.body, {
           ...context,
@@ -1174,6 +1376,7 @@ class ScreenDescriber {
         left = settled;
         settled = before;
       }
+      seen.delete(resolved.fn);
       return true;
     };
     const body = (root: ts.Node, context: Context): void => {
@@ -1517,7 +1720,10 @@ class ScreenDescriber {
     return found.sort((a, b) => a.order - b.order);
   }
   /** Components and parts shown or hidden by conditions that read this state. */
-  private affected(state: NonNullable<ReturnType<ComponentTracer['stateOf']>>): string[] {
+  private affected(
+    state: NonNullable<ReturnType<ComponentTracer['stateOf']>>,
+    anchor: ts.Node,
+  ): string[] {
     const owner = state.owner;
     if (!owner) return [];
     const found = new Set<string>();
@@ -1541,8 +1747,10 @@ class ScreenDescriber {
       if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return;
       if (!/^[A-Z]/.test(textOf(node.tagName))) return;
       for (const guard of this.guards(node, owner))
-        if (guard.branch !== 'each' && guard.expression && reads(guard.expression))
+        if (guard.branch !== 'each' && guard.expression && reads(guard.expression)) {
           found.add(codeOf(node.tagName, 160));
+          this.link(anchor, state.declaration, guard.expression, node);
+        }
       return undefined;
     });
     return [...found];
@@ -1563,6 +1771,8 @@ export async function analyzeScreen(
   let hashes: Readonly<Record<string, string>> = {},
     missing: readonly string[] = [];
   const components: ComponentFlow[] = [];
+  let excerpts: ScreenAnalysisResult['excerpts'],
+    sourceAliases: ScreenAnalysisResult['sourceAliases'];
   try {
     const project = await loadProject(
       options,
@@ -1579,7 +1789,10 @@ export async function analyzeScreen(
     missing = project.missingDependencies;
     const model = new SemanticModel(project, budget, []);
     model.index();
-    new ScreenDescriber(model).describe((flow) => components.push(flow));
+    const describer = new ScreenDescriber(model);
+    sourceAliases = project.sourceAliases;
+    excerpts = describer.excerpts;
+    describer.describe((flow) => components.push(flow));
     if (new Set(model.components.values()).size > maxComponents) completion = 'partial';
   } catch (error: unknown) {
     if (!(error instanceof AnalysisStop)) throw error;
@@ -1589,6 +1802,8 @@ export async function analyzeScreen(
   return {
     completion,
     components,
+    ...(excerpts ? { excerpts } : {}),
+    ...(sourceAliases ? { sourceAliases } : {}),
     hashes,
     missing,
     diagnostics: [...diagnostics],

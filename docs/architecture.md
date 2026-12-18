@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+[ADR 0054](adr/0054-hybrid-business-analysis.md) records the agreed direction for Hybrid business analysis. The [master plan](master-plan.md) separates future scope, including manual runtime recording, from the implemented architecture described here.
+
 The standalone Japanese React consumer now uses feature components and hooks for dashboard, catalog, orders and checkout, with a separate application shell and lazy route pages. It remains outside the active workspace and consumes npm packages; see [ADR 0039](adr/0039-react-ja-feature-architecture.md) and its [architecture/test guide](../examples/react-ja/README.md).
 
 The owner-authorized MIT beta uses the public package scope `@sonht113/*`; the product, CLI and configuration remain DevAnalyst/`devanalyst`/`devanalyst.config.ts`. Historical ADR/validation records retain the original scope. Package directories and runtime boundaries are unchanged. See [ADR 0017](adr/0017-mit-beta-publication.md).
@@ -103,6 +105,8 @@ Route-aware pre-analysis identifies relevant React sources, runs deterministic a
 
 Layered caches cover pages, components, elements, translations, and mapping. Keys account for project/route, source/dependency hashes, schema, provider/model, language, and runtime context where needed. Require targeted source-change invalidation, stale-while-revalidate with stale labels, migrations, corruption recovery, size limits, and no persisted sensitive runtime values. Measure the cached-response target below 100 ms under documented conditions.
 
+The SQLite worker [redacts static password evidence](persistent-cache.md#privacy-limits-and-recovery) on its validated write copy before the privacy check, checksum and serialization. Affected findings and graph edges keep their source coordinates with `UNKNOWN` confidence. Reads still validate the stored data and reject corruption.
+
 ## Phase 09 translation and inspector presentation
 
 Overview places an interactive JSX tree between the selected translation and the grouped component texts. The browser keeps the original tree while navigating descendants. It matches declaration coordinates along the mapped owner chain, scanning up to 1,500 elements and offering at most 32 matching public roots per interaction. Position numbers describe local DOM order. Preview outlines stay local. Choosing a verified root goes through the existing explicit inspection path, and file buttons use guarded editor navigation. Tree rows without a live match keep the existing selection. While pinned, clicks on text within the inspected component's DOM boundary select its containing JSX element and move the dashed outline. The solid outline tracks the exact element that opened the panel, independently of the larger component boundary. The browser keeps that boundary for subsequent clicks until the user changes scope or leaves detailed inspection. Both views use the same source traversal, language cache and local visibility checks. The controls projection appends bounded source labels and tree rows after the controls so returning from QA preserves case indices and active drafts. The browser joins normalized text digests to prepared entries for the current language. Fragment digests and numeric substitutions remain local. A partial translation is identified separately from source-backed behavior findings. See [inspector behavior](inspector-ui.md).
@@ -166,3 +170,11 @@ Moving a pinned card with its handle switches placement to viewport coordinates 
 The development server exposes four fixed Fontsource WOFF2 assets (Inter and JetBrains Mono, Latin and Vietnamese) through the same request checks as the browser modules. The injected bridge registers namespaced font faces for the lifetime of the runtime. Shadow DOM styles select them and the browser loads subsets on demand from the application origin.
 
 [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) adds deliberate panel entry, a bounded target dwell/transfer corridor, pointer/focus hold, internal scrolling and viewport-constrained placement. Passive previews stay click-through; hover/focus do not start AI. Explicit selection/pinning and stale-source guards remain independent. Realistic [commerce playgrounds](playgrounds.md) provide actual local APIs and UI workflows within each native app, without new workspace packages or dependencies.
+
+## Selected action evidence
+
+The IDE Source path and Business diagram consume the same local controls projection. Both match the currently mapped JSX range. The separate file analysis retains its original scope and the projection grants no AI access. A parent match and a one-to-one correspondence between unconditional JSX sites and mounted instances are required for positional selection. Unresolved distinct sites fall back to the component definition with an ambiguity count. Prop traversal stops when an intervening component has multiple candidate sites or a later spread can replace a binding. Stale inspections suppress the path.
+
+### Scoped evidence for selected AI actions
+
+[ADR 0056](adr/0056-selected-ai-context.md) links expanded inspection and Chat to the selected control in the bounded screen analysis. Node resolves structural placement and supplies permitted, hash-checked excerpts. Cache identity includes placement and the evidence ranges. The in-memory explanation cache and SQLite use the same key builder, so a different discovery order for the same unresolved imports preserves reuse. The browser receives no file-reading capability. The AI permission and source-edit settings remain independent.

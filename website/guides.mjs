@@ -173,6 +173,16 @@ ${verifyInspector}
         <p>Mapping áp dụng cho JSX/TSX mà Next biên dịch cho trình duyệt, kể cả component con không tự khai báo <code>'use client'</code>. DOM do Server Components render có thể hiện <code>UNKNOWN</code>; giữ nguyên server/client boundary của ứng dụng.</p>
         <p>Nếu Turbopack đã có rule <code>*.tsx</code>/<code>*.jsx</code> xung đột, DevAnalyst giữ rule hiện có, báo warning và tắt mapping. Xem <a href="{{base}}guide/compatibility/#gioi-han-framework">giới hạn Next</a> trước khi dùng compiler hoặc output tùy chỉnh.</p>`,
       },
+      {
+        id: 'kiem-tra-client',
+        title: 'Thử phân biệt Server Component và Client Component',
+        body: `<p>Trong repository DevAnalyst, chạy <code>pnpm dev:next</code> rồi mở <a href="${upstream('apps/playground-next/app/orders/[id]/page.tsx')}">trang chi tiết</a> tại <code>/orders/42</code>. So sánh hai phần tử trên cùng trang bằng <kbd>Alt</kbd> + click.</p>
+        <ul>
+          <li>Tiêu đề <span lang="ja">注文詳細（サーバーで表示）</span> do server render. Inspector trả <code>UNKNOWN</code> và không gửi yêu cầu giải thích cho Codex.</li>
+          <li>Nút <span lang="ja">注文詳細</span> thuộc <code>OrderClient.tsx</code>. Đóng inspector rồi bấm nút để thấy bộ đếm tăng. Trong Network, kiểm tra POST tới <code>/api/next-orders</code> với <code>action</code> là <code>refresh</code>.</li>
+        </ul>
+        <p><a href="${upstream('docs/beta9-codex-validation.md#nextjs-app-router')}">Báo cáo kiểm thử trên Webpack và Turbopack</a> ghi lại kết quả với bản workspace. <a href="${upstream('docs/testing.md#nextjs-app-router')}">Bộ E2E dùng Codex thật</a> cần đăng nhập và gửi bằng chứng nguồn được phép tới nhà cung cấp.</p>`,
+      },
     ],
   },
   {
@@ -256,6 +266,18 @@ npm view @sonht113/next-plugin dist-tags`,
           <li>Trong <strong>Nghiệp vụ</strong>, chọn phạm vi phần tử hoặc component, chọn thao tác rồi bấm từng bước để xem mã liên quan. Sơ đồ mô tả các nhánh có thể xảy ra theo mã nguồn. Cần kiểm tra khi chạy để biết nhánh nào thực sự đã chạy.</li>
           <li>Trong <strong>Mã nguồn</strong>, bấm <strong>Sao chép mã</strong> ở góc trên bên phải từng khối đã tô màu cú pháp. Bản sao giữ thụt dòng và bỏ số dòng.</li>
         </ol>`,
+      },
+      {
+        id: 'truy-vet-thao-tac',
+        title: 'Truy vết nút duyệt đơn trong bản workspace',
+        body: `<p>Ví dụ này dùng mã đang phát triển cho beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bản npm beta.8 có thể hiển thị ít bước hơn. Bạn có thể làm bài kiểm tra này khi tắt AI.</p>
+        <ol>
+          <li>Chọn một đơn đang chờ duyệt. Dùng <kbd>Alt</kbd> + click vào nút duyệt hàng loạt. Mở <strong>Nghiệp vụ</strong> và <strong>Mã nguồn</strong> để đối chiếu cùng vị trí JSX.</li>
+          <li>Kiểm tra bốn điều kiện bật nút. Người dùng có quyền <code>reviewer</code>, đã chọn ít nhất một đơn, mọi đơn đã chọn đều <code>pending</code> và ứng dụng không bận.</li>
+          <li>Lần theo <code>approve → execute → saveOrder</code>. Nếu có nhiều nơi gọi mà chưa xác định được nơi nào khớp, hãy xem các vị trí ứng viên trước khi kết luận.</li>
+          <li>Đóng inspector và bấm duyệt trên dữ liệu demo. Kiểm tra POST trong Network để biết yêu cầu nào thực sự được gửi. Điều kiện trên giao diện chưa chứng minh quyền phía máy chủ.</li>
+        </ol>
+        <p>Xem <a href="{{base}}guide/next/#kiem-tra-client">cách kiểm tra ranh giới client và server</a> hoặc <a href="${upstream('docs/beta9-codex-validation.md')}">kết quả kiểm chứng bằng Codex</a>.</p>`,
       },
       {
         id: 'bang-chung',
@@ -450,6 +472,12 @@ export default defineConfig({
         <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
       },
       {
+        id: 'tai-khoan-codex',
+        title: 'Kiểm tra tài khoản Codex trước khi chạy',
+        body: `<p>Chạy <code>codex login status</code> trong cùng terminal sẽ khởi động dev server. Đăng nhập thành công vẫn có thể gặp <code>AI_QUOTA_EXHAUSTED</code> nếu tài khoản hết hạn mức.</p>
+        <p>Trên macOS, bản npm beta.8 dùng hồ sơ mặc định. Bản workspace cho beta.9 ưu tiên <code>CODEX_HOME</code> của phiên hiện tại như trên Windows x64. Khi đặt biến này, dùng thư mục riêng bên trong thư mục người dùng, ngoài dự án. Nếu đường dẫn không an toàn, DevAnalyst từ chối dùng tài khoản đó. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">quyền truy cập file đăng nhập</a>.</p>`,
+      },
+      {
         id: 'du-lieu',
         title: 'Khi nào dữ liệu được gửi?',
         body: `<ul>
@@ -517,7 +545,7 @@ export default defineConfig({
         title: 'Playground và ví dụ',
         body: `<ul>
           <li><a href="${upstream('docs/playgrounds.md')}">Playground React và Next</a> có quy trình đơn hàng, quyền truy cập, tìm kiếm và xử lý lỗi API.</li>
-          <li><a href="${upstream('examples/react-ja/README.md')}">Ví dụ React tiếng Nhật</a> dùng integration cài từ npm để thử mapping và dịch nhãn.</li>
+          <li><a href="${upstream('examples/react-ja/README.md')}">Ví dụ React tiếng Nhật</a> dùng plugin npm. <code>pnpm dev</code> tắt AI. <code>pnpm dev:full</code> bật cả Claude Code và Codex, dịch tự động, phân tích nền và đề xuất sửa mã. Đọc kỹ quyền gửi dữ liệu trước khi chạy.</li>
         </ul>`,
       },
     ],

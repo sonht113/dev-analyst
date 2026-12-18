@@ -33,11 +33,14 @@ export function createSourceMapping(
   let stopped = false;
   const inspectionOrigins = new Map<string, readonly SourceInspectionOrigin[]>();
   const manifests = new Map<string, SourceModuleManifest>();
+  // Router components can own no host elements, so the DOM index alone misses them.
+  const routers = new Set<string>();
   const revisions = new Map<string, { moduleId: string; revision: string }>();
   function invalidate(file: string, observedRevision?: string): void {
     const current = revisions.get(file);
     if (observedRevision && current?.revision === observedRevision) return;
     manifests.delete(file);
+    routers.delete(file);
     inspectionOrigins.delete(file);
     if (current && !stopped) onInvalidate({ ...current });
   }
@@ -48,6 +51,10 @@ export function createSourceMapping(
   }
   return {
     invalidate,
+    routeRoot() {
+      const file = routers.size === 1 ? routers.values().next().value : undefined;
+      return file && manifests.has(file) ? file : undefined;
+    },
     resolve(element: PageElement) {
       const manifest = manifests.get(element.file);
       return manifest?.revision === element.revision
@@ -84,6 +91,7 @@ export function createSourceMapping(
       diagnostics.clear();
       revisions.clear();
       manifests.clear();
+      routers.clear();
       inspectionOrigins.clear();
     },
     async transform(code: string, id: string) {
@@ -118,6 +126,8 @@ export function createSourceMapping(
         const previous = revisions.get(file);
         if (previous && previous.revision !== result.manifest.revision) invalidate(file);
         manifests.delete(file);
+        routers.delete(file);
+        if (/<Routes[\s>]/.test(code) && /<Route\s/.test(code)) routers.add(file);
         let count = [...manifests.values()].reduce(
           (sum, manifest) => sum + manifest.sites.length,
           0,
@@ -127,6 +137,7 @@ export function createSourceMapping(
           if (!oldest) break;
           count -= manifests.get(oldest)?.sites.length ?? 0;
           manifests.delete(oldest);
+          routers.delete(oldest);
           inspectionOrigins.delete(oldest);
         }
         if (result.manifest.sites.length <= 16384) manifests.set(file, result.manifest);

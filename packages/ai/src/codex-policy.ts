@@ -124,7 +124,9 @@ export class CodexCheck {
       probeAttempted: this.elapsed.inference !== undefined || stage === 'inference',
       architecture: process.arch,
       loginSource:
-        process.platform === 'win32' && process.env['CODEX_HOME'] ? 'CODEX_HOME' : 'profile',
+        (process.platform === 'win32' || process.platform === 'darwin') && process.env['CODEX_HOME']
+          ? 'CODEX_HOME'
+          : 'profile',
       testedVersions,
       missingFlags: error instanceof IncompatibleCodex ? error.missing : [],
       elapsedMs: { ...this.elapsed, [stage]: Math.round(performance.now() - this.started) },

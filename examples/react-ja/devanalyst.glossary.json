@@ -1,0 +1,11 @@
+{
+  "販売管理システム": { "vi": "Hệ thống quản lý bán hàng", "en": "Sales management system" },
+  "商品一覧": { "vi": "Danh sách sản phẩm", "en": "Product list" },
+  "カートに追加": { "vi": "Thêm vào giỏ hàng", "en": "Add to cart" },
+  "在庫切れ": { "vi": "Hết hàng", "en": "Out of stock" },
+  "在庫上限です": { "vi": "Đã đạt số lượng tồn kho", "en": "Stock limit reached" },
+  "注文を確定する": { "vi": "Xác nhận đặt hàng", "en": "Place order" },
+  "注文履歴": { "vi": "Lịch sử đơn hàng", "en": "Order history" },
+  "発送済みにする": { "vi": "Đánh dấu đã gửi hàng", "en": "Mark as shipped" },
+  "売上レポート": { "vi": "Báo cáo doanh thu", "en": "Sales report" }
+}

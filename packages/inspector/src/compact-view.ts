@@ -152,7 +152,7 @@ export function renderCompact(
       add(row, 'strong', '', title);
       const list = add(row, 'ul', '');
       for (const guard of values)
-        add(list, 'li', '', describeGuard(guard.expression, language, visible));
+        add(list, 'li', '', describeGuard(guard.expression, language, visible, guard.notes));
       add(code, 'span', 'quick-note', visible ? title : t('Khóa khi', 'Disabled if', '無効条件'));
       const expression = values
         .map(({ expression }) =>

@@ -100,7 +100,7 @@ export function orderedScreenTexts(
  * Chooses the place that mounted the hovered instance. Source order equals mounted order only when
  * every place renders exactly once; otherwise the ambiguity is reported instead of guessed.
  */
-function selectUsage(
+export function selectUsage(
   flow: ComponentFlow,
   request: Pick<ComponentRequest, 'ancestors' | 'instance'>,
 ): { readonly usage: ComponentUsage | null; readonly candidates: number } {
@@ -115,9 +115,15 @@ function selectUsage(
     JSON.stringify([data, conditions, actions, controls]);
   if (usages.every((usage) => facts(usage) === facts(first)))
     return { usage: first, candidates: 1 };
-  if (request.instance?.total === usages.length && usages.every((usage) => usage.single))
-    return { usage: usages[request.instance.index] ?? first, candidates: 1 };
-  return { usage: first, candidates: usages.length };
+  if (
+    same.length &&
+    request.instance?.total === usages.length &&
+    usages.every((usage) => usage.single)
+  ) {
+    const exact = usages[request.instance.index];
+    if (exact) return { usage: exact, candidates: 1 };
+  }
+  return { usage: null, candidates: usages.length };
 }
 
 export interface ComponentView {
