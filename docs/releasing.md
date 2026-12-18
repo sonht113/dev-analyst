@@ -35,6 +35,12 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.8
 
+All nine active `@sonht113/*` packages were [published on npm](https://github.com/sonht113/dev-analyst/actions/runs/50243354518) on 2026-12-18. Both `beta` and `latest` point to `0.1.0-beta.8` for every package. The [release tag](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.8) points to [`8fed415`](https://github.com/sonht113/dev-analyst/commit/8fed41591d358487b98b3f051c917decd0175f4c).
+
+[CI](https://github.com/sonht113/dev-analyst/actions/runs/50241797213) and [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/50241797214) passed on that commit. The matrix covered Node.js 22.13.0, 24 and 26 and all six Vite and Next.js configurations. The [documentation deployment](https://github.com/sonht113/dev-analyst/actions/runs/50241797247) also passed.
+
+A clean consumer installed all nine packages from npm with strict peer checks. Archive hashes matched the public registry, the consumer lockfile and the provenance subjects. Each provenance record referenced the tagged commit. Public imports, blocked private source paths and internal versions passed. A separate install of the React example passed type checking, 11 unit tests, five Chromium tests and production exclusion checks on 16 assets.
+
 Install matching versions of the CLI and your framework integration. Use `@0.1.0-beta.8` to pin this version or `@beta` to follow the beta channel. The [workspace playgrounds](playgrounds.md#review-a-source-edit) include a walkthrough.
 
 - The [IDE preview](inspector-ui.md#ide-preview) separates Developer and Tester tools. The overview includes an interactive component tree. The [Business tab](adr/0052-business-flow.md) links each action to source evidence. The minimized popup can be moved, and source blocks provide syntax highlighting and a copy button.
