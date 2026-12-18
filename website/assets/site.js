@@ -97,9 +97,9 @@ if (demo) {
   }
 }
 
-const videoTrigger = document.querySelector('[data-video-trigger]');
-const videoDialog = document.querySelector('[data-video-dialog]');
-if (videoTrigger && videoDialog && typeof videoDialog.showModal === 'function') {
+for (const videoTrigger of document.querySelectorAll('[data-video-trigger]')) {
+  const videoDialog = document.getElementById(videoTrigger.dataset.videoTrigger);
+  if (typeof videoDialog?.showModal !== 'function') continue;
   const video = videoDialog.querySelector('video');
   const playVideo = () => {
     void video.play().catch(() => {
@@ -120,6 +120,9 @@ if (videoTrigger && videoDialog && typeof videoDialog.showModal === 'function') 
     if (video.ended) video.currentTime = 0;
     playVideo();
   });
+  videoDialog
+    .querySelector('.video-description a')
+    ?.addEventListener('click', () => videoDialog.close());
   videoDialog.addEventListener('close', () => {
     video.pause();
     videoTrigger.focus({ preventScroll: true });

@@ -1,0 +1,39 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.000
+Rê chuột lên tiêu đề 注文総数 của thẻ đầu.
+Bấm “Sửa với AI” trong bảng nhỏ.
+
+00:00:05.000 --> 00:00:09.000
+Bốn thẻ dùng chung StatCard.
+Chọn “Giá trị prop · title” để sửa riêng thẻ đầu.
+
+00:00:09.000 --> 00:00:13.000
+Kiểm tra đoạn mã sẽ gửi trong “Xem ngữ cảnh”.
+Tiêu đề nằm ở dòng 34 của StatsCards.tsx.
+
+00:00:13.000 --> 00:00:16.900
+Nhập yêu cầu đổi tiêu đề
+thành “Tổng đơn hàng”.
+
+00:00:16.900 --> 00:00:19.350
+Bấm “Xem diff” để gửi yêu cầu tới Claude Code.
+
+00:00:19.350 --> 00:00:23.800
+Chọn “Song song” để so sánh hai bản.
+File vẫn chưa thay đổi.
+
+00:00:23.800 --> 00:00:27.600
+Kiểm tra phần xóa màu đỏ và phần thêm màu xanh.
+Bấm “Áp dụng” để ghi file.
+
+00:00:27.600 --> 00:00:31.250
+Tiêu đề mới là “Tổng đơn hàng”.
+Số lượng vẫn là 36.
+
+00:00:31.250 --> 00:00:34.300
+Có thể hoàn tác trong 5 phút
+nếu file vẫn khớp với bản vừa ghi.
+
+00:00:34.300 --> 00:00:36.000
+Tên gốc 注文総数 đã trở lại.

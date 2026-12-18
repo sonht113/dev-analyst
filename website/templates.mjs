@@ -1,3 +1,4 @@
+import { aiEditDemo, inspectorDemo, videoDialog, videoTrigger } from './videos.mjs';
 import { escapeHtml, npmScope, repository, upstream } from './components.mjs';
 import { guides } from './guides.mjs';
 
@@ -114,30 +115,10 @@ function demo() {
     </div>
     <figcaption>
       <span>Demo minh họa<span data-demo-caption hidden> · Chọn một nhãn để thử.</span></span>
-      <a class="video-trigger" href="{{base}}assets/inspector-demo.mp4" data-video-trigger><span aria-hidden="true">▶</span> Xem demo · 32 giây</a>
+      ${videoTrigger(inspectorDemo)}
+      ${videoTrigger(aiEditDemo)}
     </figcaption>
   </figure>`;
-}
-
-function videoDemo() {
-  return `<dialog class="video-dialog" data-video-dialog aria-labelledby="video-title">
-    <div class="video-heading">
-      <div><p>REACT + VITE · BETA.8</p><h2 id="video-title">Vì sao nút Lưu bị khóa?</h2></div>
-      <form method="dialog"><button class="close-button" aria-label="Đóng video" autofocus>×</button></form>
-    </div>
-    <video controls playsinline muted preload="none" width="1920" height="1080" poster="{{base}}assets/inspector-demo.webp" aria-labelledby="video-title" aria-describedby="video-description">
-      <source src="{{base}}assets/inspector-demo.mp4" type="video/mp4">
-      <track src="{{base}}assets/inspector-demo.vi.vtt" kind="captions" srclang="vi" label="Tiếng Việt">
-      <a href="{{base}}assets/inspector-demo.mp4">Mở video MP4</a>
-    </video>
-    <div class="video-chapters" role="group" aria-label="Chuyển đến đoạn video">
-      <button type="button" data-video-time="0"><span>0:00</span> Thử nút Lưu</button>
-      <button type="button" data-video-time="9.2"><span>0:09</span> Ghim phần tử</button>
-      <button type="button" data-video-time="17.55"><span>0:17</span> Xem mã</button>
-      <button type="button" data-video-time="26.45"><span>0:26</span> Kiểm chứng</button>
-    </div>
-    <p id="video-description">Theo dõi nút <span lang="ja">保存</span> (Lưu) từ lần bấm thứ tư đến lần thứ năm. Demo dùng <a href="{{base}}guide/inspector/#ide">tab Nghiệp vụ</a> với AI tắt.</p>
-  </dialog>`;
 }
 
 function frameworkCard({ slug, name, symbol, description, note, packageName }) {
@@ -185,7 +166,8 @@ export function renderHome() {
       </div>
     </section>
   </main>
-  ${videoDemo()}`,
+  ${videoDialog(inspectorDemo)}
+  ${videoDialog(aiEditDemo)}`,
   });
 }
 
@@ -224,7 +206,7 @@ export function renderGuide(guide) {
       <h1>${title}</h1>
       <p class="article-lead">${description}</p>
       <details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>
-      ${sections.map(({ id, title, body }) => `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${title}<a class="anchor" href="#${id}" aria-label="Liên kết tới ${title}">#</a></h2>${body}</section>`).join('')}
+      ${sections.map(({ id, title, body, video }) => `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${title}<a class="anchor" href="#${id}" aria-label="Liên kết tới ${title}">#</a></h2>${video ? videoTrigger(video) : ''}${body}</section>`).join('')}
       <p class="source-link"><a href="${upstream(source)}">Tài liệu nguồn trên GitHub <span aria-hidden="true">↗</span></a>${slug === 'vite' || slug === 'next' ? ` · <a href="${npmScope}/${slug}-plugin">Xem package trên npm <span aria-hidden="true">↗</span></a>` : ''}</p>
       <nav class="page-turner" aria-label="Trang trước và tiếp theo">
         ${previous ? `<a href="{{base}}guide/${previous.slug}/"><span>← Trang trước</span><strong>${previous.title}</strong></a>` : '<span></span>'}
@@ -232,6 +214,10 @@ export function renderGuide(guide) {
       </nav>
     </main>
     <nav class="contents" aria-label="Trong trang này"><p>Trong trang này</p>${sectionLinks}</nav>
-  </div>`,
+  </div>
+  ${sections
+    .filter((section) => section.video)
+    .map((section) => videoDialog(section.video))
+    .join('')}`,
   });
 }

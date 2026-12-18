@@ -1,3 +1,4 @@
+import { aiEditDemo } from './videos.mjs';
 import { callout, installCommands, npmScope, snippet, upstream } from './components.mjs';
 
 const viteInstall = installCommands(
@@ -268,6 +269,7 @@ npm view @sonht113/next-plugin dist-tags`,
       },
       {
         id: 'sua-voi-ai',
+        video: aiEditDemo,
         title: 'Sửa với AI từ beta.8',
         body: `<p>Chỉ bật <code>ai.editSource</code> trong dự án phát triển mà bạn tin cậy. Cần bật AI và cho phép file đích trong cả <code>source.include</code> và <code>ai.permittedPaths</code>. Bạn có thể thử trên <a href="${upstream('docs/playgrounds.md#review-a-source-edit')}">playground của repository</a>.</p>
         <p>Sau khi đăng nhập Claude Code, chạy lệnh sau tại thư mục gốc. Khi mở trang, playground mặc định gửi các chuỗi tiếng Nhật trong mã nguồn được phép để dịch.</p>
