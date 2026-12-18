@@ -101,15 +101,24 @@ const videoTrigger = document.querySelector('[data-video-trigger]');
 const videoDialog = document.querySelector('[data-video-dialog]');
 if (videoTrigger && videoDialog && typeof videoDialog.showModal === 'function') {
   const video = videoDialog.querySelector('video');
+  const playVideo = () => {
+    void video.play().catch(() => {
+      // Native controls remain available if the browser blocks playback.
+    });
+  };
+  for (const chapter of videoDialog.querySelectorAll('[data-video-time]')) {
+    chapter.addEventListener('click', () => {
+      video.currentTime = Number(chapter.dataset.videoTime);
+      playVideo();
+    });
+  }
   videoTrigger.setAttribute('aria-haspopup', 'dialog');
   videoTrigger.addEventListener('click', (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     videoDialog.showModal();
     if (video.ended) video.currentTime = 0;
-    void video.play().catch(() => {
-      // Native controls remain available if the browser blocks playback.
-    });
+    playVideo();
   });
   videoDialog.addEventListener('close', () => {
     video.pause();

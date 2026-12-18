@@ -114,7 +114,7 @@ function demo() {
     </div>
     <figcaption>
       <span>Demo minh họa<span data-demo-caption hidden> · Chọn một nhãn để thử.</span></span>
-      <a class="video-trigger" href="{{base}}assets/inspector-demo.mp4" data-video-trigger><span aria-hidden="true">▶</span> Xem video demo</a>
+      <a class="video-trigger" href="{{base}}assets/inspector-demo.mp4" data-video-trigger><span aria-hidden="true">▶</span> Xem demo · 32 giây</a>
     </figcaption>
   </figure>`;
 }
@@ -122,15 +122,21 @@ function demo() {
 function videoDemo() {
   return `<dialog class="video-dialog" data-video-dialog aria-labelledby="video-title">
     <div class="video-heading">
-      <div><p>DEMO · REACT + VITE</p><h2 id="video-title">Tìm mã nguồn từ giao diện</h2></div>
+      <div><p>REACT + VITE · BETA.8</p><h2 id="video-title">Vì sao nút Lưu bị khóa?</h2></div>
       <form method="dialog"><button class="close-button" aria-label="Đóng video" autofocus>×</button></form>
     </div>
-    <video controls playsinline preload="none" width="1280" height="720" poster="{{base}}assets/inspector-demo.webp" aria-labelledby="video-title" aria-describedby="video-description">
+    <video controls playsinline muted preload="none" width="1920" height="1080" poster="{{base}}assets/inspector-demo.webp" aria-labelledby="video-title" aria-describedby="video-description">
       <source src="{{base}}assets/inspector-demo.mp4" type="video/mp4">
-      <track src="{{base}}assets/inspector-demo.vi.vtt" kind="captions" srclang="vi" label="Tiếng Việt" default>
+      <track src="{{base}}assets/inspector-demo.vi.vtt" kind="captions" srclang="vi" label="Tiếng Việt">
       <a href="{{base}}assets/inspector-demo.mp4">Mở video MP4</a>
     </video>
-    <p id="video-description">Trong example React tiếng Nhật, rê chuột lên nút 保存 (Lưu), rồi Alt + click để xem thông tin phân tích và vị trí JSX. Video dùng bản 0.1.0-beta.5 với AI tắt. Xem <a href="{{base}}guide/inspector/#di-chuyen-popup">cách di chuyển popup đã ghim</a> từ bản 0.1.0-beta.6.</p>
+    <div class="video-chapters" role="group" aria-label="Chuyển đến đoạn video">
+      <button type="button" data-video-time="0"><span>0:00</span> Thử nút Lưu</button>
+      <button type="button" data-video-time="9.2"><span>0:09</span> Ghim phần tử</button>
+      <button type="button" data-video-time="17.55"><span>0:17</span> Xem mã</button>
+      <button type="button" data-video-time="26.45"><span>0:26</span> Kiểm chứng</button>
+    </div>
+    <p id="video-description">Theo dõi nút <span lang="ja">保存</span> (Lưu) từ lần bấm thứ tư đến lần thứ năm. Demo dùng <a href="{{base}}guide/inspector/#ide">tab Nghiệp vụ</a> với AI tắt.</p>
   </dialog>`;
 }
 

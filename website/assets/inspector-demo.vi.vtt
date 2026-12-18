@@ -1,16 +1,35 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.500
-DevAnalyst trong example React + Vite.
+00:00:00.000 --> 00:00:04.850
+Bấm bộ đếm bốn lần.
+Nút 保存 (Lưu) chuyển sang màu xám.
 
-00:00:01.500 --> 00:00:05.600
-Rê chuột lên nút 保存 (Lưu) để xem tóm tắt component.
+00:00:04.850 --> 00:00:09.200
+Rê chuột lên nút Lưu để xem
+điều kiện hiển thị và mở khóa.
 
-00:00:05.600 --> 00:00:07.550
-Alt + click để ghim phần tử. Trên macOS, dùng Option + click.
+00:00:09.200 --> 00:00:13.550
+Alt + click để ghim nút Lưu trong InspectorLab.
+Trên macOS, dùng Option + click.
 
-00:00:07.550 --> 00:00:10.100
-Inspector tìm thấy vị trí JSX tại SettingsPage.tsx, dòng 114.
+00:00:13.550 --> 00:00:17.550
+Mở tab Nghiệp vụ và chọn
+“Bị khóa khi số đếm lớn hơn 3”.
 
-00:00:10.100 --> 00:00:12.760
-Bản dịch tiếng Việt là “Lưu”. AI đang tắt.
+00:00:17.550 --> 00:00:20.400
+Dòng 29 kiểm tra count > 3.
+Số đếm là 4 nên nút bị khóa.
+
+00:00:20.400 --> 00:00:21.800
+Bấm để sao chép mã.
+
+00:00:21.800 --> 00:00:26.450
+Chọn “Hiển thị khi”. Dòng 28 cho biết
+nút chỉ hiện khi count &lt; 5.
+
+00:00:26.450 --> 00:00:29.050
+Đóng bảng phân tích.
+Bấm bộ đếm thêm một lần.
+
+00:00:29.050 --> 00:00:32.000
+Số đếm lên 5, nút Lưu biến mất.

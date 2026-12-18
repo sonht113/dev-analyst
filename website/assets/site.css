@@ -674,6 +674,32 @@ summary {
   border-radius: 6px;
   background: #171418;
 }
+.video-chapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.video-chapters button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 620;
+}
+.video-chapters span {
+  font: 600 0.74rem var(--mono);
+  color: var(--accent);
+}
+.video-chapters button:hover {
+  border-color: var(--accent);
+}
 .video-dialog > p {
   margin-top: 10px;
   color: var(--muted);
