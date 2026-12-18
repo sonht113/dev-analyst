@@ -318,7 +318,7 @@ export class ComponentTracer {
       return this.stateForValue(node.operand, selected, depth + 1);
     if (
       ts.isBinaryExpression(node) &&
-      ['===', '!==', '==', '!='].includes(node.operatorToken.getText())
+      ['===', '!==', '==', '!=', '<', '>', '<=', '>='].includes(node.operatorToken.getText())
     )
       return this.stateForValue(node.left, selected, depth + 1);
     if (ts.isIdentifier(node)) {

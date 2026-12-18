@@ -1,52 +1,87 @@
 # Translation and AI inspector
 
-Hướng dẫn này áp dụng cho [bản đang phát triển cho beta.8](releasing.md#010-beta8-candidate). Bản npm beta.7 chưa có Sửa với AI và chuyển đổi giữa Claude Code và Codex. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này áp dụng cho [0.1.0-beta.8](releasing.md#010-beta8). Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## IDE preview
 
 Hai playground beta.8 bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.
 
 - Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
-- **Developer** có **Tổng quan**, **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
+- **Developer** có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
 - **Tester** mở thẳng **Kiểm thử**, nơi bạn xem ca kiểm thử, ghi kết quả và xuất báo cáo. Ca có vị trí JSX trùng với phần tử được chọn lên đầu danh sách. Mã ca và thứ tự xuất báo cáo được giữ nguyên.
 - Hai mode dùng chung cài đặt giao diện, bố cục cửa sổ và nhà cung cấp AI.
-- **Chat AI** dùng bằng chứng của phần tử đã chọn. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
+- **Chat AI** dùng bằng chứng của phần tử đã chọn. Sau khi bạn gửi câu hỏi, khung “AI đang soạn câu trả lời…” hiện ngay dưới câu hỏi cho đến khi có câu trả lời hoặc thông báo lỗi. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
 - Dùng ba nút trên thanh tiêu đề để gắn trái, thả nổi hoặc gắn phải. Khi thả nổi, kéo tên DevAnalyst để di chuyển, kéo cạnh hoặc góc để đổi kích thước. Khi gắn cạnh, kéo mép phía trong. Dùng Tab tới tay nắm và phím mũi tên để điều chỉnh bằng bàn phím. Hai nút cạnh nút đóng cho phép thu nhỏ, phóng to và khôi phục.
+- Khi thu nhỏ, bạn có thể kéo tên **DevAnalyst** hoặc dùng phím mũi tên để di chuyển thanh tiêu đề, kể cả khi cửa sổ đang gắn cạnh trước đó. Khi khôi phục, cửa sổ trở về vị trí, kích thước và cạnh đã gắn trước khi thu nhỏ.
 - Trình duyệt nhớ mode, vị trí, kích thước và cạnh gắn theo từng origin. Chọn **Đặt lại bố cục** trong cài đặt để trở về cửa sổ nổi mặc định. Ghi chú và trạng thái QA chỉ ở trong bộ nhớ của popup. Sao chép báo cáo trước khi đổi component, đổi ngôn ngữ, đóng hoặc tải lại trang.
+
+## Chế độ gọn trong IDE
+
+Rê chuột hoặc giữ **Alt** khi rê để xem ngay. Trên playground, thử rê qua **保存** rồi qua nút đếm trong **InspectorLab**. Nút đầu hiển thị bản dịch khi có, yêu cầu API và điều kiện hiển thị, khóa. Popup diễn giải điều kiện hiển thị và điều kiện để mở khóa theo mã nguồn. Mở **Điều kiện trong mã nguồn** để kiểm tra biểu thức gốc và điều kiện bên trong hàm xử lý. Nút đếm cho thấy những điều kiện của nút Lưu cùng phụ thuộc vào `count`. Khi mở **Kết quả và lỗi** hoặc **Mã nguồn liên quan**, bạn có thể đọc thêm từng nhánh hoặc mở vị trí trong editor đã cấu hình. Dùng **Tab** và **Enter** hoặc **Space** để mở, đóng từng mục.
+
+- Khi chọn vùng JSX, popup nhóm các thao tác theo vị trí khai báo trong vùng. Ở phần tử gốc hoặc `main`, phạm vi bao gồm component chứa nó và các component con đã phân tích. Mở một nhóm để xem luồng ngắn. **Xem thêm** chứa các nhóm còn lại khi danh sách dài.
+- Đưa con trỏ vào popup để ghim hoặc mở **Công cụ phân tích component**. Chọn tên component để xem lại cấu trúc, nguồn dữ liệu, điều kiện và hành động. Dùng biểu tượng cài đặt để đổi nhà cung cấp hoặc ngôn ngữ dịch. Bấm tên file để mở đúng dòng JSX nếu editor khả dụng.
+- Trong vai trò Developer, nút **Chat AI** mở cuộc trò chuyện cho phần tử đang chọn khi AI bật. Đây là thao tác chọn tường minh và có thể bắt đầu phân tích bằng AI theo quyền đã cấu hình. Bấm **Chế độ gọn** để quay lại. Rê chuột không gọi AI. Giải thích có nhãn **AI · đã lưu** được dùng lại từ bộ nhớ của tab khi phần tử, nội dung, ngôn ngữ dịch và phiên bản khớp.
+- Các mũi tên và ảnh hưởng là suy luận từ mã nguồn. Popup chỉ liên kết các điều kiện mà bộ phân tích truy được về cùng khai báo state. Giá trị hiện tại và việc một nhánh có thực sự chạy hay không cần được kiểm tra trong ứng dụng.
+
+## Nghiệp vụ
+
+Trong giao diện IDE, dùng **Alt + Click** để ghim một nút, biểu mẫu hoặc vùng trang rồi mở **Developer → Nghiệp vụ**. Khi chỉ rê chuột, bạn vẫn xem được tóm tắt và thao tác này không gọi AI.
+
+Bấm tiêu đề **Giải thích nghiệp vụ (AI)** hoặc **Luồng nghiệp vụ** để thu gọn hay mở rộng từng mục. Bạn cũng có thể dùng **Tab** rồi **Enter** hoặc **Space**. Khi AI trả lời hoặc bạn chuyển tab, mục đã thu gọn vẫn đóng. Thu gọn sơ đồ giữ nguyên thao tác, mức thu phóng và bằng chứng đang xem. Mỗi lần chọn phần tử mới, cả hai mục đều mở.
+
+- **Giải thích nghiệp vụ (AI)** diễn giải mục đích của phần tử đã chọn, điều kiện thao tác, kết quả và ngoại lệ có bằng chứng. Khung chờ hiển thị “Đang phân tích mã nguồn…” rồi “AI đang phân tích nghiệp vụ…” khi có yêu cầu AI. Bạn có thể xem sơ đồ ngay khi có dữ liệu phân tích tĩnh, kể cả lúc AI đang chạy, bị tắt hoặc gặp lỗi.
+- **Luồng nghiệp vụ** hiển thị từng thao tác riêng. Chọn phần tử gốc của component để xem cả các thao tác của component con được phân tích. Nếu đang chọn một nút hoặc vùng JSX nhỏ hơn, dùng danh sách **Phạm vi sơ đồ** để chuyển sang component chứa nó. Với vùng chứa chỉ có component con và không có thao tác trực tiếp, sơ đồ tự chọn phạm vi component và ghi rõ tên. Thay đổi phạm vi chỉ áp dụng cho sơ đồ.
+- Mở **Tìm hành động** để lọc theo tên component, nhãn gốc, bản dịch đã có, hàm xử lý hoặc API. Bấm tên nhóm để thu gọn. Chọn một kết quả hoặc dùng danh sách thao tác để chuyển luồng. Tìm kiếm và hiển thị nhãn đã dịch dùng dữ liệu sẵn có trong tab. Các bước có thể gồm điều kiện hiển thị, điều kiện khóa, hành động, yêu cầu API, kết quả, nhánh lỗi và xử lý cuối cùng. Sơ đồ chỉ vẽ các nhánh tìm được. Nhãn **INFERRED** cho biết đây là luồng suy ra từ mã nguồn. Cần kiểm tra khi ứng dụng chạy để xác nhận kết quả thực tế.
+- Bấm một bước hoặc dùng **Tab** rồi **Enter** để xem biểu thức và vị trí trong file. Bấm **Mở trong editor** khi đã cấu hình editor. Dùng **−** và **+** để thu phóng, bấm phần trăm để trở về 100%, kéo nền hoặc cuộn để di chuyển. Nút **⛶** phóng to hoặc khôi phục cửa sổ.
+
+Ví dụ trên playground, chọn **保存** trong Inspector Lab, mở **Nghiệp vụ** và chọn bước gọi API để xem mã. Chuyển phạm vi sang **InspectorLab** để xem thêm các thao tác bên cạnh.
+
+Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JSX có thể gửi thêm tối đa 12 bằng chứng về sự kiện, điều kiện khóa và liên kết trong vùng đã chọn, cùng file và component, trong giới hạn 24 bằng chứng. Các bước xem sơ đồ, chuyển phạm vi và mở mã diễn ra cục bộ. Xem [quyền gửi dữ liệu](claude-code.md).
+
+## Mã nguồn
+
+Tab **Mã nguồn** hiển thị thông tin kỹ thuật từ AST như component, props, quan hệ JSX, điều kiện, hàm xử lý và lời gọi API. Dùng bộ lọc độ tin cậy và bấm liên kết file để xem bằng chứng. Trong giao diện classic, phần giải thích AI và thông tin AST vẫn nằm ở hai mục riêng bên trong **Bằng chứng và chi tiết mã nguồn**.
 
 ## Sửa với AI
 
 Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
 
-**Chat AI** dùng để hỏi về phần tử. **Sửa với AI** trong **Mã nguồn** tạo đề xuất thay thế một vùng mã. Nếu muốn đổi yêu cầu, từ chối đề xuất rồi sửa nội dung trong ô nhập. [Chat tiếp trên diff và Side by side](diff-review-plan.md) đang ở giai đoạn kế hoạch.
+**Chat AI** dùng để hỏi về phần tử. **Sửa với AI** trong **Mã nguồn** tạo đề xuất thay thế một vùng mã. Dùng **Yêu cầu chỉnh sửa thêm** ngay dưới diff để tiếp tục với cùng mục tiêu, nhà cung cấp, model, effort và ngữ cảnh. Để đổi một trong các lựa chọn này, từ chối đề xuất và quay về **Mã nguồn**.
 
-1. Nhấn **Alt + Click** vào phần tử. Mở **Mã nguồn** trong chế độ Developer hoặc **Bằng chứng và chi tiết mã nguồn** trong giao diện classic.
-2. Dùng ô **Sửa với AI** ở đầu mục để sửa JSX của phần tử. Bấm **Sửa với AI** cạnh vị trí khác để chuyển ô nhập tới đoạn mã tương ứng, ví dụ một hàm xử lý.
+1. Ở chế độ Developer, di chuột đến chữ hoặc card và bấm **Sửa với AI** trên popup gọn. Thao tác này ghim đúng phần tử và mở ô sửa. Bạn cũng có thể nhấn **Alt + Click** rồi mở **Mã nguồn** hoặc **Bằng chứng và chi tiết mã nguồn** trong giao diện classic.
+2. Dùng ô **Sửa với AI** ở đầu mục để sửa JSX của phần tử. Bấm **Sửa với AI** cạnh vị trí khác để chuyển ô nhập tới đoạn mã tương ứng, ví dụ một hàm xử lý. Để đóng riêng ô nhập, bấm **×** cạnh tên file, bấm lại nút **Sửa với AI** của đoạn đang mở hoặc nhấn **Esc** khi con trỏ ở trong ô. Mở lại đúng đoạn mã trong cùng phiên chọn để tiếp tục với nháp đã nhập. Mỗi đoạn có nháp riêng trong bộ nhớ. Đóng inspector, chọn lại phần tử hoặc tải lại trang sẽ xóa các nháp. Đóng ô khi đang chờ diff sẽ dừng yêu cầu.
+   - Chọn **Phạm vi sửa** để đổi vùng sẽ ghi. **JSX đang chọn** sửa phần hiển thị, **Nội dung chữ** sửa chữ tĩnh trực tiếp, **Giá trị prop** sửa thuộc tính chứa chuỗi tĩnh ở nơi gọi, **Nơi gọi component** sửa cả thẻ JSX ở cha. **Định nghĩa component** sửa mã dùng chung. **Hàm xử lý** trỏ đến hàm tìm được từ sự kiện trên phần tử.
+   - Ví dụ, di chuột vào tiêu đề KPI **注文総数** và chọn **Giá trị prop · title**. Kiểm tra đoạn `title="注文総数"` trước khi yêu cầu đổi chữ. Nếu chọn JSX chứa `{title}` rồi thay bằng chữ cố định, các thẻ khác dùng cùng component cũng có thể đổi theo.
+   - Dòng cảnh báo đếm các vị trí cùng component ánh xạ được trong phần tử cha. Một nơi gọi có thể lặp nhiều lần. **INFERRED** nghĩa là nơi gọi được suy ra từ cấu trúc mã, vị trí hoặc dấu băm văn bản. Kiểm tra file và đoạn mã trước khi gửi. Khi thiếu bằng chứng, giá trị động, prop bị ghi đè qua spread hoặc không có quyền truy cập, một số lựa chọn sẽ vắng mặt.
 3. Chọn **Nhà cung cấp**, **Model** và **Effort**. Effort mặc định là Medium. Yêu cầu sửa luôn dùng đúng nhà cung cấp hiển thị tại đây, kể cả khi **AI · mọi tab** đang tự chuyển. Các mức có thể chọn tùy model. Trình duyệt nhớ các lựa chọn cho dự án trên origin hiện tại.
-4. Chọn **Ngữ cảnh**. **Đoạn đang chọn** dùng đúng vùng cần sửa. **Component** thêm khai báo component chứa phần tử. **Mã liên quan** tìm handler, khai báo dữ liệu và lời gọi hàm theo bằng chứng có sẵn. Mở **Xem ngữ cảnh** để kiểm tra từng đoạn và bỏ dấu chọn ở phần tham khảo không cần thiết. Bản xem trước được tạo cục bộ.
+4. Chọn **Ngữ cảnh**. **Đoạn đang chọn** dùng đúng vùng cần sửa. **Component** thêm khai báo component chứa phần tử. **Mã liên quan** tìm handler, khai báo dữ liệu và lời gọi hàm theo bằng chứng có sẵn. Mở **Xem ngữ cảnh** để kiểm tra từng đoạn và bỏ dấu chọn ở phần tham khảo không cần thiết. Bản xem trước được tạo cục bộ. Màu cú pháp thay đổi theo giao diện sáng hoặc tối. Bấm **Sao chép mã** ở góc trên bên phải mỗi khối để lấy riêng mã gốc, giữ nguyên thụt dòng và bỏ qua tên file, số dòng. Dấu ✓ xác nhận đã sao chép.
 5. Nhập yêu cầu như “Đổi nhãn 保存 thành 確認 và giữ nguyên onClick”. Nhấn **Xem diff** hoặc Enter. Dùng Shift + Enter để xuống dòng. Chỉ dẫn, vùng đích và các đoạn được đánh dấu sẽ gửi đến nhà cung cấp đang chọn. Khi hết quota, có thể chọn model hoặc nhà cung cấp khác rồi gửi lại.
 6. Theo dõi trạng thái chuẩn bị, xử lý và kiểm tra thay đổi ngay dưới ô nhập. **Dừng** hủy tác vụ đang chờ và giữ nội dung đã nhập. Các đoạn đã gửi đến nhà cung cấp không thể thu hồi.
-7. Khi có kết quả, popup **Duyệt thay đổi** mở ngay trên trang. Đối chiếu file, số dòng, phần xóa màu đỏ và phần thêm màu xanh. Chọn **Toàn màn hình** để đọc đoạn dài. **Từ chối** hoặc Esc để bỏ đề xuất. **Áp dụng** ghi thay đổi sau khi kiểm tra lại nguồn.
-8. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
+7. Khi có kết quả, popup **Duyệt thay đổi** mở ngay trên trang. Đối chiếu file, số dòng, phần xóa màu đỏ và phần thêm màu xanh. Chọn **Toàn màn hình** để đọc đoạn dài. **Nội tuyến** là mặc định. **Song song** đặt bản dùng để so sánh bên trái và bản đang duyệt bên phải. Khi khung hẹp hơn 760 px, chế độ này tạm ẩn. Nới rộng khung để khôi phục.
+8. Nhập thêm yêu cầu, chẳng hạn “Giữ nhãn 確認 và khóa nút khi đang gửi”. Enter gửi, Shift + Enter xuống dòng. Mỗi lượt gửi chỉ dẫn mới, vùng gốc, bản nháp đang duyệt và các tham khảo đã chọn. Các chỉ dẫn trước chỉ hiển thị trong khung. **Dừng** hoặc lỗi có thể thử lại giữ bản trước nếu nguồn còn khớp.
+9. Từ v2, chọn **So sánh với → v1** để xem thay đổi giữa hai bản nháp. Chọn **Mã gốc** để trở về toàn bộ thay đổi, hoặc bấm **Dùng lại v1** để khôi phục bản này trong khung duyệt. Bạn có thể chuyển lại v2. So sánh và khôi phục diễn ra tại máy, không tốn lượt AI.
+10. Đọc lại toàn bộ thay đổi từ mã gốc đến bản đang duyệt. **Từ chối** hoặc Esc bỏ đề xuất. **Áp dụng** ghi bản đang duyệt một lần sau khi kiểm tra lại nguồn.
+11. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
 
-Giữ phần tử đang chọn đến khi duyệt. Đề xuất hết hạn sau 5 phút. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0047-in-page-source-review.md) và [xử lý lỗi khi sửa mã](troubleshooting.md#sửa-với-ai).
+Khung duyệt hiển thị số lượt AI còn lại và đồng hồ đếm ngược. Giữ phần tử đang chọn đến khi duyệt. Tối đa 8 lượt cho mỗi lần chọn, gồm cả yêu cầu đầu, mỗi chỉ dẫn tối đa 500 ký tự. Đề xuất hết hạn sau 5 phút kể từ v1. Chọn lại phần tử để bắt đầu phiên mới. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0051-diff-refinement.md) và [xử lý lỗi khi sửa mã](troubleshooting.md#sửa-với-ai).
 
 ## Thao tác với inspector
 
 Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](playgrounds.md).
 
-| Thao tác                                     | Kết quả                                                                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hover                                        | Giữ chuột 2 giây (`inspector.hoverDelayMs`) để mở popup giải thích component chứa phần tử: tóm tắt, bản dịch, cấu trúc, nguồn dữ liệu, điều kiện, hành động; không gọi AI |
-| Alt+Hover                                    | Như Hover, nhưng hiện ngay và khoanh đúng phần tử sẽ được chọn khi click                                                                                                  |
-| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                                                                                     |
-| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                                                                                     |
-| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                                                                              |
-| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                                                                               |
-| Escape                                       | Đóng selection/menu                                                                                                                                                       |
-| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                                                                              |
-| Alt+C trong inspector                        | Sao chép metadata                                                                                                                                                         |
-| **Ask about this element** (chế độ mở rộng)  | Hỏi AI về phần tử đang chọn khi đã cấp quyền                                                                                                                              |
+| Thao tác                                     | Kết quả                                                                                                                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hover                                        | Giữ chuột 2 giây (`inspector.hoverDelayMs`). IDE hiển thị [chế độ gọn](#chế-độ-gọn-trong-ide) theo phần tử. Classic hiển thị tóm tắt component. Rê chuột không gọi AI. |
+| Alt+Hover                                    | Như Hover, nhưng hiện ngay và khoanh đúng phần tử sẽ được chọn khi click                                                                                               |
+| Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                                                                                  |
+| Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                                                                                  |
+| **Inspect** trong panel hoặc **Alt+Shift+I** | Bật/tắt chế độ chọn phần tử chủ động khi DevAnalyst đang bật                                                                                                           |
+| Alt+right-click                              | Mở menu inspection; right-click thường giữ menu browser/app                                                                                                            |
+| Escape                                       | Đóng selection/menu                                                                                                                                                    |
+| Alt+P trong inspector                        | Ghim/bỏ ghim                                                                                                                                                           |
+| Alt+C trong inspector                        | Sao chép metadata                                                                                                                                                      |
+| **Ask about this element** (chế độ mở rộng)  | Hỏi AI về phần tử đang chọn khi đã cấp quyền                                                                                                                           |
 
 Đưa chuột từ phần tử vào panel để đọc, cuộn và thao tác. Nội dung được giữ khi chuột hoặc focus ở trong panel; preview không tự ghim và không gọi AI. Nút **Ghim/Pin** giữ selection khi bạn di chuyển ra ngoài. Panel cuộn trong phần không gian còn trống, tránh tăng chiều cao đè lên nút đang inspect.
 
@@ -68,9 +103,17 @@ Nhấn link source để mở excerpt trong panel. Nút **Open source in editor 
 - **INFERRED**: cách diễn giải/dịch hoặc suy luận có giới hạn; AI prose không vượt mức này.
 - **UNKNOWN**: thiếu bằng chứng, phần tử không được instrument, mapping mơ hồ/đã cũ hoặc cấu hình chưa hỗ trợ.
 
-**Tổng quan** hiển thị bản dịch của phần tử đang chọn ở đầu popup. Ngay bên dưới, **Bản dịch trong component** liệt kê các dòng như khi hover. Dòng trùng với văn bản đang chọn được tô nền. Mở nhóm **Chưa hiển thị trên màn hình** để xem các nhãn khác tìm thấy trong mã nguồn. Nhấn tiêu đề danh sách để thu gọn khi cần xem luồng hoạt động.
+**Tổng quan** đặt văn bản gốc và bản dịch của phần tử đang chọn ở đầu popup. Ngay dưới là **Cấu trúc component**, rồi đến **Bản dịch trong component** và luồng hoạt động.
 
-Khi đang ghim **Tổng quan**, click trái trực tiếp vào chữ trên trang trong vùng của component đang kiểm tra để chọn phần tử chứa chữ đó. Hai ô văn bản gốc và bản dịch cập nhật theo lựa chọn mới, và viền nét đứt chuyển sang phần tử vừa chọn. Click vào chữ trong vùng này dùng để chọn, kể cả chữ trên nút hoặc liên kết. Dùng **Alt + Click** để chọn component khác, hoặc **Esc** để đóng popup.
+Cây hiển thị các component tìm thấy trong JSX cùng điều kiện hiển thị và thông tin lặp khi có. Dùng mũi tên để đóng hoặc mở từng nhánh.
+
+- Di chuột hoặc dùng Tab đến tên component để tô viền các vị trí tương ứng trên trang. Bấm tên hoặc nhấn Enter để kiểm tra phần tử gốc của component. Khi có nhiều vị trí, di chuột qua từng số rồi chọn vị trí muốn xem. Số thứ tự theo vị trí hiện tại trong DOM.
+- Khi chọn một component con, cây giữ lại các nhánh để bạn có thể trở về cha hoặc chuyển sang nhánh khác. Nhánh dẫn đến phần tử vừa chọn trên trang sẽ tự mở khi xác định được vị trí trong cây. Các tab **Nghiệp vụ**, **Mã nguồn** và **Chat AI** dùng lựa chọn mới. Chọn một vị trí cũng có thể yêu cầu giải thích nếu đã bật AI.
+- Bấm biểu tượng file để mở khai báo trong editor. Một nhánh có điều kiện có thể chỉ xuất hiện trong mã nguồn. Nếu chưa tìm thấy phần tử tương ứng trên trang, popup giữ lựa chọn hiện tại.
+
+**Bản dịch trong component** tự thu gọn khi có hơn 12 dòng. Bấm tiêu đề để mở hoặc đóng danh sách. Dòng trùng với văn bản đang chọn được tô nền. Mở nhóm **Chưa hiển thị trên màn hình** để xem các nhãn khác tìm thấy trong mã nguồn.
+
+Khi đang ghim **Tổng quan**, click trái trực tiếp vào chữ trên trang trong vùng của component đang kiểm tra để chọn phần tử chứa chữ đó. Viền liền giữ nguyên quanh phần tử đã mở popup. Viền nét đứt chuyển theo phần tử chứa chữ vừa chọn, đồng thời hai ô văn bản gốc và bản dịch cập nhật theo lựa chọn mới. Click vào chữ trong vùng này dùng để chọn, kể cả chữ trên nút hoặc liên kết. Dùng **Alt + Click** để chọn component khác, hoặc **Esc** để đóng popup.
 
 Nếu đoạn tiếng Nhật chưa có bản dịch và dự án đã bật `ai.translateRuntimeText`, bấm **Dịch đoạn này** ngay trong ô bản dịch. Nút gửi riêng đoạn đang chọn đến AI và điền câu trả lời vào ô đó. Kết quả thuộc về đoạn đã gửi và ngôn ngữ dịch lúc bấm.
 

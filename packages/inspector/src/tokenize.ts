@@ -17,25 +17,37 @@ export interface Token {
   readonly text: string;
 }
 const keywords = new Set(
-  'as async await break case catch class const continue default delete do else export extends finally for function if import in instanceof interface let new of return satisfies static switch throw try typeof var void while yield'.split(
+  'as async await break case catch class const continue declare default delete do else enum export extends finally for function if implements import in instanceof interface let new of readonly return satisfies static switch throw try type typeof var void while yield'.split(
     ' ',
   ),
 );
+const primitives = new Set([
+  'boolean',
+  'bigint',
+  'number',
+  'string',
+  'symbol',
+  'never',
+  'unknown',
+  'any',
+  'object',
+]);
 const constants = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity', 'this']);
 /** Excerpts may start or end anywhere, so an unclosed quote stays plain instead of running on. */
 const pattern =
-  /(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(?<template>`(?:[^`\\]|\\[\s\S])*`)|(?<tag>(?<![\w$)\]])<\/?[A-Za-z][\w.]*|\/>)|(?<number>\b\d[\d_.]*\b)|(?<word>[A-Za-z_$][\w$]*)|(?<operator>\.{3}|\?\.|[-+*/%&|^~!?:=<>]+)/g;
+  /(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(?<template>`(?:[^`\\]|\\[\s\S])*`)|(?<tag>(?<![\w$)\]])<\/?[A-Za-z][\w.]*|\/>)|(?<number>\b\d[\d_.]*\b)|(?<word>[A-Za-z_$][\w$]*)|(?<operator>>(?=<)|\.{3}|\?\.|[-+*/%&|^~!?:=<>]+)/g;
 
 function wordKind(word: string, before: string, after: string): TokenKind {
   const called = /^\s*\(|^<[\w$]/.test(after),
     member = before.endsWith('.') && !before.endsWith('...');
   // `promise.catch()` and `map.delete()` are calls, not keywords.
   if (member) return called ? 'function' : 'property';
+  // Attribute names such as type and default can also be language keywords.
+  if (/^=[{"']/.test(after)) return 'property';
   if (keywords.has(word)) return 'keyword';
   if (constants.has(word)) return 'constant';
   if (called) return 'function';
-  // `name={` and `name="` are JSX attributes; formatted assignments have spaces.
-  if (/^=[{"]/.test(after)) return 'property';
+  if (primitives.has(word)) return 'type';
   return /^[A-Z]/.test(word) ? 'type' : 'variable';
 }
 export function tokenize(code: string): Token[] {

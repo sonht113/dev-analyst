@@ -44,6 +44,7 @@ export type {
   CodingModel,
   CodingMenu,
   EditPreview,
+  EditOption,
   EditContext,
 } from './coding.js';
 export { createLogger, logMetadataSchema } from './logger.js';

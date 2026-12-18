@@ -1,6 +1,6 @@
 # Claude Code provider API
 
-Bản dự kiến cho beta.8 hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS và Windows x64. Khi cho phép tự chuyển, DevAnalyst có thể thử nhà cung cấp thứ hai cho tác vụ dịch, giải thích hoặc soạn ca kiểm thử. Mỗi yêu cầu sửa mã luôn ghim một nhà cung cấp. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Bản beta.8 hỗ trợ chuyển thủ công giữa Claude Code và Codex CLI trên macOS và Windows x64. Khi cho phép tự chuyển, DevAnalyst có thể thử nhà cung cấp thứ hai cho tác vụ dịch, giải thích hoặc soạn ca kiểm thử. Mỗi yêu cầu sửa mã luôn ghim một nhà cung cấp. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## Bật Claude Code khi cần
 
@@ -64,7 +64,7 @@ const inspector = devanalyst({
 
 ### Đề xuất sửa mã
 
-Bật riêng [`ai.editSource`](configuration.md#reviewed-source-edits) để dùng [Sửa với AI](inspector-ui.md#sửa-với-ai). **Xem ngữ cảnh** đọc các đoạn mã cục bộ. **Xem diff** gửi chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được chọn đến CLI đang hiển thị trong ô sửa. Dừng yêu cầu sẽ hủy phần xử lý đang chờ. Dữ liệu đã gửi không thể thu hồi.
+Bật riêng [`ai.editSource`](configuration.md#reviewed-source-edits) để dùng [Sửa với AI](inspector-ui.md#sửa-với-ai). **Xem ngữ cảnh** đọc các đoạn mã cục bộ. **Xem diff** gửi chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được chọn đến CLI đang hiển thị trong ô sửa. Khi tinh chỉnh trong khung duyệt, mỗi lượt gửi chỉ dẫn mới, đoạn gốc, bản nháp gần nhất và các tham khảo đã chọn tới cùng CLI. Dừng yêu cầu sẽ hủy phần xử lý đang chờ. Dữ liệu đã gửi không thể thu hồi.
 
 CLI chạy với quyền chỉ đọc và trả về đoạn thay thế. DevAnalyst kiểm tra phạm vi, nội dung nhạy cảm, phiên bản mã nguồn và cú pháp. Khi bạn bấm **Áp dụng** trong popup, server cục bộ kiểm tra lại các file liên quan trước khi ghi. Hãy chạy kiểm thử của ứng dụng để xác nhận hành vi.
 
@@ -77,6 +77,8 @@ Do điều kiện có thể lấy từ module import, các file mã nguồn tron
 ## Provider API
 
 Build with `pnpm build:packages`, install a native Claude Code executable that provides the required restricted options ([ADR 0024](adr/0024-claude-cli-capability-check.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
+
+For an expanded JSX container, explanations and follow-ups may include up to 12 mapped events, restrictions and destinations inside the selection, within the same file and component and the existing 24-finding limit. Changing diagram scope is local. See [Business flows](adr/0052-business-flow.md).
 
 Source, selected Japanese UI text and questions submitted for an explanation may be transmitted to the Claude provider. An explanation also sends the same-file variable declarations behind the selected expressions, such as `soldOut = product.stock === 0` ([ADR 0035](adr/0035-declarations-and-conditional-texts.md)). This includes questions developers type into the inspector's follow-up box ([ADR 0022](adr/0022-conversational-follow-ups.md)). With AI enabled, opening a screen also sends the Japanese texts of its permitted source files for translation, unless `ai.autoTranslate` is `false` ([ADR 0027](adr/0027-component-flow-popup.md)). Choosing another translation language in the popup sends the same texts once for that language ([ADR 0029](adr/0029-translation-language.md)). Enable only permitted, non-sensitive source paths. Never pass password/form values, private UI contents or credentials. File exclusions and heuristic secret detection cannot identify every possible secret in an allowed source file.
 

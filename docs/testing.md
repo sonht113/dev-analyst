@@ -1,6 +1,6 @@
 # DevAnalyst testing and acceptance
 
-Provider tests for the beta.8 candidate run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS and Windows x64 run executable fixtures under the actual OS restrictions. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
+Provider tests for beta.8 run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS and Windows x64 run executable fixtures under the actual OS restrictions. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
 
 The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test:e2e` and `pnpm test:production` commands. They cover feature stock/role guards, commerce workflows, error/retry, mobile containment, exact nested-component mapping and production asset exclusion against the installed npm plugin. They are outside root aggregate commands; see the [example guide](../examples/react-ja/README.md#kiểm-thử-tự-động) and [ADR 0039](adr/0039-react-ja-feature-architecture.md). AI stays disabled in that fixture.
 
@@ -21,6 +21,8 @@ For a candidate release, update the platform list locally, review the CLI option
 
 ## Reviewed source edits
 
+The edit range tests check cross-file props, aliases, literal values, card-level sibling matching and ambiguous, private, spread or dynamic props. The quick edit browser test uses a controlled provider to switch between the handler, definition, call and prop, check the impact warning, preserve drafts and apply a title edit to one of three cards after approval. It checks syntax colors in light and dark themes, source line numbers and exact fragment text. Browser tests verify per-block clipboard contents, keyboard activation, handling of clipboard rejection and preservation of context choices.
+
 From the repository root, run the following commands with Chromium installed.
 
 ```sh
@@ -29,6 +31,12 @@ pnpm test:e2e --grep "source edit"
 ```
 
 For a manual check, follow the [playground walkthrough](playgrounds.md#review-a-source-edit). The provider tests check consent, source hashes, path restrictions, secret screening and bounded structured output. Use the Source controls to preview the component and related files, remove a reference and verify the requested model, effort and exact CLI input. Router fixtures also check pinned requests on quota exhaustion. The writer tests cover stale selections, changed references, later saves, hard links, concurrent approvals, CRLF and syntax. Chromium checks Enter, progress, cancellation of a delayed CLI, retry in the same inspection, the isolated iframe, single-tab review, visibility and click guards, full-screen controls, keyboard rejection, approval, HMR and undo against temporary React files and approval on Next with both bundlers. Diff unit tests cover line numbering, escaping and bounded comparisons. CLI fixtures produce deterministic replacements.
+
+In both IDE and classic layouts, the `source edit closes` browser tests check closing only the edit controls by button, repeated trigger or Escape. They also cover IME composition, return focus, per-range drafts, cancellation while waiting and clearing drafts at the end of the selection.
+
+The version tests compare v1 and v2, restore either draft without a provider call, preserve unsent input, verify the deadline and request count, and reject stale approval after a concurrent save. The compact and Business journeys check readable prerequisites, source expressions and searches using original, translated and component names.
+
+For [versioned review](adr/0051-diff-refinement.md), verify that both layouts reconstruct the same two sources, including uneven runs and blank lines. Check the 375 px fallback, keyboard and IME behavior, preservation of unsent text, cancellation and retry, original-to-v2 comparison, rejection of old keys, quota and sensitive input handling, the shared request limit, source invalidation and undo after HMR. Use controlled CLI responses for repeatability. Record authenticated testing separately. For measurements, time server rendering and browser layout separately for short, long and comparison-limited excerpts, recording browser and hardware conditions.
 
 ## Chạy test suite của repository
 
@@ -165,6 +173,8 @@ Cache unit tests use real SQLite files/workers for restart persistence, page/com
 
 ## Phase 09 coverage
 
+The Business tab journey in `analysis-ui.spec.ts` checks container, subtree and single-control scope, private exclusions, branch labels, keyboard evidence, pan, zoom, window controls and mobile layout. `frameworks.spec.ts` checks source-linked steps with AI disabled on both Next.js bundlers. The AI-enabled browser fixture uses a controlled CLI.
+
 Source-literal and selected-projection tests cover static/entity/nested text, privacy/dynamic/control exclusions, source provenance, handler/import/API reachability, sibling exclusion and unknown scope. Client reducer tests reject malformed confidence, raw private transmission, stale/late messages and check digest-only selection requests and progressive chunks.
 
 The authenticated bridge verifies selected analysis when automatic page pre-analysis is disabled, forged source rejection and closed input schemas. `tests/e2e/analysis-ui.spec.ts` drives real React/Vite/Chromium, AST workers and SQLite with an owned mock Claude subprocess. It verifies no hover inference, independent fast translation, progressive source/AI findings, source links, copies, call search/confidence filtering, themes/locales/mobile/keyboard, private/runtime exclusion, HMR confidence demotion, provider failure, frame observations and no-repeat inference across dev server restart. Existing inspector tests retain host/SVG/frame/shadow/lazy/selection coverage and now assert the AI-disabled state. Production exclusion covers the new UI/transport/glossary markers. See [Phase 09 validation](phase-09-validation.md).
@@ -210,3 +220,5 @@ Further framework verification requires new owner authorization. Do not advertis
 ## Component flow and screen translation
 
 `packages/analyzer/src/component-flow.test.ts` checks texts, tree, data origin, conditions, actions, undetermined results and the shared contract. `tests/active/integration/screen.test.ts` runs the screen service with real workers, SQLite and an owned mock Claude process: translation before any hover, reuse after restart, changed texts only, AI off, provider failure, cancellation, message size, target languages and cancelling a worker that is still loading. `analysis-ui.spec.ts` and `inspector.spec.ts` check the popup in Chromium, including no inference on hover, private text, section order, height and navigation between components.
+
+The IDE Overview browser checks cover branch expansion, automatic folding of long translation lists, keyboard selection of repeated elements, private and absent targets, scope during inline text selection, tab changes and mobile width. The editor fixture checks the component declaration coordinates. The Next Webpack and Turbopack mapping journeys also check the inspector component at the root of Overview's tree.

@@ -221,6 +221,25 @@ for (const entry of [
           }),
         ]),
       );
+      const findings = page.locator('devanalyst-inspector #panel .finding-sections');
+      await expect(findings.locator('[data-origin=ast] [data-group=api]')).toContainText(
+        '/api/next-orders',
+      );
+      await expect(findings.locator('[data-origin=ai]')).toHaveCount(0);
+      const structure = page.locator(
+        'devanalyst-inspector .inspection-details [data-section=structure]',
+      );
+      await expect(structure.locator('.tree-root')).toHaveText('InspectorLab');
+      await page.locator('devanalyst-inspector .ide-tabs [data-icon=business]').click();
+      await expect(structure).toBeHidden();
+      const business = page.locator('devanalyst-inspector .business-pane');
+      await expect(business.locator('.business-diagram [data-kind=api]')).toContainText(
+        '/api/next-orders',
+        { timeout: 15000 },
+      );
+      await expect(business.locator('[data-origin=ai]')).toHaveCount(0);
+      await expect(business.locator('.business-message')).toContainText('AI is disabled');
+      await expect(business.locator('.business-results')).toHaveAttribute('aria-busy', 'false');
       const batches = analysisFrames.filter(
         (frame) => frame.requestId === inspection?.requestId && frame.items.length > 0,
       );
@@ -502,6 +521,15 @@ for (const entry of [
       // A combined condition is listed, and a long handler is told by outcome.
       await page.locator('.bulk').hover({ position: { x: 4, y: 4 } });
       const view = page.locator('devanalyst-inspector .component-view');
+      // The Next fixture uses IDE layout. Open the component analysis from its compact preview.
+      if (entry.framework === 'next') {
+        await expect(view.locator('.quick-summary')).toContainText('選択した注文を承認');
+        const bounds = await page.locator('devanalyst-inspector #panel').boundingBox();
+        if (!bounds) throw new Error('Missing compact panel');
+        await page.mouse.move(bounds.x + 12, bounds.y + 12);
+        await view.locator('[data-focus="open:quick:tools"]').click();
+        await view.locator('[data-focus="whole-component"]').click();
+      }
       await expect(view.locator('[data-section="conditions"] .requirements li')).toHaveText([
         "role === 'reviewer'",
         'selected.length > 0',
@@ -609,6 +637,36 @@ for (const entry of [
 
 for (const bundler of ['webpack', 'turbopack']) {
   test(
+    'next ' + bundler + ': compact IDE hover scopes the selected client button with AI off',
+    async ({ page }) => {
+      test.setTimeout(90000);
+      const app = await fixture(
+        'next',
+        bundler,
+        "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+      );
+      try {
+        await page.goto(app.url);
+        await connected(page);
+        const card = page.locator('devanalyst-inspector #panel');
+        await page.locator('#save').hover({ modifiers: ['Alt'] });
+        await expect(card.locator('.quick-summary > .quick-flow')).toContainText(
+          'POST /api/next-orders',
+          { timeout: 15000 },
+        );
+        await expect(card.locator('.quick-title')).toContainText('保存');
+        await expect(card.locator('.quick-chat')).toBeHidden();
+        await page.locator('#counter').hover({ modifiers: ['Alt'] });
+        await expect(card.locator('.quick-title')).toContainText('カウント');
+        await expect(card.locator('.quick-impact')).toContainText('count > 3');
+        await expect(card.locator('.quick-summary')).not.toContainText('/api/next-orders');
+        await page.keyboard.press('Escape');
+      } finally {
+        await app.close();
+      }
+    },
+  );
+  test(
     'next ' + bundler + ': approved source edit updates the selected client element',
     async ({ page, context }) => {
       test.setTimeout(120000);
@@ -634,11 +692,26 @@ for (const bundler of ['webpack', 'turbopack']) {
         const tab = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
         await expect(page.locator('.edit-dialog:modal')).toBeVisible({ timeout: 15000 });
         expect(context.pages()).toHaveLength(1);
-        await expect(tab.locator('.new')).toContainText('確認', { timeout: 15000 });
+        await expect(tab.locator('.inline .new')).toContainText('確認', { timeout: 15000 });
+        await expect(page.locator('#save')).toHaveText('保存');
+        await tab.getByRole('button', { name: 'Side by side' }).click();
+        const input = tab.getByRole('textbox', { name: 'Request further changes' });
+        await input.fill('Keep the label and add title');
+        await input.press('Enter');
+        await expect(tab.locator('#version')).toHaveText('v2', { timeout: 15000 });
+        await expect(tab.locator('.split .new').filter({ hasText: 'title=' })).toContainText(
+          'title="確定"',
+        );
+        await expect(tab.locator('.split .old').filter({ hasText: '保存' })).toContainText('保存');
         await expect(page.locator('#save')).toHaveText('保存');
         await tab.getByRole('button', { name: 'Apply' }).click();
         await expect(tab.locator('h1')).toHaveText('File updated');
         await expect(page.locator('#save')).toHaveText('確認', { timeout: 20000 });
+        await expect(page.locator('#save')).toHaveAttribute('title', '確定');
+        await tab.getByRole('button', { name: 'Undo' }).click();
+        await expect(tab.locator('h1')).toHaveText('Change undone');
+        await expect(page.locator('#save')).toHaveText('保存', { timeout: 20000 });
+        expect(context.pages()).toHaveLength(1);
         await app.close();
       } finally {
         await rm(cli.root, { recursive: true, force: true });

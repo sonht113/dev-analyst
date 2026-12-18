@@ -1,6 +1,6 @@
 {
   "name": "@sonht113/vite-plugin",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "private": false,
   "description": "DevAnalyst vite-plugin package",
   "type": "module",

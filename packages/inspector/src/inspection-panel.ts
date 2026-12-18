@@ -1,4 +1,5 @@
 import type {
+  EditOption,
   ComponentReference,
   InspectorItem,
   SourceReference,
@@ -18,10 +19,26 @@ import {
   type InspectionLane,
 } from './inspection-client.js';
 import { createEditReview } from './edit-review.js';
-import { createEditControls, type EditControlsOptions } from './edit-controls.js';
-import { paintBlock } from './code-view.js';
+import {
+  createEditControls,
+  type EditLocation,
+  type EditControlsOptions,
+} from './edit-controls.js';
+import { paintCopyableBlock } from './code-view.js';
 import { glossaryTranslation } from './glossary.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+export function businessLoading(
+  analysis: Pick<InspectionLane, 'state' | 'error'>,
+  ai: Pick<InspectionLane, 'state' | 'error'>,
+): 'preparingBusiness' | 'analyzingBusiness' | null {
+  if (ai.error || analysis.state === 'FAILED' || analysis.state === 'STALE') return null;
+  if (ai.state === 'ANALYZING' || ai.state === 'QUEUED') return 'analyzingBusiness';
+  if (ai.state === 'NOT_ANALYZED' && !analysis.error) return 'preparingBusiness';
+  if (ai.state === 'STALE' && (analysis.state === 'QUEUED' || analysis.state === 'ANALYZING'))
+    return 'preparingBusiness';
+  return null;
+}
+
 interface FlowSection {
   readonly key: 'visibility' | 'value' | 'interaction';
   readonly items: readonly InspectorItem[];
@@ -88,6 +105,7 @@ export function factText(item: Pick<InspectorItem, 'group' | 'title'>): string {
   return clip(title, 48);
 }
 const ICONS = {
+  file: 'M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5',
   move: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
   pin: 'M9 3h6l-1 7 3 3v2H7v-2l3-3zM12 15v6',
   source: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
@@ -100,6 +118,7 @@ const ICONS = {
   maximize: 'M4 4h16v16H4z',
   restore: 'M4 8h12v12H4zM8 4h12v12',
   settings: 'M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z',
+  business: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
   overview: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z',
   qa: 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6',
   chat: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
@@ -129,6 +148,7 @@ export function createInspectionPanel(
     openSource?: (source: SourceReference, revision?: string) => Promise<string>;
     language: DisplayLanguage;
     theme: 'system' | 'light' | 'dark';
+    ide?: boolean;
     mode: () => void;
     preferences: (language: DisplayLanguage, theme: 'system' | 'light' | 'dark') => void;
     translation: TranslationLanguage;
@@ -141,6 +161,7 @@ export function createInspectionPanel(
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
     coding?: EditControlsOptions;
+    editLocation?: () => EditLocation;
   },
 ) {
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, container: Node = parent) => {
@@ -159,6 +180,7 @@ export function createInspectionPanel(
     expanded = false,
     /** Declaration of the component described by the component view, when it is shown. */
     described: ComponentReference | null = null,
+    compactSource: SourceReference | null = null,
     selectedElement = '',
     stamp = '';
   const editorNotice = make('div');
@@ -183,8 +205,9 @@ export function createInspectionPanel(
       editorNotice.textContent = 'Editor navigation failed. Reconnect and retry.';
     }
   };
-  /** The compact card describes a component, so it opens the declaration, not the hovered JSX. */
+  /** A component reached through the trail opens at its declaration. */
   function origin(): SourceReference | null {
+    if (!expanded && compactSource) return compactSource;
     if (!expanded && described)
       return { file: described.file, start: described.start, end: described.start };
     if (!expanded && boundary) return boundary.component.source;
@@ -378,6 +401,20 @@ export function createInspectionPanel(
       submitFollowup();
     }
   });
+  const business = make('section', deep);
+  business.className = 'business-pane';
+  business.hidden = true;
+  const businessAi = make('div', business);
+  if (options.ide) businessAi.className = 'finding-sections';
+  const businessSection = make('details', businessAi);
+  businessSection.className = 'business-section';
+  businessSection.open = true;
+  const businessHeading = make('h3', make('summary', businessSection));
+  const businessMessage = make('div', businessSection);
+  businessMessage.className = 'business-message ai-message section-note';
+  businessMessage.setAttribute('role', 'status');
+  const businessResults = make('div', businessSection);
+  businessResults.className = 'business-results';
   const technical = make('details', deep);
   technical.className = 'technical-details';
   const technicalHeading = make('summary', technical);
@@ -385,7 +422,25 @@ export function createInspectionPanel(
   editElement.type = 'button';
   const composer = make('div', technical);
   composer.className = 'edit-source';
-  const location = make('strong', composer);
+  composer.id = 'devanalyst-edit-source';
+  editElement.setAttribute('aria-controls', composer.id);
+  const editHeader = make('div', composer);
+  editHeader.className = 'edit-header';
+  const location = make('strong', editHeader);
+  const editClose = make('button', editHeader);
+  editClose.type = 'button';
+  editClose.className = 'edit-close';
+  editClose.textContent = '×';
+  const picker = make('label', composer);
+  picker.className = 'edit-picker';
+  const pickerTitle = make('span', picker);
+  const scopeSelect = make('select', picker);
+  const impact = make('p', composer);
+  impact.className = 'edit-impact';
+  impact.setAttribute('role', 'status');
+  let targets: EditOption[] = [];
+  let renderCount: number | undefined;
+  let focusEdit = false;
   const editRow = make('div', composer);
   editRow.className = 'followup-form';
   const instruction = make('textarea', editRow);
@@ -394,25 +449,132 @@ export function createInspectionPanel(
   instruction.autocomplete = 'off';
   const review = make('button', editRow);
   review.type = 'button';
-  const coding = options.coding ? createEditControls(composer, review, options.coding) : null;
+  const coding = options.coding
+    ? createEditControls(
+        composer,
+        review,
+        options.coding,
+        options.editLocation ?? (() => ({})),
+        (menu, count) => {
+          if (menu.length && !targets.length) targets = menu;
+          renderCount = count;
+          renderPicker();
+        },
+      )
+    : null;
   const notice = make('p', composer);
   notice.setAttribute('role', 'status');
   const reviewPopup = createEditReview(options.surface, composer, instruction, notice);
-  let editTarget = 'element';
+  // Only mapped ranges in the current selection can own drafts. Never persist instructions.
+  const drafts = new Map<string, string>();
+  let editTarget: string | null = 'element';
+  let draftRange = '';
+  function renderPicker() {
+    const choice = targets.find((item) => item.id === editTarget);
+    const top = editTarget === 'element' || !!choice;
+    picker.hidden = !top || !targets.length;
+    set(pickerTitle, label(language, 'editWhere'));
+    scopeSelect.setAttribute('aria-label', label(language, 'editWhere'));
+    const t = (key: Parameters<typeof label>[1]) => label(language, key);
+    const count = renderCount ? t('editCount').replace('{count}', String(renderCount)) + ' ' : '';
+    const singleSite = choice?.kind === 'prop' || choice?.kind === 'usage';
+    const warning = singleSite
+      ? t('editCallerImpact')
+      : !top || choice?.kind === 'handler'
+        ? t('editLogicImpact')
+        : count + t('editSharedImpact');
+    impact.dataset['shared'] = String(!singleSite);
+    set(impact, (choice?.inferred ? 'INFERRED · ' : '') + warning);
+    if (picker.hidden) return;
+    const captions = {
+      prop: t('editProp'),
+      text: t('editText'),
+      usage: t('editCall'),
+      component: t('editComponent'),
+      handler: t('editHandler'),
+    };
+    const selected = editTarget;
+    const entries = [
+      new Option(t('editJsx'), 'element'),
+      ...targets.map(
+        (item) =>
+          new Option(
+            [captions[item.kind], item.name].filter(Boolean).join(' · ') +
+              ' — ' +
+              (item.source.file.split('/').at(-1) ?? '') +
+              ':' +
+              item.source.start?.line +
+              ':' +
+              item.source.start?.column,
+            item.id,
+          ),
+      ),
+    ];
+    scopeSelect.replaceChildren(...entries);
+    scopeSelect.value = selected ?? 'element';
+  }
+  scopeSelect.addEventListener('change', () => {
+    const choice = targets.find((item) => item.id === scopeSelect.value);
+    if (choice) editAt(editElement, choice.id, choice.source);
+    else if (scopeSelect.value === 'element' && metadata?.mapping.status === 'VERIFIED')
+      editAt(editElement, 'element', metadata.mapping.source);
+  });
+  function resetEdits() {
+    targets = [];
+    renderCount = undefined;
+    scopeSelect.replaceChildren();
+    reviewPopup.cancel();
+    drafts.clear();
+    draftRange = '';
+    instruction.value = '';
+    editTarget = 'element';
+    coding?.reset();
+  }
   function updateCoding() {
-    if (technical.open && snapshot?.canEdit)
+    if (technical.open && snapshot?.canEdit && editTarget !== null)
       coding?.update(snapshot.requestId, editTarget, language);
   }
   technical.addEventListener('toggle', updateCoding);
+  function leaveTarget() {
+    reviewPopup.cancel();
+    if (draftRange && instruction.value) drafts.set(draftRange, instruction.value);
+    else drafts.delete(draftRange);
+    draftRange = '';
+    instruction.value = '';
+    const trigger = composer.previousElementSibling;
+    trigger?.setAttribute('aria-expanded', 'false');
+    return trigger;
+  }
+  function closeEdit() {
+    const trigger = leaveTarget();
+    editTarget = null;
+    composer.hidden = true;
+    editElement.hidden = false;
+    if (trigger instanceof HTMLButtonElement) trigger.focus();
+  }
+  editClose.addEventListener('click', closeEdit);
+  composer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || event.repeat) return;
+    event.preventDefault();
+    closeEdit();
+  });
   function editAt(button: HTMLButtonElement, id: string, source: SourceReference) {
-    if (editTarget !== id) {
-      reviewPopup.cancel();
-      instruction.value = '';
+    if (editTarget !== id || !draftRange) {
+      leaveTarget();
+      draftRange = JSON.stringify([source.file, source.start, source.end]);
+      instruction.value = drafts.get(draftRange) ?? '';
     }
     editTarget = id;
+    composer.hidden = false;
     updateCoding();
     if (button.nextElementSibling !== composer) button.after(composer);
-    editElement.hidden = id === 'element';
+    button.setAttribute('aria-expanded', 'true');
+    editElement.hidden = button === editElement;
+    renderPicker();
+    if (focusEdit) {
+      focusEdit = false;
+      instruction.focus();
+    }
     set(
       location,
       label(language, 'editSource') +
@@ -432,6 +594,7 @@ export function createInspectionPanel(
     }
   });
   function submitEdit() {
+    if (editTarget === null) return;
     const text = normalizeQuestion(instruction.value);
     if (!text) {
       set(notice, label(language, 'followupInvalid'));
@@ -573,7 +736,9 @@ export function createInspectionPanel(
     pre.hidden = true;
     pre.textContent = code || label(language, 'none');
     if (code)
-      unpainted.set(pre, () => paintBlock(pre, [{ code, line: reference.start?.line ?? null }]));
+      unpainted.set(pre, () =>
+        paintCopyableBlock(pre, [{ code, line: reference.start?.line ?? null }], language),
+      );
     link.setAttribute('aria-controls', pre.id);
     link.addEventListener('click', (event) => {
       event.preventDefault();
@@ -595,7 +760,10 @@ export function createInspectionPanel(
     const button = make('button', container);
     button.type = 'button';
     button.textContent = label(language, 'editSource');
+    button.setAttribute('aria-controls', composer.id);
+    button.setAttribute('aria-expanded', String(editTarget === id));
     button.addEventListener('click', () => {
+      if (editTarget === id) return closeEdit();
       editAt(button, id, source);
       instruction.focus();
     });
@@ -634,6 +802,7 @@ export function createInspectionPanel(
     const blocked = followupState();
     followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
     followupSend.disabled = blocked !== null;
+    followupSend.setAttribute('aria-busy', String(blocked === 'followupBusy'));
     set(
       followupStatus,
       blocked && blocked !== 'followupBusy'
@@ -650,6 +819,7 @@ export function createInspectionPanel(
       turns.map((turn) => [turn.id, turn.lane.state, turn.lane.error, turn.lane.items.length]),
     ]);
     if (rendered === stampValue) return;
+    const previousTurn = followupLog.lastElementChild?.getAttribute('data-followup-id');
     followupLog.dataset['stamp'] = stampValue;
     followupLog.replaceChildren();
     for (const turn of turns) {
@@ -660,10 +830,19 @@ export function createInspectionPanel(
       const question = make('p', entry);
       question.className = 'followup-question';
       question.textContent = `${label(language, 'followupYou')}: ${turn.question}`;
+      if (turn.lane.state === 'QUEUED' || turn.lane.state === 'ANALYZING') {
+        const waiting = make('div', entry);
+        waiting.className = 'ai-message pending placeholder';
+        waiting.setAttribute('role', 'status');
+        waiting.textContent = label(language, 'followupLoading');
+        if (turn.id !== previousTurn && followup.offsetHeight)
+          entry.scrollIntoView({ block: 'nearest' });
+        continue;
+      }
       if (turn.lane.state !== 'READY' || !turn.lane.items.length) {
-        const pendingText = make('p', entry);
-        pendingText.className = 'empty-evidence';
-        pendingText.textContent = followupError(turn.lane);
+        const error = make('p', entry);
+        error.className = 'empty-evidence';
+        error.textContent = followupError(turn.lane);
         continue;
       }
       for (const item of turn.lane.items) {
@@ -683,6 +862,121 @@ export function createInspectionPanel(
       }
     }
   }
+  function renderBusinessExplanation(items: readonly InspectorItem[]): void {
+    const pending = snapshot && businessLoading(snapshot.analysis, snapshot.ai);
+    set(businessHeading, label(language, 'businessExplanation'));
+    if (items.length) businessSection.dataset['origin'] = 'ai';
+    else delete businessSection.dataset['origin'];
+    businessMessage.hidden = !pending && items.length > 0;
+    businessMessage.classList.toggle('pending', !!pending);
+    businessMessage.classList.toggle('placeholder', !!pending && !items.length);
+    const failedSource =
+      snapshot?.analysis.state === 'FAILED' || snapshot?.analysis.state === 'STALE';
+    set(
+      businessMessage,
+      pending
+        ? label(language, pending)
+        : !snapshot || snapshot.ai.error === 'NO_SOURCE_EVIDENCE'
+          ? label(language, 'noSource')
+          : status(failedSource ? snapshot.analysis : snapshot.ai),
+    );
+    businessResults.setAttribute('aria-busy', String(!!pending));
+    businessResults.replaceChildren();
+    if (items.length) renderFindings(businessResults, items, 'ai');
+  }
+  function renderFindingSection(origin: 'ai' | 'ast', items: readonly InspectorItem[]): void {
+    if (origin === 'ai' && options.ide) return renderBusinessExplanation(items);
+    if (!items.length) return;
+    const container = make('section', cards);
+    container.dataset['origin'] = origin;
+    make('h3', container).textContent = label(
+      language,
+      origin === 'ai' ? 'businessExplanation' : 'technicalAnalysis',
+    );
+    if (origin === 'ai') return renderFindings(container, items, origin);
+    const groups: InspectorItem['group'][] = [
+      'purpose',
+      'value',
+      'visibility',
+      'disabled',
+      'handler',
+      'call',
+      'api',
+      'navigation',
+      'state',
+      'effect',
+      'limitation',
+    ];
+    for (const group of groups) {
+      const groupItems = items.filter((item) => item.group === group);
+      if (!groupItems.length) continue;
+      const section = make('section', container);
+      section.className = 'finding-group';
+      section.dataset['group'] = group;
+      make('h4', section).textContent = label(language, group);
+      renderFindings(section, groupItems, origin);
+    }
+  }
+  function renderFindings(
+    section: HTMLElement,
+    items: readonly InspectorItem[],
+    origin: 'ai' | 'ast',
+  ): void {
+    const selected = items.filter(
+      (item) =>
+        ((origin === 'ai' && options.ide) ||
+          confidence.value === 'all' ||
+          item.confidence === confidence.value) &&
+        (!['handler', 'call'].includes(item.group) ||
+          !search.value ||
+          `${item.title} ${item.description} ${item.evidence?.source.file ?? ''} ${item.trace.map((source) => source.file).join(' ')}`
+            .toLocaleLowerCase()
+            .includes(search.value.toLocaleLowerCase())),
+    );
+    if (!selected.length) {
+      const missing = make('p', section);
+      missing.className = 'empty-evidence';
+      missing.textContent = label(language, 'noMatches');
+      return;
+    }
+    for (const item of selected) {
+      const article = make('article', section);
+      article.className = 'finding';
+      if (origin === 'ast') make('strong', article).textContent = item.title;
+      const badge = make('span', article);
+      badge.className = 'confidence ' + item.confidence.toLowerCase();
+      badge.textContent = item.confidence;
+      const body = make('p', article);
+      if (origin === 'ai') body.lang = 'vi';
+      body.textContent = item.description;
+      if (item.evidence)
+        evidence(article, item.evidence.source, item.evidence.code, origin + '-' + item.id);
+      if (origin === 'ast' && item.evidence) editButton(article, item.id, item.evidence.source);
+      if (item.trace.length) {
+        const path = make('ol', article);
+        path.className = 'call-trace';
+        for (const [sourceIndex, source] of item.trace.entries()) {
+          const li = make('li', path);
+          evidence(
+            li,
+            source,
+            item.evidence?.source.file === source.file &&
+              item.evidence.source.start?.line === source.start?.line &&
+              item.evidence.source.start?.column === source.start?.column &&
+              item.evidence.source.end?.line === source.end?.line &&
+              item.evidence.source.end?.column === source.end?.column
+              ? item.evidence.code
+              : '',
+            origin + '-' + item.id + '-' + sourceIndex,
+          );
+          if (origin === 'ast') editButton(li, item.id + '-' + sourceIndex, source);
+        }
+      }
+      const time = make('small', article);
+      time.className = 'finding-time';
+      time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
+    }
+  }
   function renderItems(): void {
     const opened = new Set(
       [...deep.querySelectorAll<HTMLAnchorElement>('a[aria-expanded="true"]')].map(
@@ -698,28 +992,32 @@ export function createInspectionPanel(
         ? focused.dataset['evidenceId']
         : undefined;
     const focusedFlow = focused instanceof HTMLElement ? focused.dataset['flowFocus'] : undefined;
-    composer.hidden =
-      !coding ||
-      !options.reviewEdit ||
-      !snapshot?.canEdit ||
-      metadata?.mapping.status !== 'VERIFIED';
-    editElement.hidden = composer.hidden || editTarget === 'element';
-    if (!composer.hidden && metadata?.mapping.status === 'VERIFIED') {
+    const canEdit = coding && options.reviewEdit && snapshot?.canEdit;
+    const scopeChoice = targets.find((item) => item.id === editTarget);
+    const top = editTarget === 'element' || !!scopeChoice;
+    composer.hidden = !canEdit || metadata?.mapping.status !== 'VERIFIED' || editTarget === null;
+    editElement.hidden = !canEdit || metadata?.mapping.status !== 'VERIFIED' || top;
+    if (canEdit && metadata?.mapping.status === 'VERIFIED') {
+      editClose.title = label(language, 'closeEdit');
+      editClose.setAttribute('aria-label', editClose.title);
+      editElement.setAttribute('aria-expanded', String(top));
       set(editElement, label(language, 'editSource') + ' · JSX');
       instruction.placeholder = label(language, 'editPlaceholder');
       instruction.setAttribute('aria-label', instruction.placeholder);
       set(review, label(language, 'reviewEdit'));
       if (editTarget === 'element') editAt(editElement, editTarget, metadata.mapping.source);
+      else if (scopeChoice) editAt(editElement, scopeChoice.id, scopeChoice.source);
     }
     cards.replaceChildren();
-    const items = [...(snapshot?.ai.items ?? []), ...(snapshot?.analysis.items ?? [])];
+    const aiItems = snapshot?.ai.items ?? [];
+    const analysisItems = snapshot?.analysis.items ?? [];
     const openedFlow = new Set(
       [...flow.querySelectorAll<HTMLDetailsElement>('details[open]')].map(
         (node) => node.dataset['flowId'],
       ),
     );
     flow.replaceChildren();
-    const sections = flowSections(snapshot?.analysis.items ?? []);
+    const sections = flowSections(analysisItems);
     for (const section of sections) {
       if (!section.items.length) continue;
       const container = make('section', flow);
@@ -764,87 +1062,15 @@ export function createInspectionPanel(
       message.dataset['testid'] = 'flow-absent';
       message.textContent = `UNKNOWN · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
     }
-    const aiSummary = snapshot?.ai.items.find((item) => item.group === 'purpose');
-    if (aiSummary) {
+    const aiSummary = aiItems.find((item) => item.group === 'purpose');
+    if (aiSummary && !options.ide) {
       const ai = make('p', flow);
       ai.className = 'flow-explanation';
       ai.lang = 'vi';
       ai.textContent = `${aiSummary.confidence} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
     }
-    const groups: InspectorItem['group'][] = [
-      'purpose',
-      'value',
-      'visibility',
-      'disabled',
-      'handler',
-      'call',
-      'api',
-      'navigation',
-      'state',
-      'effect',
-      'limitation',
-    ];
-    for (const group of groups) {
-      if (!items.some((item) => item.group === group)) continue;
-      const section = make('section', cards);
-      section.className = 'finding-group';
-      section.dataset['group'] = group;
-      const heading = make('h3', section);
-      heading.textContent = label(language, group);
-      const selected = items.filter(
-        (item) =>
-          item.group === group &&
-          (confidence.value === 'all' || item.confidence === confidence.value) &&
-          (!['handler', 'call'].includes(group) ||
-            !search.value ||
-            `${item.title} ${item.description} ${item.evidence?.source.file ?? ''} ${item.trace.map((source) => source.file).join(' ')}`
-              .toLocaleLowerCase()
-              .includes(search.value.toLocaleLowerCase())),
-      );
-      if (!selected.length) {
-        const missing = make('p', section);
-        missing.className = 'empty-evidence';
-        missing.textContent = `UNKNOWN · ${label(language, 'none')}`;
-        continue;
-      }
-      for (const item of selected) {
-        const article = make('article', section);
-        article.className = 'finding';
-        const title = make('strong', article);
-        title.textContent = item.title;
-        const badge = make('span', article);
-        badge.className = 'confidence ' + item.confidence.toLowerCase();
-        badge.textContent = item.confidence;
-        const body = make('p', article);
-        body.textContent = item.description;
-        if (item.evidence) evidence(article, item.evidence.source, item.evidence.code, item.id);
-        const editable = snapshot?.analysis.items.includes(item);
-        if (editable && item.evidence) editButton(article, item.id, item.evidence.source);
-        if (item.trace.length) {
-          const path = make('ol', article);
-          path.className = 'call-trace';
-          for (const [sourceIndex, source] of item.trace.entries()) {
-            const li = make('li', path);
-            evidence(
-              li,
-              source,
-              item.evidence?.source.file === source.file &&
-                item.evidence.source.start?.line === source.start?.line &&
-                item.evidence.source.start?.column === source.start?.column &&
-                item.evidence.source.end?.line === source.end?.line &&
-                item.evidence.source.end?.column === source.end?.column
-                ? item.evidence.code
-                : '',
-              item.id + '-' + sourceIndex,
-            );
-            if (editable) editButton(li, item.id + '-' + sourceIndex, source);
-          }
-        }
-        const time = make('small', article);
-        time.className = 'finding-time';
-        time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
-      }
-    }
+    renderFindingSection('ai', aiItems);
+    renderFindingSection('ast', analysisItems);
     for (const link of deep.querySelectorAll<HTMLAnchorElement>('a[data-evidence-id]'))
       if (opened.has(link.dataset['evidenceId'] ?? '')) {
         link.setAttribute('aria-expanded', 'true');
@@ -861,7 +1087,8 @@ export function createInspectionPanel(
       flow
         .querySelector<HTMLElement>(`summary[data-flow-focus="${CSS.escape(focusedFlow)}"]`)
         ?.focus({ preventScroll: true });
-    empty.hidden = items.length > 0 || metadata?.mapping.status === 'VERIFIED';
+    empty.hidden =
+      aiItems.length > 0 || analysisItems.length > 0 || metadata?.mapping.status === 'VERIFIED';
     empty.textContent = label(language, 'noSource');
   }
   function renderCard(): void {
@@ -1011,6 +1238,17 @@ export function createInspectionPanel(
   }
   return {
     reviewPopup,
+    openEdit() {
+      technical.open = true;
+      focusEdit = true;
+      if (metadata?.mapping.status === 'VERIFIED' && snapshot?.canEdit)
+        editAt(editElement, 'element', metadata.mapping.source);
+      else technical.focus();
+    },
+    resetEdits() {
+      focusEdit = false;
+      resetEdits();
+    },
     update(
       next: ElementMetadata | null,
       nextSnapshot: InspectionSnapshot | null,
@@ -1020,13 +1258,16 @@ export function createInspectionPanel(
       nextDescribed: ComponentReference | null = null,
       nextPrepared: PreparedTranslation | null = null,
       nextRuntime: RuntimeTextSnapshot | null = null,
+      nextSource: SourceReference | null = null,
     ): void {
       prepared = nextPrepared;
       metadata = next;
       described = nextDescribed;
+      compactSource = nextSource;
       boundary = nextBoundary;
       const element = next?.mapping.status === 'VERIFIED' ? next.mapping.elementId : '';
       if (element !== selectedElement) {
+        focusEdit = false;
         technical.open = false;
         search.value = '';
         confidence.value = 'all';
@@ -1035,10 +1276,7 @@ export function createInspectionPanel(
         selectedElement = element;
       }
       if (snapshot?.requestId !== nextSnapshot?.requestId || !nextSnapshot?.canEdit) {
-        reviewPopup.cancel();
-        instruction.value = '';
-        editTarget = 'element';
-        coding?.reset();
+        resetEdits();
       }
       snapshot = nextSnapshot;
       runtime =
@@ -1066,6 +1304,8 @@ export function createInspectionPanel(
         snapshot?.version,
         boundary?.component.id,
         boundary?.component.source.start?.line,
+        compactSource?.start?.line,
+        compactSource?.start?.column,
         described?.file,
         described?.start.line,
         expanded,
@@ -1084,6 +1324,9 @@ export function createInspectionPanel(
     /** Secondary controls; hidden behind one disclosure in the details view. */
     more,
     moreHeading,
+    business,
+    businessSection,
+    openEvidence: options.openSource ? open : undefined,
     technical,
     targetRow,
     followup,

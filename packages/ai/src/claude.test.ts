@@ -97,6 +97,16 @@ describe('Claude CLI provider', () => {
       }),
     ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
     expect(await f.calls()).toHaveLength(0);
+    for (const draft of [
+      'token = "private-value"',
+      '<section data-private>private</section>',
+      'x'.repeat(8193),
+    ]) {
+      await expect(provider.proposeEdit({ ...request, draft })).rejects.toMatchObject({
+        code: 'AI_CONTEXT_REJECTED',
+      });
+    }
+    expect(await f.calls()).toHaveLength(0);
     const fragment = f.code.slice(start, end);
     await expect(provider.proposeEdit(request)).resolves.toEqual({
       start,

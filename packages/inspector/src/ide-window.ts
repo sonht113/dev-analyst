@@ -10,6 +10,8 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
   let tester = false;
   let state: 'normal' | 'min' | 'max' = 'normal';
   let frame: Frame | null = null;
+  // Moving the minimized title bar must leave the restored layout intact.
+  let minimized: Pick<Frame, 'x' | 'y'> | null = null;
   let dockWidth = 480;
   let drag: {
     id: number;
@@ -80,25 +82,31 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
     if (state === 'min') {
       box.height = 46;
       box.width = Math.min(360, width);
-      if (dock === 'right') box.x = right - box.width;
+      box.x = clamp(
+        minimized?.x ?? (dock === 'right' ? right - box.width : box.x),
+        8,
+        right - box.width,
+      );
+      box.y = clamp(minimized?.y ?? box.y, 8, bottom - box.height);
     }
     panel.dataset['dock'] = dock;
     panel.dataset['window'] = state;
-    title.disabled = state !== 'normal' || dock !== 'float';
+    title.disabled = state === 'max' || (state === 'normal' && dock !== 'float');
     for (const [name, value] of Object.entries(box))
       panel.style.setProperty('--ide-' + name, value + 'px');
     return box;
   }
   function resize(start: Frame, handle: Handle, dx: number, dy: number) {
     const { right, bottom } = bounds();
-    if (dock !== 'float') {
-      dockWidth = clamp(start.width + (dock === 'left' ? dx : -dx), 360, right - 8);
-    } else if (handle === 'move') {
-      frame = {
-        ...start,
+    if (handle === 'move') {
+      const position = {
         x: clamp(start.x + dx, 8, right - start.width),
         y: clamp(start.y + dy, 8, bottom - start.height),
       };
+      if (state === 'min') minimized = position;
+      else frame = { ...start, ...position };
+    } else if (dock !== 'float') {
+      dockWidth = clamp(start.width + (dock === 'left' ? dx : -dx), 360, right - 8);
     } else {
       const endX = start.x + start.width,
         endY = start.y + start.height;
@@ -118,11 +126,13 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
     const { id, node } = drag;
     drag = null;
     if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
-    save();
+    if (state !== 'min') save();
   }
   function bind(node: HTMLElement, handle: Handle) {
+    const enabled = () =>
+      handle === 'move' ? !title.disabled : state === 'normal' && !node.hidden;
     node.addEventListener('pointerdown', (event) => {
-      if (state !== 'normal' || !event.isPrimary || event.button !== 0 || drag) return;
+      if (!enabled() || !event.isPrimary || event.button !== 0 || drag) return;
       node.setPointerCapture(event.pointerId);
       drag = {
         id: event.pointerId,
@@ -142,12 +152,13 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
         if (drag?.id === event.pointerId) stop();
       });
     node.addEventListener('keydown', (event) => {
+      if (!enabled() || drag) return;
       const dx = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0;
       const dy = event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0;
       if (!dx && !dy) return;
       event.preventDefault();
       resize(fit(), handle, dx, dy);
-      save();
+      if (state !== 'min') save();
     });
   }
   bind(title, 'move');
@@ -182,9 +193,13 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
       save();
     },
     toggle(value: 'min' | 'max') {
+      stop();
+      minimized = null;
       state = state === value ? 'normal' : value;
     },
     restore() {
+      stop();
+      minimized = null;
       state = 'normal';
     },
     reset() {

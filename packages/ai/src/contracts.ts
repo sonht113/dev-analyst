@@ -105,6 +105,8 @@ export interface EditRequest extends EditSource {
   readonly progress?: (phase: 'thinking' | 'validating') => void;
   readonly coding?: Pick<CodingSelection, 'provider' | 'model' | 'effort'>;
   readonly context?: readonly EditSource[];
+  /** Most recent server-validated replacement, for the same original range. */
+  readonly draft?: string;
   readonly instruction: string;
   readonly signal?: AbortSignal;
 }

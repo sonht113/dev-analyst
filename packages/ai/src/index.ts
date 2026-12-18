@@ -15,7 +15,7 @@ export type {
   TranslationRequest,
   TranslationResult,
 } from './contracts.js';
-export { previewEditSources } from './context.js';
+export { eligibleEditSources, previewEditSources } from './context.js';
 export { claudeModels } from './options.js';
 export type { ClaudeCodeOptions, CodexOptions, ClaudeTask } from './options.js';
 export { createAIRouter, type AIRouter } from './router.js';

@@ -127,6 +127,8 @@ export type ComponentCondition = z.infer<typeof componentConditionSchema>;
 export const componentEffectSchema = z.strictObject({
   type: z.enum(['api', 'state', 'navigation', 'side-effect', 'call', 'unknown']),
   text: code,
+  /** Bounded source expression for inline inspection of a flow step. */
+  code: code.optional(),
   /** Component or function whose source performs the effect. */
   owner: label.nullable(),
   when: code.nullable(),

@@ -1,9 +1,15 @@
+import { once, EventEmitter } from 'node:events';
+import { request } from 'node:http';
+import { startLocalBridge } from './bridge.js';
+import { createSourceReview } from './source-review.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createWorkspaceAccess } from '@sonht113/analyzer';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { DevAnalystError, bridgeOptionsSchema } from '@sonht113/core';
+import { reviewSessions } from './review-session.js';
 import { commitEdit, previewEdit } from './source-edit.js';
 
 const roots: string[] = [];
@@ -27,7 +33,7 @@ async function fixture() {
   const edit = await preview('2 +\n  3');
   const shutdown = new AbortController();
   const write = (undo = false) => commitEdit(root, access, edit, undo, shutdown.signal);
-  return { root, path, original, preview, write, selection, edit };
+  return { root, access, path, original, preview, write, selection, edit };
 }
 
 it('rejects invalid syntax, unchanged responses and invisible control characters', async () => {
@@ -67,4 +73,289 @@ it('checks related source hashes at approval even before a watcher event arrives
   await writeFile(join(f.root, 'other.ts'), 'new');
   await expect(f.write()).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
   expect(await readFile(f.path, 'utf8')).toBe(f.original);
+});
+
+async function draftSession() {
+  const f = await fixture();
+  let remaining = 7;
+  let release: (() => void) | undefined;
+  const drafts: string[] = [];
+  const sessions = reviewSessions(
+    Promise.resolve(f.access),
+    async (_key, _target, instruction, _signal, _coding, _progress, draft) => {
+      remaining--;
+      drafts.push(draft ?? '');
+      if (instruction === 'wait')
+        await new Promise<void>((done) => {
+          release = done;
+        });
+      if (instruction === 'quota') throw new DevAnalystError('AI_QUOTA_EXHAUSTED', 'Unavailable');
+      return { edit: await f.preview(String(10 - remaining)), remaining: () => remaining };
+    },
+  );
+  const token = sessions.remember(f.edit, 'http://localhost', {
+    selection: 'selection',
+    target: 'element',
+    remaining: () => remaining,
+    coding: {
+      provider: 'claude',
+      model: 'sonnet',
+      context: 'selection',
+      effort: 'medium',
+      include: [],
+    },
+  });
+  const request = (key: string, action: string, sequence: number, instruction?: string) =>
+    sessions.refine(
+      key,
+      new URLSearchParams({
+        key,
+        action,
+        sequence: String(sequence),
+        ...(instruction ? { instruction } : {}),
+      }),
+      new AbortController().signal,
+    );
+  return { ...f, token, sessions, request, drafts, release: () => release?.() };
+}
+
+it('rotates approval once per delivered version without extending the original deadline', async () => {
+  const { sessions, token, request, drafts, edit, original, path } = await draftSession();
+  const expires = sessions.lookup(token)?.expires;
+  expect(await request(token, 'refine', 1, 'again')).toMatchObject({ state: 'preview' });
+  const result = await request(token, 'advance', 1);
+  if (!('key' in result) || !result.key) throw new Error('No new key');
+  expect(result).toMatchObject({ version: 2, remaining: 6 });
+  expect(sessions.lookup(token)).toBeUndefined();
+  expect(await request(token, 'advance', 1)).toEqual({ state: 'stale' });
+  const next = sessions.lookup(result.key);
+  expect(next?.expires).toBe(expires);
+  expect(next?.edit.original).toBe(original);
+  expect(next?.edit.before).toBe(edit.before);
+  expect(await request(result.key, 'refine', 2, 'again')).toMatchObject({ state: 'preview' });
+  expect(drafts).toEqual([edit.after, '4']);
+  expect(await readFile(path, 'utf8')).toBe(original);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.now() + 300001);
+    expect(await request(result.key, 'advance', 2)).toEqual({ state: 'stale' });
+    expect(sessions.lookup(result.key)).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+    sessions.stop();
+  }
+});
+
+it('compares and restores a checked draft without consuming a request or renewing its lifetime', async () => {
+  const { sessions, token, request, drafts, edit, original, path } = await draftSession();
+  const expires = sessions.lookup(token)?.expires;
+  await request(token, 'refine', 1, 'again');
+  const second = await request(token, 'advance', 1);
+  if (!('key' in second) || !second.key) throw new Error('Missing v2');
+  const select = (key: string, action: string, version: string, sequence: number) =>
+    sessions.refine(
+      key,
+      new URLSearchParams({ key, action, version, sequence: String(sequence) }),
+      new AbortController().signal,
+    );
+  expect(await select(second.key, 'restore', '1', 2)).toEqual({ state: 'stale' });
+  expect(await select(second.key, 'compare', '9', 2)).toEqual({ state: 'stale' });
+  expect(await select(second.key, 'compare', '1', 2)).toMatchObject({
+    state: 'compared',
+    diff: { added: 1, removed: 2 },
+  });
+  expect(await request(second.key, 'refine', 3, 'wrong baseline')).toEqual({ state: 'stale' });
+  expect(await select(second.key, 'restore', '1', 3)).toMatchObject({ state: 'preview' });
+  expect(sessions.lookup(second.key)?.version).toBe(2);
+  const restored = await request(second.key, 'advance', 3);
+  if (!('key' in restored) || !restored.key) throw new Error('Missing restored key');
+  expect(restored).toMatchObject({ version: 1, remaining: 6 });
+  expect(sessions.lookup(second.key)).toBeUndefined();
+  const current = sessions.lookup(restored.key);
+  expect(current?.edit).toBe(edit);
+  expect(current?.expires).toBe(expires);
+  expect(await readFile(path, 'utf8')).toBe(original);
+  await request(restored.key, 'refine', 4, 'branch');
+  const third = await request(restored.key, 'advance', 4);
+  expect(third).toMatchObject({ version: 3, remaining: 5 });
+  expect(drafts).toEqual([edit.after, edit.after]);
+  if (!('key' in third) || !third.key) throw new Error('Missing v3');
+  expect(await select(third.key, 'compare', '2', 5)).toMatchObject({ state: 'compared' });
+  expect(await select(third.key, 'restore', '2', 6)).toMatchObject({ state: 'preview' });
+  await writeFile(path, original + '// saved');
+  expect(await request(third.key, 'advance', 6)).toEqual({ state: 'stale' });
+  expect(sessions.lookup(third.key)).toBeUndefined();
+  sessions.stop();
+});
+
+it('blocks duplicate, stopped and late responses and keeps the previous draft on retryable errors', async () => {
+  const { sessions, token, request, release, edit, selection } = await draftSession();
+  const job = request(token, 'refine', 1, 'wait');
+  expect(await request(token, 'refine', 2, 'again')).toEqual({ state: 'stale' });
+  await request(token, 'stop', 1);
+  release();
+  expect(await job).toMatchObject({ state: 'stopped' });
+  expect(await request(token, 'advance', 1)).toEqual({ state: 'stale' });
+  expect(await request(token, 'refine', 2, 'quota')).toMatchObject({
+    state: 'retry',
+    error: 'AI_QUOTA_EXHAUSTED',
+  });
+  expect(sessions.lookup(token)?.edit).toBe(edit);
+  const late = request(token, 'refine', 3, 'wait');
+  selection.abort();
+  release();
+  expect(await late).toEqual({ state: 'stale' });
+  expect(sessions.lookup(token)).toBeUndefined();
+});
+
+it('charges retries against the same selection budget and rejects instructions over 500 characters', async () => {
+  const { sessions, token, request, drafts } = await draftSession();
+  expect(await request(token, 'refine', 1, 'x'.repeat(501))).toMatchObject({
+    state: 'retry',
+    remaining: 7,
+  });
+  for (let sequence = 2; sequence <= 8; sequence++)
+    expect(await request(token, 'refine', sequence, 'quota')).toMatchObject({
+      state: 'retry',
+      remaining: 8 - sequence,
+    });
+  expect(await request(token, 'refine', 9, 'again')).toMatchObject({
+    state: 'retry',
+    remaining: 0,
+  });
+  expect(drafts).toHaveLength(7);
+  sessions.stop();
+});
+
+it.each(['action.ts', 'related.ts'])(
+  'revokes the key if %s changes before version advancement',
+  async (file) => {
+    const { sessions, token, request, root, edit } = await draftSession();
+    await writeFile(join(root, 'related.ts'), 'original');
+    edit.references = new Map([
+      ['related.ts', createHash('sha256').update('original').digest('hex')],
+    ]);
+    expect(await request(token, 'refine', 1, 'again')).toMatchObject({ state: 'preview' });
+    await writeFile(join(root, file), 'changed');
+    expect(await request(token, 'advance', 1)).toEqual({ state: 'stale' });
+    expect(sessions.lookup(token)).toBeUndefined();
+  },
+);
+
+it('discards out-of-order and already delivered turns on Stop, retaining the old approval', async () => {
+  const { sessions, token, request, drafts, edit } = await draftSession();
+  await request(token, 'stop', 1);
+  expect(await request(token, 'refine', 1, 'again')).toEqual({ state: 'stopped', remaining: 7 });
+  expect(drafts).toHaveLength(0);
+  await request(token, 'refine', 2, 'again');
+  await request(token, 'stop', 2);
+  expect(await request(token, 'advance', 2)).toEqual({ state: 'stale' });
+  expect(sessions.lookup(token)?.edit).toBe(edit);
+  sessions.stop();
+});
+
+it('refuses supplied code, paths and coding overrides and drops disconnected deliveries', async () => {
+  const { sessions, token, drafts, release, request } = await draftSession();
+  const controller = new AbortController();
+  const body = new URLSearchParams({
+    key: token,
+    action: 'refine',
+    sequence: '1',
+    instruction: 'wait',
+  });
+  for (const name of ['replacement', 'file', 'target', 'model', 'provider', 'include', 'context']) {
+    body.set(name, 'override');
+    expect(await sessions.refine(token, body, controller.signal)).toEqual({ state: 'stale' });
+    body.delete(name);
+  }
+  expect(drafts).toHaveLength(0);
+  const job = sessions.refine(token, body, controller.signal);
+  controller.abort();
+  release();
+  expect(await job).toMatchObject({ state: 'stopped' });
+  expect(await request(token, 'advance', 1)).toEqual({ state: 'stale' });
+  sessions.stop();
+});
+
+it('revokes the pending decision on a real review frame disconnect', async () => {
+  const f = await fixture();
+  const parent = 'http://127.0.0.1:5173';
+  const review = createSourceReview(f.root, Promise.resolve(f.access), async () => ({
+    edit: f.edit,
+    remaining: () => 7,
+  }));
+  const events = new EventEmitter();
+  const listening = once(events, 'watch');
+  const closed = once(events, 'closed');
+  const bridge = await startLocalBridge({
+    settings: bridgeOptionsSchema.parse({ port: 0 }),
+    origins: () => [parent],
+    onEvent: () => undefined,
+    onError: (error) => {
+      throw error;
+    },
+    review: {
+      ...review,
+      async handle(req, res, initial, origins) {
+        await review.handle(req, res, initial, origins);
+        if (req.url === '/__devanalyst/refine') {
+          res.once('close', () => events.emit('closed'));
+          events.emit('watch');
+        }
+      },
+    },
+  });
+  const origin = 'http://127.0.0.1:' + bridge.port;
+  const post = (endpoint: string, fields: Record<string, string>, signal?: AbortSignal) =>
+    new Promise<string>((resolve, reject) => {
+      const body = new URLSearchParams(fields).toString();
+      const req = request(
+        origin + '/__devanalyst/' + endpoint,
+        {
+          method: 'POST',
+          signal,
+          headers: {
+            Origin: endpoint === 'review' ? parent : origin,
+            'Sec-Fetch-Dest': endpoint === 'refine' ? 'empty' : 'iframe',
+            'Sec-Fetch-User': '?1',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Content-Length': Buffer.byteLength(body),
+          },
+        },
+        (response) => {
+          let text = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk: string) => {
+            text += chunk;
+          });
+          response.once('end', () => resolve(text));
+          response.once('error', reject);
+        },
+      );
+      req.once('error', reject);
+      req.end(body);
+    });
+  try {
+    const html = await post('review', {
+      key: 'selected',
+      target: 'element',
+      instruction: 'Change',
+      provider: 'claude',
+      model: 'sonnet',
+      effort: 'medium',
+      context: 'selection',
+    });
+    const key = html.match(/name="key" value="([^"]+)"/)?.[1];
+    if (!key) throw new Error('Missing decision key');
+    const frame = new AbortController();
+    const watch = post('refine', { key, action: 'watch' }, frame.signal);
+    await listening;
+    frame.abort();
+    await expect(watch).rejects.toMatchObject({ name: 'AbortError' });
+    await closed;
+    expect(await post('decision', { parent, key, action: 'apply' })).toContain('session expired');
+    expect(await readFile(f.path, 'utf8')).toBe(f.original);
+  } finally {
+    await bridge.close();
+  }
 });

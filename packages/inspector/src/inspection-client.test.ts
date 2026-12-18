@@ -85,6 +85,31 @@ function fixture() {
   };
   return { client, send, changed, update, language };
 }
+it('only reuses a ready purpose for the exact selection and never requests inference on lookup', () => {
+  const { client, send, update } = fixture();
+  expect(
+    client.accept({
+      ...update,
+      lane: 'ai',
+      items: update.items.map((item) => ({ ...item, group: 'purpose' })),
+    }),
+  ).toBe(true);
+  client.cancel();
+  const calls = send.mock.calls.length;
+  expect(client.cachedPurpose(metadata)?.description).toBe('Lưu');
+  expect(client.cachedPurpose({ ...metadata, text: '別' })).toBeUndefined();
+  expect(client.cachedPurpose({ ...metadata, redacted: true })).toBeUndefined();
+  if (metadata.mapping.status !== 'VERIFIED') throw Error('Missing test mapping');
+  expect(
+    client.cachedPurpose({
+      ...metadata,
+      mapping: { ...metadata.mapping, revision: 'c'.repeat(64) },
+    }),
+  ).toBeUndefined();
+  client.invalidate();
+  expect(client.cachedPurpose(metadata)).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(calls);
+});
 it('keeps edit grants out of snapshots and expires them with the selection', () => {
   const { client, update } = fixture();
   const editKey = crypto.randomUUID();

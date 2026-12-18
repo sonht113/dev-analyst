@@ -23,8 +23,17 @@ export interface CodingMenu {
   models: readonly CodingModel[];
   effort: CodingSelection['effort'];
 }
+const editOptionSchema = z.strictObject({
+  id: z.string().regex(/^scope-\d{1,2}$/),
+  kind: z.enum(['prop', 'text', 'usage', 'component', 'handler']),
+  name: z.string().max(160),
+  source: sourceReferenceSchema,
+  inferred: z.boolean(),
+});
+export type EditOption = z.infer<typeof editOptionSchema>;
 export const editPreviewSchema = z.strictObject({
   id: z.uuid(),
+  targets: z.array(editOptionSchema).max(12).optional(),
   snippets: z
     .array(
       z.strictObject({

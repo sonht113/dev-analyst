@@ -12,9 +12,9 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst dùng giấy phép **MIT**. Xem [ghi nhận phát hành npm beta.7](docs/releasing.md#010-beta7) cho 9 package `@sonht113/*`.
+DevAnalyst dùng giấy phép **MIT** và gồm 9 package `@sonht113/*`. Xem [ghi chú phát hành 0.1.0-beta.8](docs/releasing.md#010-beta8).
 
-**[Bản đang phát triển cho beta.8](docs/releasing.md#010-beta8-candidate)** có [Sửa với AI](docs/inspector-ui.md#sửa-với-ai) và [lựa chọn Claude Code hoặc Codex](docs/configuration.md#ai-providers). Các tính năng này có trong mã nguồn repository. Bản npm beta.7 chưa hỗ trợ chúng.
+**Điểm mới trong beta.8** — Mở **Tổng quan** để duyệt cây component hoặc **Developer → [Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -79,7 +79,9 @@ Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ 
 DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
 ```
 
-Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Developer → Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
+Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Developer → Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chọn **Song song** để so sánh hai bản và dùng **Yêu cầu chỉnh sửa thêm** để tinh chỉnh ngay dưới diff. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
+
+Để sửa riêng tiêu đề một card, rê chuột lên **注文総数** rồi chọn **Sửa với AI → Phạm vi sửa → Giá trị prop · title**. Kiểm tra nơi gọi trước khi gửi để tránh đổi JSX dùng chung cho nhiều card.
 
 Xem [cách chạy với Codex, cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
 
@@ -94,7 +96,7 @@ Xem [cách chạy với Codex, cả hai CLI hoặc Next.js](docs/playgrounds.md#
 | Nút nổi Analysis on/off | Bật/tắt inspection và phân tích của tab           |
 | Escape                  | Đóng selection/menu                               |
 
-### Thử các công cụ mới trong beta.7
+### Kiểm thử thủ công và xem ảnh hưởng của API
 
 Giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, di chuột vào popup rồi chọn **Ghim**. Mở [Ca kiểm thử](docs/inspector-ui.md#thử-một-ca-trên-react-playground) để kiểm tra trường hợp chưa chọn đơn. Sao chép kết quả trước khi đóng. Tìm `POST /api/react-orders` trong **Ảnh hưởng API** để xem riêng các thao tác gửi yêu cầu và nơi có thể dùng dữ liệu.
 

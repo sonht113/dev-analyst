@@ -5,6 +5,7 @@ import {
   type SourceReference,
   type StaticAnalysisResult,
 } from '@sonht113/core';
+import type { EditLookup, EditRanges } from './edit-ranges.js';
 import type { AnalysisRequest } from './index.js';
 import {
   analyzerOptionsSchema,
@@ -109,7 +110,11 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
   // Trusted child executes only this package's entry point, never application modules, so its
   // answer has the type its entry point declares.
   function run<T>(
-    message: { readonly options: ResolvedAnalyzerOptions; readonly screen?: true },
+    message: {
+      readonly options: ResolvedAnalyzerOptions;
+      readonly screen?: true;
+      readonly edits?: EditLookup;
+    },
     input: readonly SourceReference[],
     signal: AbortSignal | undefined,
   ): Promise<T> {
@@ -180,6 +185,8 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
         sources,
         signal,
       )) satisfies ScreenAnalyzer as ScreenAnalyzer,
+    editRanges: (sources: readonly SourceReference[], edits: EditLookup, signal?: AbortSignal) =>
+      run<EditRanges>({ options, edits }, sources, signal),
     /** Pool counters for diagnostics and tests. */
     stats(): { readonly spawned: number; readonly idle: number } {
       return { spawned, idle: idle.length };

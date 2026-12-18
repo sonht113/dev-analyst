@@ -42,6 +42,16 @@ export interface TranslationSnapshot {
   readonly texts: ReadonlyMap<string, ScreenTranslation['items'][number]>;
 }
 
+export function translatedLabels(items: readonly ComponentItem[], screen: TranslationSnapshot) {
+  const translations = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== 'text') continue;
+    const translated = screen.texts.get(item.id);
+    if (translated) translations.set(item.text, translated.text);
+  }
+  return translations;
+}
+
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, length: number): value is string =>
@@ -93,6 +103,7 @@ const effect = (value: unknown): boolean =>
   record(value) &&
   text(value['type'], 32) &&
   text(value['text'], 320) &&
+  (value['code'] === undefined || text(value['code'], 320)) &&
   optional(value['owner'], 160) &&
   optional(value['when'], 320) &&
   ['start', 'after', 'error', 'always'].includes(String(value['moment'])) &&

@@ -41,7 +41,7 @@ export const reviewStyles = `
 .edit-dialog{position:fixed;inset:0;margin:auto;width:min(920px,94vw);height:min(720px,86dvh);max-width:none;max-height:none;padding:0;overflow:hidden;pointer-events:auto;border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow);background:var(--bg);z-index:10}
 .edit-dialog::backdrop{background:#040d20a3;pointer-events:auto}
 .edit-dialog iframe{display:block;width:100%;height:100%;border:0}
-.edit-dialog.compact{height:min(408px,86dvh);width:min(800px,94vw)}
+.edit-dialog.compact{height:min(540px,86dvh);width:min(800px,94vw)}
 .edit-dialog.large{width:100vw;height:100dvh;border-radius:0;border:0}
 .edit-dialog.toast{inset:auto 12px 58px auto;width:min(500px,calc(100vw - 24px));height:94px;border-radius:12px}
 .edit-dialog.toast.failure{height:140px}
@@ -115,7 +115,7 @@ export function createEditReview(
       elapsed.textContent = ((performance.now() - started) / 1000).toFixed(1) + 's';
     };
     const controls = [...composer.querySelectorAll('textarea,select,input,button')].filter(
-      (node) => node !== stop && !node.matches(':disabled'),
+      (node) => node !== stop && !node.matches(':disabled, .edit-close'),
     );
     for (const node of controls) node.setAttribute('disabled', '');
     progress.hidden = false;
@@ -181,7 +181,7 @@ export function createEditReview(
           clearInterval(interval);
           progress.hidden = true;
           clearTimeout(timeout);
-          timeout = window.setTimeout(dispose, 300000);
+          // The bridge reports expiry inside the frame and disables approval.
           dialog.classList.toggle('compact', event.data === 'devanalyst.edit.compact');
           dialog.showModal();
           frame.focus();

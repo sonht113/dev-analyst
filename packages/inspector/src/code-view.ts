@@ -1,4 +1,5 @@
 import { tokenize, type Token } from './tokenize.js';
+import { label, type DisplayLanguage } from './inspection-strings.js';
 export { tokenize, type Token, type TokenKind } from './tokenize.js';
 export interface CodeLine {
   readonly code: string;
@@ -6,6 +7,8 @@ export interface CodeLine {
   readonly line: number | null;
   /** Shown as a small heading whenever it differs from the previous entry. */
   readonly file?: string | null;
+  /** Keep the exact source fragment, including indentation and final newline, for edit previews. */
+  readonly verbatim?: boolean;
 }
 
 function append(parent: Node, { kind, text }: Token): void {
@@ -70,7 +73,7 @@ export function paintBlock(block: HTMLElement, entries: readonly CodeLine[]): vo
       return line;
     };
     row = start();
-    for (const { kind, text } of tokenize(dedent(entry.code)))
+    for (const { kind, text } of tokenize(entry.verbatim ? entry.code : dedent(entry.code)))
       text.split('\n').forEach((part, index) => {
         if (index) {
           row?.append('\n');
@@ -78,6 +81,62 @@ export function paintBlock(block: HTMLElement, entries: readonly CodeLine[]): vo
         }
         if (part && row) append(row, { kind, text: part });
       });
-    row.append('\n');
+    if (!entry.verbatim) row.append('\n');
   }
+}
+
+/** Keep the control outside the scrollable pre and copy only the original source. */
+export function paintCopyableBlock(
+  block: HTMLElement,
+  entries: readonly CodeLine[],
+  language: DisplayLanguage,
+) {
+  paintBlock(block, entries);
+  const frame = document.createElement('div');
+  frame.className = 'code-frame';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'code-copy';
+  const caption = label(language, 'copyCode');
+  button.setAttribute('aria-label', caption);
+  button.title = caption;
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const copyIcon = 'M9 9h12v12H9zM15 6V3H3v12h3';
+  path.setAttribute('d', copyIcon);
+  icon.append(path);
+  button.append(icon);
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  status.className = 'code-copy-status';
+  block.before(frame);
+  frame.append(block, button, status);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function reset() {
+    path.setAttribute('d', copyIcon);
+    button.title = caption;
+    delete button.dataset['copied'];
+    status.textContent = '';
+  }
+  button.addEventListener('click', async () => {
+    if (button.hasAttribute('aria-busy')) return;
+    clearTimeout(timer);
+    reset();
+    button.setAttribute('aria-busy', 'true');
+    try {
+      await navigator.clipboard.writeText(entries.map((entry) => entry.code).join('\n'));
+      if (!frame.isConnected) return;
+      path.setAttribute('d', 'M4 12l5 5L20 6');
+      button.title = label(language, 'copied');
+      button.dataset['copied'] = 'true';
+      status.textContent = button.title;
+      timer = setTimeout(reset, 1800);
+    } catch {
+      status.textContent = label(language, 'copyFailed');
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  });
 }

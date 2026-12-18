@@ -287,6 +287,10 @@ test('Alt+Click progressively displays scoped evidence, call chains and independ
     .poll(async () => (await state(page))?.analysis.state, { timeout: 15000 })
     .toBe('READY');
   expect((await state(page))?.ai.state).not.toBe('READY');
+  const ai = panel(page).locator('.finding-sections [data-origin=ai]');
+  const ast = panel(page).locator('.finding-sections [data-origin=ast]');
+  await expect(ai).toHaveCount(0);
+  await expect(ast.locator('h3')).toHaveText('Technical details (AST)');
   await expect(panel(page).locator('#hint')).toContainText('App · src/App.tsx');
   await expect(panel(page).locator('.technical-details')).not.toHaveAttribute('open');
   await expect(panel(page).locator('[data-flow="visibility"]')).toContainText('visible');
@@ -297,7 +301,16 @@ test('Alt+Click progressively displays scoped evidence, call chains and independ
     await expect(panel(page).locator(`[data-group="${group}"] .finding`).first()).toBeAttached();
   await expect(panel(page).locator('[data-group="api"]')).toContainText('/api/orders');
   await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
-  await expect(panel(page).locator('[data-group="purpose"]')).toContainText('INFERRED');
+  await expect(ai.locator('h3')).toHaveText('Business explanation (AI)');
+  await expect(ai.locator('.confidence').first()).toHaveText('INFERRED');
+  await expect(ai).toContainText('nút đăng ký một callback');
+  await expect(ai.locator('.source-link').first()).toBeAttached();
+  await expect(ai.locator('[data-group]')).toHaveCount(0);
+  await expect(ast).not.toContainText('nút đăng ký một callback');
+  await expect(ast.locator('[data-group=purpose] h4')).toHaveText(
+    'Components, props and JSX relationships',
+  );
+  await expect(ast.locator('[data-group=api]')).toContainText('/api/orders');
   await expect(panel(page).locator('#details')).toHaveText('保存');
   await panel(page).locator('.more-options > summary').click();
   await page.getByRole('button', { name: 'Copy original', exact: true }).click();
@@ -314,12 +327,36 @@ test('Alt+Click progressively displays scoped evidence, call chains and independ
   await expect(panel(page).locator('[data-group="handler"] .source-code').first()).toContainText(
     'onClick',
   );
+  const handler = panel(page).locator('[data-group="handler"] .code-frame').first();
+  const copyCode = handler.getByRole('button', { name: 'Copy code' });
+  await copyCode.press('Enter');
+  await expect(handler.getByRole('status')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    (await handler.locator('pre').textContent())?.trimEnd(),
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: () => Promise.reject(new Error('denied')),
+    });
+  });
+  await copyCode.click();
+  await expect(handler.getByRole('status')).toContainText('Copy unavailable');
+  await sourceLink.click();
+  await expect(handler).toBeHidden();
+  await sourceLink.click();
+  await expect(copyCode).toBeVisible();
   expect(page.url()).toBe(originalUrl);
   await page.getByRole('searchbox', { name: 'Filter call chains' }).fill('does-not-match');
   await expect(panel(page).locator('[data-group="call"] .finding')).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Filter call chains' }).fill('request');
   await expect(panel(page).locator('[data-group="call"] .finding').first()).toBeAttached();
+  await page.getByLabel('All findings', { exact: true }).selectOption('VERIFIED');
+  await expect(ai.locator('.finding')).toHaveCount(0);
+  await expect(ai).toContainText('No findings match the filters.');
+  await expect(ast.locator('.confidence.verified').first()).toBeVisible();
   await page.getByLabel('All findings', { exact: true }).selectOption('INFERRED');
+  await expect(ai).toContainText('nút đăng ký một callback');
   await expect(panel(page).locator('.technical-details .confidence.verified')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
@@ -349,10 +386,16 @@ test('answers explicit follow-up questions from selected source evidence without
   await input.press('Enter');
   await expect(input).toHaveValue('');
   await expect(ask).toBeDisabled();
+  const pending = panel(page).locator('.followup-turn [role=status]');
+  await expect(pending).toHaveText('AI is preparing an answer…');
+  await expect(pending).toBeVisible();
+  await expect(ask).toHaveAttribute('aria-busy', 'true');
   await expect
     .poll(async () => (await state(page))?.followups[0]?.lane.state, { timeout: 15000 })
     .toBe('READY');
   await expect(ask).toBeEnabled();
+  await expect(ask).toHaveAttribute('aria-busy', 'false');
+  await expect(pending).toHaveCount(0);
   const turn = panel(page).locator('.followup-turn').first();
   await expect(turn).toContainText('Khi nào nút này bị vô hiệu hóa?');
   // Model prose never exceeds INFERRED and keeps a source link.
@@ -433,6 +476,10 @@ test('supports locales, themes, compact mode and keyboard access within a mobile
   await page.getByLabel('Theme', { exact: true }).selectOption('dark');
   await page.getByLabel('Display language', { exact: true }).selectOption('vi');
   await expect(page.getByRole('heading', { name: 'Bản dịch tiếng Việt' })).toBeVisible();
+  await expect(panel(page).locator('.finding-sections h3')).toHaveText([
+    'Giải thích nghiệp vụ (AI)',
+    'Thông tin kỹ thuật (AST)',
+  ]);
   const bounds = await panel(page).boundingBox();
   expect(bounds).not.toBeNull();
   if (!bounds) throw new Error('Panel has no layout');
@@ -564,8 +611,19 @@ test('provider failure keeps deterministic findings and browser rendering availa
     await expect(panel(page).locator('[data-testid="analysis-status"]')).toContainText(
       'Unavailable',
     );
-    await expect(panel(page).locator('[data-group="api"]')).toContainText('/api/orders');
+    await expect(panel(page).locator('.finding-sections [data-origin=ai]')).toHaveCount(0);
+    await expect(panel(page).locator('[data-origin=ast] [data-group=api]')).toContainText(
+      '/api/orders',
+    );
     await expect(panel(page).locator('#details')).toHaveText('失敗を試す');
+    const input = panel(page).locator('.followup textarea');
+    await input.fill('Which handler runs?');
+    await input.press('Enter');
+    const failedTurn = panel(page).locator('.followup-turn');
+    await expect(failedTurn).toHaveAttribute('data-state', 'FAILED', { timeout: 15000 });
+    await expect(failedTurn.locator('.ai-message')).toHaveCount(0);
+    await expect(failedTurn).toContainText('Unavailable');
+    await expect(panel(page).locator('.followup .followup-form button')).toBeEnabled();
     expect(frames).toHaveLength(30);
     await page.keyboard.press('Escape');
     await page.locator('#counter').click();
@@ -664,6 +722,275 @@ test('recovers from quota and switches providers in the same tab without resetti
   }
 });
 
+test('IDE compact preview follows the exact control, shows state dependencies and opens the same chat', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    await writeFile(
+      file,
+      `import {useState} from 'react';
+      function Child(){return <a href="/child">Profile</a>}
+      export default function App(){
+        const [count,setCount]=useState(0),[busy]=useState(false);
+        function save(){return fetch('/api/save',{method:'POST'})}
+        return <main style={{padding:20}}>
+          <button id="counter" onClick={()=>setCount(n=>n+1)}>Count</button>
+          {count<5&&<button id="save" disabled={count>3 || busy} onClick={save}>保存</button>}
+          <Child/><div data-private><button onClick={save}>NEVER_IN_PREVIEW</button></div>
+        </main>
+      }`,
+    );
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    const before = await inferenceCount();
+    const card = panel(page);
+    const quick = card.locator('.quick-summary');
+    const hover = async (selector: string) =>
+      page.locator(selector).hover({ modifiers: ['Alt'], position: { x: 3, y: 3 } });
+    await hover('#save');
+    await expect(quick.locator('.quick-title')).toContainText('Lưu');
+    await expect(card.locator('.quick-edit')).toBeHidden();
+    await expect(quick.locator(':scope > .quick-flow')).toContainText('POST /api/save');
+    await expect(quick.locator('.quick-gate li')).toHaveText([
+      'Count is less than 5',
+      'Count is at most 3',
+      'No action in progress',
+    ]);
+    await expect(quick.locator('.quick-gate details')).not.toHaveAttribute('open');
+    await expect(quick.locator('.quick-gate code')).toHaveText(['count<5', 'count>3 || busy']);
+    await expect(quick).not.toContainText('NEVER_IN_PREVIEW');
+    const line = await card.locator('.quick-file').innerText();
+    await hover('#counter');
+    await expect(quick.locator('.quick-title')).toContainText('Count');
+    await expect(quick.locator('.quick-impact')).toContainText('Lưu');
+    await expect(quick.locator('.quick-impact code')).toHaveText(['count<5', 'count>3']);
+    await expect(quick).not.toContainText('/api/save');
+    await hover('main');
+    await expect(quick.locator('.quick-type')).toHaveText('Page');
+    await expect(quick).toContainText('Child');
+    await expect(quick).not.toContainText('NEVER_IN_PREVIEW');
+    await hover('#save');
+    await expect(quick.locator(':scope > .quick-flow')).toContainText('POST /api/save');
+    await expect(card).toHaveAttribute('role', 'tooltip');
+    const bounds = await card.boundingBox();
+    if (!bounds) throw Error('Missing compact preview');
+    await page.mouse.move(bounds.x + 12, bounds.y + 12);
+    await card.locator('#actions [data-icon=pin]').click();
+    await expect(card.locator('#ai-status')).toBeHidden();
+    await card.locator('.quick-config').click();
+    await expect(card.locator('#ai-status')).toBeVisible();
+    await card.locator('.quick-config').click();
+    const result = quick.locator('summary').filter({ hasText: 'Outcomes and errors' });
+    await result.press('Enter');
+    await expect(quick.locator('.quick-phase').first()).toBeVisible();
+    await result.press('Space');
+    await expect(quick.locator('.quick-phase').first()).toBeHidden();
+    expect(await inferenceCount()).toBe(before);
+    await card.locator('.quick-chat').click();
+    await expect(card.locator('.followup textarea')).toBeVisible();
+    await expect(card.locator('#hint')).toContainText(line);
+    await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
+    const calls = await inferenceCount();
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(card.locator('.business-diagram [data-kind=action]')).toContainText('Lưu');
+    await card.locator('.business-scope').selectOption('component');
+    const index = card.locator('.business-index');
+    await index.locator(':scope > summary').click();
+    const search = index.getByRole('searchbox');
+    await search.fill('保存');
+    await expect(index.getByRole('button', { name: 'Click “Lưu”' })).toBeVisible();
+    await search.fill('lưu');
+    await expect(index.getByRole('button', { name: 'Click “Lưu”' })).toBeVisible();
+    await search.fill('unmatched');
+    await expect(index.getByText('No matches')).toBeVisible();
+    await search.fill('Child');
+    await expect(index.getByRole('button')).toHaveCount(1);
+    await index.getByRole('button').click();
+    await expect(card.locator('.business-diagram')).toContainText('/child');
+    expect(await inferenceCount()).toBe(calls);
+    await card.locator('[data-icon=compact]').click();
+    await expect(quick.locator('.quick-purpose')).toContainText('nút đăng ký một callback');
+    await expect(card.locator('.quick-file')).toHaveText(line);
+    await page.setViewportSize({ width: 375, height: 740 });
+    await expect.poll(() => card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.screenshot({ path: testInfo.outputPath('compact-mobile.png') });
+    await page.keyboard.press('Escape');
+    await hover('#counter');
+    await expect(quick.locator('.quick-title')).toContainText('Count');
+    await expect(quick.locator('.quick-purpose')).toHaveCount(0);
+    expect(await inferenceCount()).toBe(calls);
+    await page.keyboard.press('Escape');
+    await page.locator('#counter').click();
+    await expect(page.locator('#save')).toBeEnabled();
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
+test('Business tab separates selected AI, scopes a page diagram and opens guarded source steps', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    await writeFile(
+      file,
+      `import {useState} from 'react';
+function Child(){return <button onClick={()=>window.location.assign('/profile')}>Profile</button>}
+export default function App(){
+ const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+ async function send(){
+  setBusy(true);
+  try {await fetch('/api/submit',{method:'POST'});window.location.assign('/done')}
+  catch {setError(true)}
+  finally {setBusy(false)}
+ }
+ return <main style={{padding:20}}>
+ <section style={{padding:15}}>{!error && <button disabled={busy} id="send" onClick={send}>Submit</button>}</section>
+ <button id="cancel" onClick={()=>window.location.assign('/cancel')}>Cancel</button>
+ <div contentEditable suppressContentEditableWarning><button onClick={()=>window.location.assign('/PRIVATE_ON_CLICK')}>Private</button></div>
+ <article id="shell" style={{padding:12}}><Child/></article></main>}`,
+    );
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const card = panel(page);
+    const business = card.locator('.ide-tabs [data-icon=business]');
+    const pane = card.locator('.business-pane');
+    const diagram = pane.locator('.business-diagram');
+    const actions = pane.locator('.business-actions');
+    await open(page, 'main');
+    await business.click();
+    const loading = pane.locator('.business-message[role=status]');
+    await expect(loading).toHaveText('AI is analyzing the business logic…', { timeout: 15000 });
+    await expect(loading).toBeVisible();
+    await expect(pane.locator('.business-results')).toHaveAttribute('aria-busy', 'true');
+    const explanation = pane.locator('.finding-sections .business-section');
+    const flow = pane.locator('.business-flow');
+    await explanation.locator('summary').press('Enter');
+    await expect(loading).toBeHidden();
+    await expect(pane.locator('[data-origin=ai]')).toContainText('nút đăng ký một callback', {
+      timeout: 15000,
+    });
+    await expect(loading).toBeHidden();
+    await expect(pane.locator('.business-results')).toHaveAttribute('aria-busy', 'false');
+    await expect(explanation).not.toHaveAttribute('open');
+    await expect(explanation.locator('.finding').first()).toBeHidden();
+    await expect(diagram).toBeVisible();
+    await explanation.locator('summary').click();
+    await expect(explanation.locator('.finding').first()).toBeVisible();
+    await expect(pane.locator('[data-origin=ast]')).toHaveCount(0);
+    await expect(actions.locator('option')).toHaveCount(3);
+    await expect(actions).toContainText('Profile');
+    await expect(pane.locator('.business-index')).toContainText('Cancel');
+    await expect(pane).not.toContainText('PRIVATE_ON_CLICK');
+    const prompts = (await cli.calls()).flatMap((call) => (call.input ? [call.input] : []));
+    const prompt = prompts.reverse().find((input) => input.includes('deterministicFindings'));
+    expect(prompt).toContain('onClick={send}');
+    expect(prompt).not.toContain('PRIVATE_ON_CLICK');
+    const before = await inferenceCount();
+    await expect(diagram.locator('[data-kind=disabled]')).toContainText(
+      'Another action is in progress',
+    );
+    await expect(diagram.locator('[data-moment=after]')).toContainText('/done');
+    await expect(diagram.locator('[data-moment=error]')).toContainText('Record the error');
+    await expect(diagram.locator('[data-moment=always]')).toContainText('End the busy state');
+    await diagram.locator('[data-kind=api]').press('Enter');
+    await expect(pane.locator('.business-proof')).toContainText('src/App.tsx');
+    await expect(pane.locator('.business-proof pre')).toContainText("fetch('/api/submit'");
+    await pane.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
+    await flow.locator(':scope > summary').click();
+    await expect(diagram).toBeHidden();
+    await expect(explanation.locator('.finding').first()).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=chat]').click();
+    await business.click();
+    await expect(flow).not.toHaveAttribute('open');
+    await flow.locator(':scope > summary').press('Space');
+    await expect(diagram).toBeVisible();
+    await expect(pane.locator('.business-proof pre')).toContainText("fetch('/api/submit'");
+    await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
+    const viewport = pane.locator('.business-viewport');
+    await viewport.scrollIntoViewIfNeeded();
+    const box = await viewport.boundingBox();
+    if (!box) throw new Error('No diagram viewport');
+    const left = await viewport.evaluate((node) => node.scrollLeft);
+    await page.mouse.move(box.x + 6, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 70, box.y + 10, { steps: 5 });
+    await page.mouse.up();
+    expect(await viewport.evaluate((node) => node.scrollLeft)).toBeLessThan(left);
+    await pane.getByRole('button', { name: 'Reset zoom' }).click();
+    await pane.locator('.business-expand').click();
+    await expect(card).toHaveAttribute('data-window', 'max');
+    await pane.locator('.business-expand').click();
+    await expect(card).toHaveAttribute('data-window', 'normal');
+    await actions.selectOption({ index: 1 });
+    await expect(diagram).toContainText('/cancel');
+    await flow.locator(':scope > summary').click();
+    await flow.locator(':scope > summary').click();
+    await expect(diagram).toContainText('/cancel');
+    await expect(diagram.locator('[data-moment=error]')).toHaveCount(0);
+    await expect(pane.locator('.business-proof pre')).toHaveCount(0);
+    await flow.locator(':scope > summary').click();
+    await explanation.locator('summary').click();
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(pane).toBeHidden();
+    await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
+    await expect(card.locator('.technical-details [data-origin=ast]')).toBeVisible();
+    expect(await inferenceCount()).toBe(before);
+    await page.keyboard.press('Escape');
+    await open(page, '#shell');
+    await business.click();
+    await expect(flow).toHaveAttribute('open');
+    await expect(explanation).toHaveAttribute('open');
+    await expect(pane.locator('.business-scope')).toHaveValue('component');
+    await expect(actions).toContainText('Profile');
+    await pane.locator('.business-scope').selectOption('selected');
+    await expect(pane).toContainText('No action flow found in this scope.');
+    await expect(diagram).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await open(page, 'main > section');
+    await business.click();
+    await expect(actions.locator('option')).toHaveCount(1);
+    await expect(actions).toContainText('Submit');
+    await page.keyboard.press('Escape');
+    await open(page, '#send');
+    await business.click();
+    await expect(actions.locator('option')).toHaveCount(1);
+    await expect(diagram).toContainText('/api/submit');
+    await pane.locator('.business-scope').selectOption('component');
+    await expect(actions.locator('option')).toHaveCount(3);
+    await page.setViewportSize({ width: 390, height: 780 });
+    await expect.poll(() => card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.screenshot({ path: testInfo.outputPath('business-mobile.png') });
+    expect(
+      await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
+    ).toBeNull();
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('IDE panel keeps work across roles, resizes, docks, restores preferences and releases the main switch', async ({
   page,
 }) => {
@@ -685,7 +1012,7 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
         return { x, y, width, height };
       });
     await expect(card).toHaveAttribute('data-mode', 'developer');
-    await expect(tabs).toHaveText(['Overview', 'Source', 'AI Chat']);
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
     await expect(card.locator('[data-result=qa]')).toBeHidden();
     await expect(card.locator('.flow-summary')).toContainText('save');
     const before = await box();
@@ -712,10 +1039,17 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     await icon('settings').click();
     await expect(note).toHaveValue('Local tester note');
     await role('Developer').click();
-    await expect(tabs).toHaveText(['Overview', 'Source', 'AI Chat']);
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
     await expect(note).toBeHidden();
     await icon('chat').click();
-    await expect(card.locator('.followup textarea')).toBeVisible();
+    const question = card.locator('.followup textarea');
+    await expect(question).toBeVisible();
+    await question.fill('What happens when I save?');
+    await question.press('Enter');
+    await expect(card.locator('.followup-turn .ai-message')).toBeVisible();
+    await expect(card.locator('.followup .followup-form button')).toBeDisabled();
+    await expect(card.locator('.followup-answer').first()).toBeVisible({ timeout: 15000 });
+    await expect(card.locator('.followup-turn .ai-message')).toHaveCount(0);
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(card.locator('.inspection-filters input')).toBeVisible();
     await role('Tester').click();
@@ -727,11 +1061,29 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     expect(dock.x + dock.width).toBe(1272);
     await card.locator('[data-edge=w]').press('ArrowLeft');
     expect((await box()).width).toBe(dock.width + 16);
+    const docked = await box();
+    const title = card.locator('.ide-title');
+    await icon('minimize').click();
+    await title.press('ArrowLeft');
+    await title.press('ArrowDown');
+    expect(await box()).toMatchObject({ x: 1272 - 360 - 16, y: 24 });
+    await icon('restore').click();
+    expect(await box()).toEqual(docked);
+    await expect(title).toBeDisabled();
     await icon('float').click();
     expect(await box()).toEqual(resized);
     await icon('minimize').click();
-    expect((await box()).height).toBeLessThan(60);
+    const minimized = await box();
+    expect(minimized.height).toBeLessThan(60);
+    await title.hover({ position: { x: 12, y: 12 } });
+    await page.mouse.down();
+    await page.mouse.move(1, 719, { steps: 5 });
+    await page.mouse.up();
+    expect(await box()).toEqual({ ...minimized, x: 8, y: 720 - minimized.height - 8 });
+    await title.press('ArrowRight');
+    expect((await box()).x).toBe(24);
     await icon('restore').click();
+    expect(await box()).toEqual(resized);
     await icon('maximize').click();
     expect((await box()).width).toBe(1264);
     await icon('restore').click();
@@ -763,7 +1115,104 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
   }
 });
 
-test('IDE overview reuses screen translations for props, separate text nodes and numeric labels', async ({
+test('Overview navigates the live component tree in both directions and keeps repeated elements distinct', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    const labels = Array.from(
+      { length: 14 },
+      (_, index) => '<span>見出し' + index + '</span>',
+    ).join('');
+    await writeFile(
+      file,
+      `
+      function Row({id}) {return <button onClick={()=>window.location.assign('/row')}>明細{id}</button>}
+      function Table() {return <section>{[1,2].map(id=><Row key={id} id={id}/>)}</section>}
+      function Empty() {return <span>空</span>}
+      export default function App(){
+        return <main style={{padding: 12}}><Table/>{false && <Empty/>}
+          <div data-private><Row id={3}/></div>${labels}</main>
+      }`,
+    );
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await open(page, 'main');
+    const card = panel(page);
+    const tree = card.locator('.overview-tree');
+    const node = (name: string) => tree.getByRole('button', { name, exact: true });
+    const row = tree.locator('[data-depth="2"]').getByRole('button', { name: 'Row', exact: true });
+    const translations = card.locator('details[data-section=translation]');
+    await expect(row).toBeVisible();
+    await expect(card.locator('.inspection-details [data-section]')).toHaveCount(2);
+    await expect(tree.locator('xpath=following-sibling::*[1]')).toHaveClass('component-view');
+    await expect(translations).not.toHaveAttribute('open');
+    await translations.locator(':scope > summary').click();
+    await expect(translations).toHaveAttribute('open');
+    await expect(node('App')).toHaveAttribute('aria-current', 'true');
+    await node('Toggle children of Table').press('Enter');
+    await expect(row).toBeHidden();
+    await page.locator('section button').nth(1).click();
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await expect(tree.locator('.tree-instance')).toHaveText('#2');
+    await expect(translations).toHaveAttribute('open');
+    await expect(page).toHaveURL(url + '/');
+    await node('App').click();
+    await expect(node('App')).toHaveAttribute('aria-current', 'true');
+    await node('Empty').click();
+    await expect(tree.getByRole('status')).toContainText('No matching element');
+    await expect(node('App')).toHaveAttribute('aria-current', 'true');
+    await tree
+      .locator('[data-depth="1"] > .tree-row')
+      .getByRole('button', { name: 'Row', exact: true })
+      .click();
+    await expect(tree.getByRole('status')).toContainText('No matching element');
+    await expect(node('App')).toHaveAttribute('aria-current', 'true');
+    const boxes = page.locator('devanalyst-inspector #boxes .tree-preview');
+    await row.hover();
+    await expect(boxes).toHaveCount(2);
+    await expect(node('App')).toHaveAttribute('aria-current', 'true');
+    await row.click();
+    await expect(tree.locator('.tree-picker button')).toHaveCount(2);
+    const first = node('Row 1');
+    await first.focus();
+    await expect(boxes).toHaveCount(1);
+    await expect
+      .poll(() => boxes.first().boundingBox())
+      .toEqual(await page.locator('section button').first().boundingBox());
+    await first.press('Enter');
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await expect(tree.locator('.tree-instance')).toHaveText('#1');
+    await expect(card.locator('#details')).toHaveText('明細 1');
+    await expect(boxes).toHaveCount(0);
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(tree).toBeHidden();
+    await expect(card.locator('.business-diagram')).toContainText('/row');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await node('Table').click();
+    await expect(card.locator('#heading')).toContainText('Table');
+    await expect(node('Table')).toHaveAttribute('aria-current', 'true');
+    await expect(node('App')).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 700 });
+    await expect.poll(() => tree.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(page).toHaveURL(url + '/');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
+test('IDE overview shows component structure and reuses translations for props, separate text nodes and numeric labels', async ({
   page,
 }) => {
   await server.close();
@@ -792,9 +1241,12 @@ test('IDE overview reuses screen translations for props, separate text nodes and
     await expect(text).toHaveText('VI 注文総数');
     await expect(status).toContainText('INFERRED');
     const group = card.locator('.inspection-details [data-section=translation]');
+    const structure = card.locator('.inspection-details [data-section=structure]');
     await expect(group).toBeVisible();
     await expect(group.locator('[data-testid=translation-row]')).toHaveText(compact);
     await expect(group.locator('[aria-current=true]')).toHaveText('注文総数VI 注文総数');
+    await expect(structure.getByRole('heading', { name: 'Structure' })).toBeVisible();
+    await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
     const total = rows.filter({ hasText: '合計' });
     await expect(total).toBeVisible();
     await group.locator(':scope > summary').click();
@@ -803,39 +1255,64 @@ test('IDE overview reuses screen translations for props, separate text nodes and
     await group.locator(':scope > summary').click();
     await card.locator('.ide-prefs').click();
     await expect(group).toBeHidden();
+    await expect(structure).toBeHidden();
     await card.getByLabel('Translate to', { exact: true }).selectOption('en');
     await card.locator('.ide-tabs [data-icon=overview]').click();
     await expect(text).toHaveText('EN 注文総数', { timeout: 15000 });
     await expect(total).toContainText('EN 合計');
     const original = card.locator('#details');
     const outline = page.locator('devanalyst-inspector #boxes .text-selection');
+    const active = page.locator('devanalyst-inspector #boxes .active-selection');
     await page.locator('#total').click();
     await expect(original).toHaveText(/合計:\s*0/);
     await expect(text).toHaveText('EN 合計: 0');
-    const fragments = await page
-      .locator('#total')
-      .evaluate((el) =>
-        [...el.getClientRects()].map(({ x, y, width, height }) => [x, y, width, height]),
-      );
-    expect(
-      await outline.evaluateAll((boxes) =>
-        boxes.map((box) => {
-          const { x, y, width, height } = box.getBoundingClientRect();
-          return [x, y, width, height];
-        }),
-      ),
-    ).toEqual(fragments);
+    await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
+    async function expectOutline(boxes: typeof outline, selector: string) {
+      const fragments = await page
+        .locator(selector)
+        .evaluate((el) =>
+          [...el.getClientRects()].map(({ x, y, width, height }) => [x, y, width, height]),
+        );
+      await expect
+        .poll(() =>
+          boxes.evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const { x, y, width, height } = node.getBoundingClientRect();
+              return [x, y, width, height];
+            }),
+          ),
+        )
+        .toEqual(fragments);
+    }
+    await expectOutline(outline, '#total');
     await expect(outline.first()).toHaveCSS('border-top-style', 'dashed');
+    await expect(active).toHaveCSS('border-top-style', 'solid');
+    await expectOutline(active, '#metric');
     await page.locator('#combined').click();
     await expect(original).toHaveText('★ 注文総数');
     await expect(text).toHaveText('EN 注文総数');
+    await expectOutline(active, '#metric');
+    await expectOutline(outline, '#combined');
     await expect(status).toContainText('Partial result');
     await expect(group.locator('[data-testid=translation-row]')).toHaveCount(compact.length);
     await page.locator('#counter').click();
     await expect(page.locator('#counter')).toHaveText('Count 1');
     await expect(original).toHaveText('★ 注文総数');
+    await page.locator('#metric').click();
+    await expectOutline(outline, '#metric');
+    await expect(active).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Escape');
     await expect(outline).toHaveCount(0);
+    await expect(active).toHaveCount(0);
+    await page.locator('section:has(> #metric)').evaluate((el) => {
+      el.style.padding = '12px';
+    });
+    await open(page, 'section:has(> #metric)');
+    await page.locator('#total').click();
+    await expect(text).toHaveText('EN 合計: 1');
+    await expectOutline(active, 'section:has(> #metric)');
+    await expectOutline(outline, '#total');
+    await page.keyboard.press('Escape');
     await open(page, '#total');
     await expect(text).toHaveText('EN 合計: 1');
     const english = await rows.allTextContents();
@@ -846,6 +1323,7 @@ test('IDE overview reuses screen translations for props, separate text nodes and
     await card.getByRole('button', { name: 'Developer', exact: true }).click();
     await expect(text).toHaveText('EN 合計: 1');
     await expect(group.locator('[data-testid=translation-row]')).toHaveText(english);
+    await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
     await card.getByRole('button', { name: 'Compact view', exact: true }).click();
     await expect(rows).toHaveText(english);
     await card.locator('[data-icon=details]').click();
@@ -857,6 +1335,10 @@ test('IDE overview reuses screen translations for props, separate text nodes and
     await expect(status).toContainText('UNKNOWN');
     await expect(card.getByRole('button', { name: 'Translate this text' })).toHaveCount(0);
     expect(JSON.stringify(await cli.calls())).not.toContain('動的な未登録文字列');
+    await page.keyboard.press('Escape');
+    await open(page, 'h1');
+    await expect(structure.locator('.tree-root')).toHaveText('App');
+    await expect(structure.locator('[data-depth="1"]').filter({ hasText: 'Metric' })).toBeVisible();
   } finally {
     await server.close();
     await start();
@@ -925,10 +1407,109 @@ test('runtime text is sent only by the translate button and the answer stays wit
   }
 });
 
+test('Quick edit separates prop, caller, shared JSX, component and handler before approving one title', async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const fixture = `
+  function Card({title}){
+    function activate(){return title}
+    return <article style={{padding:12}}><h2 onClick={activate}>{title}</h2></article>
+  }
+  export default function App(){return <main><Card title="入力"/><Card title="保存"/><Card title="送信"/></main>}
+  `;
+  try {
+    await writeFile(file, fixture);
+    await start('standard', undefined, 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const card = panel(page);
+    const quick = card.locator('.quick-edit');
+    const composer = card.locator('.edit-source');
+    const menu = composer.locator('.edit-picker select');
+    const impact = composer.locator('.edit-impact');
+    const code = composer.locator('.coding-preview pre').first();
+    const headings = page.locator('article h2');
+    await headings.nth(1).hover({ position: { x: 12, y: 12 } });
+    await expect(quick).toBeVisible({ timeout: 10000 });
+    const bounds = await card.boundingBox();
+    if (!bounds) throw new Error('Missing hover panel');
+    await page.mouse.move(bounds.x + 12, bounds.y + 12);
+    await quick.click({ timeout: 4000 });
+    await expect(card).toHaveAttribute('data-tab', 'source');
+    await expect(composer.locator('textarea')).toBeFocused();
+    await expect(menu).toBeVisible({ timeout: 10000 });
+    await expect(impact).toContainText('3 mapped instances');
+    await composer.locator('.coding-preview summary').click();
+    await expect(code.locator('.tok-property')).toHaveText('onClick');
+    await expect(code.locator('.code-line')).toHaveAttribute('data-line', '4');
+    expect(await code.textContent()).toBe('<h2 onClick={activate}>{title}</h2>');
+    const choose = async (name: string) => {
+      const option = menu.locator('option').filter({ hasText: name });
+      await expect(option).toHaveCount(1);
+      await menu.selectOption({ label: await option.innerText() });
+    };
+    await choose('Component definition');
+    await expect(code).toContainText('function Card');
+    await expect(code.locator('.tok-keyword').first()).toHaveText('function');
+    expect(await code.textContent()).toBe(
+      fixture.slice(fixture.indexOf('function Card'), fixture.indexOf('\n  export')),
+    );
+    await choose('Handler');
+    await expect(code).toContainText('function activate');
+    await choose('Component call');
+    await expect(code).toContainText('<Card title="保存"/>');
+    const colors = () =>
+      code
+        .locator('.tok-tag,.tok-property,.tok-string,.tok-operator')
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
+    const light = await colors();
+    expect(new Set(light).size).toBeGreaterThanOrEqual(4);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(colors).not.toEqual(light);
+    expect(new Set(await colors()).size).toBeGreaterThanOrEqual(4);
+    await choose('Prop value');
+    await expect(code).toHaveText('title="保存"');
+    await expect(impact).toContainText('INFERRED');
+    const instruction = composer.locator('textarea');
+    await instruction.fill('Rename only this card');
+    await menu.selectOption('element');
+    await expect(instruction).toHaveValue('');
+    await choose('Prop value');
+    await expect(instruction).toHaveValue('Rename only this card');
+    await composer.getByRole('button', { name: 'Review diff' }).click();
+    const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+    const apply = frame.getByRole('button', { name: 'Apply' });
+    await expect(apply).toBeEnabled({ timeout: 15000 });
+    expect(await readFile(file, 'utf8')).toBe(fixture);
+    await apply.click();
+    await expect
+      .poll(() => readFile(file, 'utf8'))
+      .toBe(fixture.replace('title="保存"', 'title="確認"'));
+    await expect(headings).toHaveText(['入力', '確認', '送信']);
+    await page.keyboard.press('Escape');
+    await open(page, 'article:nth-child(2) h2');
+    await card.getByRole('button', { name: 'Tester', exact: true }).click();
+    await card.getByRole('button', { name: 'Compact view', exact: true }).click();
+    await expect(card).toBeVisible();
+    await expect(quick).toBeHidden();
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('AI source edit requires isolated approval, applies only the selected JSX and allows guarded undo', async ({
   page,
   context,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   test.setTimeout(60000);
   await server.close();
   const file = join(root, 'src/App.tsx');
@@ -945,7 +1526,13 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
     const composer = card.locator('.edit-source');
     await expect(composer).toBeVisible();
-    const disabled = card.locator('[data-group=disabled] .finding').first();
+    await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    const ai = card.locator('.business-pane [data-origin=ai]');
+    await expect(ai.locator('h3')).toBeVisible();
+    await expect(ai.getByRole('button', { name: 'Edit with AI' })).toHaveCount(0);
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const disabled = card.locator('[data-origin=ast] [data-group=disabled] .finding').first();
     await disabled.getByRole('button', { name: 'Edit with AI' }).first().click();
     await expect(disabled.locator('.edit-source textarea')).toBeFocused();
     const dialog = page.locator('devanalyst-inspector .edit-dialog:modal');
@@ -974,7 +1561,9 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
       await submit.click();
       await expect(dialog).toBeVisible();
       const frame = dialog.frameLocator('iframe');
-      await expect(frame.locator('.new').first()).toContainText('disabled={busy || !visible}');
+      await expect(frame.locator('.inline .new').first()).toContainText(
+        'disabled={busy || !visible}',
+      );
       expect(context.pages()).toHaveLength(1);
       expect(
         await dialog
@@ -1004,7 +1593,16 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     const snippets = composer.locator('.coding-preview pre');
     await expect(snippets).toHaveCount(2);
     await expect(snippets.last()).toContainText('function App');
+    const copyButtons = composer.getByRole('button', { name: 'Copy code' });
+    await expect(copyButtons).toHaveCount(2);
+    for (const index of [1, 0]) {
+      await copyButtons.nth(index).click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(await snippets.nth(index).textContent());
+    }
     const reference = composer.locator('.coding-preview input:enabled');
+    await expect(reference).toBeChecked();
     await reference.uncheck();
     await expect(composer.getByRole('button', { name: 'Review diff' })).toBeDisabled();
     await reference.check();
@@ -1019,7 +1617,7 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
       fragment: 'disabled={busy}',
       context: [expect.stringContaining('function App')],
     });
-    await expect(rejected.locator('.old code')).toHaveText('- disabled={busy}');
+    await expect(rejected.locator('.inline .old code')).toHaveText('- disabled={busy}');
     await expect(rejected.getByRole('button', { name: 'Apply' })).toBeEnabled();
     const apply = rejected.getByRole('button', { name: 'Apply' });
     await apply.evaluate((button) => {
@@ -1064,7 +1662,7 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     const checks = composer.locator('.coding-preview input:enabled');
     await checks.last().uncheck();
     const selected = await composer
-      .locator('.coding-preview label:has(input:enabled:checked) + pre')
+      .locator('.coding-preview label:has(input:enabled:checked) + .code-frame pre')
       .allTextContents();
     expect(selected.length).toBeGreaterThan(0);
     const approved = await review('Change 保存 to 確認 and disable when !visible');
@@ -1072,12 +1670,124 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
       call.input?.includes('Change 保存 to 確認 and disable when !visible'),
     );
     expect(JSON.parse(sent?.input ?? 'null')).toMatchObject({ context: selected });
-    await expect(approved.locator('.old')).toContainText('保存');
-    await expect(approved.locator('.new')).toContainText('確認');
-    await approved.getByRole('button', { name: 'Apply' }).click();
+    await expect(approved.locator('#countdown')).toHaveText(/^[45]:[0-5][0-9]$/);
+    await expect(approved.locator('#requests')).toHaveText('5');
+    await expect(approved.locator('#baseline')).toBeHidden();
+    await expect(approved.locator('.inline .old')).toContainText('保存');
+    await expect(approved.locator('.inline .new')).toContainText('確認');
+    const follow = approved.getByRole('textbox', { name: 'Request further changes' });
+    const before = await approved.locator('[name=key]').inputValue();
+    const count = (await cli.calls()).filter((call) => call.input).length;
+    await follow.fill('Keep the label');
+    await follow.press('Shift+Enter');
+    await follow.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(follow).toHaveValue('Keep the label\n');
+    await approved.getByRole('button', { name: 'Side by side' }).press('Enter');
+    await expect(approved.locator('.split')).toBeVisible();
+    await expect(approved.locator('.split .old')).toContainText('保存');
+    await expect(approved.locator('.split .new')).toContainText('確認');
+    await expect(follow).toHaveValue('Keep the label\n');
+    await expect(approved.locator('[name=key]')).toHaveValue(before);
+    expect((await cli.calls()).filter((call) => call.input)).toHaveLength(count);
+    const confirm = approved.getByRole('button', { name: 'Apply' });
+    await follow.fill('Cancel this edit');
+    await follow.press('Enter');
+    await expect(approved.getByRole('status')).toContainText('Refining');
+    await expect(confirm).toBeDisabled();
+    await expect(approved.locator('.split .new')).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await cli.calls()).filter((call) => call.input?.includes('Cancel this edit')).length,
+      )
+      .toBe(2);
+    await approved.getByRole('button', { name: 'Stop' }).click();
+    await expect(approved.getByRole('status')).toContainText('Stopped');
+    await expect(approved.locator('[name=key]')).toHaveValue(before);
+    await follow.fill('Invalid syntax');
+    await follow.press('Enter');
+    await expect(approved.getByRole('status')).toContainText('AI_INVALID_OUTPUT');
+    await expect(confirm).toBeEnabled();
+    await follow.fill('Keep the label and add title');
+    await follow.press('Enter');
+    await expect(approved.locator('#version')).toHaveText('v2');
+    await expect(approved.locator('.split .new')).toContainText('title="確定"');
+    await expect(approved.locator('.split .new')).toContainText('確認');
+    await expect(approved.locator('.split .old')).toContainText('保存');
+    const compare = approved.getByRole('combobox', { name: 'Compare with' });
+    await expect(approved.locator('#requests')).toHaveText('2');
+    const v2Key = await approved.locator('[name=key]').inputValue();
+    const callsAtV2 = await inferenceCount();
+    await follow.fill('unsent');
+    await compare.selectOption('1');
+    await expect(approved.locator('.columns span')).toHaveText(['v1', 'v2']);
+    await expect(approved.locator('.split .old')).toContainText('確認');
+    await expect(approved.locator('.split .old')).not.toContainText('title=');
+    await expect(approved.locator('.split .new')).toContainText('title="確定"');
+    await expect(confirm).toBeDisabled();
+    await expect(follow).toBeDisabled();
+    await approved.getByRole('button', { name: 'Use draft v1' }).click();
+    await expect(approved.locator('#version')).toHaveText('v1');
+    await expect(approved.locator('[name=key]')).not.toHaveValue(v2Key);
+    await expect(approved.locator('.split .old')).toContainText('保存');
+    await expect(approved.locator('.split .new')).not.toContainText('title=');
+    await expect(follow).toHaveValue('unsent');
+    await expect(confirm).toBeEnabled();
+    await compare.selectOption('2');
+    await approved.getByRole('button', { name: 'Use draft v2' }).click();
+    await expect(approved.locator('#version')).toHaveText('v2');
+    await expect(approved.locator('#requests')).toHaveText('2');
+    await expect(approved.locator('.split .new')).toContainText('title="確定"');
+    expect(await inferenceCount()).toBe(callsAtV2);
+    expect(await readFile(file, 'utf8')).toBe(original);
+    await page.setViewportSize({ width: 375, height: 720 });
+    await expect(approved.locator('.inline')).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(approved.locator('.split')).toBeVisible();
+    const last = (await cli.calls()).find((call) =>
+      call.input?.includes('Keep the label and add title'),
+    );
+    const fragment = '<button id="save" disabled={busy} onClick={save}>保存</button>';
+    expect(JSON.parse(last?.input ?? 'null')).toEqual({
+      fragment,
+      context: selected,
+      instruction: 'Keep the label and add title',
+      draft: fragment
+        .replace('保存', '確認')
+        .replace('disabled={busy}', 'disabled={busy || !visible}'),
+    });
+    const replay = await context.request.post(decision.href, {
+      headers: { Origin: decision.origin, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-User': '?1' },
+      form: { key: before, action: 'apply', parent: url },
+    });
+    expect(await replay.text()).toContain('session expired');
+    expect(await readFile(file, 'utf8')).toBe(original);
+    await approved.getByRole('button', { name: 'Inline' }).press('Enter');
+    await expect(approved.locator('.inline .new')).toContainText('title="確定"');
+    const current = await approved.locator('[name=key]').inputValue();
+    const denied = await context.request.post(new URL('/__devanalyst/refine', decision).href, {
+      headers: { Origin: url, 'Sec-Fetch-Dest': 'empty' },
+      form: { key: current, action: 'refine', sequence: '4', instruction: 'denied' },
+    });
+    expect(denied.status()).toBe(404);
+    await follow.fill('Quota test');
+    await follow.press('Enter');
+    await expect(approved.getByRole('status')).toContainText('AI_QUOTA_EXHAUSTED');
+    const beforeSecret = await inferenceCount();
+    await follow.fill('token = "private-value"');
+    await follow.press('Enter');
+    await expect(approved.getByRole('status')).toContainText('8 requests used');
+    await expect(follow).toBeDisabled();
+    expect(await inferenceCount()).toBe(beforeSecret);
+    await expect(approved.locator('[name=key]')).toHaveValue(current);
+    await expect(approved.locator('#version')).toHaveText('v2');
+    await confirm.click();
     await expect(toast.locator('h1')).toHaveText('File updated');
     expect(await readFile(file, 'utf8')).toBe(
-      original.replace('保存', '確認').replace('disabled={busy}', 'disabled={busy || !visible}'),
+      original
+        .replace('保存', '確認')
+        .replace('disabled={busy}', 'disabled={busy || !visible}')
+        .replace('<button id="save"', '<button title="確定" id="save"'),
     );
     await expect(page.locator('#save')).toHaveText('確認');
     await toast.getByRole('button', { name: 'Undo' }).click();
@@ -1093,9 +1803,95 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await expect(model).toHaveValue('opus');
     await expect(effort).toHaveValue('high');
     await expect(scope).toHaveValue('related');
+    const stale = await review('Change 保存 to 確認 again');
+    await writeFile(file, original + '// concurrent save\n');
+    await expect(stale.getByRole('status')).toContainText('source changed');
+    await expect(stale.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await expect(stale.locator('textarea')).toBeDisabled();
+    expect(await readFile(file, 'utf8')).toBe(original + '// concurrent save\n');
   } finally {
     await server.close();
     await writeFile(file, app);
     await start();
   }
 });
+
+for (const layout of ['ide', 'classic'] as const) {
+  test(
+    layout + ' source edit closes independently and keeps drafts only for the selected ranges',
+    async ({ page }) => {
+      await server.close();
+      try {
+        await start('standard', undefined, layout, false, true);
+        await page.goto(url);
+        await expect
+          .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+          .toBe('connected');
+        const card = panel(page);
+        const composer = card.locator('.edit-source');
+        const input = composer.locator('textarea');
+        const close = composer.getByRole('button', { name: 'Close AI editor' });
+        const jsx = card.getByRole('button', { name: 'Edit with AI · JSX' });
+        const trigger = card
+          .locator('[data-group=disabled] .finding')
+          .first()
+          .getByRole('button', { name: 'Edit with AI', exact: true })
+          .first();
+        async function selectSource() {
+          await open(page);
+          if (layout === 'ide')
+            await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+          else {
+            const details = card.locator('.technical-details');
+            if (!(await details.evaluate((node) => node.hasAttribute('open'))))
+              await details.locator(':scope > summary').click();
+          }
+          await expect(input).toBeVisible();
+        }
+        await selectSource();
+        await input.fill('JSX draft');
+        await close.click();
+        await expect(composer).toBeHidden();
+        await expect(jsx).toBeFocused();
+        await expect(jsx).toHaveAttribute('aria-expanded', 'false');
+        await trigger.click();
+        await expect(input).toHaveValue('');
+        await input.fill('Condition draft');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        await trigger.click();
+        await expect(composer).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.press('Enter');
+        await expect(input).toHaveValue('Condition draft');
+        await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+        await expect(input).toBeVisible();
+        await input.press('Escape');
+        await expect(card).toBeVisible();
+        await expect(composer).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await jsx.click();
+        await expect(input).toHaveValue('JSX draft');
+        await trigger.click();
+        await expect(input).toHaveValue('Condition draft');
+        await expect(composer.getByRole('button', { name: 'Review diff' })).toBeEnabled();
+        await input.press('Enter');
+        await expect(composer.locator('.edit-progress')).toBeVisible();
+        await close.click();
+        await expect(page.locator('devanalyst-inspector .edit-dialog')).toHaveCount(0);
+        await expect(composer).toBeHidden();
+        await trigger.click();
+        await expect(input).toHaveValue('Condition draft');
+        await close.click();
+        await trigger.press('Escape');
+        await expect(card).toBeHidden();
+        await selectSource();
+        await expect(input).toHaveValue('');
+        await trigger.click();
+        await expect(input).toHaveValue('');
+      } finally {
+        await server.close();
+        await start();
+      }
+    },
+  );
+}

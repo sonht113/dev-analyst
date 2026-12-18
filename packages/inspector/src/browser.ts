@@ -1,5 +1,10 @@
 import { reviewStyles } from './edit-review.js';
-import type { DevAnalystConfig, SourceReference, TranslationLanguage } from '@sonht113/core';
+import type {
+  InspectorItem,
+  DevAnalystConfig,
+  SourceReference,
+  TranslationLanguage,
+} from '@sonht113/core';
 import type { EditControlsOptions } from './edit-controls.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
@@ -9,7 +14,8 @@ import type {
   InspectionSnapshot,
   PreparedTranslation,
 } from './inspection-client.js';
-import type { createComponentClient } from './component-client.js';
+import { componentChain, componentTarget, type createComponentClient } from './component-client.js';
+import { createOverviewTree } from './overview-tree.js';
 import { createComponentView } from './component-view.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
@@ -36,6 +42,7 @@ export interface ElementInspectorOptions {
   readonly hoverDelayMs?: number;
   readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
+  readonly cachedPurpose?: (metadata: ElementMetadata) => InspectorItem | undefined;
   readonly getInspection?: () => InspectionSnapshot | null;
   /** Translation of selected visible text requested by the user (opt-in). */
   readonly onTranslateRuntimeText?: (metadata: ElementMetadata) => void;
@@ -211,12 +218,28 @@ export function startElementInspector(
     #panel p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap} #panel select,#panel input,#panel textarea{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:7px;padding:6px;min-width:0}
     #panel a{color:var(--accent);overflow-wrap:anywhere;cursor:pointer} #surface[data-theme=dark] #panel a{color:#9fbeff}
     .inspection-controls,.inspection-copy,.inspection-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.inspection-filters input{flex:1;width:100%}
-    .translation-card,.finding-group{border-top:1px solid #8190a555;padding:12px 0 4px}.translated-text{border-left:3px solid #14b8a6;padding-left:10px}
+    .translation-card,.finding-sections>section{border-top:1px solid #8190a555;padding:12px 0 4px}.translated-text{border-left:3px solid #14b8a6;padding-left:10px}
+    #panel .finding-sections h3{color:var(--accent);font-size:13px}
+    .finding-sections [data-origin=ai] .finding{border-inline-start:3px solid var(--accent)}
+    .finding-group h4{font-size:12px;margin:12px 0 6px}
     #panel .translate-runtime{margin-top:8px;color:var(--accent)}
     .confidence{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:1px 6px;margin:4px;font-size:10px;font-weight:650}.verified{color:#047857}.inferred{color:#a16207}.unknown{color:#64748b}
     .finding{padding:8px;border:1px solid #8190a555;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}.finding-time,.cache-chip,.source-notice,.empty-evidence{font-size:11px;opacity:.85}
     .source-code{font:11.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
+    .code-frame{position:relative;min-width:0;margin:6px 0}
+    .code-frame:has(>pre[hidden]){display:none}
+    #panel .code-frame>.source-code{margin:0;min-height:38px;padding-right:34px}
+    #panel .code-frame>.code-copy{position:absolute;top:5px;right:10px;width:28px;height:28px;padding:0;display:grid;place-items:center;background:var(--code-bg);color:var(--code-muted);border:1px solid var(--code-line);border-radius:6px}
+    #panel .code-frame>.code-copy:hover,#panel .code-frame>.code-copy:focus-visible{color:var(--accent);border-color:currentColor}
+    .code-copy svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    #panel .code-frame>.code-copy[data-copied]{color:light-dark(#087352,#6ee7b7);border-color:currentColor}
+    .code-copy-status{font-size:12px;color:light-dark(#a41730,#ffafb9)}
+    .code-copy[data-copied]+.code-copy-status{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
     .source-code.numbered{padding:6px 0} .code-line{display:block;position:relative;padding:0 10px 0 46px} .code-line:hover{background:var(--code-line)}
+    .technical-details .source-code{--tok-tag:light-dark(#005c9e,#71caff);--tok-string:light-dark(#176333,#a3e69a);--tok-function:light-dark(#6941ad,#c8a7ff);--tok-variable:light-dark(#304b89,#f0d58c);--tok-constant:light-dark(#9a4000,#ffb477);font-size:12px}
+    .technical-details .tok-property{color:light-dark(#7640a3,#d4b4ff)}
+    .technical-details .tok-type{color:light-dark(#006961,#59ddcc)}
+    .technical-details :is(.tok-keyword,.tok-tag){font-weight:600}
     .code-line::before{content:attr(data-line);position:absolute;left:0;width:34px;text-align:right;color:var(--code-muted);font-size:10.5px}
     .code-file{display:block;padding:1px 10px 3px;color:var(--code-muted);font:600 10.5px/1.6 var(--ui);user-select:none} .code-file:not(:first-child){border-top:1px solid var(--code-line);margin-top:5px;padding-top:5px}
     #panel .code-notes{margin:4px 0 8px;max-height:none;font-size:11px} .code-notes .code-line{padding-left:10px} .code-notes .code-line::before{content:none}
@@ -232,7 +255,16 @@ export function startElementInspector(
     @media(max-width:480px){#panel,#panel.expanded{--width:calc(100vw - 16px)}.inspection-controls select{max-width:45%}}
     ${reviewStyles}
     .edit-source{margin:8px 0;padding:10px;border:1px solid #8190a555;border-radius:8px;overflow-wrap:anywhere}
-    .edit-source strong{display:block;margin-bottom:8px;font-size:12px}.edit-source textarea{min-width:0}
+    .edit-header{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+    .edit-header strong{flex:1;min-width:0;font-size:12px;align-self:center}
+    #panel .edit-close{flex:none;width:28px;height:28px;padding:0;font-size:20px;line-height:1}
+    #panel .quick-edit{display:inline-flex;align-items:center;gap:6px;color:var(--accent);background:var(--hover);border:1px solid var(--edge);border-radius:7px;font-weight:600;padding:5px 10px;margin:0 0 8px}
+    .quick-edit::before{content:'✎';font-size:16px}
+    .edit-picker{display:grid;gap:3px;font-size:12px;margin:7px 0}
+    .edit-picker select{font:inherit;width:100%;min-width:0;padding:5px 6px;color:var(--fg);background:var(--bg);border:1px solid var(--edge);border-radius:6px}
+    .edit-source .edit-impact{padding:6px 8px;background:var(--hover);border-left:3px solid var(--accent);opacity:1}
+    .edit-source .edit-impact[data-shared=true]{border-left-color:#df9422}
+    .edit-source textarea{min-width:0}
     .coding-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-top:10px}
     .coding-options label{display:grid;gap:3px;font-size:11px;min-width:0}
     .coding-options select{min-width:0;width:100%;font-size:12px}
@@ -242,6 +274,18 @@ export function startElementInspector(
     .coding-preview input[type=checkbox]{width:14px;height:14px;flex:none}
     .coding-preview pre{max-height:140px;overflow:auto;white-space:pre-wrap}
     .edit-source p{margin:6px 0 0;font-size:11px;opacity:.85}
+    #panel .ai-message.pending {color:var(--fg);font-size:12px;line-height:20px}
+    .ai-message.pending::before {content:'';display:inline-block;vertical-align:-2px;width:11px;height:11px;border-radius:50%;border:2px solid var(--line,var(--edge));border-top-color:var(--accent);border-right-color:var(--accent);margin-right:8px}
+    .ai-message.placeholder {margin:8px 0;min-height:142px;padding:14px 12px;border:1px solid var(--line,var(--edge));border-radius:7px;background:var(--surface,var(--hover))}
+    .business-message.placeholder {border-inline-start:3px solid var(--accent)}
+    .ai-message.placeholder::after {content:'';display:block;margin-top:17px;height:69px;--bar:linear-gradient(var(--line,var(--edge)) 0 0);background:var(--bar) 0 0/94% 9px,var(--bar) 0 20px/80% 9px,var(--bar) 0 40px/87% 9px,var(--bar) 0 60px/48% 9px;background-repeat:no-repeat}
+    @media(prefers-reduced-motion:no-preference){
+      .ai-message.pending::before {animation:ai-spin .9s linear infinite}
+      .business-message.placeholder {border-inline-start:3px solid var(--accent)}
+    .ai-message.placeholder::after {animation:ai-pulse 1.6s ease-in-out infinite alternate}
+      @keyframes ai-spin {to{transform:rotate(360deg)}}
+      @keyframes ai-pulse {to{opacity:.45}}
+    }
     .followup{border-top:1px solid #8190a555;padding:12px 0 4px}.followup-log{list-style:none;padding:0;margin:0 0 8px}.followup-turn{border-left:2px solid #14b8a6;padding:2px 0 2px 8px;margin:8px 0}.followup-question{font-weight:600}.followup-answer p{display:inline}.followup-source{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.followup-source pre{flex-basis:100%}.followup-form{display:flex;gap:6px;align-items:flex-end}.followup-form textarea{flex:1;resize:vertical;min-height:2.6em;max-height:9em}
     #panel.passive{pointer-events:none} #panel.passive #actions{visibility:hidden}
     #hover-help{font-size:11px;opacity:.8;margin-top:8px} #panel{user-select:text}
@@ -282,6 +326,28 @@ export function startElementInspector(
     .translations li{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:3px 0;border-bottom:1px solid #8190a526;overflow-wrap:anywhere} .translations .translated{font-weight:600} .translations .pending{opacity:.5;font-weight:400}
     .translation-target{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:12px} #panel .translation-target select{padding:2px 4px}
     .component-trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin-top:4px} #panel .component-link{border:0;background:none;padding:0;color:var(--accent);text-align:left;overflow-wrap:anywhere} #panel .component-link:hover{text-decoration:underline} #surface[data-theme=dark] #panel .component-link{color:#9fbeff}
+    .box.tree-preview{border-color:#0d9488;background:#14b8a626}
+    .overview-tree{min-width:0}
+    .overview-tree ul{margin:0;padding:0;list-style:none}
+    .overview-tree ul ul:not(:empty){margin-left:11px;padding-left:5px;border-left:1px solid var(--edge)}
+    .overview-tree .component-tree{max-height:min(32vh,260px);overflow:auto;scrollbar-width:thin}
+    .tree-row,.tree-picker{display:flex;align-items:center;gap:3px}
+    .tree-row{border-radius:5px;padding-right:3px}
+    .tree-row:hover{background:var(--hover)}
+    .tree-row:has([aria-current=true]),.tree-picker [aria-current=true]{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 3px 0 var(--accent)}
+    .tree-row button,.tree-picker button{font:12px/1.45 var(--mono);min-height:26px;border:0;background:transparent;padding:3px 5px}
+    .tree-row .tree-toggle,.tree-row .tree-source{display:grid;place-items:center;flex:none;width:24px;padding:0}
+    .tree-toggle:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+    .tree-toggle[aria-expanded=true]:before{transform:rotate(45deg)}
+    .tree-row .tree-name{overflow-wrap:anywhere;min-width:0;text-align:left}
+    .tree-name[aria-current=true]{color:var(--accent);font-weight:700}
+    .tree-instance{font:600 11px var(--mono);color:var(--accent);padding:2px 4px}
+    .overview-tree li>.section-note:not(:empty){padding:2px 0 5px 27px}
+    .tree-toggle[hidden]+.tree-name{margin-left:27px}
+    .tree-row .tree-source{margin-left:auto;opacity:.75}
+    .tree-source svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+    .tree-picker{flex-wrap:wrap;padding-left:25px}
+    .tree-picker button{border:1px solid var(--edge)}
     .component-tree li{padding:1px 0;overflow-wrap:anywhere} .component-tree .branch{opacity:.5} .tree-root{font-weight:650} .tree-note{font-size:11.5px;opacity:.8} .on-error{color:#b45309;font-weight:600} #surface[data-theme=dark] .on-error{color:#fcd34d}
     .condition{padding:2px 0} .component-view .requirements,.component-view .consequences{list-style:disc;padding-left:18px} .component-view li{overflow-wrap:anywhere}
     .component-view .summary{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:4px 0} .summary dt{font-size:11.5px;opacity:.75;line-height:1.7} .summary dd{margin:0;overflow-wrap:anywhere} .summary dd p{margin:0 0 3px}
@@ -290,6 +356,8 @@ export function startElementInspector(
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
     .box:is(.component,.text-selection){background:transparent;border-style:dashed}
     .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
+    .box.active-selection{background:transparent}
+    .box.active-selection.coincident{outline:2px solid #2563eb;outline-offset:1px;border-color:transparent}
     #surface[data-theme=dark] .verified{color:#6ee7b7} #surface[data-theme=dark] .inferred{color:#fde68a} #surface[data-theme=dark] .unknown{color:#cbd5e1}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] .verified{color:#6ee7b7} #surface[data-theme=system] .inferred{color:#fde68a} #surface[data-theme=system] .unknown{color:#cbd5e1}}
   `;
@@ -424,8 +492,8 @@ export function startElementInspector(
   let selected: Element | null = null;
   /** Component around the hovered element; hover describes and outlines this, not the element. */
   let boundary: ComponentBoundary | null = null;
-  /** Preserve the inspected component instance while changing its selected text. */
-  let translationScope: ComponentBoundary | null = null;
+  /** Keep the exact inspected element as well as the component that allows text picks. */
+  let translationScope: (ComponentBoundary & { active: Element }) | null = null;
   /** Alt+hover and inspection mode outline the exact element that a click would select. */
   let exact = false;
   let lastExact = false;
@@ -451,6 +519,7 @@ export function startElementInspector(
   let frame = 0;
   let extractTimer: ReturnType<typeof setTimeout> | undefined;
   let discoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let positionsChanged = false;
   let lastPoint: { x: number; y: number; doc: Document } | null = null;
   const cleanups: (() => void)[] = [];
   const documents = new Map<Document, () => void>();
@@ -505,6 +574,7 @@ export function startElementInspector(
     }
   }
   const content = createInspectionPanel(body, details, actions, {
+    ide: options.layout === 'ide',
     surface,
     ...(options.openSource ? { openSource: options.openSource } : {}),
     language: displayLanguage,
@@ -534,6 +604,25 @@ export function startElementInspector(
       void copyValue(value);
     },
     ...(options.coding ? { coding: options.coding } : {}),
+    editLocation() {
+      if (!selected || !selected.isConnected || privateElement(selected)) return {};
+      const chain = componentChain(selected);
+      const parent = chain[1]?.element;
+      if (!parent || privateElement(parent)) return {};
+      const mapping = resolveElementSource(parent);
+      if (mapping.status !== 'VERIFIED') return {};
+      const instance = componentTarget(chain)?.instance;
+      return {
+        parent: {
+          elementId: mapping.elementId,
+          file: mapping.source.file,
+          revision: mapping.revision,
+          tag: parent.localName.toLowerCase(),
+          kind: 'component',
+        },
+        ...(instance ? { instance } : {}),
+      };
+    },
     ...(options.onReviewEdit ? { reviewEdit: options.onReviewEdit } : {}),
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
@@ -541,6 +630,7 @@ export function startElementInspector(
   const view = components
     ? createComponentView(content.component, {
         copy: (value) => void copyValue(value),
+        openEvidence: content.openEvidence,
         ...(options.openSource ? { openSource: options.openSource } : {}),
         draft: (index, language) => components.draft(index, language),
         aiState: () => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.state ?? 'off',
@@ -555,6 +645,16 @@ export function startElementInspector(
         },
       })
     : null;
+  let highlighted: readonly Element[] = [];
+  const tree = createOverviewTree(
+    (element) => select(element, true),
+    (elements) => {
+      if (!elements.length && !highlighted.length) return;
+      highlighted = elements;
+      schedule();
+    },
+    content.openEvidence,
+  );
   actions.append(closeAction);
   body.append(hoverHelp);
   // Only the master on/off control floats. Explicit selection is a panel action
@@ -581,6 +681,10 @@ export function startElementInspector(
           {
             header,
             actions,
+            hint,
+            openChat: () => {
+              detailed = pinned = explicitlySelected = true;
+            },
             close: closeAction,
             aiLine,
             providerControls,
@@ -593,6 +697,15 @@ export function startElementInspector(
           },
         )
       : null;
+  const quickEdit = button('', body, () => {
+    if (quickEdit.hidden || !selected || !selected.isConnected || privateElement(selected)) return;
+    pinned = detailed = explicitlySelected = true;
+    if (ide) ide.edit();
+    else render();
+    content.openEdit();
+  });
+  quickEdit.className = 'quick-edit';
+  hint.after(quickEdit);
   function chrome(): void {
     text(analysisToggle, label(displayLanguage, analysisEnabled ? 'analysisOn' : 'analysisOff'));
     analysisToggle.setAttribute('aria-pressed', String(analysisEnabled));
@@ -712,7 +825,8 @@ export function startElementInspector(
     };
   }
   function close(): void {
-    content.reviewPopup.cancel();
+    tree.reset();
+    content.resetEdits();
     ide?.close();
     movement.stop();
     hidePanel();
@@ -818,9 +932,13 @@ export function startElementInspector(
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
     const scopeChanged = scope?.element !== translationScope?.element;
-    translationScope = scope;
+    if (scopeChanged) translationScope = scope ? { ...scope, active: selected ?? element } : null;
     if (element === selected && full === detailed && precise === exact && !scopeChanged) return;
     exact = precise;
+    observer.disconnect();
+    observer.observe(element);
+    if (translationScope && translationScope.active !== element)
+      observer.observe(translationScope.active);
     if (element === selected && full === detailed) {
       render();
       return;
@@ -835,8 +953,6 @@ export function startElementInspector(
     metadata = null;
     notice = '';
     error = null;
-    observer.disconnect();
-    observer.observe(element);
     // Throttle extraction separately from hit testing/geometry. Never walk DOM per pointer event.
     clearTimeout(extractTimer);
     extractTimer = setTimeout(
@@ -1015,12 +1131,48 @@ export function startElementInspector(
     text(hoverHelp, label(displayLanguage, inspecting ? 'inspecting' : 'hoverHint'));
     hoverHelp.hidden = !inspecting && (pinned || detailed);
     closeAction.hidden = !pinned && !detailed;
+    quickEdit.hidden =
+      detailed ||
+      !options.coding ||
+      !options.onReviewEdit ||
+      !!ide?.tester ||
+      !metadata ||
+      metadata.redacted ||
+      metadata.mapping.status !== 'VERIFIED' ||
+      privateElement(selected);
+    if (!quickEdit.hidden) text(quickEdit, label(displayLanguage, 'editSource'));
     if (boundary && !boundary.element.isConnected) boundary = resolveComponentBoundary(selected);
     const owner = boundary?.component ?? null;
     const overview = detailed && (!ide || !pinned || ide.overview);
-    if (!detailed || !pinned || !translationScope?.element.isConnected) translationScope = null;
+    if (
+      translationScope &&
+      (!detailed ||
+        !pinned ||
+        !translationScope.element.isConnected ||
+        !translationScope.element.contains(translationScope.active))
+    ) {
+      if (translationScope.active !== selected) observer.unobserve(translationScope.active);
+      translationScope = null;
+    }
     content.placeComponent(overview);
     ide?.update(pinned && detailed, displayLanguage, selected);
+    const preview =
+      ide &&
+      !detailed &&
+      metadata &&
+      !metadata.redacted &&
+      metadata.mapping.status === 'VERIFIED' &&
+      boundary &&
+      !privateElement(boundary.element)
+        ? {
+            metadata,
+            source: metadata.mapping.source,
+            root:
+              (selected === boundary.element || metadata.tag === 'main') &&
+              !['button', 'a', 'input', 'select', 'textarea'].includes(metadata.tag),
+            purpose: options.cachedPurpose?.(metadata),
+          }
+        : null;
     if (view && components)
       view.update(
         (overview && translationScope) || boundary,
@@ -1029,27 +1181,53 @@ export function startElementInspector(
         components.getSnapshot,
         components.getTranslations(),
         metadata,
+        preview,
+        !!ide && !metadata && !error,
       );
+    if (overview && boundary && components && !content.component.hidden) {
+      if (tree.section.nextSibling !== content.component) content.component.before(tree.section);
+      tree.update(
+        translationScope ?? boundary,
+        boundary,
+        selected,
+        components.getSnapshot(),
+        displayLanguage,
+      );
+    } else if (!detailed) tree.reset();
+    else if (!tree.section.hidden && (!overview || metadata || !boundary || error)) {
+      tree.section.hidden = true;
+      tree.clearPicker();
+    }
     const described = !detailed ? (view?.current() ?? null) : null;
     text(
       heading,
       `${described ? described.name : detailed || !owner ? `<${selected.localName}>${owner ? ' · ' + owner.name : ''}` : owner.name}${pinned && !ide?.active ? ' · ' + label(displayLanguage, 'pinned') : ''}`,
     );
     const mapping = resolveElementSource(selected);
-    text(
-      hint,
-      described
-        ? `${described.file}:${described.start.line}`
-        : !detailed
-          ? owner
-            ? `${owner.source.file}:${owner.source.start?.line ?? 'UNKNOWN'}`
+    const exactPreview =
+      preview &&
+      described &&
+      !view?.exploring &&
+      described.file === preview.source.file &&
+      described.name === owner?.name
+        ? preview
+        : null;
+    ide?.compactSource(exactPreview?.source ?? null);
+    if (!exactPreview)
+      text(
+        hint,
+        described
+          ? `${described.file}:${described.start.line}`
+          : !detailed
+            ? owner
+              ? `${owner.source.file}:${owner.source.start?.line ?? 'UNKNOWN'}`
+              : mapping.status === 'VERIFIED'
+                ? `${mapping.source.file}:${mapping.source.start?.line ?? 'UNKNOWN'}`
+                : label(displayLanguage, 'sourceUnknown')
             : mapping.status === 'VERIFIED'
-              ? `${mapping.source.file}:${mapping.source.start?.line ?? 'UNKNOWN'}`
-              : label(displayLanguage, 'sourceUnknown')
-          : mapping.status === 'VERIFIED'
-            ? `${ide?.active ? '' : (mapping.component?.name ?? 'Component unavailable') + ' · '}${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
-            : `Source UNKNOWN · ${mapping.reason} · No cache`,
-    );
+              ? `${ide?.active ? '' : (mapping.component?.name ?? 'Component unavailable') + ' · '}${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
+              : `Source UNKNOWN · ${mapping.reason} · No cache`,
+      );
     if (
       metadata &&
       (metadata.mapping.status !== mapping.status ||
@@ -1102,7 +1280,7 @@ export function startElementInspector(
     );
     details.lang = metadata?.japaneseText.length ? 'ja' : 'und';
     // The component view replaces element analysis while hovering, so hover asks for one thing.
-    if (metadata && !described && !ide?.tester)
+    if (metadata && !described && !(ide?.active && ide.tester))
       options.onInspection?.(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
@@ -1143,29 +1321,66 @@ export function startElementInspector(
       described,
       prepared,
       runtime,
+      exactPreview?.source,
     );
+    if (ide?.business) {
+      const allowed =
+        metadata &&
+        !metadata.redacted &&
+        metadata.mapping.status === 'VERIFIED' &&
+        inspection?.analysis.error !== 'ROUTE_EXCLUDED' &&
+        inspection?.analysis.error !== 'PRIVATE_CONTEXT';
+      const controls = allowed && view?.requestControls() ? components?.getSnapshot() : null;
+      ide.flow.update(
+        displayLanguage,
+        metadata,
+        boundary?.element === selected,
+        controls ?? null,
+        inspection,
+        components?.getTranslations(),
+      );
+    }
     ide?.refresh();
     panel.classList.toggle('expanded', detailed);
     const component = described && components?.getSnapshot();
-    const loading = component?.state === 'ANALYZING' && !component.items.length;
+    const loading = !ide && component?.state === 'ANALYZING' && !component.items.length;
     if (opening || panel.classList.contains('loading') !== loading) {
       panel.classList.toggle('loading', loading);
       measureBody();
     }
     const outlined = !detailed && !exact && boundary ? boundary.element : selected;
-    boxes.replaceChildren(
-      ...rects(outlined).map((rect) => {
+    const previewRects = highlighted
+      .filter(
+        (element) =>
+          resolveElementSource(element).status === 'VERIFIED' && !privateElement(element),
+      )
+      .flatMap(rects)
+      .slice(0, 64);
+    function outlines(fragments: ReturnType<typeof rects>, className: string) {
+      return fragments.map((rect) => {
         const box = document.createElement('div');
-        box.className =
-          overview && translationScope
-            ? 'box text-selection'
-            : outlined === selected
-              ? 'box'
-              : 'box component';
+        box.className = className;
         box.style.cssText = `left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px`;
         return box;
-      }),
-    );
+      });
+    }
+    if (overview && translationScope) {
+      const active = translationScope.active;
+      boxes.replaceChildren(
+        ...outlines(
+          rects(active),
+          active === selected ? 'box active-selection coincident' : 'box active-selection',
+        ),
+        ...outlines(rects(selected), 'box text-selection'),
+        ...outlines(previewRects, 'box tree-preview'),
+      );
+    } else if (previewRects.length) {
+      boxes.replaceChildren(...outlines(previewRects, 'box tree-preview'));
+    } else {
+      boxes.replaceChildren(
+        ...outlines(rects(outlined), outlined === selected ? 'box' : 'box component'),
+      );
+    }
     if (ide?.active) return;
     const moved = panel.classList.contains('moved');
     if (pinned && moved) {
@@ -1174,6 +1389,8 @@ export function startElementInspector(
     }
     panel.classList.remove('moved');
     const first = placement(selected);
+    // Leave the master switch accessible below a compact panel on narrow screens.
+    const bottomGap = ide && !detailed && window.innerWidth < 640 ? 58 : 8;
     if (first) {
       if (panelEngaged && !moved) {
         // Freeze the header under the pointer, including when switching view.
@@ -1183,14 +1400,17 @@ export function startElementInspector(
         );
         panel.style.top = `${top}px`;
         panel.style.bottom = '';
-        panel.style.setProperty('--room', `${Math.max(64, window.innerHeight - top - 8)}px`);
+        panel.style.setProperty(
+          '--room',
+          `${Math.max(64, window.innerHeight - top - bottomGap)}px`,
+        );
       } else {
         // Limit height to the available side; async results must never grow over
         // the trigger between pointer-down and pointer-up.
         // Enough height to read the first sections without scrolling, when a side offers it.
         const wanted = detailed ? 140 : Math.min(window.innerHeight * 0.6, 320);
         const below = first.y + first.height + 8,
-          spaceBelow = window.innerHeight - below - 8,
+          spaceBelow = window.innerHeight - below - bottomGap,
           spaceAbove = first.y - 16;
         let edge = below,
           above = false;
@@ -1209,7 +1429,10 @@ export function startElementInspector(
           Math.min(above ? window.innerHeight - edge : edge, window.innerHeight - 72),
         );
         panel.style.setProperty('--x', `${first.x}px`);
-        panel.style.setProperty('--room', `${Math.max(64, window.innerHeight - inset - 8)}px`);
+        panel.style.setProperty(
+          '--room',
+          `${Math.max(64, window.innerHeight - inset - (above ? 8 : bottomGap))}px`,
+        );
         panel.style.top = above ? '' : `${inset}px`;
         panel.style.bottom = above ? `${inset}px` : '';
       }
@@ -1321,7 +1544,7 @@ export function startElementInspector(
     } else
       hoverTimer = setTimeout(() => {
         const same = !!owner && owner === boundary?.element;
-        if (same && !precise && !exact && !content) {
+        if (!ide && same && !precise && !exact && !content) {
           // The card already describes this component; padding gives no reason to move it.
           cancelHover();
           ignored = element;
@@ -1535,6 +1758,8 @@ export function startElementInspector(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
     if (surface.querySelector('.edit-dialog:modal')) return;
+    // Let the source composer handle Escape before dismissing the whole inspector.
+    if (event.key === 'Escape' && isOwned && element?.closest('.edit-source')) return;
     if (event.key === 'Escape' && waiting) {
       // Dismissed before it opened: stay quiet until the pointer reaches something else.
       ignored = candidate;
@@ -1629,10 +1854,13 @@ export function startElementInspector(
           refreshMetadata();
         }, 120);
       }
+      if (tree.changed(records)) positionsChanged = true;
       if (records.some((record) => record.type === 'childList'))
         discoveryTimer ??= setTimeout(() => {
           discoveryTimer = undefined;
           discover();
+          if (positionsChanged && !tree.section.hidden) tree.showPosition();
+          positionsChanged = false;
         }, 200);
     });
     mutation.observe(root, {
@@ -1780,6 +2008,7 @@ export function startElementInspector(
       false,
     ),
   );
+  cleanups.push(listen(window, 'devanalyst:mapping-invalidated', tree.reset));
   cleanups.push(listen(window, 'devanalyst:bridge', schedule));
   cleanups.push(listen(window, 'blur', movement.stop, false));
   cleanups.push(listen(window, 'devanalyst:inspection', schedule));

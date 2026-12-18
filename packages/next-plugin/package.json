@@ -1,6 +1,6 @@
 {
   "name": "@sonht113/next-plugin",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "private": false,
   "description": "DevAnalyst next-plugin integration",
   "type": "module",

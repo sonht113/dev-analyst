@@ -1,6 +1,6 @@
 # DevAnalyst beta releases
 
-The [beta.8 candidate](#010-beta8-candidate) describes work in the repository. The most recent published release recorded here is [beta.7](#010-beta7). Nine packages are active. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
+[Version 0.1.0-beta.8](#010-beta8) covers nine active packages. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
 
 ## 0.1.0-beta.1
 
@@ -33,15 +33,15 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
-## 0.1.0-beta.8 candidate
+## 0.1.0-beta.8
 
-The target for these repository changes is `0.1.0-beta.8`. Publication is pending owner authorization. Use the [workspace playgrounds](playgrounds.md#review-a-source-edit) to try the changes.
+Install matching versions of the CLI and your framework integration. Use `@0.1.0-beta.8` to pin this version or `@beta` to follow the beta channel. The [workspace playgrounds](playgrounds.md#review-a-source-edit) include a walkthrough.
 
-- The [IDE preview](inspector-ui.md#ide-preview) separates Developer and Tester tools.
+- The [IDE preview](inspector-ui.md#ide-preview) separates Developer and Tester tools. The overview includes an interactive component tree. The [Business tab](adr/0052-business-flow.md) links each action to source evidence. The minimized popup can be moved, and source blocks provide syntax highlighting and a copy button.
 - [CLI routing](adr/0043-cli-provider-routing.md) adds opt-in Codex support on macOS and [Windows x64](adr/0048-windows-codex.md), manual selection and automatic fallback.
-- [Reviewed source edits](inspector-ui.md#sửa-với-ai) add per-request model, effort and context choices, cancellation, an inline diff, explicit approval and guarded undo. Editing defaults to off. Each proposal stays with the chosen provider.
+- [Reviewed source edits](inspector-ui.md#sửa-với-ai) add per-request model, effort and context choices, cancellation, inline and side-by-side comparisons, draft refinement, explicit approval and guarded undo. Choose a [specific edit target](adr/0053-edit-targets.md), such as the title prop of a single card, then [compare or restore drafts](adr/0051-diff-refinement.md) locally. Editing defaults to off. Each proposal stays with the chosen provider.
 
-See [verification results](progress.md#in-page-source-review--2026-12-17). [Chat on a diff and side-by-side comparison](diff-review-plan.md) remain proposals for later work.
+See [verification results](progress.md#beta8-release-checks--2026-12-18) and [review limits](diff-review-plan.md).
 
 ## 0.1.0-beta.7
 
@@ -112,7 +112,7 @@ Releases are published by [`.github/workflows/release.yml`](../.github/workflows
 | Environment name     | `npm`         |
 | Allowed actions      | `npm publish` |
 
-Configure every package that a release will publish: currently `core`, `inspector`, `analyzer`, `ai`, `cache`, `server`, `vite-plugin` and `cli`, plus `next-plugin` before its next version. Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
+Configure all nine packages listed under [Release contents](#release-contents). Values are case-sensitive and are not validated on save. A new configuration expires if no publish succeeds within 2 days. After a verified publish, set Publishing access to "Require two-factor authentication and disallow tokens".
 
 **Releasing:**
 
@@ -122,13 +122,13 @@ Configure every package that a release will publish: currently `core`, `inspecto
 4. Tag that `master` commit and push the tag:
 
    ```sh
-   git tag v0.1.0-beta.2
-   git push origin v0.1.0-beta.2
+   git tag v0.1.0-beta.8
+   git push origin v0.1.0-beta.8
    ```
 
 The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify the `beta` tags and install from the public registry in a separate consumer, as before.
 
-A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.2 --dry-run`.
+A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8 --dry-run`.
 
 Install the integration you need:
 
@@ -161,8 +161,8 @@ pnpm test:e2e
 Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4 --dry-run
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8 --dry-run
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8
 ```
 
 Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions. Verify every `latest` and `beta` tag and install an integration from the public registry in a separate consumer before reporting success.

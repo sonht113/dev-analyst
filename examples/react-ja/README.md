@@ -101,11 +101,8 @@ pnpm build           # bản production không được chứa inspector
 
 ## Thử bản beta mới
 
-`package.json` dùng dist-tag `beta`, nên cài lại sẽ lấy bản beta mới nhất trên npm:
+Ví dụ cố định CLI và plugin ở `0.1.0-beta.8`. Để thử bản đang mang tag `beta` trên npm, chạy lệnh sau trong thư mục ví dụ.
 
 ```sh
-rm -rf node_modules pnpm-lock.yaml
-pnpm install
+pnpm add -D @sonht113/vite-plugin@beta @sonht113/cli@beta
 ```
-
-Để thử một phiên bản cụ thể: `pnpm add -D @sonht113/vite-plugin@0.1.0-beta.3 @sonht113/cli@0.1.0-beta.3`.

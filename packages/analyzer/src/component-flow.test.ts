@@ -72,6 +72,22 @@ export default function App(){
 };
 
 describe('component flow analysis', () => {
+  it('ties numeric visibility and independent blockers to the same state declaration as a setter', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+    export default function App(){
+      const [count,setCount]=useState(0),[busy]=useState(false);
+      return <main><button onClick={()=>setCount(n=>n+1)}>Count</button>
+        {count<5&&<button disabled={count>3||busy} onClick={()=>fetch('/save')}>Save</button>}</main>
+    }`,
+    });
+    const [counter, save] = flow('App').controls ?? [];
+    const key = counter?.action?.effects[0]?.stateKey;
+    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    expect(save?.visible[0]?.stateKey).toBe(key);
+    expect(save?.disabled[0]?.stateKey).toBe(key);
+    expect(save?.disabled[1]?.stateKey).not.toBe(key);
+  });
   it('keeps nested mounting conditions, disabled guards and template API source references', async () => {
     const { flow } = await analyze({
       'src/App.tsx': `import axios from 'axios';
@@ -160,6 +176,7 @@ describe('component flow analysis', () => {
     expect(effects.map((item) => item.text)).toEqual(
       expect.arrayContaining(['setBusy(true)', 'POST /api/orders', 'setOpen(false)']),
     );
+    expect(effects.find((item) => item.type === 'api')?.code).toContain("fetch('/api/orders'");
     expect(effects.find((item) => item.type === 'api')?.response).toContain('orders: Order[]');
     expect(effects.find((item) => item.text === 'setOpen(false)')?.affects).toEqual(['Dialog']);
     expect(effects.map(({ text, moment }) => [text, moment])).toEqual([

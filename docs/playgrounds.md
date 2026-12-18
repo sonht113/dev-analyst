@@ -32,7 +32,7 @@ DEVANALYST_AI=1 pnpm dev:react
 DEVANALYST_AI=1 pnpm dev:next
 ```
 
-Translations can be reused from the local cache. In the beta.8 candidate, `DEVANALYST_AI=codex` selects Codex alone. Use `DEVANALYST_AI=auto` to permit both providers, Claude first. Opening a page can send permitted Japanese source texts to either provider. Codex requires native CLI `0.177.4` on macOS or `0.177.3`/`0.177.4` on Windows x64 and a ChatGPT file login. See [AI providers](configuration.md#ai-providers).
+Translations can be reused from the local cache. In beta.8, `DEVANALYST_AI=codex` selects Codex alone. Use `DEVANALYST_AI=auto` to permit both providers, Claude first. Opening a page can send permitted Japanese source texts to either provider. Codex requires native CLI `0.177.4` on macOS or `0.177.3`/`0.177.4` on Windows x64 and a ChatGPT file login. See [AI providers](configuration.md#ai-providers).
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
 
@@ -62,7 +62,7 @@ Use `pnpm dev:next` for Next.js. To try reviewed edits, also set `$env:DEVANALYS
 
 ## Review a source edit
 
-Use the repository playgrounds for the [beta.8 candidate](releasing.md#010-beta8-candidate). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
+Use the repository playgrounds for [0.1.0-beta.8](releasing.md#010-beta8). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
 
 ```sh
 # React + Vite with Claude Code
@@ -79,7 +79,8 @@ Both playgrounds accept all three provider settings. The edit flag alone leaves 
 
 1. Alt+Click **保存** in Inspector Lab. In **Developer → Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
 2. Ask to replace `保存` with `確認` and preserve `onClick`. Press **Review diff** or Enter. Use **Stop** to cancel. Each edit stays with the chosen provider even when the shared setting uses automatic fallback.
-3. Check the highlighted lines in the in-page dialog. **Reject** discards the proposal. **Apply** changes the actual playground file. After HMR, choose **Undo** in the notification to restore the original file. Undo requires matching file contents and expires after five minutes. A full page reload removes the notification.
+3. Choose **Side by side** in a wide dialog. Ask for a second change in **Request further changes**, for example “Keep 確認 and add a title”. Press Enter. Check that v2 contains both changes and the page still shows 保存.
+4. Check the highlighted lines in the in-page dialog. **Reject** discards the proposal. **Apply** changes the actual playground file. After HMR, choose **Undo** in the notification to restore the original file. Undo requires matching file contents and expires after five minutes. A full page reload removes the notification.
 
 See [the inspector guide](inspector-ui.md#sửa-với-ai) for other contexts and [troubleshooting](troubleshooting.md#sửa-với-ai) if the editor or diff is unavailable.
 

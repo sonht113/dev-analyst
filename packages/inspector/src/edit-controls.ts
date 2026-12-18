@@ -1,9 +1,26 @@
-import type { CodingMenu, CodingSelection, EditPreview, EditContext } from '@sonht113/core';
+import type {
+  PageElement,
+  EditOption,
+  CodingMenu,
+  CodingSelection,
+  EditPreview,
+  EditContext,
+} from '@sonht113/core';
 import type { DisplayLanguage } from './inspection-strings.js';
+import { paintCopyableBlock } from './code-view.js';
 
+export interface EditLocation {
+  parent?: PageElement;
+  instance?: { index: number; total: number };
+}
 export interface EditControlsOptions {
   menu: CodingMenu;
-  preview: (requestId: string, target: string, context: EditContext) => Promise<EditPreview | null>;
+  preview: (
+    requestId: string,
+    target: string,
+    context: EditContext,
+    location?: EditLocation,
+  ) => Promise<EditPreview | null>;
 }
 
 const strings = {
@@ -61,6 +78,8 @@ export function createEditControls(
   parent: HTMLElement,
   submit: HTMLButtonElement,
   options: EditControlsOptions,
+  location: () => EditLocation,
+  menuChanged: (targets: EditOption[], count: number | undefined) => void,
 ) {
   const { menu } = options;
   const key = 'devanalyst.coding.v1.' + menu.project;
@@ -172,8 +191,16 @@ export function createEditControls(
             : '';
     status.hidden = !status.textContent;
   }
+  details.addEventListener('toggle', () => {
+    if (details.open && preview && !list.hasChildNodes()) render();
+  });
   function render() {
     list.replaceChildren();
+    // Avoid building syntax spans for a collapsed context preview.
+    if (!details.open) {
+      refresh();
+      return;
+    }
     for (const snippet of preview?.snippets ?? []) {
       const label = document.createElement('label');
       const check = document.createElement('input');
@@ -193,10 +220,13 @@ export function createEditControls(
           snippet.source.start?.line,
       );
       const code = document.createElement('pre');
-      code.className = 'source-code';
-      code.textContent = snippet.code;
       code.tabIndex = 0;
       list.append(label, code);
+      paintCopyableBlock(
+        code,
+        [{ code: snippet.code, line: snippet.source.start?.line ?? null, verbatim: true }],
+        language,
+      );
     }
     refresh();
   }
@@ -216,9 +246,11 @@ export function createEditControls(
     list.replaceChildren();
     status.hidden = true;
     summary.textContent = copy().loading;
-    const result = await options.preview(requestId, target, scope());
+    const owner = location();
+    const result = await options.preview(requestId, target, scope(), owner);
     if (epoch !== generation) return;
     preview = result;
+    menuChanged(result?.targets ?? [], owner.instance?.total);
     for (const snippet of result?.snippets ?? []) if (snippet.index) include.add(snippet.index);
     render();
   }
@@ -255,7 +287,7 @@ export function createEditControls(
       if (requestId === id && target === nextTarget) return;
       requestId = id;
       target = nextTarget;
-      details.open = scope() !== 'selection';
+      details.open = nextTarget.startsWith('scope-') || scope() !== 'selection';
       void load();
     },
     selection(): CodingSelection | null {

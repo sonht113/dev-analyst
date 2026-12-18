@@ -35,6 +35,7 @@ export async function previewEdit(
   // Keep every displayed change unambiguous, including direction and line breaks.
   if (
     !before ||
+    after.length > 8192 ||
     original === updated ||
     Buffer.byteLength(updated) > 256 * 1024 ||
     /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((before + after + source.file).replace(/\r?\n|\t/g, '')) ||
@@ -42,6 +43,19 @@ export async function previewEdit(
   )
     throw new DevAnalystError('AI_INVALID_OUTPUT', 'The replacement is invalid or identical.');
   return { source, original, updated, before, after, signal, references };
+}
+
+async function checkReferences(access: WorkspaceAccess, edit: SourceEdit) {
+  for (const [reference, revision] of edit.references) {
+    const text = await access.readSource(reference);
+    if (createHash('sha256').update(text).digest('hex') !== revision) throw changed();
+  }
+}
+
+export async function checkDraft(access: WorkspaceAccess, edit: SourceEdit) {
+  await checkReferences(access, edit);
+  if ((await access.readSource(edit.source.file)) !== edit.original || edit.signal.aborted)
+    throw changed();
 }
 
 // Serialize compare-and-replace across tabs and development servers in this process.
@@ -91,10 +105,7 @@ export async function commitEdit(
         await handle.chmod(initial.mode & 0o777);
         await handle.sync();
         if (!undo) {
-          for (const [reference, revision] of edit.references) {
-            const text = await access.readSource(reference);
-            if (createHash('sha256').update(text).digest('hex') !== revision) throw changed();
-          }
+          await checkReferences(access, edit);
         }
         const written = await handle.stat();
         await check();

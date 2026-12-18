@@ -38,15 +38,15 @@ Cài vào **`devDependencies`** (`-D`) vì DevAnalyst chỉ chạy khi phát tri
 | `@sonht113/server`    | Cầu nối giữa trình duyệt và dev server, mở file trong editor |
 | `@sonht113/analyzer`  | Phân tích source TypeScript/JSX                              |
 | `@sonht113/cache`     | Lưu kết quả phân tích bằng SQLite có sẵn trong Node.js       |
-| `@sonht113/ai`        | Gọi Claude Code trên máy khi bạn bật AI                      |
+| `@sonht113/ai`        | Gọi Claude Code hoặc Codex CLI khi bạn bật AI                |
 
-Ngoài npm, **[Claude Code](claude-code.md#bật-claude-code-khi-cần)** chỉ cần khi muốn dịch và giải thích bằng AI; **VS Code, Cursor hoặc Zed** chỉ cần khi muốn mở source từ popup.
+Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configuration.md#ai-providers) theo nhà cung cấp đã chọn. Để mở mã nguồn từ popup, dùng **VS Code, Cursor hoặc Zed**.
 
 ### Phiên bản trên npm
 
-Để thử **Sửa với AI** hoặc chọn Codex trong [bản dự kiến cho beta.8](releasing.md#010-beta8-candidate), dùng [playground của repository](playgrounds.md#review-a-source-edit). Bản npm beta.7 chưa nhận cấu hình `ai.editSource`.
+Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
-Ngày 16/12/2026, npm xác nhận cả hai tag `beta` và `latest` trỏ tới **`0.1.0-beta.7`** cho cả 9 package đang phát hành. Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.7` để cố định phiên bản. Xem [ghi chú phát hành](releasing.md#010-beta7).
+Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.8` cho cả CLI và plugin để cố định phiên bản.
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 

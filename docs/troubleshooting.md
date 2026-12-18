@@ -39,7 +39,7 @@ Với `AI_PERMISSION_DENIED`, kiểm tra thư mục dự án, thư mục tạm v
 
 ## Sửa với AI
 
-Dùng [bản trong repository](playgrounds.md#review-a-source-edit) để thử tính năng này. Bản npm beta.7 chưa có ô sửa.
+Kiểm tra CLI và plugin đang dùng cùng phiên bản từ `0.1.0-beta.8`. Xem [cách bật quyền sửa trên playground](playgrounds.md#review-a-source-edit).
 
 - **Không thấy ô Sửa với AI.** Chọn phần tử JSX bằng Alt+Click, mở **Developer → Mã nguồn** và kiểm tra vị trí nguồn đã được xác minh. Trong playground cần cả `DEVANALYST_AI` và `DEVANALYST_EDIT_SOURCE=1`. Với dự án riêng, kiểm tra [cấu hình](configuration.md#reviewed-source-edits) rồi khởi động lại server.
 - **Xem diff bị khóa.** Chờ bản xem trước tải xong. Nếu không có đoạn tham khảo hợp lệ hoặc đã bỏ chọn tất cả, chuyển về **Đoạn đang chọn**. Khi chính đoạn đích bị từ chối, kiểm tra quyền đọc, phạm vi AI và nội dung nhạy cảm. Giữ các vùng riêng tư ngoài phạm vi gửi.

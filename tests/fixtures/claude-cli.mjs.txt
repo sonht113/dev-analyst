@@ -39,6 +39,9 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='hook')emit({type:'system',subtype:'hook_started'});
  if(scenario.mode==='empty'){return;}
  if(scenario.mode==='stderr'){process.stderr.write('private provider diagnostic NEVER_EXPOSE_THIS');process.exitCode=1;return;}
+ if(context.draft && context.instruction==='Quota test'){
+  emit({type:'result',subtype:'error_during_execution',is_error:true,result:'credit balance exhausted',permission_denials:[],usage:{input_tokens:5,output_tokens:0}});process.exitCode=1;return;
+ }
  if(scenario.mode==='rate'&&count<=(scenario.failures??1)||['quota','auth-failure','overload'].includes(scenario.mode)){
   const message=scenario.mode==='rate'?'429 rate limit':scenario.mode==='quota'?'credit balance exhausted':scenario.mode==='auth-failure'?'401 authentication required':'503 overloaded';
   emit({type:'result',subtype:'error_during_execution',is_error:true,result:message,permission_denials:[],usage:{input_tokens:5,output_tokens:0}});process.exitCode=1;return;
@@ -54,7 +57,10 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='translation-missing')translations.pop();
  if(scenario.mode==='translation-invented')translations[0].id='t99';
  if(scenario.mode==='translation-placeholder')translations[0].text='VI mất biến';
- const response=context.fragment?{replacement:context.fragment.replace('保存','確認').replace('disabled={busy}','disabled={busy || !visible}')}:context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
+ const replacement = context.draft
+  ? context.instruction === 'Invalid syntax' ? '<button' : context.draft.replace('<button','<button title="確定"')
+  : context.fragment?.replace('保存','確認').replace('disabled={busy}','disabled={busy || !visible}');
+ const response=context.fragment?{replacement}:context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
  if(scenario.mode==='schema')response.extra='invalid';
  if(scenario.mode==='language')response.language='ja';
  const finish=()=>emit({type:'result',subtype:'success',is_error:false,structured_output:scenario.mode==='missing'?undefined:response,permission_denials:[],usage:{input_tokens:scenario.inputTokens??100,cache_read_input_tokens:10,cache_creation_input_tokens:0,output_tokens:scenario.outputTokens??40}});

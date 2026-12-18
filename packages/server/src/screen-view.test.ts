@@ -3,6 +3,7 @@ import type { ComponentFlow, ComponentUsage } from '@sonht113/core';
 import { componentKey } from '@sonht113/analyzer';
 import {
   describeComponent,
+  exploreComponent,
   indexComponents,
   orderedScreenTexts,
   screenTexts,
@@ -60,6 +61,36 @@ it('includes the texts and tree of nested children and stops at cycles', () => {
     ['C', 2],
     ['A', 3],
   ]);
+});
+it('keeps repeated descendants in the Overview tree when reusing controls', () => {
+  const root = flow('A', ['B', 'C']);
+  const result = {
+    completion: 'complete',
+    components: [root, flow('B', ['D']), flow('C', ['D']), flow('D')],
+    hashes: {},
+    missing: [],
+    diagnostics: [],
+    durationMs: 0,
+  } as const;
+  const components = indexComponents(result);
+  const normal = describeComponent(components, root, { ancestors: [], instance: null });
+  const controls = exploreComponent(
+    { result, index: components, observedAt: '2026-12-18T00:00:00Z' },
+    [],
+    root,
+    {
+      requestId: 'a70b4713-a5db-4077-a97a-7b74984f374d',
+      explore: 'controls',
+      component: root.reference,
+      revision: null,
+      ancestors: [],
+      instance: null,
+    },
+    false,
+  );
+  expect(controls.items.filter((item) => item.kind === 'node')).toEqual(
+    normal.items.filter((item) => item.kind === 'node'),
+  );
 });
 it('does not follow route tables into other screens', () => {
   const components = index(flow('A', ['B'], { routed: [componentKey(reference('B'))] }), flow('B'));

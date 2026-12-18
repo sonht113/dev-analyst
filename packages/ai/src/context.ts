@@ -563,6 +563,31 @@ async function editReader(options: EditPolicy) {
   return { access, snapshots, read };
 }
 
+// Reuse the exact source policy before offering a new edit range in the inspector.
+export async function eligibleEditSources(
+  options: EditPolicy,
+  sources: readonly EditSource[],
+  signal: AbortSignal,
+) {
+  const reader = await editReader(options);
+  const eligible = new Set<EditSource>();
+  for (const item of sources.slice(0, 12)) {
+    if (signal.aborted) throw aiError('CANCELLED');
+    try {
+      const { fragment } = await reader.read(item);
+      if (/\bdata-(?:devanalyst-)?private\b/.test(fragment)) continue;
+      eligible.add(item);
+    } catch (error) {
+      if (
+        !(error instanceof DevAnalystError) ||
+        !['WORKSPACE_ACCESS_DENIED', 'AI_CONTEXT_REJECTED', 'SOURCE_TOO_LARGE'].includes(error.code)
+      )
+        throw error;
+    }
+  }
+  return eligible;
+}
+
 /** Preview and inference run the same disclosure checks. Ignore only optional, ineligible ranges. */
 export async function previewEditSources(
   options: EditPolicy,
@@ -605,6 +630,13 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
   const instruction = inspectorQuestionSchema.safeParse(request?.instruction);
   if (
     !instruction.success ||
+    (request.draft !== undefined &&
+      (typeof request.draft !== 'string' ||
+        !request.draft.trim() ||
+        request.draft.length > 8192 ||
+        sensitiveText(request.draft) ||
+        !isSafeSourceContent(request.draft) ||
+        /[\ud800-\udfff]/u.test(request.draft))) ||
     sensitiveText(instruction.data) ||
     !isSafeSourceContent(instruction.data) ||
     (request.context && (!Array.isArray(request.context) || request.context.length > 12))
@@ -620,6 +652,7 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
   if (snapshots.size > options.maxFiles) throw aiError('AI_BUDGET_EXCEEDED');
   const prompt = JSON.stringify({
     instruction: instruction.data,
+    ...(request.draft !== undefined ? { draft: request.draft } : {}),
     fragment,
     ...(context.length ? { context } : {}),
   });
@@ -627,7 +660,8 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
     prompt + editContract.systemPrompt + editContract.jsonSchema,
   );
   if (
-    Buffer.byteLength(fragment + context.join('')) > options.maxSourceBytes ||
+    Buffer.byteLength(fragment + (request.draft ?? '') + context.join('')) >
+      options.maxSourceBytes ||
     Buffer.byteLength(prompt) > options.maxContextBytes ||
     tokenUpperBound > options.maxInputTokens ||
     tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens

@@ -39,7 +39,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.7</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.8</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -184,12 +184,12 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.7</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.8</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Ngày 16/12/2026, npm xác nhận cả hai tag <code>beta</code> và <code>latest</code> trỏ tới <code>0.1.0-beta.7</code> cho cả 9 package đang phát hành. Dùng <code>@beta</code> để theo dõi các bản beta hoặc chỉ định <code>@0.1.0-beta.7</code> để cố định phiên bản.</p>
+        <p>Dùng <code>@beta</code> để theo dõi các bản beta. Để dùng đúng bản này, cài cả CLI và plugin với hậu tố <code>@0.1.0-beta.8</code>.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',
@@ -243,7 +243,18 @@ npm view @sonht113/next-plugin dist-tags`,
         id: 'di-chuyen-popup',
         title: 'Di chuyển popup đã ghim',
         body: `<p>Tính năng này có từ bản <code>0.1.0-beta.6</code>. Sau khi nhấn <strong>Ghim</strong> hoặc <kbd>Alt</kbd> + click, kéo tay nắm sáu chấm cạnh tiêu đề bằng chuột, cảm ứng hoặc bút. Bạn cũng có thể dùng <kbd>Tab</kbd> để đưa focus vào tay nắm rồi nhấn các phím mũi tên.</p>
-        <p>Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm gọn trong cửa sổ khi đổi kích thước. Bỏ ghim hoặc đóng popup để khôi phục vị trí tự động.</p>`,
+        <p>Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm gọn trong cửa sổ khi đổi kích thước. Bỏ ghim hoặc đóng popup để khôi phục vị trí tự động.</p>
+        <p>Trong giao diện IDE, kéo tên <strong>DevAnalyst</strong> để di chuyển cửa sổ nổi hoặc thanh đã thu nhỏ. Khi khôi phục, cửa sổ trở về vị trí và kích thước trước khi thu nhỏ.</p>`,
+      },
+      {
+        id: 'ide',
+        title: 'Đọc cấu trúc component và luồng nghiệp vụ',
+        body: `<p>Hai playground dùng giao diện IDE. Để bật trong dự án, đặt <code>inspector.layout</code> thành <code>'ide'</code> rồi chọn <strong>Developer</strong>.</p>
+        <ol>
+          <li>Mở <strong>Tổng quan → Cấu trúc component</strong>. Chọn một nhánh để xem component con hoặc quay lại component cha. Khi bấm vào chữ trong vùng đã ghim, viền liền giữ nguyên quanh phần tử ban đầu và viền nét đứt đánh dấu chữ đang xem bản dịch.</li>
+          <li>Trong <strong>Nghiệp vụ</strong>, chọn phạm vi phần tử hoặc component, chọn thao tác rồi bấm từng bước để xem mã liên quan. Sơ đồ mô tả các nhánh có thể xảy ra theo mã nguồn. Cần kiểm tra khi chạy để biết nhánh nào thực sự đã chạy.</li>
+          <li>Trong <strong>Mã nguồn</strong>, bấm <strong>Sao chép mã</strong> ở góc trên bên phải từng khối đã tô màu cú pháp. Bản sao giữ thụt dòng và bỏ số dòng.</li>
+        </ol>`,
       },
       {
         id: 'bang-chung',
@@ -257,14 +268,16 @@ npm view @sonht113/next-plugin dist-tags`,
       },
       {
         id: 'sua-voi-ai',
-        title: 'Sửa với AI trong bản thử nghiệm beta.8',
-        body: `<p>Tính năng này có trong <a href="${upstream('docs/playgrounds.md#review-a-source-edit')}">playground của repository</a>. Bản npm beta.7 chưa có ô sửa. Chỉ bật trên dự án phát triển mà bạn tin cậy.</p>
+        title: 'Sửa với AI từ beta.8',
+        body: `<p>Chỉ bật <code>ai.editSource</code> trong dự án phát triển mà bạn tin cậy. Cần bật AI và cho phép file đích trong cả <code>source.include</code> và <code>ai.permittedPaths</code>. Bạn có thể thử trên <a href="${upstream('docs/playgrounds.md#review-a-source-edit')}">playground của repository</a>.</p>
         <p>Sau khi đăng nhập Claude Code, chạy lệnh sau tại thư mục gốc. Khi mở trang, playground mặc định gửi các chuỗi tiếng Nhật trong mã nguồn được phép để dịch.</p>
 ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react')}
         <ol>
-          <li>Dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>. Mở <strong>Developer → Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
+          <li>Trong chế độ Developer, rê chuột lên tiêu đề <span lang="ja">注文総数</span> và bấm <strong>Sửa với AI</strong> ở popup gọn. Chọn <strong>Phạm vi sửa → Giá trị prop · title</strong> để sửa riêng tiêu đề card. Kiểm tra nơi gọi, nhất là khi có nhãn <code>INFERRED</code>. JSX dùng chung có thể ảnh hưởng nhiều card.</li>
+          <li>Nếu không thấy phạm vi mong muốn, kiểm tra quyền và xem tiêu đề có phải chuỗi tĩnh hay không. Bạn cũng có thể dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>, mở <strong>Developer → Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
           <li>Chọn nhà cung cấp, model, effort và ngữ cảnh. Để thay nhãn, dùng <strong>Đoạn đang chọn</strong>. Mở <strong>Xem ngữ cảnh</strong> để kiểm tra các đoạn mã trước khi gửi.</li>
           <li>Nhấn <strong>Xem diff</strong> hoặc <kbd>Enter</kbd>. Ô nhập hiển thị tiến trình, thời gian và nút <strong>Dừng</strong>. Khi có kết quả, popup duyệt mở ngay trên trang.</li>
+          <li>Chọn <strong>Song song</strong> khi khung đủ rộng. Dùng <strong>Yêu cầu chỉnh sửa thêm</strong> để tiếp tục. Từ v2, chọn <strong>So sánh với → v1</strong> hoặc <strong>Dùng lại v1</strong> để đối chiếu hoặc khôi phục tại máy. Kiểm tra lại với <strong>Mã gốc</strong> trước khi áp dụng. Giới hạn 8 lượt mỗi phiên chọn và 5 phút kể từ bản đầu.</li>
           <li>Đọc các dòng thêm và xóa rồi chọn <strong>Từ chối</strong> hoặc <strong>Áp dụng</strong>. Thao tác áp dụng ghi vào file thật. Giữ thông báo để <strong>Hoàn tác</strong> trong 5 phút nếu file còn khớp. Tải lại toàn trang làm mất thông báo.</li>
         </ol>
         <p>Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
@@ -413,7 +426,7 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
       {
         id: 'bat-ai',
         title: 'Bật AI theo nhu cầu',
-        body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Để bật, cài và đăng nhập native Claude Code, dùng CLI có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể. Bản <code>0.1.0-beta.6</code> bổ sung hỗ trợ file <code>.exe</code> gốc trên Windows với CLI giả lập trong kiểm thử.</p>
+        body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Ví dụ dưới đây dùng Claude Code. Cài và đăng nhập CLI native có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể. Bản <code>0.1.0-beta.6</code> bổ sung hỗ trợ file <code>.exe</code> gốc trên Windows với CLI giả lập trong kiểm thử.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
   `import { defineConfig } from '@sonht113/vite-plugin';
@@ -430,7 +443,7 @@ export default defineConfig({
       },
       {
         id: 'chon-nha-cung-cap',
-        title: 'Chọn nhà cung cấp trong bản dự kiến cho beta.8',
+        title: 'Chọn Claude Code hoặc Codex',
         body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex với CLI native <code>0.177.4</code> trên macOS hoặc <code>0.177.3</code> và <code>0.177.4</code> trên Windows x64 và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
         <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
       },
@@ -442,7 +455,7 @@ export default defineConfig({
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
           <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
           <li><strong>Viết lại ca kiểm thử.</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
-          <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (bản dự kiến cho beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
+          <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (từ beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. Khi chỉnh tiếp, CLI nhận chỉ dẫn mới, bản nháp gần nhất, vùng gốc và các tham khảo đã chọn. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
           <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị khi bạn nhấn <strong>Dịch đoạn này</strong> trên phần tử đã chọn. Tùy chọn này mặc định tắt.</li>
           <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>
         </ul>

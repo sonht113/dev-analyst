@@ -57,6 +57,19 @@ describe('source excerpt colors', () => {
       ['operator', '>'],
     ]);
   });
+  it('colors adjacent JSX tags, quoted attributes and TypeScript annotations', () => {
+    expect(kinds(`<label><input type='text' /></label>`)).toEqual([
+      ['tag', '<label'],
+      ['operator', '>'],
+      ['tag', '<input'],
+      ['property', 'type'],
+      ['operator', '='],
+      ['string', "'text'"],
+      ['tag', '/></label'],
+      ['operator', '>'],
+    ]);
+    expect(kinds('type Props = { readonly title: string }')).toContainEqual(['type', 'string']);
+  });
   it('reads values inside templates', () => {
     expect(kinds('`注文 ${order.id} 件`')).toEqual([
       ['string', '`注文 '],

@@ -89,6 +89,15 @@ test('loads mode configuration and opens mapped source through the authenticated
     '--goto',
     `${join(await realpath(root), 'src/App.tsx')}:${mapped.source.start.line}:${mapped.source.start.column}`,
   ]);
+  const declaration = page.locator('devanalyst-inspector .overview-tree .tree-source');
+  await expect(declaration).toHaveAccessibleName('Open source in editor · App');
+  // The bridge rate-limits consecutive editor launches.
+  await page.waitForTimeout(1050);
+  await declaration.click();
+  const file = join(await realpath(root), 'src/App.tsx');
+  await expect
+    .poll(async () => JSON.parse(await readFile(join(root, 'opened.json'), 'utf8')))
+    .toEqual(['--reuse-window', '--goto', `${file}:1:1`]);
   expect(page.url()).toBe(before);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+KeyD');

@@ -56,6 +56,18 @@ export function createSourceMapping(
           )
         : undefined;
     },
+    /** Positive allowlist for JSX nested in a selected container. Missing origins stay out. */
+    publicSites(element: PageElement) {
+      const manifest = manifests.get(element.file);
+      if (!manifest || manifest.revision !== element.revision) return [];
+      const allowed = new Set(
+        inspectionOrigins
+          .get(element.file)
+          ?.filter((origin) => !origin.private)
+          .map((origin) => origin.siteId),
+      );
+      return manifest.sites.filter((site) => allowed.has(site.id));
+    },
     /** Revision of the source currently served to the browser, if it is mapped. */
     revision(file: string): string | null {
       return manifests.get(file)?.revision ?? null;

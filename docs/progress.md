@@ -1,5 +1,27 @@
 # DevAnalyst progress
 
+## Beta.8 release checks — 2026-12-18
+
+The [0.1.0-beta.8 release](releasing.md#010-beta8) combines the IDE preview, scoped source edits, draft comparison, business flows and provider updates. The [inspector guide](inspector-ui.md) covers the component tree, minimized window, persistent selection outline and copying highlighted code.
+
+Local verification on macOS with Node.js 26.13.1 and pnpm 10.33.0 passed independent builds for all nine packages and `pnpm check`. Vitest passed 574 tests across 53 files and skipped 11 platform-dependent cases. Chromium passed all 87 E2E tests, including the single-card title edit and the Next.js client edit. These checks used fixtures for AI requests.
+
+The npm dry run covered nine packages. A separate React example installed the local archives, reported CLI version `0.1.0-beta.8`, passed type checking and found no inspector markers or workspace paths in 16 production assets. The website build validated links under both URL prefixes. Chromium reached the scoped edit guide from the homepage at 390 and 1440 pixels.
+
+## Compact IDE preview
+
+The [compact preview](inspector-ui.md#chế-độ-gọn-trong-ide) shows the selected control, static conditions, related state dependencies and grouped page flows. It reuses prepared translations and matching cached purposes, with explicit access to AI Chat.
+
+## Business flow
+
+The beta.8 IDE preview now separates business explanations from technical source findings. The [Business tab](inspector-ui.md#nghiệp-vụ) diagrams one source-backed action at a time with selectable scope and source steps. See [ADR 0052](adr/0052-business-flow.md).
+
+## Diff review
+
+On 2026-12-18, [ADR 0051](adr/0051-diff-refinement.md) extended the isolated review frame with responsive side-by-side comparisons and follow-up instructions. A new version compares the original source with the latest draft, revokes the earlier approval and retains the original deadline. See [coverage and timings](diff-review-plan.md#đo-hiệu-năng). The browser journeys use controlled CLI responses. Authenticated model quality remains unverified.
+
+Local verification on macOS with Node 26.13.1 and pnpm 10.33.0 passed `pnpm check` (557 tests passed, one skipped, both playground builds, nine package checks and CLI smoke checks) and `pnpm test:e2e` (79 Chromium tests passed). The React/Vite flow covers cancellation, retry, quota, source changes, keyboard behavior and approval revocation. Both Next bundlers cover refinement, approval and undo after HMR. The review transport test checks that disconnecting the iframe revokes its decision key.
+
 ## Windows Codex compatibility and diagnostics — 2026-12-17
 
 [ADR 0050](adr/0050-codex-diagnostics.md) adds per-platform release checks, exact required flags, diagnostics and an explicit Vite doctor probe. On Windows x64, the [native check](testing.md#native-windows-codex-compatibility) passed with both the installed CLI 0.177.4 and a temporary 0.177.3 executable from the official Windows npm distribution. The latter passed the package SHA-512 integrity check and Windows reported a valid OpenAI signature. Both used a dummy login, synthetic input and a loopback model fixture. No new authenticated inference ran. The earlier live result applies to 0.177.4 only.

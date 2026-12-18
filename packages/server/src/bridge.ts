@@ -139,7 +139,7 @@ export async function startLocalBridge(options: {
   readonly editContext?: (
     client: string,
     input: Extract<ClientEvent, { type: 'edit.context' }>['payload'],
-  ) => Promise<Pick<EditPreview, 'snippets' | 'limited'>>;
+  ) => Promise<Pick<EditPreview, 'snippets' | 'limited' | 'targets'>>;
   readonly review?: ReturnType<typeof createSourceReview>;
   readonly settings: BridgeOptions;
   readonly origins: () => readonly string[];
@@ -153,6 +153,7 @@ export async function startLocalBridge(options: {
   const http = createServer((request, response) => {
     const host = port === 80 ? '127.0.0.1' : '127.0.0.1:' + port;
     const review = request.url === '/__devanalyst/review';
+    const refine = request.url === '/__devanalyst/refine';
     const origin = request.headers.origin;
     if (
       !options.review ||
@@ -160,10 +161,10 @@ export async function startLocalBridge(options: {
       !isLoopbackPeer(request.socket.remoteAddress) ||
       request.headers.host !== host ||
       !origin ||
-      request.headers['sec-fetch-dest'] !== 'iframe' ||
+      request.headers['sec-fetch-dest'] !== (refine ? 'empty' : 'iframe') ||
       (review
         ? !options.origins().includes(origin)
-        : request.url !== '/__devanalyst/decision' || origin !== 'http://' + host)
+        : (!refine && request.url !== '/__devanalyst/decision') || origin !== 'http://' + host)
     ) {
       response.writeHead(404).end();
       return;
@@ -338,6 +339,11 @@ export async function startLocalBridge(options: {
             (result) => {
               const payload: EditPreview = { id: input.id, ...result, error: null };
               while (Buffer.byteLength(JSON.stringify(payload)) + 180 > settings.maxMessageBytes) {
+                if (payload.targets?.length) {
+                  payload.targets.pop();
+                  payload.limited = true;
+                  continue;
+                }
                 if (payload.snippets.length <= 1) return fail('limit');
                 payload.snippets.pop();
                 payload.limited = true;

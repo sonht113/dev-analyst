@@ -1,3 +1,5 @@
+import { treeNote } from './overview-tree.js';
+import { renderCompact, type Preview } from './compact-view.js';
 import type { PreparedTranslation } from './inspection-client.js';
 import { toolBar, showTool, type Tool, type ToolOptions } from './analysis-tools.js';
 import type {
@@ -19,7 +21,7 @@ import {
   type ComponentTarget,
   type TranslationSnapshot,
 } from './component-client.js';
-import { inlineCode, paintBlock, type CodeLine } from './code-view.js';
+import { inlineCode, paintCopyableBlock, type CodeLine } from './code-view.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import { resolveElementSource, type ComponentBoundary } from './mapping-runtime.js';
 import { privateElement, type ElementMetadata } from './metadata.js';
@@ -237,6 +239,7 @@ export function createComponentView(
     /** Requests the facts of one component; called again with the same target on every render. */
     readonly describe: (target: ComponentTarget) => void;
     readonly retry: () => void;
+    readonly openEvidence?: ((source: SourceReference) => Promise<void>) | undefined;
     readonly navigated: () => void;
   },
 ) {
@@ -251,6 +254,8 @@ export function createComponentView(
     translations: TranslationSnapshot | null = null;
   let tool: Tool | null = null;
   let ideControls = false;
+  let preview: Preview | null = null;
+  let previewId = '';
   const filter: Parameters<typeof showTool>[5] = { query: '' };
   const opened = new Map<string, boolean>();
   container.className = 'component-view';
@@ -352,13 +357,22 @@ export function createComponentView(
     if (translated)
       value.title = t(translated.origin === 'glossary' ? 'originGlossary' : 'originAi');
   }
-  function renderTexts(texts: readonly ComponentText[], name: string, selected?: string): void {
+  function renderTexts(
+    texts: readonly ComponentText[],
+    name: string,
+    selected?: string,
+    compact = false,
+  ): void {
     const unique = [...new Map(texts.map((text) => [text.id, text])).values()];
     if (!unique.length) return;
     const node =
       selected === undefined
         ? section('translation', 'sectionTranslation', unique.length)
-        : disclosure(container, 'overview:texts', true);
+        : disclosure(
+            container,
+            compact ? 'quick:texts' : 'overview:texts',
+            !compact && unique.length <= GROUP_THRESHOLD,
+          );
     if (selected !== undefined) {
       node.dataset['section'] = 'translation';
       const summary = node.querySelector('summary');
@@ -415,9 +429,7 @@ export function createComponentView(
 
   // --- 2. Structure -------------------------------------------------------------------------
   function renderTree(nodes: readonly ComponentNode[]): void {
-    const children = nodes.filter((node) => node.depth > 0);
-    const root = nodes[0];
-    if (!children.length || !root) return;
+    if (!nodes.some((node) => node.depth > 0)) return;
     const node = section('structure', 'sectionStructure');
     const list = make('ul', node, 'component-tree');
     const ancestors: ComponentReference[] = [];
@@ -443,17 +455,8 @@ export function createComponentView(
           `node:${index}:${entry.name}`,
         );
       } else make('span', item, entry.depth ? '' : 'tree-root', entry.name);
-      const notes = [
-        ...(entry.count > 1 ? [`×${entry.count}`] : []),
-        ...(entry.relation.type === 'each'
-          ? [fill('relationEach', { expression: entry.relation.expression ?? '' })]
-          : entry.relation.type === 'when'
-            ? [fill('relationWhen', { expression: entry.relation.expression ?? '' })]
-            : entry.relation.type === 'unless'
-              ? [fill('relationUnless', { expression: entry.relation.expression ?? '' })]
-              : []),
-      ];
-      if (notes.length) make('span', item, 'tree-note', ` ${notes.join(' · ')}`);
+      const note = treeNote(entry, language);
+      if (note) make('span', item, 'tree-note', ' ' + note);
     });
   }
 
@@ -498,7 +501,7 @@ export function createComponentView(
       if (codes.size) {
         const block = make('pre', group);
         block.tabIndex = 0;
-        paintBlock(block, [...codes.values()].slice(0, 5));
+        paintCopyableBlock(block, [...codes.values()].slice(0, 5), language);
       }
       for (const api of data.apis) {
         const line = make('p', group, 'api-line');
@@ -600,20 +603,22 @@ export function createComponentView(
         const code = disclosure(entry, `condition:${index}:${parts.items.join()}`, false);
         const summary = code.querySelector('summary');
         if (summary) summary.textContent = t('originalCode');
-        paintBlock(
+        paintCopyableBlock(
           make('pre', code, 'code-notes'),
           [...new Set([...members.map(({ condition }) => condition.expression), ...notes])].map(
             (value) => ({ code: value, line: null }),
           ),
+          language,
         );
         return;
       }
       const fresh = notes.filter((note) => !shown.has(note));
       fresh.forEach((note) => shown.add(note));
       if (fresh.length)
-        paintBlock(
+        paintCopyableBlock(
           make('pre', entry, 'code-notes'),
           fresh.map((code) => ({ code, line: null })),
+          language,
         );
     });
   }
@@ -867,8 +872,9 @@ export function createComponentView(
     const scroll = scroller?.scrollTop ?? 0;
     container.replaceChildren();
     if (overviewText !== undefined && hovered) {
-      if (snapshot?.state === 'READY')
+      if (snapshot?.state === 'READY') {
         renderTexts(only(snapshot.items, 'text'), hovered.component.name, overviewText);
+      }
     } else renderComponent(snapshot, active, qaPanel, selectedControl);
     if (scroller) scroller.scrollTop = scroll;
     if (focus)
@@ -885,8 +891,37 @@ export function createComponentView(
   ): void {
     const target = current();
     if (!target) return;
+    const quick = preview && !tool && translations && snapshot?.state === 'READY' ? preview : null;
+    let tools = container;
+    if (quick && snapshot && translations) {
+      const text = quick.metadata.text;
+      renderCompact(
+        container,
+        quick,
+        snapshot.items,
+        translations,
+        language,
+        /[0-9０-９]/.test(text)
+          ? numericTranslation(text, snapshot.items, translations)?.text
+          : undefined,
+        disclosure,
+        options.openEvidence,
+      );
+      notes(snapshot);
+      renderTexts(only(snapshot.items, 'text'), target.component.name, text, true);
+      const fold = disclosure(container, 'quick:tools', false);
+      const summary = fold.querySelector('summary');
+      if (summary) summary.textContent = t('compactTools');
+      link(
+        fold,
+        fill('viewComponent', { name: target.component.name }),
+        () => target,
+        'whole-component',
+      );
+      tools = fold;
+    }
     if (!qaPanel && (target.ancestors.length || path.length)) {
-      const trail = make('nav', container, 'component-trail');
+      const trail = make('nav', tools, 'component-trail');
       trail.setAttribute('aria-label', t('trail'));
       if (path.length) {
         const back = make('button', trail, 'component-link', '← ' + t('back'));
@@ -928,10 +963,11 @@ export function createComponentView(
     }
     const items = snapshot?.items ?? [];
     if (!qaPanel && (tool || snapshot?.state === 'READY'))
-      toolBar(container, language, tool, (next) => {
+      toolBar(tools, language, tool, (next) => {
         tool = next;
         options.navigated();
       });
+    if (quick) return;
     if (!snapshot || snapshot.state !== 'READY') {
       const message = make(
         'p',
@@ -944,6 +980,10 @@ export function createComponentView(
             : `${t('unavailable')} · ${snapshot.error ?? 'UNKNOWN'}`,
       );
       message.dataset['testid'] = 'component-state';
+      if (preview && snapshot?.state === 'ANALYZING') {
+        message.classList.add('ai-message', 'pending', 'placeholder');
+        message.setAttribute('role', 'status');
+      }
       if (snapshot?.state === 'FAILED' && snapshot.error !== 'ROUTE_EXCLUDED') {
         const retry = make('button', container, 'component-link', t('retry'));
         retry.type = 'button';
@@ -1003,6 +1043,8 @@ export function createComponentView(
       snapshot: () => ComponentSnapshot | null,
       prepared: TranslationSnapshot,
       metadata: ElementMetadata | null,
+      compact: Preview | null = null,
+      waiting = false,
     ): void {
       const qaPanel = mode === 'tester';
       const overview = mode === 'overview';
@@ -1049,8 +1091,30 @@ export function createComponentView(
             !boundary ||
             privateElement(boundary.element)));
       if (container.hidden || !target) return;
-      // A controls snapshot also carries the component texts. Keep live QA drafts intact.
-      const explore = overview && tool !== 'qa' ? null : tool;
+      if (mode === 'compact' && waiting) {
+        if (stamp !== 'waiting') {
+          container.replaceChildren();
+          make(
+            'div',
+            container,
+            'ai-message pending placeholder',
+            label(nextLanguage, 'loading'),
+          ).setAttribute('role', 'status');
+          stamp = 'waiting';
+        }
+        return;
+      }
+      // A controls snapshot also carries the Overview content. Keep live QA drafts intact.
+      preview = mode === 'compact' && !path.length ? compact : null;
+      const id =
+        preview?.metadata.mapping.status === 'VERIFIED' ? preview.metadata.mapping.elementId : '';
+      if (id && id !== previewId) {
+        opened.clear();
+        const panel = container.closest('#panel');
+        if (panel) panel.scrollTop = 0;
+        previewId = id;
+      }
+      const explore = overview && tool !== 'qa' ? null : (tool ?? (preview ? 'controls' : null));
       options.describe(
         explore ? { ...target, explore: explore === 'impact' ? 'impact' : 'controls' } : target,
       );
@@ -1064,6 +1128,11 @@ export function createComponentView(
       const nextStamp = [
         mode,
         overviewText,
+        id,
+        preview?.root,
+        preview?.metadata.text,
+        preview?.metadata.accessibleLabel,
+        preview?.purpose?.id,
         selectedControl?.file,
         selectedControl?.start?.line,
         selectedControl?.start?.column,
@@ -1084,6 +1153,11 @@ export function createComponentView(
       stamp = nextStamp;
       render(value, matched, qaPanel, selectedControl, overviewText);
     },
+    requestControls(): boolean {
+      if (!hovered || !boundary || privateElement(boundary.element)) return false;
+      options.describe({ ...hovered, explore: 'controls' });
+      return true;
+    },
     numericLabel(
       text: string,
       snapshot: () => ComponentSnapshot | null,
@@ -1102,6 +1176,9 @@ export function createComponentView(
     },
     /** Component currently described; differs from the hovered one after following a name. */
     current: (): ComponentReference | null => current()?.component ?? null,
+    get exploring() {
+      return path.length > 0;
+    },
     reset(): void {
       tool = null;
       ideControls = false;
@@ -1113,6 +1190,8 @@ export function createComponentView(
       delete filter.cases;
       hovered = null;
       stamp = '';
+      previewId = '';
+      preview = null;
       opened.clear();
       container.replaceChildren();
     },

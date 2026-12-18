@@ -54,9 +54,8 @@ type T = ReturnType<typeof words>['t'];
 const neg = (v: string) => '!(' + v + ')';
 const ungroup = (v: string) =>
   v.startsWith('(') && v.endsWith(')') && !v.slice(1, -1).includes(')') ? v.slice(1, -1) : v;
-function conditionText(raw: string, t: T) {
-  let value = raw.trim(),
-    positive = true;
+function conditionText(raw: string, t: T, positive = true) {
+  let value = raw.trim();
   for (let i = 0; i < 6; i++) {
     value = ungroup(value);
     if (/^![\w.]+$/.test(value)) value = value.slice(1);
@@ -67,6 +66,24 @@ function conditionText(raw: string, t: T) {
   }
   const choice = (yes: string, no: string) => (positive ? yes : no);
   const status = (s: string) => (s === 'pending' ? t('chờ xử lý', 'pending', '保留中') : s);
+  const count = /^count\s*(<=|>=|<|>)\s*(\d+)$/.exec(value);
+  if (count) {
+    const limit = count[2];
+    const less = t('Số đếm nhỏ hơn ', 'Count is less than ', 'カウントが次の値未満 ');
+    const more = t('Số đếm lớn hơn ', 'Count exceeds ', 'カウントが次の値より大きい ');
+    const minimum = t('Số đếm ít nhất là ', 'Count is at least ', 'カウントが次の値以上 ');
+    const maximum = t('Số đếm tối đa là ', 'Count is at most ', 'カウントが次の値以下 ');
+    switch (count[1]) {
+      case '<':
+        return choice(less, minimum) + limit;
+      case '>':
+        return choice(more, maximum) + limit;
+      case '<=':
+        return choice(maximum, more) + limit;
+      case '>=':
+        return choice(minimum, less) + limit;
+    }
+  }
   const role = /^(?:[\w.]+\.)?role\s*(===?|!==?)\s*['"]([^'"]+)['"]$/.exec(value);
   if (role) {
     const name = role[2];
@@ -153,8 +170,8 @@ function conditionText(raw: string, t: T) {
     ) + value
   );
 }
-export function describeGuard(value: string, lang: Language) {
-  return conditionText(value, words(lang).t);
+export function describeGuard(value: string, lang: Language, positive = true) {
+  return conditionText(value, words(lang).t, positive);
 }
 export function effectText(e: ComponentEffect, language: Language) {
   const { t } = words(language);

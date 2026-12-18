@@ -817,15 +817,18 @@ class ScreenDescriber {
   private gates(opening: Opening, component: ComponentInfo, usage: Usage | null) {
     const visible: ComponentControl['visible'] = [],
       disabled: ComponentControl['disabled'] = [];
+    const dependency = (expr: ts.Node | null | undefined, site: Usage | null) => {
+      const state = expr && this.tracer.stateForValue(expr, site);
+      return state ? { stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))) } : {};
+    };
     const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
       for (const guard of this.guards(node, owner).reverse()) {
         if (guard.branch === 'each') continue;
-        const state = guard.expression && this.tracer.stateForValue(guard.expression, site);
         visible.push({
           expression: guardText(guard.text, guard.branch === 'unless'),
           source: guard.source,
           notes: this.notes(guard.expression, site),
-          ...(state ? { stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))) } : {}),
+          ...dependency(guard.expression, site),
         });
       }
       for (let parent: Opening | null = node; parent; parent = this.parentElement(parent, owner)) {
@@ -870,6 +873,7 @@ class ScreenDescriber {
                   expression: parts.negated ? '!(' + condition + ')' : condition,
                   source: sourceOf(operand.node),
                   notes: notes.slice(0, 3),
+                  ...dependency(operand.node, operand.site),
                 });
               }
               continue;
@@ -878,6 +882,7 @@ class ScreenDescriber {
           (hidden ? visible : disabled).push({
             expression: hidden ? guardText(value, true) : value,
             notes: this.notes(expr ?? null, site),
+            ...dependency(expr, site),
             source: sourceOf(attr),
           });
         }
@@ -982,6 +987,7 @@ class ScreenDescriber {
                     payload: null,
                     goesTo: this.screenFor(pathOf(value)),
                     affects: [],
+                    code: codeOf(attribute, 320),
                     source: sourceOf(attribute),
                   },
                 ],
@@ -1067,6 +1073,7 @@ class ScreenDescriber {
       const item: (typeof result)[number] = {
         type,
         text: clip(text, 320),
+        code: codeOf(node, 320),
         owner: owner === home ? null : owner,
         guards: context.guards,
         ...(context.via?.length ? { via: context.via } : {}),

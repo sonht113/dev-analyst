@@ -240,7 +240,7 @@ Configuration is **trusted executable project code**, loaded through Vite's publ
 
 ## Reviewed source edits
 
-`ai.editSource` defaults to `false`. Enable it only in a trusted development project using the [beta.8 candidate](releasing.md#010-beta8-candidate). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.8](releasing.md#010-beta8). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
 
 ```ts
 import { defineConfig } from '@sonht113/vite-plugin';
@@ -260,7 +260,7 @@ export default defineConfig({
 
 For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models.coding`, then the resolved explanation model. For Codex, `ai.providers.codex.codingModel` takes precedence over `ai.providers.codex.model` and the built-in default. Each CLI must be enabled before it appears. The menu includes the configured model plus presets. Model availability depends on the account. The default effort is `medium`. The menu offers `low`, `medium`, `high`, plus `xhigh` and `max` for the `opus` and `gpt-6.3-astra` presets. Saved choices are checked against the project menu. See [ADR 0046](adr/0046-coding-model-effort-context.md).
 
-The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Only **Apply** writes to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
+The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Each **Request further changes** submission sends the new instruction, original target, latest draft and the same checked references to that CLI. The review frame retains the instruction history in memory. Only **Apply** writes the reviewed proposal to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
 
 ## Options
 
@@ -357,7 +357,7 @@ The same configuration contract is shared by React/Vite and Next/React. Import `
 
 ## AI providers
 
-Trong bản dự kiến cho beta.8, AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@sonht113/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
+AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@sonht113/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
 
 ```ts
 import { defineConfig } from '@sonht113/vite-plugin';

@@ -157,7 +157,7 @@ export function renderHome() {
           <h1 id="hero-title">Từ giao diện<br>đến <em>dòng code.</em></h1>
           <p class="hero-lead">Chọn một phần tử ngay trên trình duyệt để tìm JSX, đọc điều kiện hiển thị và truy vết hành động từ mã nguồn.</p>
           <div class="hero-actions"><a class="button primary" href="#bat-dau">Bắt đầu cài đặt <span aria-hidden="true">→</span></a><a class="button secondary" href="{{base}}guide/inspector/">Cách dùng inspector <span aria-hidden="true">↗</span></a></div>
-          <p class="hero-meta">Chỉ chạy khi phát triển <span aria-hidden="true">·</span> AI mặc định tắt</p>
+          <p class="hero-meta"><a href="{{base}}guide/inspector/#sua-voi-ai">0.1.0-beta.8</a> <span aria-hidden="true">·</span> Chỉ chạy khi phát triển <span aria-hidden="true">·</span> AI mặc định tắt</p>
         </div>
         ${demo()}
       </div>

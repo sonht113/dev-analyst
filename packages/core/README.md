@@ -2,7 +2,7 @@
 
 Browser-safe contracts, validation, configuration schemas, source evidence and bridge protocol for DevAnalyst.
 
-This documentation covers the `0.1.0-beta.8` candidate. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.8`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@sonht113/vite-plugin` or `@sonht113/next-plugin` integration. Use public exports only; private source imports are unsupported.
 

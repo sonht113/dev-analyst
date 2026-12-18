@@ -243,25 +243,40 @@ export function createInspectionClient(options: {
     accepting = false;
     expandedSelection = false;
   }
+  function identity(metadata: ElementMetadata, expanded: boolean) {
+    const { mapping } = metadata;
+    if (metadata.redacted || mapping.status !== 'VERIFIED') return null;
+    const original = (metadata.text || metadata.accessibleLabel).replace(/\s+/g, ' ').trim();
+    const selection = JSON.stringify([
+      mapping.elementId,
+      mapping.revision,
+      mapping.runtimeId,
+      original,
+      metadata.truncated,
+      metadata.japaneseText,
+      expanded,
+    ]);
+    const language = options.language();
+    return { mapping, original, language, selection, key: `${language}:${selection}` };
+  }
   return {
+    /** Local reuse only. Navigation, HMR and provider changes invalidate the same bounded cache. */
+    cachedPurpose(metadata: ElementMetadata) {
+      const match = identity(metadata, true);
+      const lane = match && cache.get(match.key)?.ai;
+      if (lane?.state !== 'READY' || lane.cache === 'stale') return undefined;
+      return lane.items.find(
+        (item) =>
+          item.group === 'purpose' && item.confidence !== 'UNKNOWN' && item.cacheStatus !== 'stale',
+      );
+    },
     inspect(metadata: ElementMetadata, expanded: boolean): void {
-      if (stopped || metadata.redacted || metadata.mapping.status !== 'VERIFIED') {
+      const match = identity(metadata, expanded);
+      if (stopped || !match) {
         if (current) cancel();
         return;
       }
-      const mapping = metadata.mapping,
-        original = (metadata.text || metadata.accessibleLabel).replace(/\s+/g, ' ').trim();
-      const language = options.language(),
-        selection = JSON.stringify([
-          mapping.elementId,
-          mapping.revision,
-          mapping.runtimeId,
-          original,
-          metadata.truncated,
-          metadata.japaneseText,
-          expanded,
-        ]),
-        key = `${language}:${selection}`;
+      const { mapping, original, language, selection, key } = match;
       if (signature === key) return;
       // Only the language differs: finished answers still describe this selection.
       const followups = signature.endsWith(`:${selection}`)

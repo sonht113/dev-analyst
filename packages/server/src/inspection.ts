@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { previewEditSources, type EditSource, type AIRouter } from '@sonht113/ai';
+import {
+  eligibleEditSources,
+  previewEditSources,
+  type EditSource,
+  type AIRouter,
+} from '@sonht113/ai';
 import {
   createPageOrchestrator,
   createWorkerAnalyzer,
@@ -13,6 +18,7 @@ import {
   type ClientEvent,
   type CodingSelection,
   type EditContext,
+  type EditOption,
   type DevAnalystConfig,
   type InspectorItem,
   type SourceReference,
@@ -22,7 +28,7 @@ import {
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
 import { previewEdit } from './source-edit.js';
-import { selectComponentSummary, selectInspection } from './inspection-view.js';
+import { containerEvidence, selectComponentSummary, selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@sonht113/inspector/glossary';
 import type { Lookup } from './glossary.js';
 type Request = Extract<ClientEvent, { type: 'inspector.request' }>['payload'];
@@ -43,6 +49,7 @@ interface Session {
   edit?: {
     key: string;
     targets: Map<string, SourceReference>;
+    menu?: Promise<EditOption[] | null>;
     component: SourceReference | null;
     related: SourceReference[];
     hashes: Readonly<Record<string, string>>;
@@ -94,6 +101,7 @@ function editSources(
 }
 /** Bounded conversational follow-ups per selected element. */
 const FOLLOWUP_LIMIT = 8;
+const EDIT_LIMIT = 8;
 const FOLLOWUP_HISTORY = 2;
 const FOLLOWUP_INSTRUCTION =
   'Answer the developer follow-up question about the selected element in concise Vietnamese. Use only the supplied deterministic evidence and cite it. If the evidence does not answer the question, say so and mark it UNKNOWN. Never claim runtime execution or invent endpoints, destinations or behavior.';
@@ -136,13 +144,14 @@ export function createInspectionService(options: {
   let stopped = false;
   const jobs = new Set<Promise<void>>();
   const own = !options.orchestrator;
-  const workers = own
-    ? createWorkerAnalyzer({
-        ...options.analyzer,
-        workspaceRoot: options.workspaceRoot,
-        source: options.config.source,
-      })
-    : undefined;
+  const workers =
+    own || (options.config.ai.enabled && options.config.ai.editSource)
+      ? createWorkerAnalyzer({
+          ...options.analyzer,
+          workspaceRoot: options.workspaceRoot,
+          source: options.config.source,
+        })
+      : undefined;
   const engine =
     options.orchestrator ??
     createPageOrchestrator({
@@ -154,6 +163,69 @@ export function createInspectionService(options: {
       persistence: options.persistence.hooks,
       limits: { maxEntries: 32, maxPages: 32, concurrency: 1 },
     });
+  const policyForEdits = {
+    workspaceRoot: options.workspaceRoot,
+    source: options.config.source,
+    ai: options.config.ai,
+  };
+  let lookups = 0;
+  async function editOptions(
+    session: Session,
+    grant: NonNullable<Session['edit']>,
+    input: Extract<ClientEvent, { type: 'edit.context' }>['payload'],
+  ): Promise<EditOption[] | null> {
+    const { element, textDigest } = session.request;
+    const site = options.mapping.resolve(element);
+    if (!workers || !site || lookups >= 2) return null;
+    const parent =
+      input.parent && !options.mapping.inspect(input.parent)?.private
+        ? options.mapping.resolve(input.parent)
+        : null;
+    const signal = session.controller.signal;
+    lookups++;
+    try {
+      const result = await workers.editRanges(
+        parent ? [site.source, parent.source] : [site.source],
+        { digest: textDigest, ...(input.instance ? { instance: input.instance } : {}) },
+        signal,
+      );
+      if (
+        signal.aborted ||
+        result.hashes[element.file] !== element.revision ||
+        (parent && input.parent && result.hashes[input.parent.file] !== input.parent.revision)
+      )
+        return null;
+      const candidates = result.options;
+      if (site.component && site.component.name.length <= 160)
+        candidates.push({
+          kind: 'component',
+          name: site.component.name,
+          source: site.component.source,
+          inferred: false,
+        });
+      const sources = candidates.map(({ source }) => ({
+        source,
+        revision: result.hashes[source.file] ?? '',
+      }));
+      const eligible = await eligibleEditSources(policyForEdits, sources, signal);
+      const targets: EditOption[] = [];
+      const hashes = { ...grant.hashes };
+      for (const [index, option] of candidates.entries()) {
+        const item = sources[index];
+        if (!item || !eligible.has(item) || !item.revision || signal.aborted) continue;
+        const file = item.source.file;
+        if (hashes[file] && hashes[file] !== item.revision) continue;
+        hashes[file] = item.revision;
+        const id = 'scope-' + index;
+        targets.push({ ...option, id });
+        grant.targets.set(id, item.source);
+      }
+      grant.hashes = hashes;
+      return targets;
+    } finally {
+      lookups--;
+    }
+  }
   const provider = options.config.ai.enabled ? options.router.provider() : null;
   const translator = provider;
   const memories = new Map<string, readonly Finding[]>();
@@ -611,7 +683,12 @@ export function createInspectionService(options: {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'AI_DISABLED' });
       return;
     }
-    const evidence = selected.findings.filter((finding) => finding.evidence !== null).slice(0, 24);
+    const evidence = [
+      ...selected.findings,
+      ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
+    ]
+      .filter((finding) => finding.evidence !== null)
+      .slice(0, 24);
     if (!evidence.length) {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
       return;
@@ -627,7 +704,7 @@ export function createInspectionService(options: {
       policy,
       runtime: cacheFingerprint('selected-source-only-v1'),
       ...options.router.identity('explain'),
-      schemaVersion: 'inspector-analysis-3',
+      schemaVersion: 'inspector-analysis-4',
       language: 'vi',
     };
     const key = cacheFingerprint({ identity, hashes, missing, aliases });
@@ -673,7 +750,7 @@ export function createInspectionService(options: {
           sourceHashes: result.sourceHashes,
           depth: options.config.ai.depth,
           question:
-            'Explain only the selected element in concise Vietnamese for a developer testing it. Summarize display conditions, where displayed values come from, and event flow including state changes, API requests and redirect destinations when supported. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
+            'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
           signal: session.controller.signal,
         })
       ).filter((finding) => finding.type !== 'translation');
@@ -742,8 +819,11 @@ export function createInspectionService(options: {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }
-    const evidence = selectInspection(result, site)
-      .findings.filter((finding) => finding.evidence !== null)
+    const evidence = [
+      ...selectInspection(result, site).findings,
+      ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
+    ]
+      .filter((finding) => finding.evidence !== null)
       .slice(0, 24);
     if (!evidence.length) {
       reply('NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
@@ -847,15 +927,18 @@ export function createInspectionService(options: {
         !options.mapping.resolve(session.request.element)
       )
         throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
-      return previewEditSources(
-        {
-          workspaceRoot: options.workspaceRoot,
-          source: options.config.source,
-          ai: options.config.ai,
-        },
-        editSources(session.edit, input.target, input.context),
+      const grant = session.edit;
+      const preview = await previewEditSources(
+        policyForEdits,
+        editSources(grant, input.target, input.context),
         session.controller.signal,
       );
+      // Evidence previews need no new lookup. Switching away during worker startup
+      // must not block those requests behind discovery of the JSX menu.
+      if (input.target !== 'element') return preview;
+      grant.menu ??= editOptions(session, grant, input).catch(() => null);
+      const targets = await grant.menu;
+      return targets ? { ...preview, targets } : { ...preview, limited: true };
     },
     async proposeEdit(
       key: string,
@@ -864,6 +947,7 @@ export function createInspectionService(options: {
       signal: AbortSignal,
       coding: CodingSelection,
       progress: (phase: 'thinking' | 'validating') => void,
+      draft?: string,
     ) {
       const session = [...active.values()].find((entry) => entry.edit?.key === key);
       const grant = session?.edit;
@@ -877,7 +961,7 @@ export function createInspectionService(options: {
         !source ||
         !revision ||
         grant.busy ||
-        grant.count >= 8 ||
+        grant.count >= EDIT_LIMIT ||
         !options.mapping.resolve(session.request.element)
       )
         throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
@@ -906,6 +990,7 @@ export function createInspectionService(options: {
         });
         const span = await provider.proposeEdit({
           progress,
+          ...(draft !== undefined ? { draft } : {}),
           coding,
           context,
           source,
@@ -918,7 +1003,9 @@ export function createInspectionService(options: {
             .filter((item) => item.source.file !== source.file)
             .map((item) => [item.source.file, item.revision]),
         );
-        return await previewEdit(
+        if (target.startsWith('scope-') && source.file !== session.request.element.file)
+          references.set(session.request.element.file, session.request.element.revision);
+        const edit = await previewEdit(
           await options.access,
           source,
           revision,
@@ -926,6 +1013,9 @@ export function createInspectionService(options: {
           selection,
           references,
         );
+        if (draft === edit.after)
+          throw new DevAnalystError('AI_INVALID_OUTPUT', 'Unchanged draft.');
+        return { edit, remaining: () => EDIT_LIMIT - grant.count };
       } finally {
         grant.busy = false;
       }
@@ -1018,8 +1108,8 @@ export function createInspectionService(options: {
       await Promise.allSettled([...jobs]);
       if (own) {
         await engine.stop();
-        await workers?.close();
       }
+      await workers?.close();
     },
   };
 }

@@ -4,30 +4,29 @@ export function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+export interface DiffLine {
+  kind: 'old' | 'new' | 'same';
+  source: string;
+  left: number | null;
+  right: number | null;
+}
+
 /** Each source line is emitted once per side. Cap the LCS table for newline-heavy inputs. */
-export function reviewDiff(before: string, after: string, start: number) {
+export function diffLines(before: string, after: string, start: number) {
   const old = before.split(/\r?\n/);
   const next = after.split(/\r?\n/);
-  const rows: string[] = [];
+  const lines: DiffLine[] = [];
   let i = 0,
     j = 0,
     added = 0,
     removed = 0;
   function line(kind: 'old' | 'new' | 'same') {
-    const left = kind === 'new' ? '' : start + i;
-    const right = kind === 'old' ? '' : start + j;
-    const source = (kind === 'new' ? next[j] : old[i]) ?? '';
-    const code = tokenize(source)
-      .map(({ kind, text }) =>
-        kind === 'plain'
-          ? escapeHtml(text)
-          : '<span class="tok-' + kind + '">' + escapeHtml(text) + '</span>',
-      )
-      .join('');
-    const sign = kind === 'old' ? '-' : kind === 'new' ? '+' : ' ';
-    rows.push(
-      `<div class="line ${kind}"><i>${left}</i><i>${right}</i><code>${sign} ${code}</code></div>`,
-    );
+    lines.push({
+      kind,
+      left: kind === 'new' ? null : start + i,
+      right: kind === 'old' ? null : start + j,
+      source: (kind === 'new' ? next[j] : old[i]) ?? '',
+    });
     if (kind !== 'new') i++;
     if (kind !== 'old') j++;
     if (kind === 'new') added++;
@@ -57,5 +56,66 @@ export function reviewDiff(before: string, after: string, start: number) {
     else line('new');
   }
   while (i < old.length) line('same');
-  return { html: rows.join(''), added, removed };
+  return { lines, added, removed };
+}
+
+/** Zip each run separately. A shared line always starts a fresh pair. */
+export function pairLines(lines: readonly DiffLine[]) {
+  const pairs: { left?: DiffLine; right?: DiffLine }[] = [];
+  let left = 0,
+    right = 0;
+  for (const line of lines) {
+    if (line.kind === 'same') {
+      pairs.push({ left: line, right: line });
+      left = right = pairs.length;
+    } else {
+      const index = line.kind === 'old' ? left++ : right++;
+      const pair = (pairs[index] ??= {});
+      if (line.kind === 'old') pair.left = line;
+      else pair.right = line;
+    }
+  }
+  return pairs;
+}
+
+function highlight(source: string) {
+  return tokenize(source)
+    .map(({ kind, text }) =>
+      kind === 'plain'
+        ? escapeHtml(text)
+        : '<span class="tok-' + kind + '">' + escapeHtml(text) + '</span>',
+    )
+    .join('');
+}
+
+export function reviewDiff(before: string, after: string, start: number) {
+  const { lines, added, removed } = diffLines(before, after, start);
+  const code = new Map(
+    lines.map((line) => {
+      const sign = line.kind === 'old' ? '-' : line.kind === 'new' ? '+' : ' ';
+      return [line, `<code><span class="sign">${sign} </span>${highlight(line.source)}</code>`];
+    }),
+  );
+  const anchor = (line: DiffLine) => (line.left === null ? 'r' + line.right : 'l' + line.left);
+  const inline = lines
+    .map(
+      (line) =>
+        `<div data-line="${anchor(line)}" class="line ${line.kind}"><i>${line.left ?? ''}</i><i>${line.right ?? ''}</i>${code.get(line)}</div>`,
+    )
+    .join('');
+  function cell(side: 'left' | 'right', line?: DiffLine) {
+    return line
+      ? `<div class="cell ${line.kind}" data-line="${anchor(line)}"><i>${line[side]}</i>${code.get(line)}</div>`
+      : '<div class="gap" aria-hidden="true"></div>';
+  }
+  const split = pairLines(lines)
+    .map(
+      ({ left, right }) => `<div class="pair">${cell('left', left)}${cell('right', right)}</div>`,
+    )
+    .join('');
+  return {
+    html: `<div class="inline">${inline}</div><div class="split" hidden>${split}</div>`,
+    added,
+    removed,
+  };
 }

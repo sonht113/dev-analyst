@@ -1,9 +1,11 @@
+import type { SourceReference } from '@sonht113/core';
 import { setIcon, type createInspectionPanel } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import { createBusinessFlow } from './business-flow.js';
 import { createIdeWindow } from './ide-window.js';
 import { ideStyles } from './ide-styles.js';
 
-type Tab = 'overview' | 'source' | 'qa' | 'chat' | 'settings';
+type Tab = 'overview' | 'business' | 'source' | 'qa' | 'chat' | 'settings';
 type Icon = Parameters<typeof setIcon>[1];
 
 export function createIdePanel(
@@ -11,6 +13,8 @@ export function createIdePanel(
   body: HTMLElement,
   content: ReturnType<typeof createInspectionPanel>,
   elements: {
+    hint: HTMLElement;
+    openChat: () => void;
     header: HTMLElement;
     actions: HTMLElement;
     close: HTMLButtonElement;
@@ -69,6 +73,29 @@ export function createIdePanel(
     if (tab === 'settings') content.more.open = true;
     render();
   }
+  const compactSettings = make(body, 'div', 'quick-settings');
+  compactSettings.hidden = true;
+  elements.hint.after(compactSettings);
+  compactSettings.append(aiLine, providerControls, content.targetRow);
+  const config = control(actions, () => {
+    compactSettings.hidden = !compactSettings.hidden;
+    config.setAttribute('aria-expanded', String(!compactSettings.hidden));
+  });
+  config.className = 'quick-config';
+  const chat = control(actions, () => {
+    elements.openChat();
+    show('chat');
+    content.followup.querySelector('textarea')?.focus({ preventScroll: true });
+  });
+  chat.className = 'quick-chat';
+  const sourceButton = document.createElement('button');
+  sourceButton.type = 'button';
+  sourceButton.className = 'quick-file';
+  let source: SourceReference | null = null;
+  sourceButton.addEventListener('click', () => {
+    if (source) void content.openEvidence?.(source);
+  });
+  close.before(chat, config);
   const developer = control(role, () => {
     frame.setTester(false);
     show('overview');
@@ -94,6 +121,10 @@ export function createIdePanel(
     frame.toggle('max');
     render();
   });
+  const flow = createBusinessFlow(content.business, content.openEvidence, () => {
+    frame.toggle('max');
+    render();
+  });
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
   actions.insertBefore(prefs, close);
@@ -107,6 +138,7 @@ export function createIdePanel(
   const tabs = (
     [
       ['overview', 'ideOverview'],
+      ['business', 'ideBusiness'],
       ['source', 'ideSource'],
       ['qa', 'ideQA'],
       ['chat', 'ideChat'],
@@ -133,6 +165,9 @@ export function createIdePanel(
       panel.classList.toggle('ide', active);
       panel.scrollTop = 0;
       if (active) {
+        config.remove();
+        chat.remove();
+        compactSettings.hidden = true;
         panel.prepend(top, header, nav);
         top.append(close);
         footer.append(toggle);
@@ -145,9 +180,11 @@ export function createIdePanel(
         body.prepend(header);
         actions.append(close);
         tools.append(toggle);
-        content.component.before(aiLine, providerControls, content.targetRow);
+        close.before(chat, config);
+        compactSettings.append(aiLine, providerControls, content.targetRow);
       }
     }
+    content.business.hidden = !active || current !== 'business';
     if (!active) return;
     if (toggle.parentElement !== footer) footer.append(toggle);
     if (selected !== previous && frame.state === 'min') frame.restore();
@@ -157,6 +194,8 @@ export function createIdePanel(
     frame.handles(t('ideResize'));
     if (selected !== previous) {
       previous = selected;
+      content.businessSection.open = true;
+      flow.section.open = true;
       body.scrollTop = 0;
     }
     icon(title, 'move', 'DevAnalyst', true);
@@ -191,23 +230,51 @@ export function createIdePanel(
   let previous: Element | null = null;
   return {
     update,
+    edit() {
+      show('source');
+    },
+    compactSource(ref: SourceReference | null) {
+      source = ref;
+      if (!ref) return;
+      const file = ref.file.split('/').at(-1) ?? ref.file;
+      const position = file + (ref.start ? ':' + ref.start.line : '');
+      if (!content.openEvidence || !ref.start) {
+        elements.hint.textContent = position;
+        return;
+      }
+      if (sourceButton.parentElement !== elements.hint) elements.hint.replaceChildren(sourceButton);
+      if (sourceButton.textContent !== position) sourceButton.textContent = position;
+      sourceButton.title = t('openSource') + ' · ' + ref.file;
+    },
     get active() {
       return active;
+    },
+    flow,
+    get business() {
+      return active && current === 'business';
     },
     get overview() {
       return current === 'overview';
     },
     get tester() {
-      return active && frame.tester;
+      return frame.tester;
     },
     get qa() {
       return active && frame.tester && current === 'qa' ? ('tester' as const) : undefined;
     },
     refresh() {
-      if (!active) return;
       const status = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai;
       const name = status?.routing?.active === 'codex' ? 'Codex' : 'Claude';
       const state = status?.state ?? 'off';
+      if (!active) {
+        icon(config, 'settings', t('ideSettings'));
+        config.title = t('ideSettings') + (aiLine.textContent ? ' · ' + aiLine.textContent : '');
+        config.dataset['state'] = state;
+        config.setAttribute('aria-expanded', String(!compactSettings.hidden));
+        icon(chat, 'chat', t('ideChat'));
+        chat.hidden = frame.tester || !source || state === 'off' || !source.start;
+        return;
+      }
       ai.dataset['state'] = state;
       ai.textContent =
         state === 'off'
@@ -222,6 +289,8 @@ export function createIdePanel(
       if (current === 'source') content.technical.open = true;
     },
     close() {
+      compactSettings.hidden = true;
+      flow.reset();
       if (active) tools.append(toggle);
       current = last = frame.tester ? 'qa' : 'overview';
       frame.stop();

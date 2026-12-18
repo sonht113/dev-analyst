@@ -143,6 +143,14 @@ export const clientEventSchema = z.discriminatedUnion('type', [
       id: z.uuid(),
       requestId: z.uuid(),
       target: z.string().min(1).max(48),
+      parent: pageElementSchema.optional(),
+      instance: z
+        .strictObject({
+          index: z.number().int().min(0).max(999),
+          total: z.number().int().min(1).max(1000),
+        })
+        .refine((value) => value.index < value.total)
+        .optional(),
       context: editContextSchema,
     }),
   }),

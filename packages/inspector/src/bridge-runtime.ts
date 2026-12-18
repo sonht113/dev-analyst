@@ -1,3 +1,4 @@
+import type { EditLocation } from './edit-controls.js';
 import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
 import { createRuntimeTextClient } from './runtime-text.js';
@@ -95,12 +96,13 @@ export function startBridgeRuntime(options: {
     requestId: string,
     target: string,
     context: EditContext,
+    location?: EditLocation,
   ): Promise<EditPreview | null> {
     preview?.finish(null);
     const id = crypto.randomUUID();
     if (
       !inspection?.editGrant(requestId) ||
-      !sendFrame('edit.context', { id, requestId, target, context })
+      !sendFrame('edit.context', { id, requestId, target, context, ...location })
     )
       return Promise.resolve(null);
     return new Promise((resolve) => {
@@ -177,6 +179,33 @@ export function startBridgeRuntime(options: {
       typeof value['id'] === 'string' &&
       typeof value['limited'] === 'boolean' &&
       (value['error'] === null || value['error'] === 'unavailable' || value['error'] === 'limit') &&
+      (value['targets'] === undefined ||
+        (Array.isArray(value['targets']) &&
+          value['targets'].length <= 12 &&
+          value['targets'].every(
+            (item: unknown) =>
+              record(item) &&
+              typeof item['id'] === 'string' &&
+              /^scope-\d{1,2}$/.test(item['id']) &&
+              typeof item['kind'] === 'string' &&
+              ['prop', 'text', 'usage', 'component', 'handler'].includes(item['kind']) &&
+              typeof item['name'] === 'string' &&
+              item['name'].length <= 160 &&
+              typeof item['inferred'] === 'boolean' &&
+              record(item['source']) &&
+              typeof item['source']['file'] === 'string' &&
+              item['source']['file'].length <= 1024 &&
+              ['start', 'end'].every((key) => {
+                const point = item['source'];
+                if (!record(point)) return false;
+                const pos = point[key];
+                return (
+                  record(pos) &&
+                  Number.isSafeInteger(pos['line']) &&
+                  Number.isSafeInteger(pos['column'])
+                );
+              }),
+          ))) &&
       Array.isArray(value['snippets']) &&
       value['snippets'].length <= 13 &&
       value['snippets'].every(
@@ -774,6 +803,7 @@ export function startBridgeRuntime(options: {
         if (analysisEnabled) runtimeText?.translate(metadata);
       },
       getRuntimeText: (metadata) => runtimeText?.get(metadata) ?? null,
+      cachedPurpose: (metadata) => inspection?.cachedPurpose(metadata),
       getPreparedTranslation: () =>
         components ? (inspection?.preparedTranslation(components.getTranslations()) ?? null) : null,
       getInspection: () => inspection?.getSnapshot() ?? null,

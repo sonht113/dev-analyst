@@ -1,6 +1,48 @@
+import { refinementScript, refinementStyle } from './review-chat.js';
 /** Fixed frame code. Only status names cross the origin boundary. */
 export const reviewScript = `
 const tell = state => window.parent.postMessage('devanalyst.edit.' + state, document.body.dataset.parent);
+function setupView() {
+  const diff = document.querySelector('.diff');
+  const labels = document.querySelector('.columns');
+  const inline = document.querySelector('#inline');
+  const split = document.querySelector('#split');
+  const wide = matchMedia('(min-width: 760px)');
+  let preferred = false;
+  function render() {
+    const two = preferred && wide.matches;
+    split.disabled = !wide.matches;
+    inline.setAttribute('aria-pressed', String(!two));
+    split.setAttribute('aria-pressed', String(two));
+    const previous = diff.querySelector(':scope > div:not([hidden])');
+    const next = diff.querySelector(two ? '.split' : '.inline');
+    if (previous === next) return;
+    // Locate the row crossing the top edge, even for thousands of blank lines.
+    const top = diff.getBoundingClientRect().top;
+    const rows = previous.children;
+    let low = 0, high = rows.length - 1;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
+      else high = mid;
+    }
+    const row = rows[low];
+    const line = row.dataset.line || row.querySelector('[data-line]').dataset.line;
+    const offset = Math.max(0, top-row.getBoundingClientRect().top);
+    labels.hidden = !two;
+    previous.hidden = true;
+    next.hidden = false;
+    const target = next.querySelector('[data-line="'+line+'"]');
+    diff.scrollTop += target.getBoundingClientRect().top - diff.getBoundingClientRect().top
+      + Math.min(offset, target.offsetHeight - 1) - (low === 0 && !offset ? 10 : 0);
+  }
+  inline.onclick = () => { preferred = false; render(); };
+  split.onclick = () => { preferred = true; render(); };
+  wide.addEventListener('change', render);
+  render();
+  return render;
+}
+${refinementScript}
 function ready(state) {
   const form = document.querySelector('form');
   const reject = document.querySelector('[value=reject]');
@@ -22,7 +64,9 @@ function ready(state) {
     tell(large ? 'expand' : 'restore');
   });
   if(primary && form) {
-    let visible = false, timer;
+    let visible = false, timer, locked = false;
+    let reset = () => {};
+    const sync = () => { primary.disabled = !visible || locked; };
     const guard = document.querySelector('#guard');
     if ('IntersectionObserverEntry' in window && 'isVisible' in IntersectionObserverEntry.prototype) {
       let inView = false;
@@ -31,9 +75,10 @@ function ready(state) {
         primary.disabled = true;
         visible = false;
         if (inView) {
-          timer = setTimeout(() => { visible = true; primary.disabled = false; }, 650);
+          timer = setTimeout(() => { visible = true; sync(); }, 650);
         }
       };
+      reset = settle;
       window.addEventListener('resize',settle);
       const observer = new IntersectionObserver(entries => {
         const entry = entries.at(-1);
@@ -44,24 +89,30 @@ function ready(state) {
     } else {
       guard.hidden = false;
       const input = guard.querySelector('input');
+      reset = () => {input.value=''; visible=false;};
       input.addEventListener('input', () => {
         visible = input.value === guard.querySelector('b').textContent;
-        primary.disabled = !visible;
+        sync();
       });
     }
     let clicked = false;
     primary.addEventListener('click',event => {
-      clicked = visible && event.isTrusted && document.hasFocus() && !document.hidden;
+      clicked = !locked && visible && event.isTrusted && document.hasFocus() && !document.hidden;
       if (!clicked) event.preventDefault();
     });
     form.addEventListener('submit',event => {
-      if (event.submitter !== reject && (!clicked || !visible || event.submitter !== primary)) {
+      if (event.submitter !== reject && (locked || !clicked || !visible || event.submitter !== primary)) {
         event.preventDefault();
         return;
       }
       clicked = false;
       tell('deciding');
     });
+    if (state === 'ready') setupRefinement(value => {
+      if (locked && !value) reset();
+      locked = value;
+      sync();
+    },setupView());
   }
   tell(state==='ready' && document.querySelectorAll('.line').length<=6 ? 'compact' : state);
 }
@@ -88,7 +139,7 @@ i{font-style:normal;color:var(--muted);text-align:right;padding-right:1ch;user-s
 code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch}
 .old{background:light-dark(#ffe9e9,#431f2d);box-shadow:inset 3px 0 var(--del)}
 .new{background:light-dark(#def8ec,#0e382f);box-shadow:inset 3px 0 var(--add)}
-.old code:first-letter{color:var(--del)}.new code:first-letter{color:var(--add)}
+
 .tok-comment{color:var(--muted)}.tok-string,.tok-number,.tok-constant{color:light-dark(#095091,#a5d6ff)}
 .tok-tag,.tok-property{color:light-dark(#065e48,#84e3bf)}.tok-keyword,.tok-operator{color:light-dark(#983157,#ffacc0)}
 .tok-function,.tok-type{color:light-dark(#6434ad,#d9beff)}
@@ -97,4 +148,22 @@ form{justify-content:flex-end;flex-wrap:wrap}#guard{font-size:12px}input{width:6
 .result{height:100dvh;padding:10px 14px;overflow:auto}.result h1{font-size:14px}.result>div{flex:1}.result:before{content:'✓';font-size:18px;color:var(--add)}.result.error:before{content:'!';color:var(--del)}
 @media(max-width:600px){header,.file,.summary,footer{padding:8px 10px}footer{flex-wrap:wrap}form{margin-left:auto}.diff{font-size:12px}.line{padding:0 4px;grid-template-columns:4ch 4ch minmax(0,1fr)}.result{gap:4px;padding:6px}.result button{padding:5px 8px}.result small{font-size:11px}}
 @media(max-height:380px){.summary,footer span{display:none}header,footer,.file{padding:4px 10px}}
+`;
+
+export const comparisonStyle = `
+${refinementStyle}
+[hidden]{display:none!important}
+.modes{display:flex;border:1px solid var(--edge);border-radius:8px;padding:2px;gap:2px}
+.modes button{font-size:12px;padding:5px 9px;border:1px solid transparent;border-radius:6px}
+.modes [aria-pressed=true]{background:light-dark(#e7efff,#243d63);color:var(--accent)}
+button:disabled{cursor:default;opacity:.55}
+.columns,.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.columns{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--edge)}
+.columns span{padding:5px 14px}
+.columns span+span,.pair>*+*{border-left:1px solid var(--edge)}
+.cell{display:grid;grid-template-columns:5ch minmax(0,1fr);padding:1px 8px}
+.gap{background:light-dark(#edf1f6,#1c2636)}
+.sign,.gap,.columns{user-select:none}
+.old .sign{color:var(--del)}.new .sign{color:var(--add)}
+@media(max-width:759px){.modes{display:none}}
 `;

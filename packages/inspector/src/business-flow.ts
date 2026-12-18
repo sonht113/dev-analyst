@@ -1,0 +1,531 @@
+import type {
+  ComponentAction,
+  ComponentControl,
+  ComponentEffect,
+  ComponentItem,
+  SourceReference,
+} from '@sonht113/core';
+import { paintCopyableBlock } from './code-view.js';
+import {
+  translatedLabels,
+  type ComponentSnapshot,
+  type TranslationSnapshot,
+} from './component-client.js';
+import type { InspectionSnapshot } from './inspection-client.js';
+import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import type { ElementMetadata } from './metadata.js';
+import { actionText, describeGuard, effectText, words } from './qa-cases.js';
+
+interface Flow {
+  readonly control?: ComponentControl;
+  readonly action: ComponentAction;
+}
+
+export function within(range: SourceReference, source: SourceReference): boolean {
+  const { start, end } = range;
+  const point = source.start;
+  return (
+    source.file === range.file &&
+    !!point &&
+    !!start &&
+    !!end &&
+    (point.line > start.line || (point.line === start.line && point.column >= start.column)) &&
+    (point.line < end.line || (point.line === end.line && point.column < end.column))
+  );
+}
+
+/** Only a component root includes its child components and automatic effects.
+ * A narrower JSX selection includes controls declared inside that exact range. */
+export function businessFlows(
+  items: readonly ComponentItem[],
+  range: SourceReference,
+  component: boolean,
+): Flow[] {
+  const result: Flow[] = [];
+  for (const item of items) {
+    if (item.kind === 'action' && component) result.push({ action: item });
+    if (item.kind !== 'control' || item.related || !item.action) continue;
+    if (component || within(range, item.source))
+      result.push({ control: item, action: item.action });
+  }
+  return result;
+}
+
+const phases = {
+  start: 'momentStart',
+  after: 'momentAfter',
+  error: 'momentError',
+  always: 'momentAlways',
+} as const;
+const types = {
+  api: 'effectApi',
+  navigation: 'effectNavigation',
+  state: 'effectState',
+  'side-effect': 'effectSide',
+  call: 'effectCall',
+  unknown: 'effectUnknown',
+} as const;
+function make<K extends keyof HTMLElementTagNameMap>(
+  parent: HTMLElement,
+  tag: K,
+  name: string,
+  text?: string,
+) {
+  const element = document.createElement(tag);
+  element.className = name;
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function button(
+  parent: HTMLElement,
+  name: string,
+  text: string,
+  title: string,
+  onClick: () => void,
+) {
+  const control = make(parent, 'button', name, text);
+  control.type = 'button';
+  control.title = title;
+  control.setAttribute('aria-label', title);
+  control.addEventListener('click', onClick);
+  return control;
+}
+
+/** Scroll the native viewport so keyboard and touch scrolling keep working at every scale. */
+function pan(viewport: HTMLElement) {
+  let start: { id: number; x: number; y: number; left: number; top: number } | null = null;
+  viewport.addEventListener('pointerdown', (event) => {
+    if (
+      event.pointerType !== 'mouse' ||
+      event.button !== 0 ||
+      !(event.target instanceof Element) ||
+      event.target.closest('button')
+    )
+      return;
+    start = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: viewport.scrollLeft,
+      top: viewport.scrollTop,
+    };
+    viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove', (event) => {
+    if (start?.id !== event.pointerId) return;
+    viewport.scrollLeft = start.left + start.x - event.clientX;
+    viewport.scrollTop = start.top + start.y - event.clientY;
+  });
+  viewport.addEventListener('lostpointercapture', () => {
+    start = null;
+  });
+}
+
+export function createBusinessFlow(
+  parent: HTMLElement,
+  open: ((source: SourceReference) => Promise<void>) | undefined,
+  expand: () => void,
+) {
+  const section = make(parent, 'details', 'business-section business-flow');
+  section.open = true;
+  const summary = make(section, 'summary', '');
+  const heading = make(summary, 'h3', '');
+  const root = make(section, 'div', 'business-content');
+  let stamp = '';
+  let translationVersion = -1;
+  let refreshLabels: ((translations: Map<string, string>) => void) | undefined;
+  function reset() {
+    root.replaceChildren();
+    stamp = '';
+    refreshLabels = undefined;
+  }
+  function update(
+    language: DisplayLanguage,
+    metadata: ElementMetadata | null,
+    isRoot: boolean,
+    snapshot: ComponentSnapshot | null,
+    inspection: InspectionSnapshot | null,
+    screen: TranslationSnapshot | undefined,
+  ) {
+    const mapping = metadata?.mapping;
+    const source = mapping?.status === 'VERIFIED' && !metadata?.redacted ? mapping.source : null;
+    const component =
+      isRoot && !['button', 'a', 'input', 'textarea', 'select'].includes(metadata?.tag ?? '');
+    const key = [
+      language,
+      inspection?.requestId,
+      inspection?.analysis.state === 'STALE',
+      snapshot?.requestId,
+      snapshot?.version,
+      component,
+      source?.file,
+      source?.start?.line,
+      source?.start?.column,
+    ].join('|');
+    if (key === stamp) {
+      if (snapshot && screen && screen.version !== translationVersion) {
+        translationVersion = screen.version;
+        refreshLabels?.(translatedLabels(snapshot.items, screen));
+      }
+      return;
+    }
+    translationVersion = screen?.version ?? -1;
+    refreshLabels = undefined;
+    stamp = key;
+    root.replaceChildren();
+    const t = (key: Label) => label(language, key);
+    const { t: text } = words(language);
+    const title = text('Luồng nghiệp vụ', 'Business flow', '業務フロー');
+    heading.textContent = title;
+    const note = (message: string) => make(root, 'p', 'section-note', message);
+    if (!source || !snapshot || inspection?.analysis.state === 'STALE') {
+      note('UNKNOWN · ' + t(inspection?.analysis.state === 'STALE' ? 'stale' : 'noSource'));
+      return;
+    }
+    if (snapshot.state !== 'READY') {
+      note(
+        snapshot.state === 'ANALYZING'
+          ? t('loading')
+          : t('unavailable') + ' · ' + (snapshot.error ?? 'UNKNOWN'),
+      );
+      return;
+    }
+    const all = businessFlows(snapshot.items, source, true);
+    const scoped = component ? all : businessFlows(snapshot.items, source, false);
+    const controls = make(root, 'div', 'business-title');
+    const confidence = make(controls, 'span', 'confidence inferred', 'INFERRED');
+    const scopeName = text('Phạm vi sơ đồ', 'Diagram scope', '図の範囲');
+    make(controls, 'span', 'section-note', scopeName);
+    const scope = make(controls, 'select', 'business-scope');
+    scope.setAttribute('aria-label', scopeName);
+    if (!component)
+      make(scope, 'option', '', text('Phần tử đã chọn', 'Selected element', '選択した要素')).value =
+        'selected';
+    make(scope, 'option', '', snapshot.component.name).value = 'component';
+    // Page shells often contain only custom JSX children. Show the named owner
+    // explicitly instead of attributing its actions to an empty local range.
+    const container =
+      metadata &&
+      ['main', 'section', 'article', 'form', 'div', 'nav', 'aside', 'fieldset', 'table'].includes(
+        metadata.tag,
+      ) &&
+      metadata.childCount > 0;
+    if (!component && container && !scoped.length && all.length) scope.value = 'component';
+    scope.hidden = component;
+    if (component) make(controls, 'strong', '', snapshot.component.name);
+    if (snapshot.limited || snapshot.completion === 'partial') note(t('partialAnalysis'));
+    if (snapshot.candidates > 1)
+      note(t('ambiguousPlace').replace('{count}', String(snapshot.candidates)));
+    const body = make(root, 'div', 'business-map');
+    let translations = screen
+      ? translatedLabels(snapshot.items, screen)
+      : new Map<string, string>();
+    const caption = ({ action, control }: Flow) => {
+      if (!control)
+        return action.target === '[]'
+          ? t('eventMount')
+          : action.target
+            ? t('eventDependencies').replace('{target}', action.target)
+            : action.event;
+      const raw = action.label || control.label || action.target;
+      return actionText(action, translations.get(raw) ?? raw, language);
+    };
+    function renderScope() {
+      body.replaceChildren();
+      refreshLabels = undefined;
+      const flows = scope.value === 'component' ? all : scoped;
+      if (!component && scope.value === 'component') {
+        make(
+          body,
+          'p',
+          'section-note',
+          text(
+            'Sơ đồ bao gồm các thao tác của toàn component và các component con.',
+            'This diagram covers the whole component and its analyzed children.',
+            'コンポーネント全体と解析対象の子の操作を表示しています。',
+          ),
+        );
+      }
+      confidence.hidden = !flows.length;
+      if (!flows.length) {
+        make(
+          body,
+          'p',
+          'section-note',
+          text(
+            'Chưa tìm thấy luồng thao tác trong phạm vi này.',
+            'No action flow found in this scope.',
+            'この範囲に操作フローは見つかりませんでした。',
+          ),
+        );
+        return;
+      }
+      const index = make(body, 'details', 'business-index');
+      index.hidden = flows.length < 2;
+      const searchLabel = text('Tìm hành động', 'Find an action', '操作を検索');
+      make(index, 'summary', '', searchLabel + ' · ' + flows.length);
+      const search = make(index, 'input', 'business-search');
+      search.type = 'search';
+      search.maxLength = 160;
+      search.placeholder = text(
+        'Tên, component hoặc API',
+        'Name, component or API',
+        '名前、コンポーネント、API',
+      );
+      search.setAttribute('aria-label', searchLabel);
+      const groups = make(index, 'div', 'business-groups');
+      const empty = make(
+        index,
+        'p',
+        'section-note',
+        text('Không có kết quả', 'No matches', '該当なし'),
+      );
+      empty.hidden = true;
+      const row = make(body, 'div', 'business-tools');
+      const choose = make(row, 'select', 'business-actions');
+      choose.setAttribute('aria-label', t('sectionActions'));
+      const owners = new Map<string, { options: HTMLOptGroupElement; list: HTMLOListElement }>();
+      const entries = flows.map((flow, position) => {
+        const owner = flow.control?.owner;
+        const key = owner ? JSON.stringify([owner.file, owner.start]) : 'automatic';
+        const name = owner?.name ?? text('Tự chạy', 'Automatic', '自動実行');
+        let group = owners.get(key);
+        if (!group) {
+          const options = make(choose, 'optgroup', '');
+          options.label = name;
+          const block = make(groups, 'details', '');
+          block.open = true;
+          make(block, 'summary', '', name);
+          group = { options, list: make(block, 'ol', '') };
+          owners.set(key, group);
+        }
+        const option = make(group.options, 'option', '');
+        option.value = String(position);
+        const item = make(group.list, 'li', '');
+        const link = button(item, '', '', '', () => {
+          choose.value = option.value;
+          draw();
+          index.open = false;
+          choose.focus();
+        });
+        const outcomes = flow.action.effects.filter(
+          (e) => e.type === 'api' || e.type === 'navigation',
+        );
+        if (outcomes[0])
+          make(item, 'span', 'section-note', ' → ' + effectText(outcomes[0], language));
+        const terms = [
+          name,
+          flow.control?.label,
+          flow.action.label,
+          flow.action.handler,
+          ...outcomes.map((e) => e.text),
+        ].join(' ');
+        return { flow, name, option, item, link, terms };
+      });
+      const filter = () => {
+        const query = search.value.trim().toLowerCase();
+        for (const { item, terms, link } of entries)
+          item.hidden = !(terms + ' ' + link.textContent).toLowerCase().includes(query);
+        let found = false;
+        for (const { list } of owners.values()) {
+          const group = list.closest('details');
+          if (!group) continue;
+          group.hidden = !list.querySelector('li:not([hidden])');
+          if (!group.hidden) found = true;
+          if (query) group.open = true;
+        }
+        empty.hidden = found;
+      };
+      search.addEventListener('input', filter);
+      refreshLabels = (next) => {
+        translations = next;
+        for (const { flow, name, option, link } of entries) {
+          const title = caption(flow);
+          option.textContent = (flow.control && flows.length > 1 ? name + ' · ' : '') + title;
+          link.textContent = link.title = title;
+          link.setAttribute('aria-label', title);
+        }
+        filter();
+        const action = body.querySelector('[data-kind=action]');
+        const title = action?.querySelector('span:last-child');
+        const active = flows[Number(choose.value)];
+        if (action && title && active) {
+          title.textContent = caption(active);
+          action.setAttribute(
+            'aria-label',
+            [t('sectionActions'), active.action.when, title.textContent]
+              .filter(Boolean)
+              .join(' · '),
+          );
+        }
+      };
+      refreshLabels(translations);
+      // Prefer a workflow with a request or outcome branches over a simple field update.
+      const primary = flows.findIndex(({ action }) =>
+        action.effects.some((e) => e.type === 'api' || e.moment === 'error'),
+      );
+      if (primary >= 0) choose.value = String(primary);
+      const viewport = make(body, 'div', 'business-viewport');
+      viewport.setAttribute('role', 'region');
+      viewport.setAttribute('aria-label', title);
+      viewport.tabIndex = 0;
+      pan(viewport);
+      const graph = make(viewport, 'div', 'business-diagram');
+      const proof = make(body, 'div', 'business-proof');
+      proof.setAttribute('aria-live', 'polite');
+      let scale = 100;
+      function zoom(value: number) {
+        const next = Math.max(60, Math.min(200, value));
+        const ratio = next / scale;
+        const center = (viewport.scrollLeft + viewport.clientWidth / 2) * ratio;
+        graph.style.zoom = String(next / 100);
+        viewport.scrollLeft = center - viewport.clientWidth / 2;
+        viewport.scrollTop *= ratio;
+        scale = next;
+        smaller.disabled = scale === 60;
+        larger.disabled = scale === 200;
+        resetScale.textContent = scale + '%';
+      }
+      const smaller = button(row, '', '−', text('Thu nhỏ', 'Zoom out', '縮小'), () =>
+        zoom(scale - 20),
+      );
+      const resetScale = button(
+        row,
+        'business-reset',
+        '100%',
+        text('Đặt lại tỷ lệ', 'Reset zoom', '倍率を戻す'),
+        () => zoom(100),
+      );
+      const larger = button(row, '', '+', text('Phóng to', 'Zoom in', '拡大'), () =>
+        zoom(scale + 20),
+      );
+      button(
+        row,
+        'business-expand',
+        '⛶',
+        text('Phóng to hoặc khôi phục cửa sổ', 'Maximize or restore window', '最大化・元に戻す'),
+        expand,
+      );
+      const hint = text(
+        'Chọn một bước để xem mã nguồn. Kéo nền để di chuyển sơ đồ.',
+        'Select a step for source evidence. Drag the background to pan.',
+        '手順を選択してソースを表示。背景をドラッグして移動します。',
+      );
+      function step(
+        parent: HTMLElement,
+        kind: string,
+        heading: string,
+        name: string,
+        ref: SourceReference,
+        code: string,
+        guard?: string | null,
+      ) {
+        const node = button(
+          parent,
+          'business-step',
+          '',
+          [heading, guard, name].filter(Boolean).join(' · '),
+          () => {
+            for (const other of graph.querySelectorAll('[aria-pressed=true]'))
+              other.setAttribute('aria-pressed', 'false');
+            node.setAttribute('aria-pressed', 'true');
+            proof.replaceChildren();
+            const location =
+              ref.file + (ref.start ? ':' + ref.start.line + ':' + ref.start.column : '');
+            const line = make(proof, 'div', 'business-location');
+            make(line, 'strong', '', location);
+            if (open && ref.start)
+              button(line, '', t('openEditor'), t('openEditor'), () => void open(ref));
+            const pre = make(proof, 'pre', 'source-code');
+            paintCopyableBlock(pre, [{ line: ref.start?.line ?? null, code }], language);
+            proof.scrollIntoView({ block: 'nearest' });
+          },
+        );
+        node.dataset['kind'] = kind;
+        node.setAttribute('aria-pressed', 'false');
+        make(node, 'small', '', heading);
+        if (guard) make(node, 'span', 'business-guard', t('onlyWhen') + ' ' + guard);
+        make(node, 'span', '', name);
+      }
+      function draw() {
+        const flow = flows[Number(choose.value)];
+        if (!flow) return;
+        graph.replaceChildren();
+        proof.replaceChildren();
+        make(proof, 'p', 'section-note', hint);
+        const { action, control } = flow;
+        const gates = make(graph, 'div', 'business-gates');
+        for (const group of ['visible', 'disabled'] as const) {
+          const guards = control?.[group] ?? [];
+          if (!guards.length) continue;
+          const column = make(gates, 'div', 'business-column');
+          const heading =
+            group === 'visible'
+              ? text('Hiển thị khi', 'Shown when', '表示条件')
+              : text('Bị khóa khi', 'Disabled when', '無効条件');
+          for (const guard of guards)
+            step(
+              column,
+              group,
+              heading,
+              describeGuard(guard.expression, language),
+              guard.source,
+              guard.expression,
+            );
+        }
+        if (!gates.childElementCount) gates.remove();
+        step(
+          graph,
+          'action',
+          t('sectionActions'),
+          caption(flow),
+          action.source,
+          action.handler,
+          action.when,
+        );
+        function phase(parent: HTMLElement, moment: ComponentEffect['moment']) {
+          const effects = action.effects.filter((e) => e.moment === moment);
+          if (!effects.length) return;
+          const col = make(parent, 'div', 'business-column');
+          col.dataset['moment'] = moment;
+          if (moment !== 'start') make(col, 'strong', 'business-phase', t(phases[moment]));
+          for (const effect of effects)
+            step(
+              col,
+              effect.type,
+              t(types[effect.type]),
+              effectText(effect, language),
+              effect.source,
+              effect.code ?? effect.text,
+              effect.when,
+            );
+        }
+        phase(graph, 'start');
+        const branches = make(graph, 'div', 'business-branches');
+        phase(branches, 'after');
+        phase(branches, 'error');
+        if (!branches.childElementCount) branches.remove();
+        phase(graph, 'always');
+        if (!action.effects.length) make(graph, 'p', 'section-note', 'UNKNOWN · ' + t('none'));
+        if (action.limited) make(graph, 'p', 'section-note', t('partialAnalysis'));
+        viewport.scrollTop = 0;
+        viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+      }
+      choose.addEventListener('change', draw);
+      draw();
+    }
+    scope.addEventListener('change', renderScope);
+    renderScope();
+    const batch = snapshot.items.find((item) => item.kind === 'scope');
+    const observed = batch
+      ? [
+          t(batch.reused ? 'fresh' : 'miss'),
+          new Date(batch.observedAt).toLocaleTimeString(language),
+        ]
+      : [];
+    note([t('sourceOnly'), ...observed].join(' · '));
+  }
+  return { update, reset, section };
+}

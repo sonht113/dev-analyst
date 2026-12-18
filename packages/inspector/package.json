@@ -1,6 +1,6 @@
 {
   "name": "@sonht113/inspector",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "private": false,
   "description": "DevAnalyst inspector package",
   "type": "module",
@@ -71,6 +71,21 @@
       "types": "./dist/inspection-client.d.ts",
       "import": "./dist/inspection-client.js",
       "default": "./dist/inspection-client.js"
+    },
+    "./overview-tree": {
+      "types": "./dist/overview-tree.d.ts",
+      "import": "./dist/overview-tree.js",
+      "default": "./dist/overview-tree.js"
+    },
+    "./compact-view": {
+      "types": "./dist/compact-view.d.ts",
+      "import": "./dist/compact-view.js",
+      "default": "./dist/compact-view.js"
+    },
+    "./business-flow": {
+      "types": "./dist/business-flow.d.ts",
+      "import": "./dist/business-flow.js",
+      "default": "./dist/business-flow.js"
     },
     "./ide-panel": {
       "types": "./dist/ide-panel.d.ts",

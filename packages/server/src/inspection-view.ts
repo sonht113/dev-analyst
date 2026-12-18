@@ -56,6 +56,69 @@ export function selectInspection(
     };
   return project(result, [root.id]);
 }
+/**
+ * Additional evidence for an explicitly selected JSX container. Only include events,
+ * restrictions and link destinations declared inside that range in the same component.
+ * This never adds edit targets or widens the set of files sent to the provider.
+ */
+export function containerEvidence(
+  result: StaticAnalysisResult,
+  site: MappingSite,
+  publicSites: readonly MappingSite[],
+): StaticAnalysisFinding[] {
+  if (
+    !site.component ||
+    ![
+      'main',
+      'div',
+      'form',
+      'section',
+      'article',
+      'aside',
+      'nav',
+      'header',
+      'footer',
+      'fieldset',
+      'ul',
+      'ol',
+      'table',
+    ].includes(site.tag)
+  )
+    return [];
+  const starts = new Set(
+    publicSites
+      .filter(
+        (child) =>
+          child.id !== site.id &&
+          child.component?.id === site.component?.id &&
+          contains(site.source, child.source),
+      )
+      .map((child) => child.source.start?.line + ':' + child.source.start?.column),
+  );
+  if (!starts.size) return [];
+  const ids = new Set(
+    result.graph.nodes
+      .filter(
+        (node) =>
+          node.kind === 'element' &&
+          node.source?.file === site.source.file &&
+          node.source.start &&
+          starts.has(node.source.start.line + ':' + node.source.start.column),
+      )
+      .map((node) => node.id),
+  );
+  return result.findings
+    .filter(
+      (finding) =>
+        ids.has(finding.subjectId) &&
+        ['handler', 'navigation', 'disabled'].includes(finding.detail.kind) &&
+        finding.evidence &&
+        contains(site.source, finding.evidence.source) &&
+        isSafeCacheContent(finding.evidence.code) &&
+        isSafeCacheContent(finding.explanation),
+    )
+    .slice(0, 12);
+}
 const weight = (item: InspectorItem): number =>
   (item.confidence === 'UNKNOWN' ? 2 : 0) + (item.title.includes('=>') ? 1 : 0);
 /** How many entries of each group a component summary carries. */

@@ -4,6 +4,7 @@ import type {
   ComponentFlow,
   ComponentControl,
   ComponentItem,
+  ComponentNode,
   ComponentRequest,
   ComponentText,
   ComponentUsage,
@@ -124,14 +125,8 @@ export interface ComponentView {
   readonly candidates: number;
   readonly limited: boolean;
 }
-/** Combines one component with its descendants. Items that look like secrets never leave Node. */
-export function describeComponent(
-  index: ComponentIndex,
-  flow: ComponentFlow,
-  request: Pick<ComponentRequest, 'ancestors' | 'instance'>,
-): ComponentView {
-  const { usage, candidates } = selectUsage(flow, request);
-  const items: ComponentItem[] = [
+function componentTree(index: ComponentIndex, flow: ComponentFlow) {
+  const nodes: ComponentNode[] = [
     {
       kind: 'node',
       depth: 0,
@@ -144,11 +139,11 @@ export function describeComponent(
   let limited = false;
   const tree = (parent: ComponentFlow, depth: number, path: readonly string[]): void => {
     for (const child of parent.children) {
-      if (items.length >= maxNodes) {
+      if (nodes.length >= maxNodes) {
         limited = true;
         return;
       }
-      items.push({ kind: 'node', depth, ...child });
+      nodes.push({ kind: 'node', depth, ...child });
       const key = child.reference ? componentKey(child.reference) : null;
       const next = key ? index.get(key) : undefined;
       if (!next || !key || path.includes(key) || parent.routed.includes(key)) continue;
@@ -157,18 +152,30 @@ export function describeComponent(
     }
   };
   tree(flow, 1, [componentKey(flow.reference)]);
+  return { nodes, limited };
+}
+
+/** Combines one component with its descendants. Items that look like secrets never leave Node. */
+export function describeComponent(
+  index: ComponentIndex,
+  flow: ComponentFlow,
+  request: Pick<ComponentRequest, 'ancestors' | 'instance'>,
+): ComponentView {
+  const { usage, candidates } = selectUsage(flow, request);
+  const { nodes, limited: treeLimited } = componentTree(index, flow);
   const texts = screenTexts(index, [flow]);
-  if (texts.length > maxTexts) limited = true;
+  const limited = treeLimited || texts.length > maxTexts;
   const facts = usage ?? flow;
   const all = [
     ...texts.slice(0, maxTexts),
-    ...items,
+    ...nodes,
     ...facts.data,
     ...facts.conditions,
     ...facts.actions.map((action) => ({
       ...action,
       effects: action.effects.map((effect) => {
         const copy = { ...effect };
+        delete copy.code;
         delete copy.via;
         delete copy.stateKey;
         return copy;
@@ -199,7 +206,8 @@ export function exploreComponent(
   let limited = false;
   function add(item: ComponentItem) {
     const key = JSON.stringify(item);
-    if (seen.has(key)) return;
+    // Identical tree rows can belong to different parents.
+    if (item.kind !== 'node' && seen.has(key)) return;
     if (items.length >= 500 || !isSafeCacheContent(key)) {
       limited = true;
       return;
@@ -334,11 +342,13 @@ export function exploreComponent(
             )
               add({ ...control, related: true });
         }
-    // Preserve the same translation scope as hover when returning from QA. Controls
-    // come first so adding text cannot displace a case or change its index.
+    // Keep Overview available when returning from QA without replacing the controls snapshot.
     const texts = screenTexts(current.index, [flow]);
     if (texts.length > maxTexts) limited = true;
     for (const text of texts.slice(0, maxTexts)) add(text);
+    const structure = componentTree(current.index, flow);
+    limited ||= structure.limited;
+    for (const node of structure.nodes) add(node);
   }
   return { items, candidates, limited };
 }
