@@ -415,3 +415,47 @@ describe('component flow analysis', () => {
     expect(flow('App').texts.length).toBeGreaterThan(0);
   });
 });
+
+describe('context callback evidence', () => {
+  const fixture = (extra = '', kind = "'plus'") => ({
+    'src/App.tsx': `import {createContext,useContext,useReducer,useMemo} from 'react';
+    const Box=createContext(null);
+    function reduceCount(count, event){switch(event.type){case 'plus':return count+1;case 'minus':return count-1}}
+    function useBox(){const current=useContext(Box); return current}
+    function Button({onRun:trigger}){return <button onClick={()=>trigger()}>Run</button>}
+    function Controls(){const {increment:run}=useBox(); return <div><Button onRun={run}/></div>}
+    export function App(){
+      const [count,send]=useReducer(reduceCount,0);
+      const value=useMemo(()=>({increment:()=>send({type:${kind}})}),[]);
+      return <Box.Provider value={value}>${extra || '<Controls/>'}</Box.Provider>
+    }`,
+  });
+  it('links the hook and literal dispatch to only its matching reducer case', async () => {
+    const { flow } = await analyze(fixture());
+    const effect = flow('Button').actions[0]?.effects[0];
+    expect(effect).toMatchObject({
+      inferred: true,
+      type: 'call',
+      source: { file: 'src/App.tsx', start: { line: 3 } },
+    });
+    expect(effect?.text).toContain("case 'plus'");
+    expect(effect?.via?.map((step) => step.name)).toEqual(
+      expect.arrayContaining(['useBox', 'Box.Provider', "send({type:'plus'})", 'reduceCount']),
+    );
+    expect(JSON.stringify(effect)).not.toContain('minus');
+  });
+  it('stops at nested providers, unknown actions and recursive callbacks', async () => {
+    for (const files of [
+      fixture('<Box.Provider value={value}><Controls/></Box.Provider>'),
+      fixture('', 'dynamic'),
+    ]) {
+      const { flow } = await analyze(files);
+      expect(flow('Button').actions[0]?.effects[0]?.type).toBe('unknown');
+    }
+    const { flow } = await analyze({
+      'src/App.tsx':
+        'export function App(){function again(){again()} return <button onClick={again}/> }',
+    });
+    expect(flow('App').actions[0]?.effects[0]?.type).toBe('unknown');
+  });
+});

@@ -16,7 +16,11 @@ test.beforeAll(async () => {
   );
   await writeFile(
     join(root, 'src/main.tsx'),
-    'import {createRoot} from "react-dom/client";import App from "./App";createRoot(document.getElementById("root")!).render(<App/>);',
+    'import {createRoot} from "react-dom/client";import App from "./App";import Login from "./Login";createRoot(document.getElementById("root")!).render(<><App/><Login/></>);',
+  );
+  await writeFile(
+    join(root, 'src/Login.tsx'),
+    'export default function Login(){return <form><input aria-label="Passphrase" type="password"/><button>Sign in</button></form>}',
   );
   await writeFile(
     join(root, 'src/App.tsx'),
@@ -214,6 +218,13 @@ test('reuses persisted analysis after a real Vite restart and page entry, with p
   page,
 }) => {
   await page.goto(url);
+  await page.getByLabel('Passphrase').fill('PRIVATE-LOGIN-INPUT');
+  await expect
+    .poll(
+      async () =>
+        (await snapshot(page))?.items.find((item) => item.file === 'src/Login.tsx')?.state,
+    )
+    .toBe('READY');
   await expect
     .poll(
       async () =>
@@ -229,10 +240,19 @@ test('reuses persisted analysis after a real Vite restart and page entry, with p
   const before = await plugin.api.inspectCache();
   expect(before?.persistent).toBe(true);
   const database = await readFile(join(root, '.cache/devanalyst/analysis.sqlite'));
-  expect(database.toString()).not.toMatch(/PRIVATE-PASSWORD|PRIVATE-TEXT|private-route-id/);
+  expect(database.toString()).not.toMatch(
+    /PRIVATE-PASSWORD|PRIVATE-TEXT|private-route-id|PRIVATE-LOGIN-INPUT/,
+  );
   await server.restart();
   await plugin.api.ready;
   await page.reload();
+  await expect
+    .poll(
+      async () =>
+        (await snapshot(page))?.items.find((item) => item.file === 'src/Login.tsx')?.cache,
+      { timeout: 10000 },
+    )
+    .toBe('fresh');
   await expect
     .poll(
       async () =>

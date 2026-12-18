@@ -258,7 +258,7 @@ export function classifyFailure(text: string) {
   )
     return aiError('AI_AUTH_UNAVAILABLE');
   if (
-    /quota|credit balance|billing|usage.limit|spend.limit|(?:hit|reached) (?:your |the )?(?:session |weekly |claude )?limit|out of (?:extra )?usage/i.test(
+    /quota|credit balance|billing|usage.limit|spend.limit|(?:hit|reached) (?:your |the )?(?:session |weekly |claude )?limit|out of (?:extra )?(?:usage|credits)/i.test(
       text,
     )
   )

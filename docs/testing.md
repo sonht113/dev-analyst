@@ -173,7 +173,7 @@ Cache unit tests use real SQLite files/workers for restart persistence, page/com
 
 ## Phase 09 coverage
 
-The Business tab journey in `analysis-ui.spec.ts` checks container, subtree and single-control scope, private exclusions, branch labels, keyboard evidence, pan, zoom, window controls and mobile layout. `frameworks.spec.ts` checks source-linked steps with AI disabled on both Next.js bundlers. The AI-enabled browser fixture uses a controlled CLI.
+The Business tab journey in `analysis-ui.spec.ts` checks container, subtree and single-control scope, private exclusions, branch labels, keyboard evidence, pan, zoom, window controls and mobile layout. `frameworks.spec.ts` checks source-linked steps with AI disabled on both Next.js bundlers. The default AI-enabled browser tests use a controlled CLI. The [opt-in Next.js suite](#kiểm-tra-bằng-codex-thật) uses authenticated Codex.
 
 Source-literal and selected-projection tests cover static/entity/nested text, privacy/dynamic/control exclusions, source provenance, handler/import/API reachability, sibling exclusion and unknown scope. Client reducer tests reject malformed confidence, raw private transmission, stale/late messages and check digest-only selection requests and progressive chunks.
 
@@ -222,3 +222,62 @@ Further framework verification requires new owner authorization. Do not advertis
 `packages/analyzer/src/component-flow.test.ts` checks texts, tree, data origin, conditions, actions, undetermined results and the shared contract. `tests/active/integration/screen.test.ts` runs the screen service with real workers, SQLite and an owned mock Claude process: translation before any hover, reuse after restart, changed texts only, AI off, provider failure, cancellation, message size, target languages and cancelling a worker that is still loading. `analysis-ui.spec.ts` and `inspector.spec.ts` check the popup in Chromium, including no inference on hover, private text, section order, height and navigation between components.
 
 The IDE Overview browser checks cover branch expansion, automatic folding of long translation lists, keyboard selection of repeated elements, private and absent targets, scope during inline text selection, tab changes and mobile width. The editor fixture checks the component declaration coordinates. The Next Webpack and Turbopack mapping journeys also check the inspector component at the root of Overview's tree.
+
+### Beta.9 · Example với package local
+
+Sau khi cài dependencies của workspace và của example độc lập, chạy từ thư mục gốc.
+
+```sh
+pnpm build:packages
+node examples/react-ja/scripts/test-workspace.mjs
+```
+
+Script sao chép fixture vào thư mục tạm, liên kết plugin đã build của workspace, chạy Chromium với AI tắt và dọn bản sao khi kết thúc. Cổng 5186 phải trống. Chạy riêng `pnpm --dir examples/react-ja test:e2e` để kiểm tra bản npm. Hai lệnh dùng cùng cổng nên chạy lần lượt.
+
+| Ca beta.9      | Hành trình có thể chạy lại                                                                          | Đối chứng                                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Duyệt đơn      | `approval guards` và `commerce filters` trong [frameworks.spec.ts](../tests/e2e/frameworks.spec.ts) | Chọn đơn chờ duyệt, đổi quyền, kiểm tra bốn điều kiện, guard trong execute và POST.                                      |
+| Chi tiết       | `approval guards` và `commerce filters`                                                             | Chọn dòng 42, đường tĩnh giữ biến order, thao tác inspect không gửi POST.                                                |
+| 保存           | `Inspector Lab` và `approval guards`                                                                | 3 cho bấm, 4 khóa, 5 ẩn. Đổi tên biến vẫn giữ so sánh. Kiểm tra payload refresh.                                         |
+| Thêm giỏ       | [workspace evidence](../examples/react-ja/tests/workspace/evidence.spec.ts)                         | Hai bố cục phải dẫn tới cùng case add. Inspect không thêm hàng, không gán nhánh clear hoặc remove.                       |
+| Coupon         | `workspace evidence` và [catalog view](../examples/react-ja/tests/e2e/commerce.spec.ts)             | Kiểm tra handler, phép tính phụ thuộc state và lỗi. Phân biệt mã sai với lỗi dịch vụ bằng hành vi app.                   |
+| Đặt hàng       | `workspace evidence` và `catalog view`                                                              | Tách mở, hủy và xác nhận. Đếm POST thực sự trong mock API của example.                                                   |
+| Quyền frontend | `workspace evidence` và `staff navigation`                                                          | So sánh menu, truy cập trực tiếp và thao tác gửi hàng. Kiểm tra role trong source của nút, không kết luận quyền backend. |
+| Card và Table  | `workspace evidence`                                                                                | Đối chiếu Overview, Business, Source và đúng chiều của điều kiện ở Tester.                                               |
+
+Kiểm tra bổ sung bằng `selected call sites` cho hai nơi gọi, cập nhật file cha và reload trên server mới. Các test nói chuyện với provider trong [analysis-ui.spec.ts](../tests/e2e/analysis-ui.spec.ts) dùng CLI fixture. Chúng kiểm tra quyền và dữ liệu truyền đi, không đánh giá chất lượng model thật.
+
+### Kiểm tra bằng Codex thật
+
+Chạy thủ công trên máy đã đăng nhập Codex, có Chromium, dependencies của workspace và example. Ba lệnh dùng tài khoản thật, tiêu hao hạn mức và gửi câu hỏi cùng trích đoạn source được phép từ bản sao tạm của ứng dụng demo. Xem danh sách file trong [script E2E](../tests/e2e/codex-actions.live.mjs). Không bật sửa file qua AI, dịch tự động, văn bản runtime, AI nền hoặc provider dự phòng. Mỗi lệnh tạo server riêng rồi dọn bản sao. Chạy tuần tự để dễ đọc kết quả.
+
+```sh
+pnpm build:packages
+node tests/e2e/codex-actions.live.mjs react
+node tests/e2e/codex-actions.live.mjs ja
+node tests/e2e/codex-actions.live.mjs placement
+```
+
+- `react` chọn nút duyệt, số đơn và 保存, hỏi tiếp từng nút và yêu cầu Tester viết lại ca POST. QA kiểm tra quyền trên cả tập file của màn hình demo.
+- `ja` chọn nút thêm giỏ trong hai bố cục, áp dụng coupon, mở, hủy, xác nhận và kiểm tra quyền giao hàng. Dùng plugin workspace và API demo.
+- `placement` chọn hai nút có cùng nhãn và JSX, kiểm tra endpoint riêng, sau đó thay callback trong file cha của bản sao tạm và chọn lại sau HMR.
+
+Mỗi phản hồi giải thích và Chat phải có trạng thái suy luận đã xác minh, cache miss, dẫn chứng và mức tin cậy tối đa INFERRED. Script kiểm tra từ khóa trong các câu trả lời và chặn lẫn endpoint ở ca HMR. Đánh giá đúng nghĩa, phủ định, điều kiện và giới hạn theo [bảng đối chiếu](beta9-codex-validation.md). Kết quả model có thể thay đổi. Các lệnh này độc lập với `pnpm test:e2e`. Để tránh quét nhầm file tạm, chạy `pnpm check` khi các suite trình duyệt đã dừng.
+
+#### Next.js App Router
+
+Chạy từ thư mục gốc trong phiên đã đăng nhập đúng tài khoản Codex. [Bộ test Next.js](../tests/e2e/next-codex.live.ts) dùng model `gpt-6.3-astra`, tiêu hao hạn mức thật và gửi câu hỏi, trích đoạn source được cấp quyền và bằng chứng QA cho Codex. Xem [cách chọn tài khoản](configuration.md#ai-providers). Cờ kích hoạt chỉ áp dụng cho lệnh này.
+
+```sh
+pnpm build:packages
+DEVANALYST_LIVE_NEXT_CODEX=1 pnpm exec playwright test frameworks.spec.ts --grep 'Next Codex live'
+```
+
+Mỗi bundler chạy bốn kịch bản trên bản sao tạm của playground Next.js. Chỉ cho phép trang client, component, dịch vụ demo và `OrderClient.tsx`. Không bật dịch tự động, AI nền, gửi văn bản runtime, sửa source bằng AI hoặc chuyển provider. Bài test HMR tự sửa file cha trong bản sao. Server Component và phần triển khai API nằm ngoài danh sách gửi cho AI.
+
+- Đối chiếu giải thích, Chat và bản nháp QA với điều kiện duyệt, chi tiết đơn, số lần gọi API và payload thực tế.
+- Mở lại nút 保存 khi tắt cache trên đĩa. Kết quả trong bộ nhớ phải là `fresh` và giữ nguyên lời giải thích. Kiểm tra các mốc 3, 4 và 5.
+- Tách hai nơi dùng chung JSX và kiểm tra lại endpoint sau HMR, giữ nguyên trang.
+- Vào `/orders/42`. Tiêu đề phía server phải trả `UNKNOWN` và không phát yêu cầu inspector. Nút client phải có bằng chứng, tăng bộ đếm và gửi POST refresh.
+
+Các lượt giải thích mới và Chat phải trả `READY` và `miss`, có trạng thái `inference-verified` và ít nhất một nhận định `INFERRED` kèm file và dòng. Bài test dùng từ khóa trong các câu trả lời kết hợp với kiểm tra hành vi bằng Chromium. Cần đọc câu trả lời khi đánh giá đầy đủ ngữ nghĩa và phủ định. Bộ test mặc định không bật các lượt gọi này.

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Finding, PageElement, StaticAnalysisResult } from '@sonht113/core';
+import { REDACTED_SOURCE } from '@sonht113/core';
 import { createPageOrchestrator, type PageOrchestratorOptions } from './preanalysis.js';
 const queues: ReturnType<typeof createPageOrchestrator>[] = [];
 afterEach(() => {
@@ -62,6 +63,27 @@ async function tick(ms = 100) {
   await vi.advanceTimersByTimeAsync(ms);
 }
 describe('page analysis queue', () => {
+  it('does not schedule background AI for redacted evidence alone', async () => {
+    const target = element(1);
+    const cached = result(target.file, true);
+    const finding = cached.findings[0];
+    if (!finding?.evidence) throw new Error('Missing test evidence');
+    finding.evidence.code = REDACTED_SOURCE;
+    finding.confidence = 'UNKNOWN';
+    const enrich = vi.fn(async () => []);
+    const { queue } = setup({
+      enrich,
+      persistence: { load: async () => ({ result: cached }), save: async () => undefined },
+    });
+    queue.index('browser', 'restored', route, [target]);
+    await tick();
+    expect(queue.getSnapshot('browser')?.items[0]).toMatchObject({
+      state: 'READY',
+      cache: 'fresh',
+      aiState: 'NOT_ANALYZED',
+    });
+    expect(enrich).not.toHaveBeenCalled();
+  });
   it('does not publish restored AI as ready until its source validation completes', async () => {
     const target = element(1),
       cached = result(target.file, true);

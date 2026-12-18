@@ -216,6 +216,8 @@ Bounds include 32 active selections, one AST worker for the fallback selected qu
 
 ## Follow-up questions
 
+When you explicitly inspect an action or ask about it, the configured provider may receive additional permitted excerpts from the caller, guard, hook, service, state-dependent JSX and reducer. Matching layout and route or menu guards may also be included. The selection and dependencies are checked again before reuse. Limit `ai.permittedPaths` to source suitable for transmission. Missing evidence can yield UNKNOWN. See [ADR 0056](adr/0056-selected-ai-context.md).
+
 In expanded inspection with AI enabled, **Ask about this element** accepts a question of up to 500 characters. Press Enter or **Ask** to send it; Shift+Enter adds a line. The question and the selected element's permitted source evidence are sent to the configured provider. Rendered page text is not sent. Answers appear below the question, are at most INFERRED and link to the cited source.
 
 - One question runs at a time, with at most eight per selection. Selecting the element again starts a new conversation.
@@ -228,3 +230,11 @@ See [ADR 0022](adr/0022-conversational-follow-ups.md) for the protocol and limit
 ## Interactive hover preview
 
 The owner-requested follow-up in [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) lets the pointer enter a hover panel, scroll/select text and use controls while retaining its current source element. A short handoff/retarget grace preserves the path; pointer/focus inside holds the preview. This does not pin implicitly or enable AI dispatch. Initial previews retain click-through/non-tab semantics; deliberate panel entry enables a region with controls. Height is constrained to available trigger-side space to prevent async results covering native clicks. Use Pin for a persistent selection, mouse Unpin to follow hover, and Escape/Close to dismiss. See [usage and realistic workflows](playgrounds.md). Earlier passive-tooltip descriptions record the original phase behavior.
+
+### Đường gọi trong mã
+
+Trong chế độ IDE, Alt+Click một nút và mở Source để xem đường gọi tĩnh theo nơi sử dụng JSX cùng các vị trí nguồn. Business dùng cùng tập control. Phần phân tích theo file bên dưới có thể dừng ở prop của component con. Nếu nhiều nơi gọi có kết quả khác nhau và không xác định được nơi gọi, inspector báo UNKNOWN và chỉ hiện bằng chứng ở định nghĩa. Vị trí một nút lặp trong danh sách không xác định dữ liệu của dòng.
+
+Overview tóm tắt hành động của control đã chọn. Trong Source, nhấp đường dẫn để mở khai báo, điều kiện hoặc bước xử lý. Mốc thời gian và trạng thái tái sử dụng thuộc lần phân tích màn hình. INFERRED trên đường từ Context tới reducer chỉ cho biết có một provider phù hợp trong phần source đã đọc. Chưa quan sát được state thực tế. Xem [giới hạn truy vết](static-analysis.md#context-and-reducer-paths).
+
+Trong Tester, kết quả ẩn chỉ áp dụng tại vị trí JSX kèm điều kiện hiển thị. Ví dụ một nút trong Table có thể ẩn khi chuyển sang Card trong khi người dùng vẫn thêm hàng vào giỏ được. Ca kiểm thử AI dùng quyền đường dẫn hiện có và bằng chứng của ca được chọn. Chat và giải thích AI theo phần tử vẫn dùng bằng chứng được phép trong phạm vi phân tích file, nên có thể dừng trước callback ở file cha.

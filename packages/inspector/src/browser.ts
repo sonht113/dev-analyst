@@ -14,7 +14,12 @@ import type {
   InspectionSnapshot,
   PreparedTranslation,
 } from './inspection-client.js';
-import { componentChain, componentTarget, type createComponentClient } from './component-client.js';
+import {
+  componentChain,
+  componentTarget,
+  type ComponentTarget,
+  type createComponentClient,
+} from './component-client.js';
 import { createOverviewTree } from './overview-tree.js';
 import { createComponentView } from './component-view.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';
@@ -40,9 +45,16 @@ export interface ElementInspectorOptions {
   readonly language?: DisplayLanguage;
   /** Time the pointer rests on an element before its popup opens. */
   readonly hoverDelayMs?: number;
-  readonly onInspection?: (metadata: ElementMetadata, expanded: boolean) => void;
+  readonly onInspection?: (
+    metadata: ElementMetadata,
+    expanded: boolean,
+    target: ComponentTarget | null,
+  ) => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
-  readonly cachedPurpose?: (metadata: ElementMetadata) => InspectorItem | undefined;
+  readonly cachedPurpose?: (
+    metadata: ElementMetadata,
+    target: ComponentTarget | null,
+  ) => InspectorItem | undefined;
   readonly getInspection?: () => InspectionSnapshot | null;
   /** Translation of selected visible text requested by the user (opt-in). */
   readonly onTranslateRuntimeText?: (metadata: ElementMetadata) => void;
@@ -1170,7 +1182,10 @@ export function startElementInspector(
             root:
               (selected === boundary.element || metadata.tag === 'main') &&
               !['button', 'a', 'input', 'select', 'textarea'].includes(metadata.tag),
-            purpose: options.cachedPurpose?.(metadata),
+            purpose: options.cachedPurpose?.(
+              metadata,
+              selected ? componentTarget(componentChain(selected)) : null,
+            ),
           }
         : null;
     if (view && components)
@@ -1183,6 +1198,11 @@ export function startElementInspector(
         metadata,
         preview,
         !!ide && !metadata && !error,
+        !!ide?.active &&
+          overview &&
+          !translationScope &&
+          !!metadata &&
+          ['button', 'a', 'input', 'select', 'textarea'].includes(metadata.tag),
       );
     if (overview && boundary && components && !content.component.hidden) {
       if (tree.section.nextSibling !== content.component) content.component.before(tree.section);
@@ -1284,6 +1304,7 @@ export function startElementInspector(
       options.onInspection?.(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
+        detailed && selected ? componentTarget(componentChain(selected)) : null,
       );
     const inspection = options.getInspection?.() ?? null;
     let prepared: PreparedTranslation | null = null;
@@ -1323,7 +1344,7 @@ export function startElementInspector(
       runtime,
       exactPreview?.source,
     );
-    if (ide?.business) {
+    if (ide?.business || ide?.sourceTab) {
       const allowed =
         metadata &&
         !metadata.redacted &&
@@ -1331,14 +1352,16 @@ export function startElementInspector(
         inspection?.analysis.error !== 'ROUTE_EXCLUDED' &&
         inspection?.analysis.error !== 'PRIVATE_CONTEXT';
       const controls = allowed && view?.requestControls() ? components?.getSnapshot() : null;
-      ide.flow.update(
-        displayLanguage,
-        metadata,
-        boundary?.element === selected,
-        controls ?? null,
-        inspection,
-        components?.getTranslations(),
-      );
+      if (ide.sourceTab) ide.evidence(displayLanguage, metadata, controls ?? null, inspection);
+      else
+        ide.flow.update(
+          displayLanguage,
+          metadata,
+          boundary?.element === selected,
+          controls ?? null,
+          inspection,
+          components?.getTranslations(),
+        );
     }
     ide?.refresh();
     panel.classList.toggle('expanded', detailed);

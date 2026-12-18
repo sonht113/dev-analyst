@@ -1,4 +1,4 @@
-import { realpath, symlink, writeFile } from 'node:fs/promises';
+import { lstat, realpath, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { prepareWindowsLauncher, windowsCapabilities } from './codex-windows.js';
@@ -39,16 +39,35 @@ function inside(root: string, candidate: string) {
 
 // A desktop session can have a different account from the default file login. Use its
 // login only, never its config, hooks or history. Do not silently substitute another account.
-async function windowsLogin(profile: string, workspace: string) {
+async function sessionLogin(profile: string, workspace: string) {
   const home = process.env['CODEX_HOME'] || join(profile, '.codex');
-  if (!/^[a-z]:[\\/]/i.test(home) || !inside(profile, home) || inside(workspace, home))
+  const absolute = process.platform === 'win32' ? /^[a-z]:[\\/]/i.test(home) : isAbsolute(home);
+  if (!absolute || !inside(profile, home) || inside(workspace, home))
     throw aiError('AI_PERMISSION_DENIED');
+  // The default macOS login is checked by the sandboxed CLI, including on first login.
+  if (process.platform === 'darwin' && !process.env['CODEX_HOME']) return join(home, 'auth.json');
   const canonical = await realpath(home).catch(() => {
     throw aiError('AI_AUTH_UNAVAILABLE');
   });
-  if (relative(home, canonical) || !inside(profile, canonical) || inside(workspace, canonical))
+  const auth = join(canonical, 'auth.json');
+  if (relative(home, canonical) || !inside(profile, canonical) || inside(workspace, auth))
     throw aiError('AI_PERMISSION_DENIED');
-  return join(canonical, 'auth.json');
+  if (process.platform === 'darwin') {
+    const [directory, file] = await Promise.all([lstat(canonical), lstat(auth)]).catch(() => {
+      throw aiError('AI_AUTH_UNAVAILABLE');
+    });
+    const uid = process.getuid?.();
+    if (
+      directory.uid !== uid ||
+      (directory.mode & 0o022) !== 0 ||
+      file.uid !== uid ||
+      !file.isFile() ||
+      file.nlink !== 1 ||
+      (file.mode & 0o077) !== 0
+    )
+      throw aiError('AI_PERMISSION_DENIED');
+  }
+  return auth;
 }
 
 /** Read-only shell mode alone still allows project reads. Apply an outer OS policy even to discovery. */
@@ -58,7 +77,7 @@ async function isolation(executable: Executable, directory: string, workspaceRoo
   if (inside(workspace, cwd)) throw aiError('AI_PERMISSION_DENIED');
   const profileRoot = await realpath(homedir());
   if (process.platform === 'win32') {
-    const auth = await windowsLogin(profileRoot, workspace);
+    const auth = await sessionLogin(profileRoot, workspace);
     const SystemRoot = process.env['SystemRoot'] ?? 'C:\\Windows';
     return {
       launcher: { command: join(cwd, 'isolate.exe'), prefix: [] },
@@ -76,7 +95,7 @@ async function isolation(executable: Executable, directory: string, workspaceRoo
     };
   }
   if (process.platform !== 'darwin') throw aiError('AI_CLI_INCOMPATIBLE');
-  const auth = join(profileRoot, '.codex', 'auth.json');
+  const auth = await sessionLogin(profileRoot, workspace);
   const literal = (path: string) => {
     if (/["\\]/.test(path) || [...path].some((char) => char.charCodeAt(0) < 32))
       throw aiError('AI_PERMISSION_DENIED');

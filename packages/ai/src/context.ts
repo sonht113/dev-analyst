@@ -504,13 +504,13 @@ export async function verifySnapshots(
   }
 }
 
-interface EditPolicy {
+interface SourcePolicy {
   workspaceRoot: string;
   source: DevAnalystConfig['source'];
   ai: DevAnalystConfig['ai'];
 }
-async function editReader(options: EditPolicy) {
-  if (!options.ai.enabled || !options.ai.editSource) throw aiError('AI_CONTEXT_REJECTED');
+async function sourceReader(options: SourcePolicy) {
+  if (!options.ai.enabled) throw aiError('AI_CONTEXT_REJECTED');
   const snapshots = new Map<string, string>();
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
   const allowed = await createWorkspaceAccess(options.workspaceRoot, {
@@ -563,9 +563,63 @@ async function editReader(options: EditPolicy) {
   return { access, snapshots, read };
 }
 
+async function editReader(options: SourcePolicy) {
+  if (!options.ai.editSource) throw aiError('AI_CONTEXT_REJECTED');
+  return sourceReader(options);
+}
+
+/** Optional AST ranges. The normal explanation provider independently verifies every excerpt. */
+export async function selectedSourceEvidence(
+  options: SourcePolicy,
+  sources: readonly EditSource[],
+  signal: AbortSignal,
+): Promise<Finding[]> {
+  const reader = await sourceReader(options);
+  const findings: Finding[] = [];
+  let bytes = 0;
+  for (const [index, item] of sources.slice(0, 64).entries()) {
+    if (signal.aborted) throw aiError('CANCELLED');
+    if (findings.length >= 22) break;
+    try {
+      const { fragment } = await reader.read(item);
+      const code = fragment.trim();
+      const size = Buffer.byteLength(JSON.stringify({ source: item.source, code })) + 200;
+      if (
+        fragment.length > 2048 ||
+        bytes + size > 9700 ||
+        [...reader.snapshots.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0) >
+          65536
+      ) {
+        if (!index) return [];
+        continue;
+      }
+      bytes += size;
+      // Request-local UUIDs keep long multi-file citation lists easy to reproduce exactly.
+      const id = '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0');
+      findings.push({
+        id,
+        type: 'explanation',
+        confidence: 'INFERRED',
+        evidence: { source: item.source, code },
+        analyzedAt: new Date().toISOString(),
+        cacheStatus: 'miss',
+        explanation: 'Static context for the selected action.',
+      });
+    } catch (error) {
+      if (
+        !(error instanceof DevAnalystError) ||
+        !['WORKSPACE_ACCESS_DENIED', 'AI_CONTEXT_REJECTED', 'SOURCE_TOO_LARGE'].includes(error.code)
+      )
+        throw error;
+      if (!index) return [];
+    }
+  }
+  return findings;
+}
+
 // Reuse the exact source policy before offering a new edit range in the inspector.
 export async function eligibleEditSources(
-  options: EditPolicy,
+  options: SourcePolicy,
   sources: readonly EditSource[],
   signal: AbortSignal,
 ) {
@@ -590,7 +644,7 @@ export async function eligibleEditSources(
 
 /** Preview and inference run the same disclosure checks. Ignore only optional, ineligible ranges. */
 export async function previewEditSources(
-  options: EditPolicy,
+  options: SourcePolicy,
   sources: readonly EditSource[],
   signal: AbortSignal,
 ) {

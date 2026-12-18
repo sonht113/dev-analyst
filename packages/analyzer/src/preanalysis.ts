@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   DevAnalystError,
+  REDACTED_SOURCE,
   pageElementSchema,
   type AnalysisState,
   type Finding,
@@ -468,7 +469,10 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
         if (
           options.enrich &&
           entry.result?.findings.some(
-            (finding) => finding.confidence !== 'VERIFIED' && finding.evidence !== null,
+            (finding) =>
+              finding.confidence !== 'VERIFIED' &&
+              finding.evidence !== null &&
+              finding.evidence.code !== REDACTED_SOURCE,
           ) &&
           entry.aiState === 'NOT_ANALYZED'
         ) {

@@ -18,14 +18,15 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Chạy thử và phát triển
 
-| Hướng dẫn                                                     | Nội dung                                                                    |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [Thiết lập repository](development.md)                        | Node/pnpm, cài dependencies, chạy app, kiểm tra kết nối và build production |
-| [Commerce playgrounds](playgrounds.md)                        | Workflow đơn hàng, demo API, hover và hành trình thử nghiệm                 |
-| [Example bán hàng tiếng Nhật](../examples/react-ja/README.md) | Consumer npm độc lập, kiến trúc feature và bộ test riêng                    |
-| [Kiểm thử](testing.md)                                        | Active gates, fixture policy, E2E và giới hạn verification                  |
-| [Browser tooling](browser-tooling.md)                         | Codex project config, Playwright MCP có cửa sổ và browser executable        |
-| [Contributor instructions](../AGENTS.md)                      | Phạm vi được phép, engineering requirements và phase discipline             |
+| Hướng dẫn                                                     | Nội dung                                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Thiết lập repository](development.md)                        | Node/pnpm, cài dependencies, chạy app, kiểm tra kết nối và build production                      |
+| [Commerce playgrounds](playgrounds.md)                        | Workflow đơn hàng, demo API, hover và hành trình thử nghiệm                                      |
+| [Example bán hàng tiếng Nhật](../examples/react-ja/README.md) | Consumer npm độc lập, kiến trúc feature và bộ test riêng                                         |
+| [Kiểm thử](testing.md)                                        | Active gates, fixture policy, E2E và giới hạn verification                                       |
+| [Kiểm chứng bằng Codex](beta9-codex-validation.md)            | Bản workspace trên React + Vite và Next.js, [cách chạy lại](testing.md#kiểm-tra-bằng-codex-thật) |
+| [Browser tooling](browser-tooling.md)                         | Codex project config, Playwright MCP có cửa sổ và browser executable                             |
+| [Contributor instructions](../AGENTS.md)                      | Phạm vi được phép, engineering requirements và phase discipline                                  |
 
 ## Kiến trúc và API
 
@@ -40,6 +41,7 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Kế hoạch và bằng chứng kiểm thử
 
+- [Master plan phân tích nghiệp vụ](master-plan.md) trình bày hướng Hybrid, phạm vi từ phần tử đến ứng dụng, Record thủ công và đề xuất nghiệm thu beta.9.
 - [Progress](progress.md): trạng thái tính năng và các mục còn lại.
 - [Kế hoạch cải tiến popup diff](diff-review-plan.md) mô tả Side by side và chat để tinh chỉnh đề xuất.
 - [Implementation plan](implementation-plan.md): 18 capability requirements và Definition of Done.

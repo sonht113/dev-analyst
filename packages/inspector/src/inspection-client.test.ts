@@ -352,3 +352,39 @@ it('uses only current screen translations after a safe selection, including late
   expect(client.preparedTranslation(screen)).toBeNull();
   client.stop();
 });
+
+it('isolates historical purposes and chat by the structural JSX placement', async () => {
+  const { client, send, update } = fixture();
+  const component = { file: 'src/Action.tsx', name: 'Action', start: { line: 1, column: 1 } };
+  const target = {
+    component,
+    revision: null,
+    ancestors: [{ ...component, file: 'src/Parent.tsx', name: 'Parent' }],
+    instance: { index: 0, total: 2 },
+  };
+  client.inspect(metadata, true, target);
+  const requestId = client.getSnapshot()?.requestId;
+  if (!requestId) throw Error('Missing request');
+  await vi.waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      'inspector.request',
+      expect.objectContaining({
+        placement: { ancestors: target.ancestors, instance: target.instance },
+      }),
+    ),
+  );
+  expect(
+    client.accept({
+      ...update,
+      requestId,
+      lane: 'ai',
+      items: update.items.map((item) => ({ ...item, group: 'purpose' })),
+    }),
+  ).toBe(true);
+  expect(client.cachedPurpose(metadata, target)?.description).toBe('Lưu');
+  const sibling = { ...target, instance: { index: 1, total: 2 } };
+  expect(client.cachedPurpose(metadata, sibling)).toBeUndefined();
+  client.inspect(metadata, true, sibling);
+  expect(client.getSnapshot()?.requestId).not.toBe(requestId);
+  expect(client.getSnapshot()?.followups).toEqual([]);
+});

@@ -22,7 +22,7 @@ import {
   type ClaudeReadiness,
   type AIRouter,
 } from '@sonht113/ai';
-import type { CacheInspection, CacheIdentity } from '@sonht113/cache';
+import { isSafeCacheContent, type CacheInspection, type CacheIdentity } from '@sonht113/cache';
 import { createViteAnalysisCache } from './cache.js';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep, relative, isAbsolute } from 'node:path';
@@ -620,7 +620,9 @@ export function createDevelopmentIntegration(
                 provider.explain({
                   requestId: result.requestId,
                   evidence: result.findings
-                    .filter((finding) => finding.evidence !== null)
+                    .filter(
+                      (finding) => finding.evidence && isSafeCacheContent(finding.evidence.code),
+                    )
                     .slice(0, 24),
                   sourceHashes: result.sourceHashes,
                   depth: configuration.data.ai.depth,
@@ -672,6 +674,7 @@ export function createDevelopmentIntegration(
   );
   try {
     inspection = createInspectionService({
+      selectedAction: async (client, request) => screen?.selectedAction(client, request),
       glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,

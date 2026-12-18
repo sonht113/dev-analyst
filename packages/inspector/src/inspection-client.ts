@@ -4,7 +4,7 @@ import type {
   RoutePayload,
   TranslationLanguage,
 } from '@sonht113/core';
-import type { TranslationSnapshot } from './component-client.js';
+import type { ComponentTarget, TranslationSnapshot } from './component-client.js';
 import type { ElementMetadata } from './metadata.js';
 export interface PreparedTranslation {
   readonly text: string;
@@ -243,11 +243,14 @@ export function createInspectionClient(options: {
     accepting = false;
     expandedSelection = false;
   }
-  function identity(metadata: ElementMetadata, expanded: boolean) {
+  function identity(metadata: ElementMetadata, expanded: boolean, target?: ComponentTarget | null) {
     const { mapping } = metadata;
     if (metadata.redacted || mapping.status !== 'VERIFIED') return null;
     const original = (metadata.text || metadata.accessibleLabel).replace(/\s+/g, ' ').trim();
+    const placement =
+      expanded && target ? { ancestors: target.ancestors, instance: target.instance } : undefined;
     const selection = JSON.stringify([
+      placement,
       mapping.elementId,
       mapping.revision,
       mapping.runtimeId,
@@ -257,12 +260,12 @@ export function createInspectionClient(options: {
       expanded,
     ]);
     const language = options.language();
-    return { mapping, original, language, selection, key: `${language}:${selection}` };
+    return { mapping, original, language, selection, placement, key: `${language}:${selection}` };
   }
   return {
     /** Local reuse only. Navigation, HMR and provider changes invalidate the same bounded cache. */
-    cachedPurpose(metadata: ElementMetadata) {
-      const match = identity(metadata, true);
+    cachedPurpose(metadata: ElementMetadata, target?: ComponentTarget | null) {
+      const match = identity(metadata, true, target);
       const lane = match && cache.get(match.key)?.ai;
       if (lane?.state !== 'READY' || lane.cache === 'stale') return undefined;
       return lane.items.find(
@@ -270,8 +273,8 @@ export function createInspectionClient(options: {
           item.group === 'purpose' && item.confidence !== 'UNKNOWN' && item.cacheStatus !== 'stale',
       );
     },
-    inspect(metadata: ElementMetadata, expanded: boolean): void {
-      const match = identity(metadata, expanded);
+    inspect(metadata: ElementMetadata, expanded: boolean, target?: ComponentTarget | null): void {
+      const match = identity(metadata, expanded, target);
       if (stopped || !match) {
         if (current) cancel();
         return;
@@ -331,6 +334,7 @@ export function createInspectionClient(options: {
         const sent = options.send('inspector.request', {
           requestId: request.requestId,
           pageId: options.pageId(),
+          ...(match.placement ? { placement: match.placement } : {}),
           element: {
             elementId: mapping.elementId,
             file: mapping.source.file,

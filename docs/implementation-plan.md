@@ -1,5 +1,7 @@
 # DevAnalyst implementation plan
 
+The [business analysis master plan](master-plan.md) describes the direction after beta.8 and proposed acceptance scenarios for beta.9. The capability requirements and Definition of Done below remain in effect.
+
 **The owner authorized Phase 11 to add Next.js + React alongside React + Vite.** [ADR 0013](adr/0013-framework-adapters.md) supersedes the historical React-only restriction for that target. Vue 3 + Vite and Nuxt 4 were removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). Existing capabilities and evidence/privacy/release standards remain required; support is limited to [tested configurations](frameworks.md).
 
 This document is a roadmap, not authorization to begin a development phase. Phase 02 was explicitly authorized for Vite integration and the local bridge; see [progress](progress.md) and the [Phase 02 report](phase-02-validation.md) for actual status. The owner separately authorized **Phase 03 — Browser Element Inspector**, delivered before React mapping; see [ADR 0005](adr/0005-browser-element-inspector.md). The owner then authorized **Phase 04 — Reliable DOM-to-Source Mapping**; see [ADR 0006](adr/0006-react-source-mapping.md). The owner then authorized **Phase 05 — Static Code Analysis Engine**; see [ADR 0007](adr/0007-static-analysis-engine.md). The owner then authorized **Phase 06 — Claude Code CLI AI Integration**; see [ADR 0008](adr/0008-claude-code-provider.md). Later work does not begin automatically.
@@ -29,7 +31,22 @@ This document is a roadmap, not authorization to begin a development phase. Phas
 
 All rows are mandatory before product completion. Evidence-first findings, privacy, development-only operation, security, performance, accessibility, and host failure isolation apply across the entire matrix.
 
-## Active implementation sequence
+## Beta.9 · Các phase thực hiện
+
+Tiếp nối [beta.8](progress.md), dùng [tám đáp án, điểm chọn và kết luận cần chặn](master-plan.md#5-phạm-vi-đề-xuất-cho-beta9) làm chuẩn đối chiếu. Giữ nguyên F01–F18. Chỉ mở phase kế tiếp sau khi kiểm thử phase hiện tại đạt. Nếu có lỗi, sửa và chạy lại các hành trình bị ảnh hưởng trước khi đi tiếp.
+
+| Phase | Phạm vi                                                                                                                  | Điều kiện qua Chromium E2E                                                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1   | Đo hiện trạng với AI tắt. Cố định hành vi thật và đối chứng âm cho tám ca.                                               | React kiểm tra duyệt, chi tiết, refresh ở biên 3/4/5. Example kiểm tra Card/Table, giỏ, coupon, mở/hủy/xác nhận và hai vai trò.       |
+| 9.2   | Dùng bằng chứng đúng nơi gọi, tách định nghĩa khỏi từng usage. Loại ứng viên xung đột và nguồn lỗi thời.                 | Hai nơi gọi khác nhau, chọn lại, đổi file cha qua HMR, khởi động lại và kiểm tra tab Source/Business.                                 |
+| 9.3   | Lần theo callback đổi tên, hook, Context, dispatch và nhánh reducer. Dừng ở liên kết động, vòng lặp hoặc nhiều provider. | Kiểm tra hai bố cục, đích của dispatch và nhánh không liên quan. Kiểm tra riêng coupon, mở, hủy và xác nhận.                          |
+| 9.4   | Giữ đúng toán tử và phủ định, đối chiếu Overview, Business, Source, Tester và ngữ cảnh AI.                               | Đổi tên biến, kiểm tra phạm vi QA, bốn điều kiện duyệt, giới hạn quyền frontend và provider fixture. Chạy lại toàn bộ E2E và example. |
+
+Cả bốn phase đã qua kiểm thử tự động. [Đánh giá bằng Codex thật](beta9-codex-validation.md) đã kiểm tra lại các quan hệ liên file trong giải thích và Chat sau khi sửa 9.4 trên React + Vite và playground Next.js App Router với Webpack và Turbopack. Xem [báo cáo theo phase](progress.md) và [ma trận nghiệm thu](testing.md#beta9--example-với-package-local).
+
+Mỗi phase chạy `pnpm check` và E2E liên quan theo [testing](testing.md). Thay đổi dùng chung phải qua cả Next Webpack và Turbopack. Example là dự án độc lập, chạy `pnpm --dir examples/react-ja test:e2e` cho bản npm. Kiểm tra sửa đổi bằng fixture local riêng. Ghi kết quả ở [progress](progress.md). Khi hồi quy, hoàn tác riêng thay đổi phase gây lỗi, giữ test tái hiện và kiểm tra lại từ phase gần nhất đạt. Đánh giá model thật cần quyền gửi dữ liệu và đáp án cần người phụ trách duyệt trước phát hành. Không bao gồm Record, backend hay publish.
+
+## Historical implementation sequence
 
 The phases below are planned work, with execution requiring a separate owner request. The historical phases below targeted React + Vite; the separately authorized Phase 11 extends the implementation.
 

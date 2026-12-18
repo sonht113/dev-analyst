@@ -796,14 +796,14 @@ export function startBridgeRuntime(options: {
       language: options.language ?? 'en',
       ...(options.hoverDelayMs === undefined ? {} : { hoverDelayMs: options.hoverDelayMs }),
       components,
-      onInspection: (metadata, expanded) => {
-        if (analysisEnabled) inspection?.inspect(metadata, expanded);
+      onInspection: (metadata, expanded, target) => {
+        if (analysisEnabled) inspection?.inspect(metadata, expanded, target);
       },
       onTranslateRuntimeText: (metadata) => {
         if (analysisEnabled) runtimeText?.translate(metadata);
       },
       getRuntimeText: (metadata) => runtimeText?.get(metadata) ?? null,
-      cachedPurpose: (metadata) => inspection?.cachedPurpose(metadata),
+      cachedPurpose: (metadata, target) => inspection?.cachedPurpose(metadata, target),
       getPreparedTranslation: () =>
         components ? (inspection?.preparedTranslation(components.getTranslations()) ?? null) : null,
       getInspection: () => inspection?.getSnapshot() ?? null,

@@ -150,9 +150,16 @@ it('selects the exact place only when mounted order proves it', () => {
   const twice = flow('B', [], { usages: [usage('first'), usage('second')] });
   expect(names(twice, 1, 2)).toEqual([['second'], 1]);
   // Three mounted instances cannot be matched to two places, so the ambiguity is reported.
-  expect(names(twice, 1, 3)).toEqual([['first'], 2]);
+  expect(names(twice, 1, 3)).toEqual([[], 2]);
+  expect(names(twice, 2, 2)).toEqual([[], 2]);
+  expect(
+    describeComponent(index(twice), twice, {
+      ancestors: [reference('C')],
+      instance: { index: 0, total: 2 },
+    }).candidates,
+  ).toBe(2);
   const repeated = flow('B', [], { usages: [usage('first', false), usage('second')] });
-  expect(names(repeated, 1, 2)).toEqual([['first'], 2]);
+  expect(names(repeated, 1, 2)).toEqual([[], 2]);
 });
 it('withholds items that look like secrets', () => {
   const value = flow('A', [], {

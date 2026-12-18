@@ -34,17 +34,44 @@ test('catalog view, shared cart state, coupon, checkout and order mutation', asy
   await table.getByRole('button', { name: 'カートに追加', exact: true }).first().click();
   await expect(page.getByRole('status')).toContainText('カートに追加しました');
   await page.getByRole('button', { name: 'カード表示' }).click();
-  await expect(page.locator('.product-grid')).toBeVisible();
+  await expect(
+    page
+      .locator('.product-grid')
+      .getByRole('button', { name: 'カートに追加', exact: true })
+      .first(),
+  ).toBeEnabled();
   await page
     .locator('.nav')
     .getByRole('link', { name: /カート/ })
     .click();
-  await page.getByRole('textbox', { name: 'クーポンコード' }).fill('WELCOME10');
+  const coupon = page.getByRole('textbox', { name: 'クーポンコード' });
+  const apply = page.getByRole('button', { name: '適用', exact: true });
+  await coupon.fill('MISSING');
+  await apply.click();
+  await expect(page.getByText('クーポンコードが見つかりません。')).toBeVisible();
+  await page.route('**/api/coupons/*', (route) => route.fulfill({ status: 503 }));
+  await coupon.fill('WELCOME10');
+  await apply.click();
+  await expect(page.getByText('クーポンの確認に失敗しました。')).toBeVisible();
+  await expect(page.getByText('クーポン割引', { exact: true })).toHaveCount(0);
+  await page.unroute('**/api/coupons/*');
   await page.getByRole('button', { name: '適用', exact: true }).click();
   await expect(page.getByText('クーポン割引', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '注文を確定する' }).click();
+  let creates = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/orders')) creates++;
+  });
+  const checkout = page.getByRole('button', { name: '注文を確定する' });
+  await checkout.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(dialog).toBeHidden();
+  await checkout.click();
+  await expect(dialog).toBeVisible();
+  expect(creates).toBe(0);
   await page.getByRole('dialog').getByRole('button', { name: '確定する', exact: true }).click();
   await expect(page).toHaveURL(/\/orders\/\d+$/);
+  expect(creates).toBe(1);
   await expect(page.locator('.breadcrumbs')).toContainText('詳細 #');
   await page.locator('.nav').getByRole('link', { name: '注文履歴' }).click();
   await page.getByRole('button', { name: '未処理', exact: true }).click();

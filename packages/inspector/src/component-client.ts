@@ -111,6 +111,13 @@ const effect = (value: unknown): boolean =>
   (value['payload'] === undefined || optional(value['payload'], 320)) &&
   (value['goesTo'] === undefined || optional(value['goesTo'], 160)) &&
   (value['stateKey'] === undefined || digest(value['stateKey'])) &&
+  (value['inferred'] === undefined || value['inferred'] === true) &&
+  (value['derived'] === undefined ||
+    list(
+      value['derived'],
+      3,
+      (step) => record(step) && text(step['name'], 160) && source(step['source']),
+    )) &&
   (value['via'] === undefined ||
     list(
       value['via'],

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { workspacePathSchema } from './config.js';
-import { sourcePositionSchema, sourceReferenceSchema } from './findings.js';
+import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
 /**
  * What one component does, derived from source only: its texts, children, data origin, conditions
@@ -125,6 +125,13 @@ export const componentConditionSchema = z.strictObject({
 export type ComponentCondition = z.infer<typeof componentConditionSchema>;
 
 export const componentEffectSchema = z.strictObject({
+  /** A matching provider in the bounded graph may differ from the mounted provider. */
+  inferred: z.literal(true).optional(),
+  /** Static memo dependencies, independent of whether a render occurred. */
+  derived: z
+    .array(z.strictObject({ name: label, source: sourceReferenceSchema }))
+    .max(3)
+    .optional(),
   type: z.enum(['api', 'state', 'navigation', 'side-effect', 'call', 'unknown']),
   text: code,
   /** Bounded source expression for inline inspection of a flow step. */
@@ -307,6 +314,15 @@ export type RuntimeTranslation = z.infer<typeof runtimeTranslationSchema>;
 
 /** Analyzer output for one component before it is combined with its descendants. */
 export interface ComponentUsage {
+  /** Node-only JSX opening at this call site. */
+  readonly mount?: SourceReference;
+  readonly private?: true;
+  readonly routeGuard?: {
+    readonly role: string;
+    readonly path: string;
+    readonly route: SourceReference;
+    readonly guard: SourceReference;
+  };
   readonly controls?: readonly ComponentControl[];
   readonly controlsLimited?: boolean;
   readonly parent: ComponentReference;
@@ -332,6 +348,9 @@ export interface ComponentFlow {
   readonly routed: readonly string[];
 }
 export interface ScreenAnalysisResult {
+  /** Node-only source ranges linked to gates, callbacks and state transitions. */
+  readonly excerpts?: Readonly<Record<string, readonly SourceReference[]>>;
+  readonly sourceAliases?: Readonly<Record<string, string>>;
   readonly completion: 'complete' | 'partial';
   readonly components: readonly ComponentFlow[];
   readonly hashes: Readonly<Record<string, string>>;

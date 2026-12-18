@@ -24,4 +24,4 @@ export type {
 } from './contracts.js';
 export type { CachePayload } from './payload.js';
 
-export { safePersistence as isSafeCacheContent } from './privacy.js';
+export { isSafeCacheContent } from './privacy.js';

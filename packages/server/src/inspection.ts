@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
   eligibleEditSources,
+  selectedSourceEvidence,
   previewEditSources,
   type EditSource,
   type AIRouter,
@@ -12,7 +13,12 @@ import {
   type StaticAnalyzerOptions,
 } from '@sonht113/analyzer';
 import type { WorkspaceAccess } from '@sonht113/analyzer/workspace';
-import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@sonht113/cache';
+import {
+  cacheFingerprint,
+  createCacheKey,
+  isSafeCacheContent,
+  type CacheIdentityInput,
+} from '@sonht113/cache';
 import {
   DevAnalystError,
   type ClientEvent,
@@ -21,10 +27,13 @@ import {
   type EditOption,
   type DevAnalystConfig,
   type InspectorItem,
+  type MappingSite,
+  type StaticAnalysisResult,
   type SourceReference,
   type InspectorUpdate,
   type Finding,
 } from '@sonht113/core';
+import type { createScreenService } from './screen.js';
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
 import { previewEdit } from './source-edit.js';
@@ -106,6 +115,7 @@ const FOLLOWUP_HISTORY = 2;
 const FOLLOWUP_INSTRUCTION =
   'Answer the developer follow-up question about the selected element in concise Vietnamese. Use only the supplied deterministic evidence and cite it. If the evidence does not answer the question, say so and mark it UNKNOWN. Never claim runtime execution or invent endpoints, destinations or behavior.';
 function followUpQuestion(
+  instruction: string,
   question: string,
   history: readonly { readonly question: string; readonly answer: string }[],
 ): string {
@@ -119,7 +129,9 @@ function followUpQuestion(
     );
   // The provider accepts at most 2000 characters; drop the oldest turns first.
   for (;;) {
-    const text = [FOLLOWUP_INSTRUCTION, ...turns, `Question: ${question}`].join('\n\n');
+    const text = [FOLLOWUP_INSTRUCTION + ' ' + instruction, ...turns, `Question: ${question}`].join(
+      '\n\n',
+    );
     if (text.length <= 2000 || !turns.length) return text;
     turns.shift();
   }
@@ -127,6 +139,7 @@ function followUpQuestion(
 export function createInspectionService(options: {
   workspaceRoot: string;
   config: DevAnalystConfig;
+  selectedAction?: ReturnType<typeof createScreenService>['selectedAction'];
   analyzer?: Pick<
     StaticAnalyzerOptions,
     'aliases' | 'tsconfig' | 'compilerOptions' | 'limits' | 'framework'
@@ -563,6 +576,68 @@ export function createInspectionService(options: {
     }
     return null;
   }
+  async function explanationContext(
+    client: string,
+    request: Request,
+    result: StaticAnalysisResult,
+    site: MappingSite,
+    local: readonly Finding[],
+    signal: AbortSignal,
+  ) {
+    const original = [
+      ...local,
+      ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
+    ]
+      .filter((finding) => finding.evidence !== null)
+      .slice(0, 24);
+    const base = {
+      evidence: original,
+      hashes: result.dependencyHashes ?? result.sourceHashes,
+      missing: result.missingDependencies ?? [],
+      aliases: result.sourceAliases ?? {},
+      instruction: '',
+    };
+    if (!original.length || !request.placement || signal.aborted) return base;
+    const action = await options.selectedAction?.(client, request);
+    if (!action || signal.aborted) return base;
+    const screen = action.result;
+    const hashes = { ...base.hashes, ...screen.hashes };
+    if (Object.entries(base.hashes).some(([file, hash]) => hashes[file] !== hash)) return null;
+    const missing = [...new Set([...base.missing, ...screen.missing])];
+    const aliases = { ...base.aliases, ...screen.sourceAliases };
+    if (
+      Object.entries(base.aliases).some(([file, target]) => aliases[file] !== target) ||
+      !(await validate(hashes, missing, aliases))
+    )
+      return null;
+    let evidence: Finding[];
+    try {
+      evidence = await selectedSourceEvidence(
+        policyForEdits,
+        action.ranges.flatMap((source) => {
+          const revision = hashes[source.file];
+          return revision ? [{ source, revision }] : [];
+        }),
+        signal,
+      );
+    } catch (error) {
+      if (error instanceof DevAnalystError && error.code === 'SOURCE_CHANGED') return null;
+      throw error;
+    }
+    if (evidence.length < 2) return base;
+    const mounted =
+      action.mount &&
+      evidence[1]?.evidence &&
+      JSON.stringify(action.mount) === JSON.stringify(evidence[1].evidence.source);
+    if (action.mount && !mounted) return base;
+    const instruction =
+      'First excerpt is the selected control. ' +
+      (mounted
+        ? 'Second is the matching JSX usage. Distinguish any alternative layout from it. '
+        : '') +
+      'Trace this action across callbacks, guards, hooks and services with exact code names. Context providers are candidates only. Keep separate user actions separate. Do not infer server permissions. Cite 1-3 distinct supplied IDs per finding, uiTextId null. Use at most 5 findings, 240 words total. ';
+    return { evidence, hashes, missing, aliases, instruction };
+  }
   async function analysis(client: string, session: Session): Promise<void> {
     const request = session.request,
       site = options.mapping.resolve(request.element);
@@ -683,31 +758,43 @@ export function createInspectionService(options: {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'AI_DISABLED' });
       return;
     }
-    const evidence = [
-      ...selected.findings,
-      ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
-    ]
-      .filter((finding) => finding.evidence !== null)
-      .slice(0, 24);
+    const context = await explanationContext(
+      client,
+      request,
+      result,
+      site,
+      selected.findings,
+      session.controller.signal,
+    );
+    if (!context) {
+      send(client, session, 'ai', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+      return;
+    }
+    if (session.controller.signal.aborted) return;
+    const { evidence, hashes, missing, aliases, instruction } = context;
     if (!evidence.length) {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
       return;
     }
-    const hashes = result.dependencyHashes ?? result.sourceHashes,
-      missing = result.missingDependencies ?? [],
-      aliases = result.sourceAliases ?? {};
     const identity: CacheIdentityInput = {
       scope: 'element',
       kind: 'analysis',
       subject: request.element.elementId,
       revision: request.element.revision,
       policy,
-      runtime: cacheFingerprint('selected-source-only-v1'),
+      runtime: cacheFingerprint({
+        version: 2,
+        placement: request.placement ?? null,
+        ranges: evidence.map((f) => f.evidence?.source),
+        instruction,
+      }),
       ...options.router.identity('explain'),
-      schemaVersion: 'inspector-analysis-4',
+      schemaVersion: 'inspector-analysis-5',
       language: 'vi',
     };
-    const key = cacheFingerprint({ identity, hashes, missing, aliases });
+    // The map belongs to this workspace. Use the persistent key's set semantics for
+    // unresolved imports, whose discovery order may change as the page index fills in.
+    const { key } = createCacheKey('inspector', identity, hashes, missing, aliases);
     const memory = memories.get(key);
     if (memory) {
       send(
@@ -747,9 +834,10 @@ export function createInspectionService(options: {
         await provider.explain({
           requestId: request.requestId,
           evidence,
-          sourceHashes: result.sourceHashes,
+          sourceHashes: hashes,
           depth: options.config.ai.depth,
           question:
+            instruction +
             'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
           signal: session.controller.signal,
         })
@@ -819,12 +907,20 @@ export function createInspectionService(options: {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }
-    const evidence = [
-      ...selectInspection(result, site).findings,
-      ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
-    ]
-      .filter((finding) => finding.evidence !== null)
-      .slice(0, 24);
+    const context = await explanationContext(
+      client,
+      request,
+      result,
+      site,
+      selectInspection(result, site).findings,
+      turn.controller.signal,
+    );
+    if (!context) {
+      reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+      return;
+    }
+    if (turn.controller.signal.aborted) return;
+    const { evidence } = context;
     if (!evidence.length) {
       reply('NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
       return;
@@ -834,17 +930,18 @@ export function createInspectionService(options: {
       await provider.explain({
         requestId: ask.questionId,
         evidence,
-        sourceHashes: result.sourceHashes,
+        sourceHashes: context.hashes,
         depth: options.config.ai.depth,
         // A fallback must never transfer another provider's conversation history.
         question: followUpQuestion(
+          context.instruction,
           ask.question,
           options.router.snapshot().routing?.switchable ? [] : session.history,
         ),
         signal: turn.controller.signal,
       })
     ).filter((finding) => finding.type !== 'translation');
-    if (!(await validate(hashes, missing, aliases))) {
+    if (!(await validate(context.hashes, context.missing, context.aliases))) {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }

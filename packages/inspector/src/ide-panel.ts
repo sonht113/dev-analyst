@@ -1,7 +1,7 @@
 import type { SourceReference } from '@sonht113/core';
 import { setIcon, type createInspectionPanel } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
-import { createBusinessFlow } from './business-flow.js';
+import { createBusinessFlow, createActionEvidence } from './business-flow.js';
 import { createIdeWindow } from './ide-window.js';
 import { ideStyles } from './ide-styles.js';
 
@@ -125,6 +125,7 @@ export function createIdePanel(
     frame.toggle('max');
     render();
   });
+  const evidence = createActionEvidence(content.technical, content.openEvidence);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
   actions.insertBefore(prefs, close);
@@ -250,6 +251,10 @@ export function createIdePanel(
       return active;
     },
     flow,
+    evidence,
+    get sourceTab() {
+      return active && current === 'source';
+    },
     get business() {
       return active && current === 'business';
     },

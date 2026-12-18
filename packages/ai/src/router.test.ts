@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  readFile,
+  writeFile,
+  realpath,
+  symlink,
+  link,
+  chmod,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, type DevAnalystConfigInput } from '@sonht113/core';
@@ -25,6 +36,10 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
   const executable = await codexFixture(f.root, '0.177.4', profile);
   if (process.platform === 'win32') {
     vi.stubEnv('USERPROFILE', profile);
+    vi.stubEnv('CODEX_HOME', undefined);
+  }
+  if (process.platform === 'darwin') {
+    vi.stubEnv('HOME', profile);
     vi.stubEnv('CODEX_HOME', undefined);
   }
   const config = defineConfig({
@@ -159,6 +174,16 @@ describe('AI provider routing', () => {
     expect(call?.args[call.args.indexOf('--model') + 1]).toBe('custom-model');
     expect(call?.args[call.args.indexOf('--effort') + 1]).toBe('high');
   });
+  it('reports workspace credit exhaustion for Codex error events', () => {
+    const message = 'Your workspace is out of credits.';
+    for (const event of [
+      { type: 'error', message },
+      { type: 'turn.failed', error: { message } },
+    ])
+      expect(() => new CodexStream().observe(JSON.stringify(event), true)).toThrow(
+        expect.objectContaining({ code: 'AI_QUOTA_EXHAUSTED' }),
+      );
+  });
   it('fails closed on unexpected Codex events', () => {
     const stream = new CodexStream();
     stream.observe('{"type":"thread.started"}\n{"type":"turn.started"}\n', false);
@@ -250,14 +275,58 @@ describe('AI provider routing', () => {
   );
   it('cancels work during a switch and rejects further work after shutdown', async () => {
     const f = await setup('hang');
-    const result = f.provider.explain(f.request);
-    const rejected = expect(result).rejects.toMatchObject({ code: 'CANCELLED' });
-    await expect.poll(async () => (await f.calls()).some((entry) => entry.input)).toBe(true);
-    f.router.select('codex');
-    await rejected;
-    f.router.stop();
+    const pending = Promise.allSettled([f.provider.explain(f.request)]);
+    try {
+      // Wait for discovery and process startup before testing cancellation of an active call.
+      await expect
+        .poll(async () => (await f.calls()).some((entry) => entry.input), { timeout: 7000 })
+        .toBe(true);
+      expect(f.router.select('codex')).toBe(true);
+      expect(await pending).toMatchObject([{ status: 'rejected', reason: { code: 'CANCELLED' } }]);
+    } finally {
+      // The hanging fixture must also be reaped if the startup assertion fails.
+      f.router.stop();
+      await pending;
+    }
     await expect(f.provider.explain(f.request)).rejects.toMatchObject({ code: 'CANCELLED' });
   });
+  it.runIf(process.platform === 'darwin')(
+    'honors the session login and refuses unsafe overrides without trying the default profile',
+    async () => {
+      const f = await setup('unused');
+      const profile = await realpath(f.profile);
+      const home = join(profile, 'session');
+      const auth = join(home, 'auth.json');
+      await mkdir(home, { mode: 0o700 });
+      await writeFile(auth, 'fixture', { mode: 0o600 });
+      const provider = createCodexProvider({ workspaceRoot: f.root, executable: f.codex });
+      expect((await provider.checkReadiness()).diagnostics?.loginSource).toBe('profile');
+      vi.stubEnv('CODEX_HOME', home);
+      expect(await provider.checkReadiness()).toMatchObject({
+        authenticated: true,
+        diagnostics: { loginSource: 'CODEX_HOME' },
+      });
+      const refused = async (path: string, code = 'AI_PERMISSION_DENIED') => {
+        vi.stubEnv('CODEX_HOME', path);
+        expect((await provider.checkReadiness()).error?.code).toBe(code);
+      };
+      await refused('session');
+      await refused(f.root);
+      await refused(join(profile, 'missing'), 'AI_AUTH_UNAVAILABLE');
+      await symlink(home, join(profile, 'alias'));
+      await refused(join(profile, 'alias'));
+      await chmod(auth, 0o644);
+      await refused(home);
+      await chmod(auth, 0o600);
+      const other = join(profile, 'other');
+      await link(auth, other);
+      await refused(home);
+      await rm(auth);
+      await refused(home, 'AI_AUTH_UNAVAILABLE');
+      await symlink(other, auth);
+      await refused(home);
+    },
+  );
   it.runIf(process.platform === 'win32')(
     'isolates login checks and fails closed without a private home',
     async () => {

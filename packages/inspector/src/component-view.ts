@@ -1,3 +1,5 @@
+import { businessFlows } from './business-flow.js';
+import { effectText } from './qa-cases.js';
 import { treeNote } from './overview-tree.js';
 import { renderCompact, type Preview } from './compact-view.js';
 import type { PreparedTranslation } from './inspection-client.js';
@@ -651,7 +653,7 @@ export function createComponentView(
         effect.moment === 'error' ? 'on-error' : 'section-note',
         t(momentLabels[effect.moment]) + ': ',
       );
-    item.append(t(effectLabels[effect.type]) + ' ');
+    item.append((effect.inferred ? 'INFERRED · ' : '') + t(effectLabels[effect.type]) + ' ');
     inlineCode(item, effect.text);
     if (effect.payload) {
       item.append(` · ${t('apiSends')} `);
@@ -873,6 +875,17 @@ export function createComponentView(
     container.replaceChildren();
     if (overviewText !== undefined && hovered) {
       if (snapshot?.state === 'READY') {
+        if (selectedControl) {
+          const flows = businessFlows(snapshot.items, selectedControl, false);
+          for (const { action } of flows.slice(0, 3)) {
+            const primary =
+              action.effects.find((e) => e.type === 'api' || e.inferred) ?? action.effects[0];
+            const summary = make('div', container, 'overview-action');
+            inlineCode(summary, action.handler);
+            make('p', summary, '', primary ? effectText(primary, language) : 'UNKNOWN');
+          }
+          notes(snapshot);
+        }
         renderTexts(only(snapshot.items, 'text'), hovered.component.name, overviewText);
       }
     } else renderComponent(snapshot, active, qaPanel, selectedControl);
@@ -1045,6 +1058,7 @@ export function createComponentView(
       metadata: ElementMetadata | null,
       compact: Preview | null = null,
       waiting = false,
+      overviewActions = false,
     ): void {
       const qaPanel = mode === 'tester';
       const overview = mode === 'overview';
@@ -1114,7 +1128,11 @@ export function createComponentView(
         if (panel) panel.scrollTop = 0;
         previewId = id;
       }
-      const explore = overview && tool !== 'qa' ? null : (tool ?? (preview ? 'controls' : null));
+      const explore = overviewActions
+        ? 'controls'
+        : overview && tool !== 'qa'
+          ? null
+          : (tool ?? (preview ? 'controls' : null));
       options.describe(
         explore ? { ...target, explore: explore === 'impact' ? 'impact' : 'controls' } : target,
       );
@@ -1124,7 +1142,9 @@ export function createComponentView(
       const matched = overview || path.length ? null : activeLabel(value?.items ?? [], metadata);
       const overviewText = overview ? metadata?.text : undefined;
       const selectedControl =
-        qaPanel && metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.source : null;
+        (qaPanel || overviewActions) && metadata?.mapping.status === 'VERIFIED'
+          ? metadata.mapping.source
+          : null;
       const nextStamp = [
         mode,
         overviewText,

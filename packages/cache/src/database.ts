@@ -20,7 +20,12 @@ import {
 } from './contracts.js';
 import { payloadSchema, labelPayload, type CachePayload } from './payload.js';
 import { cacheFingerprint, createCacheKey } from './key.js';
-import { safePersistence, safeRelativeFile } from './privacy.js';
+import {
+  containsLiteral,
+  redactStaticEvidence,
+  safePersistence,
+  safeRelativeFile,
+} from './privacy.js';
 
 export const DATABASE_VERSION = 3;
 const APPLICATION_ID = 0x44415643;
@@ -294,12 +299,14 @@ export async function openDatabase(input: unknown) {
   async function privatePayload(
     payload: CachePayload,
     hashes: Readonly<Record<string, string>>,
+    literals?: ReadonlySet<string>,
   ): Promise<boolean> {
     const files = new Set<string>();
     let safe = true;
     function visit(value: unknown, key = ''): void {
       if (typeof value === 'string') {
-        if (!safePersistence(value)) safe = false;
+        if (!safePersistence(value) || (literals?.size && containsLiteral(value, literals)))
+          safe = false;
         if (key === 'file') files.add(value);
         return;
       }
@@ -415,7 +422,8 @@ export async function openDatabase(input: unknown) {
         'INVALID_MESSAGE',
         'Supply source hashes and unresolved candidates without dropping dependencies.',
       );
-    if (!(await privatePayload(payload, hashes)))
+    const literals = payload.type === 'static' ? redactStaticEvidence(payload.result) : undefined;
+    if (!(await privatePayload(payload, hashes, literals)))
       throw new DevAnalystError(
         'INVALID_MESSAGE',
         'Cache context contains excluded fields, paths or likely secrets.',

@@ -123,6 +123,9 @@ export const ideStyles = `
 #panel.ide .flow-step {position:relative;border-left:1px solid var(--line);padding:7px 0 6px 16px;margin-left:5px}
 #panel.ide .flow-step:before {content:"";position:absolute;left:-4px;top:14px;width:6px;height:6px;border-radius:50%;background:var(--active);box-shadow:0 0 0 3px var(--bg)}
 #panel.ide .flow-step p {font-size:13px}
+#panel.ide .action-evidence {overflow-wrap:anywhere;margin:10px 0}
+#panel.ide .action-evidence .source-link {display:block;max-width:100%;text-align:left;white-space:normal}
+#panel.ide .overview-action {border-left:2px solid var(--active);background:var(--tint);padding:8px 10px;margin-bottom:8px;overflow-wrap:anywhere}
 #panel.ide .flow-step summary {color:var(--muted);opacity:1;padding-top:3px}
 #panel.ide .confidence {border:0;background:color-mix(in srgb,currentColor 9%,transparent);padding:2px 5px;border-radius:4px;font:600 10px/1.35 var(--mono);margin:0 0 0 6px}
 #panel.ide .flow-explanation {border-color:var(--active);background:var(--tint);padding:10px 12px}

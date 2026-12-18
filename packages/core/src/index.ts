@@ -37,7 +37,7 @@ export {
   sourceReferenceSchema,
 } from './findings.js';
 export type { Evidence, Finding, SourcePosition, SourceReference } from './findings.js';
-export { isSafeSourceContent } from './source-privacy.js';
+export { isSafeSourceContent, REDACTED_SOURCE } from './source-privacy.js';
 export { codingSelectionSchema } from './coding.js';
 export type {
   CodingSelection,

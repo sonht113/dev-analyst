@@ -3,6 +3,7 @@ import type { ComponentApi, ComponentReference, ComponentStep } from '@sonht113/
 import type { ComponentInfo, SemanticModel } from './semantic.js';
 import { requestOf } from './extract.js';
 import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
+import { ContextReducers } from './context-reducer.js';
 import { attributeName } from './component-text.js';
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
@@ -96,10 +97,24 @@ export class ComponentTracer {
   private readonly handlers = new Map<ts.FunctionLikeDeclaration, ts.JsxAttribute[]>();
   private readonly requests = new Map<ts.Node, ComponentApi[]>();
   private work = 0;
+  private readonly reducers: ContextReducers;
+  private readonly memoUsers = new Map<ts.Symbol, ts.VariableDeclaration[]>();
   constructor(readonly model: SemanticModel) {
+    this.reducers = new ContextReducers(model);
     this.components = [...new Set(model.components.values())];
     for (const file of model.project.files.values()) this.collect(file);
     for (const call of model.calls) {
+      if (model.reactCall(call) === 'useMemo' && ts.isVariableDeclaration(call.parent)) {
+        const deps = call.arguments[1];
+        if (deps && ts.isArrayLiteralExpression(deps))
+          for (const dep of deps.elements) {
+            const key = ts.isIdentifier(dep) && model.symbol(dep);
+            if (!key) continue;
+            const uses = this.memoUsers.get(key) ?? [];
+            if (uses.length < 3) uses.push(call.parent);
+            this.memoUsers.set(key, uses);
+          }
+      }
       const symbol = ts.isIdentifier(call.expression) ? model.symbol(call.expression) : undefined;
       if (symbol && this.states.has(symbol)) {
         const list = this.setterCalls.get(symbol) ?? [];
@@ -142,13 +157,21 @@ export class ComponentTracer {
         if (state.setter) this.states.set(state.setter, state);
       }
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        this.reducers.collect(node);
         const component = /^[A-Z]/.test(textOf(node.tagName))
           ? model.componentFor(node.tagName)
           : null;
         const parent = model.owner(node);
         const props = new Map<string, { expression: ts.Expression; attribute: ts.JsxAttribute }>();
         for (const attribute of node.attributes.properties) {
-          if (!ts.isJsxAttribute(attribute) || !attribute.initializer) continue;
+          if (ts.isJsxSpreadAttribute(attribute)) {
+            props.clear();
+            continue;
+          }
+          if (!attribute.initializer) {
+            props.delete(attributeName(attribute));
+            continue;
+          }
           const expression = ts.isJsxExpression(attribute.initializer)
             ? attribute.initializer.expression
             : attribute.initializer;
@@ -249,7 +272,9 @@ export class ComponentTracer {
     return this.model.components.get(fn) ?? null;
   }
   usageOf(component: ComponentInfo, selected: Usage | null): Usage | null {
-    return selected?.component === component ? selected : (this.usages.get(component)?.[0] ?? null);
+    if (selected?.component === component) return selected;
+    const sites = this.usages.get(component);
+    return sites?.length === 1 ? (sites[0] ?? null) : null;
   }
   /** Member of an object returned by a local hook, for `const { orders } = useOrders()`. */
   private hookMember(binding: ts.BindingElement): ts.Expression | null {
@@ -285,13 +310,24 @@ export class ComponentTracer {
     visit(fn.body);
     return returns === 1 ? found : null;
   }
+  memoDependencies(state: StateInfo) {
+    const name = state.declaration.name;
+    const binding = ts.isArrayBindingPattern(name) && name.elements[0];
+    const key = binding && ts.isBindingElement(binding) && this.model.symbol(binding.name);
+    return key ? this.memoUsers.get(key) : undefined;
+  }
   /** Function behind a callback expression, following props through the parent that passes them. */
   callable(
     expression: ts.Node,
     selected: Usage | null,
     depth = 0,
+    trail: ts.Node[] = [],
   ):
     | { readonly kind: 'function'; readonly fn: ts.FunctionLikeDeclaration; readonly node: ts.Node }
+    | {
+        readonly kind: 'context';
+        readonly match: NonNullable<ReturnType<ContextReducers['resolve']>>;
+      }
     | { readonly kind: 'setter'; readonly state: StateInfo; readonly name: string }
     | null {
     if (depth > 8) return null;
@@ -302,14 +338,27 @@ export class ComponentTracer {
       if (state?.setter === symbol && state) return { kind: 'setter', state, name: node.text };
       const binding = symbol?.declarations?.find(ts.isBindingElement);
       const member = binding ? this.hookMember(binding) : null;
-      if (member) return this.callable(member, selected, depth + 1);
+      if (member && binding) {
+        const declaration = binding.parent.parent;
+        if (
+          ts.isVariableDeclaration(declaration) &&
+          declaration.initializer &&
+          ts.isCallExpression(declaration.initializer)
+        )
+          trail.push(declaration.initializer.expression);
+        return this.callable(member, selected, depth + 1, trail);
+      }
+      const match = binding && this.reducers.resolve(binding, (fn) => this.returned(fn));
+      if (match) return { kind: 'context', match };
     }
     const target = this.model.target(node);
     if (target) return { kind: 'function', fn: target.fn, node };
     const prop = this.propOf(node);
     const usage = prop ? this.usageOf(prop.component, selected) : null;
-    const value = prop ? usage?.props.get(prop.name)?.expression : undefined;
-    return value ? this.callable(value, selected, depth + 1) : null;
+    const value = prop ? usage?.props.get(prop.name) : undefined;
+    if (!value) return null;
+    trail.push(value.attribute.name);
+    return this.callable(value.expression, selected, depth + 1, trail);
   }
   stateForValue(expression: ts.Node, selected: Usage | null, depth = 0): StateInfo | null {
     if (depth > 8) return null;

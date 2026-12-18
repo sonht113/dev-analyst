@@ -11,6 +11,7 @@ import {
   openPersistentCache,
   cacheFingerprint,
   createCacheKey,
+  isSafeCacheContent,
   type PersistentAnalysisCache,
   type CacheIdentityInput,
   type CachePayload,
@@ -23,11 +24,13 @@ afterEach(async () => {
   for (const cache of caches.splice(0)) await cache.close();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-async function fixture(options: Partial<Parameters<typeof openPersistentCache>[0]> = {}) {
+async function fixture(
+  options: Partial<Parameters<typeof openPersistentCache>[0]> = {},
+  code = 'export function App(){return <button onClick={()=>fetch("/orders")}>Save</button>}',
+) {
   const root = await mkdtemp(join(tmpdir(), 'devanalyst-cache-'));
   roots.push(root);
   await mkdir(join(root, 'src'));
-  const code = 'export function App(){return <button onClick={()=>fetch("/orders")}>Save</button>}';
   await writeFile(join(root, 'src/App.tsx'), code);
   const result = await createStaticAnalyzer({ workspaceRoot: root }).analyzeDetailed({
     requestId: 'cache-test',
@@ -60,6 +63,91 @@ async function fixture(options: Partial<Parameters<typeof openPersistentCache>[0
   return { root, cache, result, identity, payload, hashes, code, put };
 }
 describe('SQLite persistent cache', () => {
+  it('ignores discovery order but keeps changes to unresolved imports in explanation keys', async () => {
+    const { identity, hashes } = await fixture();
+    const key = (missing: string[]) =>
+      createCacheKey('inspector', { ...identity, scope: 'element' }, hashes, missing).key;
+    const initial = key(['src/b.ts', 'src/a.ts']);
+    expect(key(['src/a.ts', 'src/b.ts', 'src/a.ts'])).toBe(initial);
+    expect(key(['src/a.ts'])).not.toBe(initial);
+    expect(key(['src/a.ts', 'src/c.ts'])).not.toBe(initial);
+  });
+  it('redacts login evidence on disk and reuses the safe analysis after restart', async () => {
+    const f = await fixture(
+      {},
+      `import {useState} from 'react';
+      export function Login() {
+        const [password, setPassword] = useState('');
+        function demo() { setPassword('demo-pass-9876') }
+        return <form>
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} />
+          <p>Demo: demo-pass-9876</p>
+          <button onClick={demo}>Demo</button>
+          <button onClick={() => fetch('/login')}>Sign in</button>
+        </form>
+      }`,
+    );
+    const original = structuredClone(f.result);
+    expect(original.completion).toBe('complete');
+    expect((await f.put()).stored).toBe(true);
+    expect(f.result).toEqual(original);
+    await f.cache.close();
+    const bytes = await readFile(join(f.root, '.cache/devanalyst/analysis.sqlite'));
+    expect(bytes.includes('demo-pass-9876')).toBe(false);
+    expect(bytes.includes('type=\\"password')).toBe(false);
+    const reopened = await openPersistentCache({ workspaceRoot: f.root });
+    caches.push(reopened);
+    const hit = await reopened.get(f.identity);
+    if (hit.status !== 'fresh' || hit.payload.type !== 'static')
+      throw new Error('Expected reusable login analysis');
+    const restored = hit.payload.result;
+    const before = original.findings.find((item) =>
+      item.evidence?.code.includes('type="password"'),
+    );
+    const after = restored.findings.find((item) => item.id === before?.id);
+    expect(before?.evidence).toBeTruthy();
+    expect(after?.evidence?.source).toEqual(before?.evidence?.source);
+    expect(after?.evidence?.code).toBe('[DevAnalyst redacted]');
+    expect(after?.confidence).toBe('UNKNOWN');
+    expect(isSafeCacheContent(after?.evidence?.code ?? '')).toBe(false);
+    expect(
+      restored.graph.edges.some(
+        (edge) => edge.evidence.code === '[DevAnalyst redacted]' && edge.confidence === 'UNKNOWN',
+      ),
+    ).toBe(true);
+    expect(
+      restored.findings.some(
+        (item) =>
+          item.detail.kind === 'api' &&
+          item.detail.endpoint === '/login' &&
+          item.evidence?.code.includes('fetch'),
+      ),
+    ).toBe(true);
+    expect(/demo-pass-9876|type=\\"password/.test(JSON.stringify(restored))).toBe(false);
+  });
+  it.each(['defaultValue="private-default"', 'value="private-default"'])(
+    'refuses literal password props that could be repeated in separate expressions (%s)',
+    async (prop) => {
+      const f = await fixture({}, `export function App(){return <input type="password" ${prop}/>}`);
+      await expect(f.put()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' });
+      expect((await f.cache.inspect()).entries).toBe(0);
+    },
+  );
+  it('rejects a login record if a password is copied outside the redacted evidence', async () => {
+    const f = await fixture(
+      {},
+      `import {useState} from 'react';
+       export function Login() {
+         const [password, setPassword] = useState('');
+         function demo() { setPassword('fixture-pass-123') }
+         return <form><input type="password" value={password} />
+           <button onClick={demo} title="fixture-pass-123">Demo</button>
+         </form>
+       }`,
+    );
+    await expect(f.put()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' });
+    expect((await f.cache.inspect()).entries).toBe(0);
+  });
   it('survives worker/server restart, preserves source evidence and labels fresh findings', async () => {
     const f = await fixture();
     expect((await f.cache.get(f.identity)).status).toBe('miss');

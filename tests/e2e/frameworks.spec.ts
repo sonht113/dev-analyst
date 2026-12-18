@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { serverEventSchema, type InspectorUpdate } from '@sonht113/core';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
+import { registerNextCodex } from './next-codex.live.js';
 import { stopChild } from '../active/helpers/child.js';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -68,6 +69,10 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
     NEXT_TELEMETRY_DISABLED: '1',
   };
   delete env['FORCE_COLOR'];
+  // Use the isolated fixture policy even if the developer's playground has broader consent.
+  delete env['DEVANALYST_AI'];
+  delete env['DEVANALYST_EDIT_SOURCE'];
+  delete env['DEVANALYST_RUNTIME_TEXT'];
   const child = spawn(process.execPath, args, {
     cwd: root,
     env,
@@ -719,3 +724,141 @@ for (const bundler of ['webpack', 'turbopack']) {
     },
   );
 }
+
+test('react Vite: Inspector Lab probes refresh at three, disables at four and hides at five', async ({
+  page,
+}) => {
+  const app = await fixture('react');
+  await page.goto(app.url);
+  await connected(page);
+  const counter = page.locator('#counter');
+  for (let i = 0; i < 3; i++) await counter.click();
+  const save = page.locator('#save');
+  await expect(save).toBeEnabled();
+  const probe = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/api/react-orders'),
+  );
+  await save.click();
+  expect((await probe).postDataJSON()).toEqual({ action: 'refresh' });
+  await counter.click();
+  await expect(save).toBeDisabled();
+  await counter.click();
+  await expect(save).toHaveCount(0);
+});
+
+test('react Vite: selected call sites agree across Source and Business after parent HMR and restart', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const config = "export default {inspector:{layout:'ide'},ai:{enabled:false}}";
+  const app = await fixture('react', undefined, config);
+  const parent = (path: string) => `import {Action} from './Action';
+  export default function App(){
+    function first(){return fetch('/left')}
+    function second(){return fetch('${path}')}
+    return <main><Action id="first" go={first}/><Action id="second" go={second}/></main>
+  }`;
+  const child =
+    'export function Action({id,go:run}){return <button id={id} onClick={run}>{id}</button>}';
+  const setup = async (root: string, url: string, path: string) => {
+    await writeFile(join(root, 'src/Action.tsx'), child);
+    await writeFile(join(root, 'src/App.tsx'), parent(path));
+    await page.goto(url);
+    await connected(page);
+  };
+  const verify = async (id: string, yes: string, no: string) => {
+    await select(page, '#' + id);
+    const card = page.locator('devanalyst-inspector #panel');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const evidence = card.locator('.action-evidence');
+    await expect(evidence).toContainText(yes, { timeout: 15000 });
+    await expect(evidence).toContainText('src/App.tsx');
+    await expect(evidence).toContainText('src/Action.tsx');
+    await expect(evidence).not.toContainText(no);
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(card.locator('.business-diagram')).toContainText(yes);
+    await expect(card.locator('.business-diagram')).not.toContainText(no);
+    await page.keyboard.press('Escape');
+  };
+  await setup(app.root, app.url, '/right');
+  await verify('first', '/left', '/right');
+  await verify('second', '/right', '/left');
+  await writeFile(
+    join(app.root, 'src/App.tsx'),
+    parent('/updated').replace('id="second"', 'id="updated"'),
+  );
+  await verify('updated', '/updated', '/right');
+  await app.close();
+  const fresh = await fixture('react', undefined, config);
+  await setup(fresh.root, fresh.url, '/updated');
+  await verify('second', '/updated', '/right');
+  await writeFile(
+    join(fresh.root, 'src/App.tsx'),
+    parent('/updated')
+      .replace('<Action id="first" go={first}/>', '{false && <Action id="first" go={first}/>}')
+      .replace('id="second"', 'id="conditional"'),
+  );
+  await select(page, '#conditional');
+  const card = page.locator('devanalyst-inspector #panel');
+  for (const tab of ['source', 'business']) {
+    await card.locator('.ide-tabs [data-icon=' + tab + ']').click();
+    const section = card.locator(tab === 'source' ? '.action-evidence' : '.business-flow');
+    await expect(section).toContainText('UNKNOWN');
+    await expect(section).not.toContainText(/\/(left|updated)/);
+  }
+});
+
+test('react Vite: approval guards, selected row and renamed Lab counter remain source scoped', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const lab = join(app.root, 'src/components/InspectorLab.tsx');
+  await writeFile(lab, (await readFile(lab, 'utf8')).replaceAll(/\bcount\b/g, 'attempts'));
+  await page.goto(app.url);
+  await connected(page);
+  const card = page.locator('devanalyst-inspector #panel');
+  const source = card.locator('.action-evidence');
+  const inspect = async (selector: string) => {
+    await select(page, selector);
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(source).toBeVisible({ timeout: 12000 });
+  };
+  await inspect('#save');
+  await expect(source).toContainText('attempts < 5');
+  await expect(source).toContainText('attempts > 3');
+  await expect(source).toContainText("action: 'refresh'");
+  await expect(source).not.toContainText('saveOrder');
+  await page.keyboard.press('Escape');
+  await inspect('[data-testid="order-row-42"] button.order-number');
+  await expect(source).toContainText('setEditing(order)');
+  await expect(source).toContainText('OrderDrawer');
+  await expect(source).not.toContainText(/POST|setEditing\(42\)/);
+  await page.keyboard.press('Escape');
+  await page.getByLabel('ステータスで絞り込み', { exact: true }).selectOption('pending');
+  await page.getByLabel('注文を選択: 42', { exact: true }).check();
+  await inspect('.bulk button');
+  for (const text of [
+    'onApprove',
+    'approve',
+    'execute',
+    'saveOrder',
+    "role === 'reviewer'",
+    'selected.length > 0',
+    "order.status === 'pending'",
+    '!busy',
+    "command.action !== 'refresh'",
+    'POST /api/react-orders',
+  ])
+    await expect(source).toContainText(text);
+  await expect(source).not.toContainText('probeOrders');
+  await expect(page.getByLabel('注文を選択: 42', { exact: true })).toBeChecked();
+});
+
+// Real inference is opt-in and stays outside the offline regression suite.
+if (process.env['DEVANALYST_LIVE_NEXT_CODEX'] === '1')
+  registerNextCodex((bundler, config) => fixture('next', bundler, config));
