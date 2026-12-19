@@ -46,13 +46,14 @@ Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configurat
 
 Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
-Để cố định phiên bản, thêm `@0.1.0-beta.9` cho cả CLI và plugin.
+Ngày 19/12/2026, cả 9 package trên npm đã đồng bộ `latest` và `beta` ở [`0.1.0-beta.9`](releasing.md#010-beta9). Cài mới không ghi tag hoặc dùng `@beta` đều nhận cùng phiên bản. Hai tag có thể thay đổi ở lần phát hành sau. Để cố định phiên bản, thêm `@0.1.0-beta.9` cho cả CLI và plugin.
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 
 ```sh
 npm view @sonht113/vite-plugin dist-tags
 npm view @sonht113/next-plugin dist-tags
+npm view @sonht113/cli dist-tags
 ```
 
 Đang dùng `beta.1` hoặc `beta.2` thì nên nâng cấp. Các bản đó chưa có popup giải thích component khi hover, dịch cả màn hình, hỏi đáp, `ai.models`, `inspector.hoverDelayMs` và Zed; AI chỉ nhận đúng Claude Code `2.1.323`. Nâng cùng lúc mọi package `@sonht113/*` mà app cài trực tiếp:

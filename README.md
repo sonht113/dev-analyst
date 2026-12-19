@@ -12,7 +12,9 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst dùng giấy phép **MIT** và gồm 9 package `@sonht113/*`. Xem [ghi chú phát hành 0.1.0-beta.9](docs/releasing.md#010-beta9).
+DevAnalyst dùng giấy phép **MIT**. Trên npm, cả hai tag `latest` và `beta` của 9 package `@sonht113/*` đều trỏ tới [`0.1.0-beta.9`](docs/releasing.md#010-beta9).
+
+[Plugin Vite trên npm](https://www.npmjs.com/package/@sonht113/vite-plugin) · [Plugin Next.js trên npm](https://www.npmjs.com/package/@sonht113/next-plugin) · [CLI trên npm](https://www.npmjs.com/package/@sonht113/cli)
 
 **Điểm mới trong beta.9** — Inspector khởi động sẵn worker cho lần chọn đầu tiên và ưu tiên cập nhật chỉ mục của file vừa lưu. Bạn có thể [sửa khung bao quanh ô nhập](docs/playgrounds.md#edit-a-form-in-the-beta9-workspace) và duyệt diff trước khi áp dụng.
 

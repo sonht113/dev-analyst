@@ -35,7 +35,9 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.9
 
-All nine active packages were [published to npm](https://github.com/sonht113/dev-analyst/actions/runs/50484686043) on 2026-12-19 from [`v0.1.0-beta.9`](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.9) at [`381099b`](https://github.com/sonht113/dev-analyst/commit/381099b8c901b3a3d0034f346a8abffd83415b56). The registry check confirmed `latest` at `0.1.0-beta.9` for all nine. At that check `beta` still pointed to `0.1.0-beta.8` because npm denied the trusted publisher permission to change dist-tags. Use `@0.1.0-beta.9` on both the CLI and the framework plugin to pin this release.
+All nine active packages were [published to npm](https://github.com/sonht113/dev-analyst/actions/runs/50484686043) on 2026-12-19 from [`v0.1.0-beta.9`](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.9) at [`381099b`](https://github.com/sonht113/dev-analyst/commit/381099b8c901b3a3d0034f346a8abffd83415b56).
+
+**Both `latest` and `beta` were verified at `0.1.0-beta.9` for all nine packages on 2026-12-19.** The workflow published with `latest`. A maintainer then moved `beta` from `0.1.0-beta.8` because the trusted publisher lacked permission to change dist-tags. The npm dist-tag endpoint and public package metadata agreed for every package. Use `@0.1.0-beta.9` on both the CLI and the framework plugin to pin this release.
 
 [CI](https://github.com/sonht113/dev-analyst/actions/runs/50482888741), [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/50482888769) and the [dry run](https://github.com/sonht113/dev-analyst/actions/runs/50482903124) passed. Full verification covered Node.js 22.13.0, 24 and 26 and six framework configurations. The Vite 7.3.8 job passed on rerun after a browser navigation was aborted during a server restart. The separate [tag CI](https://github.com/sonht113/dev-analyst/actions/runs/50484686019) passed on rerun after a temporary directory cleanup failed.
 
