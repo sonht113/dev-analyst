@@ -167,6 +167,11 @@ function guardedRoute(usage: Usage, component: ComponentInfo) {
 
 class ScreenDescriber {
   private readonly tracer: ComponentTracer;
+  private readonly guardCache = new Map<
+    ts.Node,
+    { owner: ComponentInfo; guards: readonly Guard[] }
+  >();
+  private readonly guardedChildren = new Map<ComponentInfo, Opening[]>();
   readonly excerpts: Record<string, SourceReference[]> = {};
   private readonly linked = new Set<ts.Node>();
   /** Store coordinates only. Source is read again under provider policy on explicit selection. */
@@ -238,7 +243,9 @@ class ScreenDescriber {
   }
 
   /** Conditions and iterations between a JSX node and its component, outermost last. */
-  private guards(node: ts.Node, component: ComponentInfo): Guard[] {
+  private guards(node: ts.Node, component: ComponentInfo): readonly Guard[] {
+    const cached = this.guardCache.get(node);
+    if (cached?.owner === component) return cached.guards;
     const result: Guard[] = [];
     let current = node;
     for (let depth = 0; depth < 8; depth++) {
@@ -275,6 +282,7 @@ class ScreenDescriber {
         });
       current = call;
     }
+    this.guardCache.set(node, { owner: component, guards: result });
     return result;
   }
   private nodeAt(source: SourceReference, text: string): ts.Node | null {
@@ -913,7 +921,7 @@ class ScreenDescriber {
       return state ? { stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))) } : {};
     };
     const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
-      for (const guard of this.guards(node, owner).reverse()) {
+      for (const guard of [...this.guards(node, owner)].reverse()) {
         if (guard.branch === 'each') continue;
         if (
           guard.expression &&
@@ -1742,17 +1750,31 @@ class ScreenDescriber {
       }
       return ts.forEachChild(node, (child) => reads(child, depth) || undefined) ?? false;
     };
-    this.own(owner, (node) => {
-      if (found.size >= 4) return false;
-      if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return;
-      if (!/^[A-Z]/.test(textOf(node.tagName))) return;
+    // A handler can update many states. Walk its owner's JSX once, but resolve
+    // each state independently and keep the excerpt for each setter call.
+    let children = this.guardedChildren.get(owner);
+    if (!children) {
+      const candidates: Opening[] = [];
+      this.own(owner, (node) => {
+        if (
+          (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+          /^[A-Z]/.test(textOf(node.tagName)) &&
+          this.guards(node, owner).some((guard) => guard.branch !== 'each' && guard.expression)
+        )
+          candidates.push(node);
+      });
+      this.guardedChildren.set(owner, candidates);
+      children = candidates;
+    }
+    for (const node of children) {
+      this.model.budget.check();
+      if (found.size >= 4) break;
       for (const guard of this.guards(node, owner))
         if (guard.branch !== 'each' && guard.expression && reads(guard.expression)) {
           found.add(codeOf(node.tagName, 160));
           this.link(anchor, state.declaration, guard.expression, node);
         }
-      return undefined;
-    });
+    }
     return [...found];
   }
 }

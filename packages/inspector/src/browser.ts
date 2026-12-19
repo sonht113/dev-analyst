@@ -6,6 +6,7 @@ import type {
   TranslationLanguage,
 } from '@sonht113/core';
 import type { EditControlsOptions } from './edit-controls.js';
+import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
 import type {
@@ -958,22 +959,25 @@ export function startElementInspector(
     selected = element;
     boundary = resolveComponentBoundary(element);
     const point = priority === 'hovered' && lastPoint ? viewportPoint(lastPoint) : null,
-      bounds = rects(element)[0];
+      bounds = point && rects(element)[0];
     restPoint = point && bounds ? { x: point.x - bounds.x, y: point.y - bounds.y } : null;
     hoverDismissed = false;
     detailed = full;
     metadata = null;
     notice = '';
     error = null;
-    // Throttle extraction separately from hit testing/geometry. Never walk DOM per pointer event.
+    // An explicit selection needs its metadata immediately. Avoid laying out an empty
+    // panel and waiting for a second task before starting both requests.
     clearTimeout(extractTimer);
-    extractTimer = setTimeout(
-      () => {
-        extractTimer = undefined;
-        refreshMetadata();
-      },
-      full ? 0 : 100,
-    );
+    if (full) {
+      extractTimer = undefined;
+      refreshMetadata();
+      return;
+    }
+    extractTimer = setTimeout(() => {
+      extractTimer = undefined;
+      refreshMetadata();
+    }, 100);
     render();
   }
   function refreshMetadata(): void {
@@ -988,16 +992,14 @@ export function startElementInspector(
     }
     render();
   }
-  function bridgeStatus(): string {
-    const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+  function bridgeStatus(snapshot: BrowserBridgeSnapshot | undefined): string {
     if (snapshot?.lastError && snapshot.status === 'connected')
       return 'Connected · Bridge error · Local runtime values remain private';
     if (snapshot?.status === 'connecting') return 'Connecting · DOM inspection remains local';
     if (snapshot?.status !== 'connected') return 'Disconnected · DOM inspection remains local';
     return 'Connected · Source-backed inspection';
   }
-  function renderProviders() {
-    const ai = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai;
+  function renderProviders(ai: BrowserBridgeSnapshot['ai'] | undefined) {
     const route = ai?.routing;
     providerControls.hidden = !route;
     if (!route) return;
@@ -1010,8 +1012,7 @@ export function startElementInspector(
     if (providerSelect.value !== route.selection) providerSelect.value = route.selection;
   }
   /** Whether the configured CLI can be used; empty while the server has not said. */
-  function aiSummary(): string {
-    const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+  function aiSummary(snapshot: BrowserBridgeSnapshot | undefined): string {
     const ai = snapshot?.status === 'connected' ? snapshot.ai : null;
     if (!ai) return '';
     if (ai.state === 'off') return label(displayLanguage, 'aiStatusOff');
@@ -1034,8 +1035,7 @@ export function startElementInspector(
       : label(displayLanguage, 'aiStatusUnavailable').replace('{code}', code);
   }
   /** Routine connection states are silent; only conditions that limit the result are reported. */
-  function problem(): string {
-    const snapshot = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+  function problem(snapshot: BrowserBridgeSnapshot | undefined): string {
     if (snapshot?.status === 'connecting') return label(displayLanguage, 'connecting');
     if (snapshot?.status !== 'connected') return label(displayLanguage, 'disconnected');
     return snapshot.lastError ? label(displayLanguage, 'bridgeError') : '';
@@ -1257,7 +1257,10 @@ export function startElementInspector(
     ) {
       metadata = { ...metadata, mapping, source: mapping.source, sourceStatus: mapping.status };
     }
-    const analysis = window.__DEVANALYST_BRIDGE__?.getSnapshot().pageAnalysis;
+    // Each snapshot clones the whole page index. All indicators in this render
+    // describe the same bridge state.
+    const bridge = window.__DEVANALYST_BRIDGE__?.getSnapshot();
+    const analysis = bridge?.pageAnalysis;
     const item =
       mapping.status === 'VERIFIED'
         ? analysis?.items.find(
@@ -1267,27 +1270,27 @@ export function startElementInspector(
     const progress = analysis
       ? ` · Page ${analysis.completed}/${analysis.total}${analysis.limited ? ' · Limited' : ''}`
       : '';
-    text(status, error ?? (notice || problem()));
+    text(status, error ?? (notice || problem(bridge)));
     status.hidden = !status.textContent;
-    const routing = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing;
+    const routing = bridge?.ai?.routing;
     const summary =
       routing?.active === 'codex'
-        ? aiSummary()
+        ? aiSummary(bridge)
             .replaceAll('Claude Code', 'Codex')
             .replaceAll('Claude', 'Codex')
             .replaceAll('`claude`', '`codex login`')
-        : aiSummary();
+        : aiSummary(bridge);
     const fallback = routing?.reason
       ? label(displayLanguage, 'aiFallback')
           .replace('{code}', routing.reason)
           .replace('{provider}', routing.active === 'codex' ? 'Codex' : 'Claude')
       : '';
     text(aiLine, fallback ? summary + ' · ' + fallback : summary);
-    renderProviders();
+    renderProviders(bridge?.ai);
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
-      `${bridgeStatus()}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`,
+      `${bridgeStatus(bridge)}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`,
     );
     pin.setAttribute('aria-pressed', String(pinned));
     text(

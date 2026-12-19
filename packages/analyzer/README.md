@@ -10,6 +10,8 @@ DevAnalyst is development-only. AI is opt-in, source access is bounded by explic
 
 For an approved edit, the analyzer checks module syntax. Run the application’s type checks and tests to verify behavior. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 
+In the beta.9 workspace, the analyzer checks JSX containers and component definitions with form controls before edit previews and submissions. It examines source bindings without evaluating field values. See [supported controls and exclusions](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0060-edit-filter-jsx.md).
+
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 
 License: MIT.

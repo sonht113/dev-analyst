@@ -48,14 +48,16 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
     resolveFirst = resolvePromise;
   });
   function mappingRuntime(id: string): string | undefined {
-    if (!active || !current || !['starting', 'ready'].includes(current.getSnapshot().state))
-      return undefined;
+    if (!active || !current) return undefined;
     // Vite 7 removes the `base` from an import before resolving it; Vite 8 keeps it.
     if (
       id === `${current.namespace}mapping-runtime.js` ||
       id === '/__devanalyst/mapping-runtime.js'
     )
-      return '@sonht113/inspector/mapping-runtime';
+      // Ordinary Vite loads and imports do not need a snapshot of every tab.
+      return ['starting', 'ready'].includes(current.getSnapshot().state)
+        ? '@sonht113/inspector/mapping-runtime'
+        : undefined;
     return undefined;
   }
   const plugin: DevAnalystPlugin = {

@@ -5,6 +5,7 @@ export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
 import { createSourceReview } from './source-review.js';
 import { createInspectionService } from './inspection.js';
+import { sourceValidator } from './validate-sources.js';
 import { createScreenService } from './screen.js';
 import { loadGlossary, type Lookup } from './glossary.js';
 import { aiStatusLine } from './ai-status.js';
@@ -469,6 +470,13 @@ export function createDevelopmentIntegration(
       inspection?.cancel(event.clientId);
       screen?.disconnect(event.clientId);
     } else if (event.type === 'route') {
+      if (orchestrator && !routeExcluded(configuration.data, event.route)) {
+        try {
+          analysisWorkers?.warmup();
+        } catch {
+          report(new DevAnalystError('INTERNAL_ERROR', 'Analysis worker warmup failed.'));
+        }
+      }
       inspection?.route(event.clientId, event.route);
       const previous = orchestrator?.getSnapshot(event.clientId);
       if (
@@ -502,12 +510,6 @@ export function createDevelopmentIntegration(
             previous.route,
             [data.element],
             false,
-            data.priority,
-          );
-          orchestrator?.prioritize(
-            event.clientId,
-            data.requestId,
-            data.element.elementId,
             data.priority,
           );
         }
@@ -585,35 +587,7 @@ export function createDevelopmentIntegration(
         ...(options.preanalysis?.limits ? { limits: options.preanalysis.limits } : {}),
         analyze: worker.analyzeDetailed,
         persistence: persistence.hooks,
-        validate: async (hashes, missing = [], aliases = {}) => {
-          const workspace = await access;
-          try {
-            for (const [file, hash] of Object.entries(hashes))
-              if (
-                createHash('sha256')
-                  .update(await workspace.readSource(file))
-                  .digest('hex') !== hash
-              )
-                return false;
-            for (const file of missing)
-              if (
-                await workspace.canonicalSourcePath(
-                  resolve(server.root, configuration.data.workspaceRoot, file),
-                )
-              )
-                return false;
-            for (const [alias, target] of Object.entries(aliases))
-              if (
-                (await workspace.canonicalSourcePath(
-                  resolve(server.root, configuration.data.workspaceRoot, alias),
-                )) !== target
-              )
-                return false;
-            return Object.keys(hashes).length > 0;
-          } catch {
-            return false;
-          }
-        },
+        validate: sourceValidator(resolve(server.root, configuration.data.workspaceRoot), access),
         ...(provider
           ? ({
               enrich: (result, signal) =>

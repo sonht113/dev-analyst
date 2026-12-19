@@ -284,7 +284,8 @@ describe('SQLite persistent cache', () => {
   });
   it('detects a newly appearing resolution candidate even when existing source bytes are unchanged', async () => {
     const f = await fixture();
-    const missing = ['src/alternative.ts'];
+    // A new candidate in a later batch must invalidate the whole entry.
+    const missing = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/alternative.ts'];
     const previous = await f.cache.get(f.identity);
     await f.cache.put({
       identity: f.identity,

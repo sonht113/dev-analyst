@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { createWorkspaceAccess, type WorkspaceAccess } from '@sonht113/analyzer';
+import {
+  createWorkspaceAccess,
+  isEditableFormWrapper,
+  type WorkspaceAccess,
+} from '@sonht113/analyzer';
 import {
   DevAnalystError,
   evidenceSchema,
@@ -517,7 +521,7 @@ async function sourceReader(options: SourcePolicy) {
     include: options.ai.permittedPaths,
     exclude: options.source.exclude,
   });
-  async function read(request: EditSource) {
+  async function read(request: EditSource, scope?: 'target' | 'component') {
     const source = sourceReferenceSchema.safeParse(request?.source);
     if (
       !source.success ||
@@ -554,7 +558,9 @@ async function sourceReader(options: SourcePolicy) {
       sensitiveText(text) ||
       !fragment.trim() ||
       !isSafeSourceContent(fragment) ||
-      /<\s*(?:input|textarea|select|option|script)\b|\bcontentEditable\b/i.test(fragment)
+      /<\s*script\b|\bcontentEditable\b/i.test(fragment) ||
+      (/<\s*(?:input|select|option|textarea)\b/i.test(fragment) &&
+        (!scope || !isEditableFormWrapper(fragment, scope)))
     )
       throw aiError('AI_CONTEXT_REJECTED');
 
@@ -628,7 +634,7 @@ export async function eligibleEditSources(
   for (const item of sources.slice(0, 12)) {
     if (signal.aborted) throw aiError('CANCELLED');
     try {
-      const { fragment } = await reader.read(item);
+      const { fragment } = await reader.read(item, 'target');
       if (/\bdata-(?:devanalyst-)?private\b/.test(fragment)) continue;
       eligible.add(item);
     } catch (error) {
@@ -655,7 +661,7 @@ export async function previewEditSources(
   for (const [index, item] of sources.slice(0, 25).entries()) {
     if (signal.aborted) throw aiError('CANCELLED');
     try {
-      const { fragment } = await reader.read(item);
+      const { fragment } = await reader.read(item, index === 0 ? 'target' : item.role);
       const size = Buffer.byteLength(JSON.stringify(fragment));
       if (bytes + size > 11500 || snippets.length >= 13) {
         if (!index) throw aiError('AI_BUDGET_EXCEEDED');
@@ -697,11 +703,11 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
   )
     throw aiError('AI_CONTEXT_REJECTED');
   const { read, access, snapshots } = await editReader(options);
-  const { fragment, start, end } = await read(request);
+  const { fragment, start, end } = await read(request, 'target');
   const context: string[] = [];
   for (const item of request.context ?? []) {
     deadline.check();
-    context.push((await read(item)).fragment);
+    context.push((await read(item, item.role)).fragment);
   }
   if (snapshots.size > options.maxFiles) throw aiError('AI_BUDGET_EXCEEDED');
   const prompt = JSON.stringify({

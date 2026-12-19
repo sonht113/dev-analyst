@@ -26,6 +26,8 @@ Navigation uses actual pathname/hash-route identity, including dynamic path segm
 
 Revisiting a page validates all dependency/configuration snapshot hashes before reusing results. Source edits mark affected entries STALE; root edits wait for current mapping, and dependency edits requeue the root. Obsolete routes cancel work unless another current page uses that module. Worker cancellation waits for termination; Claude cancellation preserves the provider's process cleanup policy. Failed unchanged work does not retry on every pointer event.
 
+After a save, visible sites in the edited module can report their new revision before the next viewport scan. The server checks the current mapping before accepting them. Importers stay stale while consecutive edits settle. Selecting a pending importer raises its priority immediately. See [HMR indexing](adr/0059-hmr-index.md) for the bounds and [measurements](beta9-performance.md) for the benchmark.
+
 ## Optional background Claude
 
 By default, opening a page never invokes Claude. Automatic AI requires two explicit controls:

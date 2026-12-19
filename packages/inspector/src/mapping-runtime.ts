@@ -319,37 +319,48 @@ export function createMappingRegistry() {
     }
     return boundary && owner ? { element: boundary, component: structuredClone(owner) } : null;
   }
-  function resolve(element: MappingElement): ElementSourceMapping {
-    const observedAt = new Date().toISOString();
+  function lookup(
+    element: MappingElement,
+  ):
+    | { binding: Binding; runtimeId: string }
+    | Extract<ElementSourceMapping, { status: 'UNKNOWN' }>['reason'] {
+    if (!element.isConnected) return 'DETACHED_ELEMENT';
     const node = nodes.get(element);
-    const unknown = (
-      reason: Extract<ElementSourceMapping, { status: 'UNKNOWN' }>['reason'],
-    ): ElementSourceMapping => ({
-      status: 'UNKNOWN',
-      reason,
-      source: null,
-      component: null,
-      runtimeId: node?.runtimeId ?? null,
-      observedAt,
-      cache: 'none',
-    });
-    if (!element.isConnected) return unknown('DETACHED_ELEMENT');
-    if (!node?.bindings.length) return unknown('NOT_INSTRUMENTED');
+    if (!node?.bindings.length) return 'NOT_INSTRUMENTED';
     const current = node.bindings.filter(
       (binding) =>
         binding.module.active && modules.get(binding.module.manifest.moduleId) === binding.module,
     );
-    if (!current.length) return unknown('STALE_SOURCE');
+    if (!current.length) return 'STALE_SOURCE';
     const binding = current[0];
-    if (!binding || current.length !== 1 || binding.ambiguous) return unknown('AMBIGUOUS_BINDING');
-    if (binding.site.tag.toLowerCase() !== element.localName.toLowerCase())
-      return unknown('TAG_MISMATCH');
+    if (!binding || current.length !== 1 || binding.ambiguous) return 'AMBIGUOUS_BINDING';
+    if (binding.site.tag.toLowerCase() !== element.localName.toLowerCase()) return 'TAG_MISMATCH';
+    return { binding, runtimeId: node.runtimeId };
+  }
+  function componentId(element: MappingElement) {
+    const hit = lookup(element);
+    return typeof hit === 'string' ? null : (hit.binding.site.component?.id ?? null);
+  }
+  function resolve(element: MappingElement): ElementSourceMapping {
+    const observedAt = new Date().toISOString();
+    const hit = lookup(element);
+    if (typeof hit === 'string')
+      return {
+        status: 'UNKNOWN',
+        reason: hit,
+        source: null,
+        component: null,
+        runtimeId: nodes.get(element)?.runtimeId ?? null,
+        observedAt,
+        cache: 'none',
+      };
+    const { binding, runtimeId } = hit;
     return {
       status: 'VERIFIED',
       source: structuredClone(binding.site.source),
       component: structuredClone(binding.site.component),
       elementId: binding.site.id,
-      runtimeId: node.runtimeId,
+      runtimeId,
       revision: binding.module.manifest.revision,
       strategy: binding.module.manifest.strategy ?? 'compile-time-ref-v1',
       observedAt,
@@ -365,7 +376,7 @@ export function createMappingRegistry() {
         window.dispatchEvent(new Event('devanalyst:mapping-invalidated'));
     }
   }
-  return { register, resolve, component, invalidateSource };
+  return { register, resolve, component, componentId, invalidateSource };
 }
 
 type Registry = ReturnType<typeof createMappingRegistry>;
@@ -376,7 +387,8 @@ function registry(): Registry {
   // Accessible same-origin iframe realms share a registry; opaque origins keep their own.
   let scope: Window = window;
   try {
-    if (window.top?.location.origin === window.location.origin) scope = window.top;
+    if (window.top !== window && window.top?.location.origin === window.location.origin)
+      scope = window.top;
   } catch {
     /* Opaque frame boundary. */
   }
@@ -388,6 +400,14 @@ export function registerSourceModule(value: unknown): SourceModuleBinding {
 }
 export function resolveElementSource(element: MappingElement): ElementSourceMapping {
   return registry().resolve(element);
+}
+/** A sibling scan only needs the owner ID, not a clone of every source range. */
+export function resolveComponentId(element: Element): string | null {
+  const active = registry();
+  // An older same-origin frame may have initialized the shared registry.
+  return active.componentId
+    ? active.componentId(element)
+    : (active.resolve(element).component?.id ?? null);
 }
 export function resolveComponentBoundary(element: Element): ComponentBoundary | null {
   return registry().component(element);

@@ -35,6 +35,9 @@ export interface PropBinding {
   readonly source: ts.Node;
 }
 export class SemanticModel {
+  // Symbol lookup can trigger TypeScript type resolution. Keep hits and misses local
+  // to this immutable program, including its own nodes for each JSX placement.
+  private readonly symbols = new Map<ts.Node, ts.Symbol | null>();
   readonly nodes = new Map<string, AnalysisGraphNode>();
   readonly edges = new Map<string, AnalysisGraphEdge>();
   readonly findings = new Map<string, StaticAnalysisFinding>();
@@ -54,9 +57,12 @@ export class SemanticModel {
       this.diagnostics.push({ code, message, source: node ? sourceOf(node) : null });
   }
   symbol(node: ts.Node): ts.Symbol | undefined {
-    return this.project.checker.getSymbolAtLocation(
-      ts.isPropertyAccessExpression(node) ? node.name : node,
-    );
+    const key = ts.isPropertyAccessExpression(node) ? node.name : node;
+    const cached = this.symbols.get(key);
+    if (cached !== undefined) return cached ?? undefined;
+    const symbol = this.project.checker.getSymbolAtLocation(key);
+    this.symbols.set(key, symbol ?? null);
+    return symbol;
   }
   /** In `return { save }`, the key and the function it references have distinct symbols. */
   valueSymbol(node: ts.Node): ts.Symbol | undefined {

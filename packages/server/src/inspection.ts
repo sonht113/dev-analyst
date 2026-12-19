@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { sourceValidator } from './validate-sources.js';
 import {
   eligibleEditSources,
   selectedSourceEvidence,
@@ -104,7 +104,11 @@ function editSources(
         if (item && containsRange(ref, item.source)) sources.splice(index, 1);
       }
     }
-    sources.push({ source: ref, revision });
+    sources.push(
+      context === 'component' && ref === grant.component && ref !== source
+        ? { source: ref, revision, role: 'component' }
+        : { source: ref, revision },
+    );
   }
   return sources;
 }
@@ -165,6 +169,7 @@ export function createInspectionService(options: {
           source: options.config.source,
         })
       : undefined;
+  const validate = sourceValidator(options.workspaceRoot, options.access);
   const engine =
     options.orchestrator ??
     createPageOrchestrator({
@@ -172,7 +177,7 @@ export function createInspectionService(options: {
         workers
           ? workers.analyzeDetailed(request)
           : Promise.reject(new DevAnalystError('INTERNAL_ERROR', 'Analysis workers unavailable.')),
-      validate: async (hashes, missing, aliases) => validate(hashes, missing, aliases),
+      validate,
       persistence: options.persistence.hooks,
       limits: { maxEntries: 32, maxPages: 32, concurrency: 1 },
     });
@@ -253,30 +258,6 @@ export function createInspectionService(options: {
   });
   const routeKey = (route: Request['route']) =>
     JSON.stringify([route.pathname, route.hashPath ?? null]);
-  async function validate(
-    hashes: Readonly<Record<string, string>>,
-    missing: readonly string[] = [],
-    aliases: Readonly<Record<string, string>> = {},
-  ): Promise<boolean> {
-    try {
-      const access = await options.access;
-      for (const [file, hash] of Object.entries(hashes))
-        if (
-          createHash('sha256')
-            .update(await access.readSource(file))
-            .digest('hex') !== hash
-        )
-          return false;
-      for (const file of missing)
-        if (await access.canonicalSourcePath(resolve(options.workspaceRoot, file))) return false;
-      for (const [alias, target] of Object.entries(aliases))
-        if ((await access.canonicalSourcePath(resolve(options.workspaceRoot, alias))) !== target)
-          return false;
-      return true;
-    } catch {
-      return false;
-    }
-  }
   function send(
     client: string,
     session: Session,
@@ -648,27 +629,40 @@ export function createInspectionService(options: {
     let result = engine.getResult(request.element.file, request.element.revision);
     const alreadyCached = Boolean(result);
     const subscriber = 'inspector:' + client;
-    if (request.mode === 'expanded') {
-      engine.index(subscriber, request.requestId, request.route, [request.element]);
-      engine.prioritize(subscriber, request.requestId, request.element.elementId, 'selected');
+    // A local cache hit is checked below. Subscribing again also requeues the
+    // same checks and broadcasts progress to every tab. AI follow-ups still
+    // need a subscription to retain the selected result.
+    const localHit = alreadyCached && !provider && request.mode === 'expanded';
+    const subscribe = () =>
+      engine.index(
+        subscriber,
+        request.requestId,
+        request.route,
+        [request.element],
+        false,
+        'selected',
+      );
+    if (request.mode === 'expanded' && !localHit) {
+      subscribe();
       if (!result && !engine.getSnapshot(subscriber)) {
         send(client, session, 'analysis', 'FAILED', [], { error: 'INSPECTOR_LIMIT' });
         return;
       }
       send(client, session, 'analysis', 'QUEUED');
-      for (
-        let attempt = 0;
-        !result && attempt < 120 && !session.controller.signal.aborted;
-        attempt++
-      ) {
+      // A priority event may have queued a short hash recheck just before
+      // selection. Split the first 50 ms while retaining the same wait budget.
+      const initialDelays = [15, 15, 20];
+      for (let waited = 0; !result && waited < 6000 && !session.controller.signal.aborted;) {
         const snapshot = engine.getSnapshot(subscriber);
         if (snapshot?.items[0]?.state === 'FAILED') break;
         const state = snapshot?.items[0]?.state ?? 'QUEUED';
-        if (attempt === 1 || state === 'STALE')
+        if (waited === 50 || state === 'STALE')
           send(client, session, 'analysis', state, [], {
             cache: state === 'STALE' ? 'stale' : 'miss',
           });
-        await wait(50, session.controller.signal);
+        const delay = initialDelays.shift() ?? 50;
+        await wait(delay, session.controller.signal);
+        waited += delay;
         result = engine.getResult(request.element.file, request.element.revision);
       }
     } else if (!result) {
@@ -695,6 +689,7 @@ export function createInspectionService(options: {
         result.sourceAliases,
       ))
     ) {
+      if (localHit && !session.controller.signal.aborted) subscribe();
       send(client, session, 'analysis', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }

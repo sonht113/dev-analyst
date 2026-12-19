@@ -1,11 +1,11 @@
 import { aiEditDemo } from './videos.mjs';
 import { callout, installCommands, npmScope, snippet, upstream } from './components.mjs';
 
-const viteInstall = installCommands(
+export const viteInstall = installCommands(
   'pnpm add -D @sonht113/vite-plugin @sonht113/cli',
   'npm install -D @sonht113/vite-plugin @sonht113/cli',
 );
-const nextInstall = installCommands(
+export const nextInstall = installCommands(
   'pnpm add -D @sonht113/next-plugin',
   'npm install -D @sonht113/next-plugin',
 );
@@ -270,7 +270,7 @@ npm view @sonht113/next-plugin dist-tags`,
       {
         id: 'truy-vet-thao-tac',
         title: 'Truy vết nút duyệt đơn trong bản workspace',
-        body: `<p>Ví dụ này dùng mã đang phát triển cho beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bản npm beta.8 có thể hiển thị ít bước hơn. Bạn có thể làm bài kiểm tra này khi tắt AI.</p>
+        body: `<p>Ví dụ này dùng mã đang phát triển cho beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bản npm beta.8 có thể hiển thị ít bước hơn. Bạn có thể làm bài kiểm tra này khi tắt AI.</p><p><a class="try-link" href="{{base}}guide/lab/">Thử ngay trên ví dụ tương tác →</a></p>
         <ol>
           <li>Chọn một đơn đang chờ duyệt. Dùng <kbd>Alt</kbd> + click vào nút duyệt hàng loạt. Mở <strong>Nghiệp vụ</strong> và <strong>Mã nguồn</strong> để đối chiếu cùng vị trí JSX.</li>
           <li>Kiểm tra bốn điều kiện bật nút. Người dùng có quyền <code>reviewer</code>, đã chọn ít nhất một đơn, mọi đơn đã chọn đều <code>pending</code> và ứng dụng không bận.</li>
@@ -304,13 +304,55 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
           <li>Chọn <strong>Song song</strong> khi khung đủ rộng. Dùng <strong>Yêu cầu chỉnh sửa thêm</strong> để tiếp tục. Từ v2, chọn <strong>So sánh với → v1</strong> hoặc <strong>Dùng lại v1</strong> để đối chiếu hoặc khôi phục tại máy. Kiểm tra lại với <strong>Mã gốc</strong> trước khi áp dụng. Giới hạn 8 lượt mỗi phiên chọn và 5 phút kể từ bản đầu.</li>
           <li>Đọc các dòng thêm và xóa rồi chọn <strong>Từ chối</strong> hoặc <strong>Áp dụng</strong>. Thao tác áp dụng ghi vào file thật. Giữ thông báo để <strong>Hoàn tác</strong> trong 5 phút nếu file còn khớp. Tải lại toàn trang làm mất thông báo.</li>
         </ol>
-        <p>Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
+        <p>Trong workspace beta.9, bạn có thể <a href="#sua-bieu-mau">thử sửa biểu mẫu</a> hoặc <a href="{{base}}guide/claude/#luu-codex">lưu cấu hình Codex cho playground React</a>. Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
+      },
+      {
+        id: 'sua-bieu-mau',
+        title: 'Sửa biểu mẫu trong workspace beta.9',
+        body: `<p>Thử trên playground React + Vite hoặc Next.js của repository. Trong bảng đơn hàng, mở chi tiết một đơn rồi dùng <kbd>Alt</kbd> + click vào nhãn số lượng hoặc ghi chú trong <code>OrderDrawer</code>. Chọn nhãn hoặc khung bao quanh ô nhập.</p>
+        <ol>
+          <li>Mở <strong>Developer → Mã nguồn</strong>. Trong <strong>Phạm vi sửa</strong>, chọn <strong>JSX đang chọn</strong> để sửa nhãn hoặc <strong>Định nghĩa component</strong> để sửa cả hàm dùng chung.</li>
+          <li>Trong <strong>Ngữ cảnh</strong>, chọn <strong>Component</strong> để AI đọc thêm định nghĩa mà vẫn chỉ sửa vùng đích. Nếu không có mã tham khảo phù hợp, Inspector thông báo và ghi nhớ lựa chọn <strong>Đoạn đang chọn</strong>.</li>
+          <li>Mở <strong>Xem ngữ cảnh</strong>. Bạn có thể thấy mã như <code>value={note}</code>. Inspector không đọc nội dung bạn vừa gõ. Yêu cầu đổi nhãn, nhấn <strong>Xem diff</strong> rồi chọn <strong>Từ chối</strong> để thử mà vẫn giữ nguyên file.</li>
+        </ol>
+        <p>Bạn cũng có thể thử thanh tìm kiếm <code>OrderFilters</code> và các khung chứa checkbox trong <code>DemoOptions</code>, <code>OrderTable</code> hoặc <code>OrderRow</code>. Nếu nút bị mờ, xem <a href="{{base}}guide/troubleshooting/#xem-diff">vì sao Xem diff bị khóa</a>.</p>`,
       },
       {
         id: 'dich-va-rieng-tu',
         title: 'Dịch tiếng Nhật và quyền riêng tư',
         body: `<p>Trong <strong>Dịch sang</strong>, chọn tiếng Việt hoặc tiếng Anh. Ngôn ngữ giao diện (<code>vi</code>, <code>en</code>, <code>ja</code>) là tùy chọn riêng. Khi AI tắt, <a href="{{base}}guide/configuration/#tu-dien">từ điển dự án</a> và cache vẫn có thể cung cấp bản dịch. Văn bản gốc trong app được giữ nguyên.</p>
         <p>Đánh dấu vùng riêng tư bằng <code>data-private</code> hoặc <code>data-devanalyst-private</code>. Inspector không thu thập giá trị password/form. Đọc <a href="{{base}}guide/claude/#du-lieu">thời điểm và dữ liệu gửi tới AI</a> trước khi bật AI.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'lab',
+    group: 'Sử dụng',
+    title: 'Truy vết nút duyệt đơn',
+    heading: 'Vì sao nút duyệt đơn bị khóa?',
+    description:
+      'Thử thay đổi trạng thái đơn hàng, tìm điều kiện trong JSX và đối chiếu với mã nguồn.',
+    source: 'docs/playgrounds.md',
+    sections: [
+      {
+        id: 'chon-don',
+        title: 'Chọn một đơn hàng',
+        body: `<p>Đánh dấu đơn <strong>#1042</strong> trong ví dụ. Dòng 80 đổi màu khi có đơn được chọn. Thử bỏ quyền duyệt hoặc bật trạng thái bận để tìm điều kiện nào còn thiếu.</p>`,
+      },
+      {
+        id: 'dieu-kien',
+        title: 'Tìm dòng quyết định',
+        body: `<p>Trong playground React, dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">選択した注文を承認</span> rồi mở <strong>Mã nguồn</strong>. Trong <code>BulkActions.tsx</code>, thuộc tính <code>disabled={!canApprove}</code> dẫn bạn về <code>App.tsx</code>.</p>`,
+      },
+      {
+        id: 'luong-goi',
+        title: 'Kiểm tra luồng gọi',
+        body: `<p>Chọn <strong>Luồng gọi</strong> trong ví dụ và <a href="{{base}}guide/inspector/#truy-vet-thao-tac">đối chiếu với Inspector</a>. Để xác minh yêu cầu thật, đóng Inspector, mở Network và duyệt đơn trong playground. Kiểm tra <code>POST /api/react-orders</code>.</p>`,
+      },
+      {
+        id: 'thu-diff',
+        title: 'Thử đổi nhãn',
+        body: `<p>Chọn <strong>Thử sửa</strong> để duyệt bản dịch mẫu rồi hoàn tác. Xem <a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> để thực hiện trên mã nguồn của bạn.</p>`,
       },
     ],
   },
@@ -435,7 +477,8 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
         title: 'VS Code, Cursor và Zed',
         body: `<p>Đặt <code>editor.command</code> thành <code>'code'</code> (mặc định), <code>'cursor'</code> hoặc <code>'zed'</code>, rồi restart. Trên macOS, DevAnalyst có thể tìm app trong Applications. Trên Linux, thêm lệnh editor vào <code>PATH</code> của terminal đang chạy dev server.</p>
         <p>Từ <code>0.1.0-beta.6</code>, trên Windows DevAnalyst tìm <code>code.exe</code>, <code>cursor.exe</code> hoặc <code>zed.exe</code> trong <code>PATH</code> rồi kiểm tra vị trí cài mặc định. Kiểm thử dùng executable giả lập để xác minh vị trí source và tham số.</p>
-        <p>Mở source excerpt ngay trong panel hoặc chọn nút <strong>Open source in editor</strong>. Sau khi sửa file, chọn lại phần tử để lấy vị trí hiện tại.</p>`,
+        <p>Mở source excerpt ngay trong panel hoặc chọn nút <strong>Open source in editor</strong>. Sau khi sửa file, chọn lại phần tử để lấy vị trí hiện tại.</p>
+        <p>Trong <a href="${upstream('docs/beta9-performance.md')}">benchmark beta.9</a> trên React + Vite, Windows, AI tắt, thời gian trung vị từ lúc lưu file đến khi chỉ mục nhận phiên bản mới giảm từ 713–729 ms xuống 163–194 ms qua các lượt đo một và bốn tab. Thời gian cập nhật giao diện qua HMR được đo riêng.</p>`,
       },
     ],
   },
@@ -470,6 +513,19 @@ export default defineConfig({
         title: 'Chọn Claude Code hoặc Codex',
         body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex với CLI native <code>0.177.4</code> trên macOS hoặc <code>0.177.3</code> và <code>0.177.4</code> trên Windows x64 và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
         <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
+      },
+      {
+        id: 'luu-codex',
+        title: 'Lưu cấu hình Codex cho playground React',
+        body: `<p>Trong workspace beta.9, thêm các dòng sau vào <code>apps/playground-react/.env.local</code>. Git bỏ qua file này. Chỉ lưu tùy chọn, tránh ghi thông tin đăng nhập vào file.</p>
+${snippet(
+  'apps/playground-react/.env.local',
+  `DEVANALYST_AI=codex
+DEVANALYST_CODEX_MODEL=gpt-6-luna
+DEVANALYST_EDIT_SOURCE=1
+DEVANALYST_RUNTIME_TEXT=0`,
+)}
+        <p>Đăng nhập Codex CLI rồi chạy <code>pnpm dev:react</code>. Cấu hình này dùng cùng model cho phân tích, dịch và sửa mã, với mức <strong>Low</strong> mặc định khi sửa. Mở trang có thể gửi chuỗi tiếng Nhật trong mã nguồn được phép tới OpenAI và dùng hạn mức. Đặt <code>DEVANALYST_AI=0</code> trong terminal trước khi chạy để tắt AI cho phiên đó.</p>`,
       },
       {
         id: 'tai-khoan-codex',
@@ -513,6 +569,16 @@ export default defineConfig({
         id: 'mapping-unknown',
         title: 'Mapping hiện UNKNOWN',
         body: `<p>Kiểm tra file có nằm trong <code>source.include</code>, rồi refresh selection sau khi HMR. Thử với phần tử DOM đơn giản trong JSX browser. Với Next, kiểm tra phần tử có do Server Component render hay không và xem warning về compiler IPC hoặc rule Turbopack xung đột.</p>`,
+      },
+      {
+        id: 'xem-diff',
+        title: 'Vì sao Xem diff bị khóa?',
+        body: `<p><strong>VERIFIED JSX origin</strong> xác nhận vị trí mã nguồn. Cảnh báo dùng chung cho biết một thay đổi có thể ảnh hưởng nhiều nơi. Quyền sửa được kiểm tra riêng.</p>
+        <ul>
+          <li>Chờ tải xong <strong>Xem ngữ cảnh</strong>. Trong workspace beta.9, nếu chỉ có vùng đích hợp lệ, Inspector tự chuyển về <strong>Đoạn đang chọn</strong>. Nếu bạn tự bỏ chọn mọi đoạn tham khảo, hãy chọn lại một đoạn hoặc tự đổi ngữ cảnh.</li>
+          <li>Với <a href="{{base}}guide/inspector/#sua-bieu-mau">biểu mẫu</a>, chọn nhãn hoặc khung bao quanh ô nhập. Tránh vùng chứa mật khẩu, giá trị mặc định nhạy cảm hoặc mã được đánh dấu riêng tư.</li>
+          <li>Nếu thiếu ô sửa, kiểm tra <code>ai.enabled</code>, <code>ai.editSource</code>, <code>source.include</code> và <code>ai.permittedPaths</code>. Sau khi đổi cấu hình, khởi động lại dev server rồi chọn lại phần tử.</li>
+        </ul>`,
       },
       {
         id: 'peer-dependencies',

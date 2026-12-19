@@ -455,7 +455,8 @@ export function createInspectionPanel(
         review,
         options.coding,
         options.editLocation ?? (() => ({})),
-        (menu, count) => {
+        (menu, count, available) => {
+          impact.hidden = !available;
           if (menu.length && !targets.length) targets = menu;
           renderCount = count;
           renderPicker();

@@ -1,6 +1,6 @@
 import { aiEditDemo, inspectorDemo, videoDialog, videoTrigger } from './videos.mjs';
-import { escapeHtml, npmScope, repository, upstream } from './components.mjs';
-import { guides } from './guides.mjs';
+import { escapeHtml, npmScope, repository, upstream, icon } from './components.mjs';
+import { guides, viteInstall, nextInstall } from './guides.mjs';
 
 const groups = ['Bắt đầu', 'Sử dụng', 'Tra cứu'];
 const bySlug = Object.fromEntries(guides.map((guide) => [guide.slug, guide]));
@@ -10,7 +10,7 @@ function guideLink(slug, label = bySlug[slug].title) {
 }
 
 function brand() {
-  return `<a class="brand" href="{{base}}" aria-label="DevAnalyst · Trang chủ"><span class="mark" aria-hidden="true"><i></i></span>DevAnalyst</a>`;
+  return `<a class="brand" href="{{base}}" aria-label="DevAnalyst · Trang chủ"><span class="mark">${icon('inspector')}</span>DevAnalyst</a>`;
 }
 
 function searchDialog() {
@@ -24,6 +24,10 @@ function searchDialog() {
 }
 
 function layout({ title, description, base, content }) {
+  const menu = `<a href="{{base}}#bat-dau">Bắt đầu</a>
+        ${guideLink('inspector', 'Hướng dẫn')}
+        ${guideLink('lab', 'Thực hành')}
+        ${guideLink('compatibility')}`;
   return `<!doctype html>
 <html lang="vi" data-base="${base}">
 <head>
@@ -43,24 +47,23 @@ function layout({ title, description, base, content }) {
   <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">Beta</a></div>
-      <nav class="topnav" aria-label="Điều hướng chính">
-        <a href="{{base}}#bat-dau">Bắt đầu</a>
-        ${guideLink('inspector', 'Hướng dẫn')}
-        ${guideLink('compatibility')}
-      </nav>
+      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.8</a></div>
+      <nav class="topnav" aria-label="Điều hướng chính">${menu}</nav>
       <div class="top-actions">
-        <button class="search-trigger" type="button" data-search aria-label="Tìm tài liệu" aria-keyshortcuts="/ Control+K Meta+K" hidden><span class="search-icon" aria-hidden="true"></span><span class="search-label">Tìm tài liệu</span><kbd aria-hidden="true">/</kbd></button>
-        <button class="theme-button" type="button" data-theme-toggle aria-label="Chế độ tối" aria-pressed="false" hidden><span aria-hidden="true">◐</span></button>
+        <button class="search-trigger" type="button" data-search aria-label="Tìm tài liệu" aria-keyshortcuts="/ Control+K Meta+K" hidden><span class="search-icon" aria-hidden="true"></span><span class="search-label">Tìm tài liệu</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+        <button class="theme-button" type="button" data-theme-toggle aria-label="Chế độ tối" aria-pressed="false" hidden>${icon('sun')}${icon('moon')}</button>
         <a class="github" href="${repository}">GitHub <span aria-hidden="true">↗</span></a>
+        <details class="mobile-menu"><summary aria-label="Mở trình đơn">${icon('menu')}</summary><nav aria-label="Điều hướng chính">${menu}<a href="${repository}">GitHub ↗</a></nav></details>
       </div>
     </div>
+    <div class="read-progress" aria-hidden="true"></div>
   </header>
   ${content}
   <footer class="footer">
     <div class="footer-inner">
       <div>${brand()}<p>Inspector mã nguồn cho React + Vite và Next.js.</p></div>
       <nav aria-label="Liên kết cuối trang">
+        ${guideLink('troubleshooting')}
         ${guideLink('packages', 'Packages')}
         <a href="${upstream('docs/releasing.md')}">Phát hành</a>
         <a href="${upstream('LICENSE')}">MIT License</a>
@@ -83,50 +86,78 @@ function demo() {
       </div>
       <div class="demo-grid">
         <div class="demo-host">
-          <div class="host-brand"><span aria-hidden="true">◈</span><strong>Orders</strong></div>
+          <div class="host-brand">${icon('packages')} Orders</div>
           <div class="order-card">
             <div class="order-id">ORDER #1042</div>
             <div class="order-title" lang="ja">注文の概要</div>
             <div class="order-total">¥12,800</div>
             <div class="order-options" role="group" aria-label="Phần tử minh họa">
-              <button class="order-button" type="button" aria-pressed="true" data-demo-choice="submit" lang="ja" disabled>注文を確定</button>
-              <button class="order-status" type="button" aria-pressed="false" data-demo-choice="status" lang="ja" disabled>処理待ち</button>
+              <button class="order-button" type="button" aria-pressed="true" data-demo-choice="submit" lang="ja" disabled>注文を確定${icon('inspector')}</button>
+              <button class="order-status" type="button" aria-pressed="false" data-demo-choice="status" lang="ja" disabled>処理待ち${icon('inspector')}</button>
             </div>
           </div>
         </div>
         <div class="demo-inspector" aria-live="polite">
-          <div class="demo-panel-title"><span class="demo-cross" aria-hidden="true">⊹</span> DevAnalyst <span>Inspector</span></div>
-          <div class="demo-details" data-demo-details="submit">
-            <span class="confidence">VERIFIED</span>
-            <div class="demo-component">&lt;OrderActions /&gt;</div>
-            <p class="demo-explanation">Xác nhận đơn hàng</p>
-            <div class="demo-source">src/OrderActions.tsx:24</div>
-            <div class="demo-code"><span>24</span> &lt;<b>button</b><br><span>25</span> &nbsp;onClick={confirmOrder}<br><span>26</span> &gt;<b lang="ja">注文を確定</b>&lt;/button&gt;</div>
-          </div>
-          <div class="demo-details" data-demo-details="status" hidden>
-            <span class="confidence">VERIFIED</span>
-            <div class="demo-component">&lt;OrderStatus /&gt;</div>
-            <p class="demo-explanation">Đang chờ xử lý</p>
-            <div class="demo-source">src/OrderStatus.tsx:12</div>
-            <div class="demo-code"><span>12</span> status === <b>'pending'</b><br><span>13</span> &nbsp;? <b lang="ja">'処理待ち'</b><br><span>14</span> &nbsp;: <b lang="ja">'処理済み'</b>;</div>
-          </div>
+          <div class="demo-panel-title">${icon('inspector')} DevAnalyst <span>Inspector</span></div>
+          ${[
+            [
+              'submit',
+              'OrderActions',
+              'Xác nhận đơn hàng',
+              24,
+              [
+                '&lt;<b>button</b>',
+                '  onClick={<em>confirmOrder</em>}',
+                '&gt;注文を確定&lt;/<b>button</b>&gt;',
+              ],
+            ],
+            [
+              'status',
+              'OrderStatus',
+              'Đang chờ xử lý',
+              12,
+              [
+                "status === <em>'pending'</em>",
+                "  ? <em>'処理待ち'</em>",
+                "  : <em>'処理済み'</em>;",
+              ],
+            ],
+          ]
+            .map(
+              ([
+                choice,
+                name,
+                translation,
+                line,
+                lines,
+              ]) => `<div class="demo-details" data-demo-details="${choice}"${choice === 'status' ? ' hidden' : ''}>
+            <div class="demo-component">&lt;${name} /&gt;</div>
+            <div class="demo-source"><span>TSX</span> ${name}.tsx:${line}</div>
+            <div class="demo-code">${lines.map((text, i) => `<div><span>${line + i}</span>${text}</div>`).join('')}</div>
+            <div class="demo-explanation">${icon('translate')} ${translation}</div>
+            <div class="demo-verdict"><span class="confidence">✓ VERIFIED</span> Vị trí JSX</div>
+          </div>`,
+            )
+            .join('')}
         </div>
       </div>
     </div>
-    <figcaption>
-      <span>Demo minh họa<span data-demo-caption hidden> · Chọn một nhãn để thử.</span></span>
-      ${videoTrigger(inspectorDemo)}
-      ${videoTrigger(aiEditDemo)}
-    </figcaption>
+    <figcaption><span data-demo-caption hidden>${icon('inspector')} Chọn một nhãn tiếng Nhật để thử</span><span>Demo mô phỏng</span></figcaption>
   </figure>`;
 }
 
-function frameworkCard({ slug, name, symbol, description, note, packageName }) {
-  return `<a class="framework-card ${slug}" href="{{base}}guide/${slug}/">
-    <div class="card-top"><span class="framework-symbol" aria-hidden="true">${symbol}</span><span class="framework-note">${note}</span></div>
-    <h3>${name}<span aria-hidden="true">↗</span></h3>
-    <p>${description}</p>
-    <code>@sonht113/${packageName}</code>
+function quickStart(slug, name, info) {
+  return `<div class="quick-panel" data-framework="${slug}">
+    <h3>${name}</h3><p>${info}</p>
+    ${slug === 'vite' ? viteInstall : nextInstall}
+    <a class="text-link" href="{{base}}guide/${slug}/">Hướng dẫn cài đặt ${name} ${icon('arrow')}</a>
+  </div>`;
+}
+
+function videoCard(video) {
+  return `<a class="recording" href="{{base}}assets/${video.id}.mp4" data-video-trigger="${video.id}">
+    <div><img loading="lazy" width="640" height="360" src="{{base}}assets/${video.id}.webp" alt=""><span aria-hidden="true">▶</span></div>
+    <strong>${video.title}</strong><small>${video.duration} giây · React + Vite · beta.8</small>
   </a>`;
 }
 
@@ -140,30 +171,61 @@ export function renderHome() {
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-inner frame">
         <div class="hero-copy">
-          <p class="eyebrow"><span></span> FRONTEND CODE INSPECTOR</p>
-          <h1 id="hero-title">Từ giao diện<br>đến <em>dòng code.</em></h1>
-          <p class="hero-lead">Chọn một phần tử ngay trên trình duyệt để tìm JSX, đọc điều kiện hiển thị và truy vết hành động từ mã nguồn.</p>
-          <div class="hero-actions"><a class="button primary" href="#bat-dau">Bắt đầu cài đặt <span aria-hidden="true">→</span></a><a class="button secondary" href="{{base}}guide/inspector/">Cách dùng inspector <span aria-hidden="true">↗</span></a></div>
-          <p class="hero-meta"><a href="{{base}}guide/inspector/#sua-voi-ai">0.1.0-beta.8</a> <span aria-hidden="true">·</span> Chỉ chạy khi phát triển <span aria-hidden="true">·</span> AI mặc định tắt</p>
+          <p class="eyebrow">${icon('code')} FRONTEND CODE INSPECTOR</p>
+          <h1 id="hero-title">Từ giao diện<br>đến <em>dòng code<span>.</span></em></h1>
+          <p class="hero-lead">Chọn một phần tử trên trình duyệt để tìm JSX, đọc điều kiện hiển thị và lần theo luồng xử lý trong React.</p>
+          <div class="hero-actions"><a class="button primary" href="#bat-dau">Bắt đầu cài đặt ${icon('arrow')}</a><a class="button secondary" href="{{base}}guide/lab/">${icon('lab')} Thử trực tiếp</a></div>
+          <p class="hero-meta">React + Vite <span>·</span> Next.js <span>·</span> AI mặc định tắt</p>
         </div>
         ${demo()}
       </div>
     </section>
     <section class="frame start-section" id="bat-dau" aria-labelledby="start-title">
-      <header class="section-heading"><div><h2 id="start-title">Cài đặt theo framework</h2><p>Chọn hướng dẫn phù hợp với ứng dụng của bạn.</p></div><a class="text-link" href="{{base}}guide/compatibility/">Xem tương thích <span aria-hidden="true">→</span></a></header>
-      <div class="framework-grid">
-        ${frameworkCard({ slug: 'vite', name: 'React + Vite', symbol: '⚛', note: 'Vite 7.1–7.x / 8.3.5–8.x', description: 'Thêm một plugin vào Vite config và chạy dev server như thường lệ.', packageName: 'vite-plugin' })}
-        ${frameworkCard({ slug: 'next', name: 'Next.js + React', symbol: 'N', note: 'App Router', description: 'Bọc Next config, gắn client bootstrap và dùng wrapper cho Webpack hoặc Turbopack.', packageName: 'next-plugin' })}
+      <div class="install-intro"><p class="eyebrow">${icon('terminal')} BẮT ĐẦU</p><h2 id="start-title">Cài đặt theo framework</h2>
+      <p>Chọn dự án, sao chép lệnh và chạy tại thư mục gốc của ứng dụng.</p>
+      <a class="text-link" href="{{base}}guide/compatibility/">Xem phiên bản tương thích ${icon('arrow')}</a></div>
+      <div class="quick-start">
+        <div class="framework-switch" role="group" aria-label="Framework" hidden>
+          <button type="button" data-framework-choice="vite" aria-pressed="true">${icon('vite')} React + Vite</button>
+          <button type="button" data-framework-choice="next" aria-pressed="false">${icon('next')} Next.js</button>
+        </div>
+        ${quickStart('vite', 'React + Vite', 'Thêm plugin vào Vite config. CLI hỗ trợ thiết lập và chẩn đoán.')}
+        ${quickStart('next', 'Next.js', 'Dùng App Router với webpack hoặc Turbopack.')}
       </div>
     </section>
     <section class="frame explore-section" aria-labelledby="explore-title">
-      <header class="section-heading"><div><h2 id="explore-title">Hướng dẫn và tra cứu</h2><p>Thử duyệt đơn hàng, ghi kết quả và tìm nơi cần kiểm thử lại.</p></div><a class="text-link" href="{{base}}guide/qa/">Ca kiểm thử và ảnh hưởng API <span aria-hidden="true">→</span></a></header>
+      <p class="eyebrow">${icon('inspector')} TÀI LIỆU</p>
+      <h2 id="explore-title">Bạn muốn khám phá điều gì?</h2>
       <div class="explore-grid">
-        <a href="{{base}}guide/inspector/#truy-vet-thao-tac"><span class="tile-icon" aria-hidden="true">⌖</span><h3>Truy vết nút duyệt đơn <span aria-hidden="true">↗</span></h3><p>Đọc điều kiện bật nút và đối chiếu lời gọi API trong trình duyệt.</p></a>
-        <a href="{{base}}guide/configuration/"><span class="tile-icon" aria-hidden="true">⌘</span><h3>Cấu hình và editor <span aria-hidden="true">↗</span></h3><p>Từ điển dự án, cấu hình monorepo và mở file đúng dòng.</p></a>
-        <a href="{{base}}guide/claude/"><span class="tile-icon" aria-hidden="true">✧</span><h3>Claude Code và Codex <span aria-hidden="true">↗</span></h3><p>Cấp quyền, chọn nguồn và kiểm soát dữ liệu gửi đi.</p></a>
-        <a href="{{base}}guide/troubleshooting/"><span class="tile-icon" aria-hidden="true">?</span><h3>Xử lý lỗi <span aria-hidden="true">↗</span></h3><p>Chẩn đoán khi thiếu inspector hoặc khi mapping hiện UNKNOWN.</p></a>
+        ${[
+          ['lab', 'Truy vết nút duyệt đơn', 'Thử bật, khóa nút và xem dòng mã quyết định.'],
+          ['qa', 'Kiểm thử thủ công', 'Ghi kết quả và tìm nơi chịu ảnh hưởng khi API đổi.'],
+          ['claude', 'Claude Code và Codex', 'Chọn model và kiểm soát dữ liệu gửi đi.'],
+          ['configuration', 'Cấu hình và editor', 'Mở đúng dòng trong VS Code, Cursor hoặc Zed.'],
+        ]
+          .map(
+            ([slug, name, desc]) =>
+              `<a href="{{base}}guide/${slug}/">${icon(slug)}${icon('arrow')}<h3>${name}</h3><p>${desc}</p></a>`,
+          )
+          .join('')}
       </div>
+    </section>
+    <section class="frame recordings" aria-labelledby="watch-title">
+      <div><p class="eyebrow">${icon('lab')} VIDEO</p><h2 id="watch-title">Video hướng dẫn</h2>
+      <p>Xem cách dùng Inspector để tìm nguyên nhân nút bị khóa hoặc sửa mã sau khi duyệt diff.</p></div>
+      ${videoCard(inspectorDemo)}${videoCard(aiEditDemo)}
+    </section>
+    <section class="frame timing" id="hieu-nang" aria-labelledby="timing-title">
+      <div><p class="eyebrow">${icon('clock')} WORKSPACE BETA.9</p>
+      <h2 id="timing-title">Cập nhật chỉ mục sau khi lưu</h2>
+      <p>Thời gian trung vị qua các lượt đo một và bốn tab trên Windows, React + Vite, AI tắt. Đây là thời gian chỉ mục nhận phiên bản mới. HMR được đo riêng.</p>
+      <a class="text-link" href="${upstream('docs/beta9-performance.md')}">Xem cách đo và kết quả ${icon('arrow')}</a></div>
+      <div class="bars"><span>Trước tối ưu <b>713–729 ms</b></span><div></div><span>Sau tối ưu <b>163–194 ms</b></span><div></div></div>
+    </section>
+    <section class="frame changes" aria-label="Phiên bản">
+      <h2>Cập nhật gần đây</h2>
+      <a href="{{base}}guide/inspector/#sua-bieu-mau"><strong>Workspace beta.9</strong> Sửa biểu mẫu và tự chuyển ngữ cảnh ${icon('arrow')}</a>
+      <a href="{{base}}guide/inspector/#sua-voi-ai"><strong>npm beta.8</strong> Duyệt diff, tinh chỉnh và hoàn tác ${icon('arrow')}</a>
     </section>
   </main>
   ${videoDialog(inspectorDemo)}
@@ -179,11 +241,53 @@ function sideNavigation(current) {
           .filter((guide) => guide.group === group)
           .map(
             ({ slug, title }) =>
-              `<li><a href="{{base}}guide/${slug}/"${slug === current ? ' aria-current="page"' : ''}>${title}</a></li>`,
+              `<li><a href="{{base}}guide/${slug}/"${slug === current ? ' aria-current="page"' : ''}>${icon(slug)}<span>${title}</span></a></li>`,
           )
           .join('')}</ul></div>`,
     )
     .join('');
+}
+
+function playground() {
+  return `<figure class="lab" data-lab>
+    <figcaption><strong><i></i>Ví dụ tương tác</strong><button type="button" data-reset hidden>↺ Đặt lại</button></figcaption>
+    <div class="lab-stage">
+      <div class="sample-order">
+        <label><input type="checkbox" id="chosen" disabled><span><b>Đơn #1042</b><small data-order-status>Chờ duyệt</small></span></label>
+        <button id="approve" type="button" disabled>Duyệt đơn</button>
+      </div>
+      <div class="lab-flags"><label><input type="checkbox" id="role" checked disabled> Có quyền</label><label><input type="checkbox" id="pending" checked disabled> Chờ duyệt</label><label><input type="checkbox" id="busy" disabled> Đang bận</label></div>
+    </div>
+    <div class="lab-console">
+      <div class="lab-modes" role="group" aria-label="Chế độ ví dụ" hidden>
+        <button data-view="conditions" aria-pressed="true">Điều kiện</button>
+        <button data-view="flow" aria-pressed="false">Luồng gọi</button>
+        <button data-view="diff" aria-pressed="false">Thử sửa</button>
+      </div>
+      <div data-screen="conditions">
+        <div class="lab-file"><b>TSX</b> src/App.tsx <span>78 – 82</span></div>
+        <pre tabindex="0" aria-label="Điều kiện duyệt đơn"><code><span><i>78</i><b>const</b> canApprove =</span><span data-condition="role"><i>79</i>  role === <em>'reviewer'</em> &amp;&amp;</span><span data-condition="chosen" class="blocked"><i>80</i>  selected.length &gt; 0 &amp;&amp;</span><span data-condition="pending"><i>81</i>  selected.every((order) =&gt;
+<i>  </i>    order.status === <em>'pending'</em>) &amp;&amp;</span><span data-condition="busy"><i>82</i>  !busy;</span></code></pre>
+      </div>
+      <div data-screen="flow" hidden>
+        <div class="lab-file"><b>TSX</b> App.tsx → services/orders.ts</div>
+        <ol class="trace"><li>approve()<small>Kiểm tra canApprove</small></li><li>execute()<small>Chuẩn bị thao tác duyệt</small></li><li>saveOrder()<small>POST /api/react-orders</small></li></ol>
+      </div>
+      <div data-screen="diff" hidden>
+        <div class="lab-file"><b>TSX</b> Nút trong ví dụ <span>Diff mẫu</span></div>
+        <div class="diff-lines"><del>− Duyệt đơn</del><ins>+ Xác nhận duyệt</ins></div>
+        <button data-apply>Áp dụng vào ví dụ</button>
+      </div>
+      <output aria-live="polite">Chưa chọn đơn nào. Nút duyệt đang bị khóa.</output>
+    </div>
+    <p>Minh họa tại chỗ. Không gọi API, gửi dữ liệu tới AI hay ghi file.</p>
+  </figure>`;
+}
+
+function articleSection({ id, title, body, video }, index, lab) {
+  const number = title.match(/^(\d+)\. /);
+  const step = lab ? index + 1 : number?.[1];
+  return `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${step ? `<span class="step">${step}</span>` : ''}<span>${number ? title.slice(number[0].length) : title}<a class="anchor" href="#${id}" aria-label="Liên kết tới ${title}">#</a></span></h2>${video ? videoTrigger(video) : ''}${body}</section>`;
 }
 
 export function renderGuide(guide) {
@@ -192,28 +296,30 @@ export function renderGuide(guide) {
   const previous = guides[index - 1];
   const next = guides[index + 1];
   const navigation = sideNavigation(slug);
+  const lab = slug === 'lab';
   const sectionLinks = `<ul>${sections.map(({ id, title }) => `<li><a href="#${id}">${title}</a></li>`).join('')}</ul>`;
 
   return layout({
     title: `${title} · DevAnalyst`,
     description,
     base: '../../',
-    content: `<div class="doc-grid frame">
+    content: `<div class="doc-grid frame${lab ? ' lab-page' : ''}">
     <nav class="sidebar" aria-label="Tài liệu DevAnalyst">${navigation}</nav>
     <details class="mobile-side"><summary>Mục lục tài liệu</summary><nav aria-label="Tài liệu DevAnalyst">${navigation}</nav></details>
     <main class="article" id="noi-dung" tabindex="-1">
-      <nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span></nav>
-      <h1>${title}</h1>
+      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">Workspace beta.9</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
+      <h1>${guide.heading || title}</h1>
       <p class="article-lead">${description}</p>
-      <details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>
-      ${sections.map(({ id, title, body, video }) => `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${title}<a class="anchor" href="#${id}" aria-label="Liên kết tới ${title}">#</a></h2>${video ? videoTrigger(video) : ''}${body}</section>`).join('')}
+      ${lab ? '' : `<details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>`}</div>
+      ${lab ? playground() : ''}
+      <div class="reading">${sections.map((section, i) => articleSection(section, i, lab)).join('')}</div>
       <p class="source-link"><a href="${upstream(source)}">Tài liệu nguồn trên GitHub <span aria-hidden="true">↗</span></a>${slug === 'vite' || slug === 'next' ? ` · <a href="${npmScope}/${slug}-plugin">Xem package trên npm <span aria-hidden="true">↗</span></a>` : ''}</p>
       <nav class="page-turner" aria-label="Trang trước và tiếp theo">
         ${previous ? `<a href="{{base}}guide/${previous.slug}/"><span>← Trang trước</span><strong>${previous.title}</strong></a>` : '<span></span>'}
         ${next ? `<a href="{{base}}guide/${next.slug}/"><span>Tiếp theo →</span><strong>${next.title}</strong></a>` : ''}
       </nav>
     </main>
-    <nav class="contents" aria-label="Trong trang này"><p>Trong trang này</p>${sectionLinks}</nav>
+    ${lab ? '' : `<nav class="contents" aria-label="Trong trang này"><p>Trong trang này</p>${sectionLinks}</nav>`}
   </div>
   ${sections
     .filter((section) => section.video)

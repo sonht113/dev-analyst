@@ -20,6 +20,22 @@ const fixture = (revision = 'b'.repeat(64)): SourceModuleManifest => ({
 });
 const element = (localName = 'button') => ({ nodeType: 1, localName, isConnected: true });
 describe('committed DOM provenance registry', () => {
+  it('counts only current verified owners during sibling scans', () => {
+    const registry = createMappingRegistry(),
+      node = element();
+    const module = registry.register(fixture());
+    expect(registry.componentId(node)).toBeNull();
+    module.ref(0)(node);
+    expect(registry.componentId(node)).toBe(registry.resolve(node).component?.id);
+    node.isConnected = false;
+    expect(registry.componentId(node)).toBeNull();
+    node.isConnected = true;
+    node.localName = 'div';
+    expect(registry.componentId(node)).toBeNull();
+    node.localName = 'button';
+    module.invalidate();
+    expect(registry.componentId(node)).toBeNull();
+  });
   it('verifies the actual ref-bound node, never attributes, selectors, ancestors or clones', () => {
     const registry = createMappingRegistry(),
       node = element();
@@ -168,6 +184,7 @@ describe('committed DOM provenance registry', () => {
       status: 'UNKNOWN',
       reason: 'AMBIGUOUS_BINDING',
     });
+    expect(registry.componentId(node)).toBeNull();
     const a = element(),
       b = element(),
       shared = module.ref(0);

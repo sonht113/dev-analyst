@@ -36,6 +36,9 @@ const strings = {
     files: 'files',
     loading: 'Loading source…',
     missing: 'Context unavailable. Choose another scope or select the element again.',
+    fallback: 'No additional source is available. Switched to Selection.',
+    restricted:
+      'Source policy blocks this range. Select a smaller element without sensitive fields.',
     limited: 'Some ranges were omitted due to permissions or size limits.',
     required: 'Include at least one reference or choose Selection.',
     target: 'Edit target',
@@ -52,6 +55,9 @@ const strings = {
     files: 'file',
     loading: 'Đang đọc mã nguồn…',
     missing: 'Không có ngữ cảnh phù hợp. Chọn phạm vi khác hoặc chọn lại phần tử.',
+    fallback: 'Không có mã tham khảo phù hợp. Đã chuyển về Đoạn đang chọn.',
+    restricted:
+      'Quy tắc bảo vệ mã nguồn chặn đoạn này. Hãy chọn phần tử nhỏ hơn, không chứa trường nhạy cảm.',
     limited: 'Đã bỏ qua một số đoạn do quyền truy cập hoặc giới hạn kích thước.',
     required: 'Chọn ít nhất một đoạn tham khảo hoặc chuyển sang Đoạn đang chọn.',
     target: 'Đoạn cần sửa',
@@ -68,6 +74,9 @@ const strings = {
     files: 'ファイル',
     loading: '読み込み中…',
     missing: '対象を選び直すか、範囲を変更してください。',
+    fallback: '追加の参照コードがないため、選択範囲に切り替えました。',
+    restricted:
+      'ソース保護のため、この範囲は編集できません。機密項目を含まない小さな要素を選択してください。',
     limited: '権限またはサイズの制限により、一部を省略しました。',
     required: '参照するコードを選ぶか、選択範囲に変更してください。',
     target: '編集対象',
@@ -79,7 +88,7 @@ export function createEditControls(
   submit: HTMLButtonElement,
   options: EditControlsOptions,
   location: () => EditLocation,
-  menuChanged: (targets: EditOption[], count: number | undefined) => void,
+  menuChanged: (targets: EditOption[], count: number | undefined, available: boolean) => void,
 ) {
   const { menu } = options;
   const key = 'devanalyst.coding.v1.' + menu.project;
@@ -167,6 +176,7 @@ export function createEditControls(
     target = '',
     generation = 0;
   let preview: EditPreview | null = null;
+  let fellBack = false;
   const include = new Set<number>();
   function refresh() {
     const t = copy();
@@ -181,14 +191,11 @@ export function createEditControls(
         ? ' · ' + files.size + ' ' + (language === 'en' && files.size === 1 ? 'file' : t.files)
         : '');
     submit.disabled = !preview?.snippets.length || (scope() !== 'selection' && !include.size);
-    status.textContent =
-      !preview?.snippets.length || (scope() !== 'selection' && preview.snippets.length === 1)
-        ? t.missing
-        : submit.disabled
-          ? t.required
-          : preview.limited
-            ? t.limited
-            : '';
+    if (preview?.error === 'restricted') status.textContent = t.restricted;
+    else if (!preview?.snippets.length) status.textContent = t.missing;
+    else if (fellBack) status.textContent = t.fallback;
+    else if (submit.disabled) status.textContent = t.required;
+    else status.textContent = preview.limited ? t.limited : '';
     status.hidden = !status.textContent;
   }
   details.addEventListener('toggle', () => {
@@ -240,6 +247,7 @@ export function createEditControls(
   }
   async function load() {
     const epoch = ++generation;
+    fellBack = false;
     submit.disabled = true;
     preview = null;
     include.clear();
@@ -250,18 +258,22 @@ export function createEditControls(
     const result = await options.preview(requestId, target, scope(), owner);
     if (epoch !== generation) return;
     preview = result;
-    menuChanged(result?.targets ?? [], owner.instance?.total);
+    // Only a valid target can stand alone. Unchecking references is a separate user choice.
+    if (
+      scope() !== 'selection' &&
+      result?.error === null &&
+      result.snippets.length === 1 &&
+      result.snippets[0]?.index === 0
+    ) {
+      context.select.value = 'selection';
+      fellBack = true;
+      savePreferences();
+    }
+    menuChanged(result?.targets ?? [], owner.instance?.total, !!result?.snippets.length);
     for (const snippet of result?.snippets ?? []) if (snippet.index) include.add(snippet.index);
     render();
   }
-  row.addEventListener('change', (event) => {
-    if (event.target === provider.select) setModels(null);
-    if (event.target === provider.select || event.target === model.select)
-      setEfforts(effort.select.value);
-    if (event.target === context.select) {
-      details.open = true;
-      void load();
-    }
+  function savePreferences() {
     try {
       localStorage.setItem(
         key,
@@ -275,6 +287,16 @@ export function createEditControls(
     } catch {
       /* Keep the current choices in memory when storage is unavailable. */
     }
+  }
+  row.addEventListener('change', (event) => {
+    if (event.target === provider.select) setModels(null);
+    if (event.target === provider.select || event.target === model.select)
+      setEfforts(effort.select.value);
+    if (event.target === context.select) {
+      details.open = true;
+      void load();
+    }
+    savePreferences();
   });
   return {
     reset,

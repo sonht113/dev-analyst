@@ -72,6 +72,31 @@ export default function App(){
 };
 
 describe('component flow analysis', () => {
+  it('keeps setter evidence and guarded children separate across shared handler paths', async () => {
+    const { flow, result } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+        function Drawer(){return <div/>}
+        function Banner(){return <div/>}
+        export function App(){
+          const [open,setOpen]=useState(false),[failed,setFailed]=useState(false);
+          return <main>
+            <button onClick={()=>{setOpen(true);setFailed(false)}}>Show</button>
+            <button onClick={()=>setOpen(false)}>Close</button>
+            {open && <Drawer/>}{failed && <Banner/>}
+          </main>
+        }`,
+    });
+    const effects = flow('App').actions.flatMap((action) => action.effects);
+    for (const [name, child] of [
+      ['setOpen(true)', 'Drawer'],
+      ['setOpen(false)', 'Drawer'],
+      ['setFailed(false)', 'Banner'],
+    ] as const) {
+      const effect = effects.find((item) => item.text === name);
+      expect(effect?.affects).toEqual([child]);
+      expect(result.excerpts?.[JSON.stringify(effect?.source)]).toHaveLength(3);
+    }
+  });
   it('ties numeric visibility and independent blockers to the same state declaration as a setter', async () => {
     const { flow } = await analyze({
       'src/App.tsx': `import {useState} from 'react';

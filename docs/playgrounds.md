@@ -36,6 +36,19 @@ Translations can be reused from the local cache. In beta.8, `DEVANALYST_AI=codex
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
 
+### Save local Codex settings
+
+In the beta.9 workspace, save these settings in the Git-ignored `apps/playground-react/.env.local` to keep Codex enabled between React + Vite sessions. Run `pnpm dev:react` after signing in.
+
+```dotenv
+DEVANALYST_AI=codex
+DEVANALYST_CODEX_MODEL=gpt-6-luna
+DEVANALYST_EDIT_SOURCE=1
+DEVANALYST_RUNTIME_TEXT=0
+```
+
+With Codex alone, setting the model uses it for analysis, automatic source translation and reviewed edits, with low editing effort and a 90-second timeout. Opening a screen can send Japanese source texts to OpenAI and use quota. Edits require **Apply**. Shell variables take precedence, so set `DEVANALYST_AI=0` before starting the server to disable AI for that session.
+
 ## Codex on Windows
 
 Run these checks in PowerShell. Use native `codex.exe` 0.177.3 or 0.177.4 with the ChatGPT file login for this session. Windows reads `auth.json` under `$env:CODEX_HOME` if set or `$env:USERPROFILE\.codex` otherwise. Run `codex.exe login` separately if needed.
@@ -62,7 +75,7 @@ Use `pnpm dev:next` for Next.js. To try reviewed edits, also set `$env:DEVANALYS
 
 ## Review a source edit
 
-Use the repository playgrounds for [0.1.0-beta.8](releasing.md#010-beta8). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
+The playgrounds support reviewed edits from [0.1.0-beta.8](releasing.md#010-beta8). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
 
 ```sh
 # React + Vite with Claude Code
@@ -75,7 +88,7 @@ DEVANALYST_AI=codex DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
 DEVANALYST_AI=auto DEVANALYST_EDIT_SOURCE=1 pnpm dev:next
 ```
 
-Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Omit the edit flag and restart to keep AI available without source edits.
+Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Set `DEVANALYST_EDIT_SOURCE=0` and restart to keep AI available without source edits, including when a local file enables edits.
 
 1. Alt+Click **保存** in Inspector Lab. In **Developer → Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
 2. Ask to replace `保存` with `確認` and preserve `onClick`. Press **Review diff** or Enter. Use **Stop** to cancel. Each edit stays with the chosen provider even when the shared setting uses automatic fallback.
@@ -83,6 +96,15 @@ Both playgrounds accept all three provider settings. The edit flag alone leaves 
 4. Check the highlighted lines in the in-page dialog. **Reject** discards the proposal. **Apply** changes the actual playground file. After HMR, choose **Undo** in the notification to restore the original file. Undo requires matching file contents and expires after five minutes. A full page reload removes the notification.
 
 See [the inspector guide](inspector-ui.md#sửa-với-ai) for other contexts and [troubleshooting](troubleshooting.md#sửa-với-ai) if the editor or diff is unavailable.
+
+## Edit a form in the beta.9 workspace
+
+In either playground, Alt+Click a label or container around a control. Try the filters in `OrderFilters`, a checkbox label in `DemoOptions`, the table header in `OrderTable`, a cell in `OrderRow` or the quantity and note labels in `OrderDrawer`.
+
+1. Open **Developer → Source**. Choose the selected JSX to change just that range. Choose **Component definition** to edit the shared function. The shared-code warning describes potential impact.
+2. Choose **Component** under **Context** to include the enclosing definition as a read-only reference. If the target is already the whole component or no eligible references remain, the inspector announces the switch to **Selection** and remembers it. Manually unchecking every reference requires selecting one again or choosing **Selection** yourself.
+3. Check **View context**. A binding such as `checked={selected}` or `value={note}` is source code. The inspector never reads the current field value for an edit. Direct control targets, password fields, private regions, unsupported input types and unsafe defaults remain restricted. See [the form checks](adr/0060-edit-filter-jsx.md).
+4. Ask for a label change and press **Review diff**. Choose **Reject** to finish the exercise without changing the file.
 
 ## Reading and using a hover panel
 

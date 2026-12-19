@@ -63,6 +63,122 @@ async function tick(ms = 100) {
   await vi.advanceTimersByTimeAsync(ms);
 }
 describe('page analysis queue', () => {
+  it('invalidates immediately, shares edits across tabs and rebuilds importers after a burst', async () => {
+    const parent = element(1, 'button');
+    const child = { ...element(2), file: 'src/shared.ts', revision: 'b'.repeat(64) };
+    const calls: string[] = [];
+    const load = vi.fn(async () => null);
+    const { queue } = setup({
+      persistence: { load, save: async () => undefined },
+      analyze: async ({ sources }) => {
+        const file = sources[0]?.file ?? '';
+        calls.push(file);
+        const value = result(file);
+        return { ...value, sourceHashes: { ...value.sourceHashes, [child.file]: child.revision } };
+      },
+    });
+    const publish = () => {
+      for (const client of ['a', 'b']) queue.index(client, client, route, [child]);
+    };
+    queue.index('a', 'a', route, [parent]);
+    publish();
+    await tick();
+    expect(calls).toEqual([parent.file, child.file]);
+    calls.length = 0;
+    for (const revision of ['c', 'd']) {
+      child.revision = revision.repeat(64);
+      queue.invalidate(child.file, false, child.revision);
+      expect(queue.getResult(parent.file, parent.revision)).toBeNull();
+      expect(queue.getSnapshot('a')?.items[0]?.state).toBe('STALE');
+      publish();
+      await tick(150);
+      expect(queue.getSnapshot('b')?.items[0]).toMatchObject({
+        revision: child.revision,
+        state: 'READY',
+      });
+    }
+    expect(calls).toEqual([child.file, child.file]);
+    await tick(150);
+    expect(calls).toEqual([child.file, child.file, parent.file]);
+    // The two initial roots and both new revisions may hit disk. The importer
+    // invalidated in memory rebuilds without reading its stale graph.
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(queue.getResult(parent.file, parent.revision)?.sourceHashes[child.file]).toBe(
+      child.revision,
+    );
+  });
+  it.each([false, true])(
+    'discards a different in-flight root across HMR and bounds its grace period (slow %s)',
+    async (slow) => {
+      const target = element(1, 'button');
+      const edited = element(2);
+      const signals: AbortSignal[] = [];
+      let finish: (() => void) | undefined;
+      const { queue } = setup({
+        analyze: async ({ sources, signal }) => {
+          const file = sources[0]?.file ?? '';
+          if (file === target.file && signal) {
+            signals.push(signal);
+            if (signals.length === 1) {
+              await new Promise<void>((resolve) => {
+                finish = resolve;
+              });
+              return { ...result(file), requestId: 'obsolete' };
+            }
+          }
+          return result(file);
+        },
+      });
+      queue.index('a', 'one', route, [target, edited]);
+      await tick(15);
+      queue.invalidate(edited.file, false, 'd'.repeat(64));
+      expect(queue.getSnapshot('a')?.items[0]?.state).toBe('STALE');
+      expect(signals[0]?.aborted).toBe(false);
+      await tick(slow ? 80 : 10);
+      expect(signals[0]?.aborted).toBe(slow);
+      finish?.();
+      await tick(50);
+      expect(queue.getResult(target.file, target.revision)).toBeNull();
+      await tick(250);
+      expect(signals).toHaveLength(2);
+      expect(signals[0]?.aborted).toBe(slow);
+      expect(queue.getResult(target.file, target.revision)?.requestId).toBe('test');
+    },
+  );
+  it('lets an explicit selection bypass the importer delay', async () => {
+    const { queue, analyze } = setup();
+    const parent = element(1);
+    const child = { ...element(2), file: 'src/shared.ts', revision: 'b'.repeat(64) };
+    queue.index('a', 'one', route, [parent, child]);
+    await tick();
+    analyze.mockClear();
+    queue.invalidate(child.file, false, 'c'.repeat(64));
+    await tick(20);
+    expect(analyze).not.toHaveBeenCalled();
+    queue.prioritize('a', 'one', parent.elementId, 'selected');
+    await tick(20);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(analyze.mock.calls[0]?.[0].sources[0].file).toBe(parent.file);
+  });
+  it('admits an urgent index event without a second priority message', async () => {
+    const { queue, analyze } = setup({ limits: { maxEntries: 1 } });
+    queue.index('a', 'one', route, [element(1)]);
+    queue.index('a', 'one', route, [element(2)], false, 'selected');
+    await tick();
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(analyze.mock.calls[0]?.[0].sources[0].file).toBe(element(2).file);
+  });
+  it('does not broadcast unchanged progress when a cached selection had no subscription', async () => {
+    const onProgress = vi.fn();
+    const { queue } = setup({ onProgress });
+    queue.index('visible', 'initial', route, [element(1)]);
+    await tick();
+    expect(onProgress).toHaveBeenCalled();
+    onProgress.mockClear();
+    queue.remove('inspector:visible');
+    await tick();
+    expect(onProgress).not.toHaveBeenCalled();
+  });
   it('does not schedule background AI for redacted evidence alone', async () => {
     const target = element(1);
     const cached = result(target.file, true);

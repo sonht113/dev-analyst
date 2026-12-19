@@ -178,7 +178,10 @@ export function startBridgeRuntime(options: {
       record(value) &&
       typeof value['id'] === 'string' &&
       typeof value['limited'] === 'boolean' &&
-      (value['error'] === null || value['error'] === 'unavailable' || value['error'] === 'limit') &&
+      (value['error'] === null ||
+        value['error'] === 'unavailable' ||
+        value['error'] === 'limit' ||
+        value['error'] === 'restricted') &&
       (value['targets'] === undefined ||
         (Array.isArray(value['targets']) &&
           value['targets'].length <= 12 &&
@@ -529,7 +532,7 @@ export function startBridgeRuntime(options: {
               throw new Error('Invalid source event');
             refresh();
             publish({ lastSource: { file, kind: String(payload['kind']) } });
-            preanalysis?.refresh();
+            preanalysis?.refresh(file);
           } else if (message['type'] === 'bridge.error') {
             const error = payload['error'];
             if (
@@ -669,7 +672,8 @@ export function startBridgeRuntime(options: {
         socket.send(message);
         return true;
       },
-      changed: () => publish({ pageAnalysis: preanalysis?.getSnapshot() ?? null }),
+      // publish() already takes a fresh page snapshot for event listeners.
+      changed: () => publish({}),
     });
   }
   function setAnalysisEnabled(enabled: boolean): void {
@@ -741,7 +745,7 @@ export function startBridgeRuntime(options: {
     preanalysis = createPreanalysis();
     inspection = createInspectionClient({
       route: () => snapshot.route,
-      pageId: () => preanalysis?.getSnapshot()?.requestId ?? inspectionPageId,
+      pageId: () => preanalysis?.requestId ?? inspectionPageId,
       language: () => components?.getTranslations().language ?? 'vi',
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
       send: sendFrame,

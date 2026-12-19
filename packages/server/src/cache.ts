@@ -55,6 +55,7 @@ export function createViteAnalysisCache(options: {
   >();
   const stamps = new Map<string, string>();
   const pendingPages = new Map<string, PageAnalysisSnapshot>();
+  let indexGeneration = 0;
   let timer: ReturnType<typeof setTimeout> | undefined,
     flush: Promise<void> = Promise.resolve(),
     closed = false,
@@ -186,12 +187,13 @@ export function createViteAnalysisCache(options: {
       try {
         const cache = await opening;
         if (!cache || closed || signal.aborted) return null;
-        // Index layers validate their own full fingerprints; module facts stay route independent.
-        await cache.get(pageIdentity(page));
-        await cache.get(elementIdentity(element));
+        // A page or element index cannot restore a missing or obsolete module.
         const hit = await cache.get(component(element), { allowStale: true });
         if (hit.status === 'stale' && !signal.aborted) return { stale: true };
         if (signal.aborted || hit.status !== 'fresh' || hit.payload.type !== 'static') return null;
+        await cache.get(pageIdentity(page));
+        await cache.get(elementIdentity(element));
+        if (signal.aborted) return null;
         remember(element, hit.payload.result, hit.key);
         if (options.enabledAI) {
           const ai = await cache.get(component(element, true));
@@ -228,11 +230,13 @@ export function createViteAnalysisCache(options: {
     },
   };
   async function persistPage(page: PageAnalysisSnapshot): Promise<void> {
+    const generation = indexGeneration;
     const entries: Extract<CachePayload, { type: 'index' }>['entries'] = [];
     const hashes: Record<string, string> = {},
       aliases: Record<string, string> = {},
       missing = new Set<string>();
     for (const item of page.items) {
+      if (generation !== indexGeneration) return;
       if (item.state !== 'READY') continue;
       const cached = known.get(keyOf(item));
       if (!cached) continue;
@@ -260,6 +264,7 @@ export function createViteAnalysisCache(options: {
             { hashes: deps, missing: cached.missing },
           )
         ) {
+          if (generation !== indexGeneration) return;
           if (stamps.size >= 512) stamps.clear();
           stamps.set(item.elementId, stamp);
         }
@@ -269,7 +274,13 @@ export function createViteAnalysisCache(options: {
       for (const file of cached.missing) missing.add(file);
       Object.assign(aliases, cached.aliases);
     }
-    if (!entries.length || Object.keys(hashes).length > 128 || missing.size > 4096) return;
+    if (
+      generation !== indexGeneration ||
+      !entries.length ||
+      Object.keys(hashes).length > 128 ||
+      missing.size > 4096
+    )
+      return;
     const identity = pageIdentity(page),
       stamp = cacheFingerprint({ entries, hashes, missing: [...missing], aliases });
     const key = cacheFingerprint(identity);
@@ -281,6 +292,7 @@ export function createViteAnalysisCache(options: {
         { hashes, missing: [...missing], aliases },
       ))
     ) {
+      if (generation !== indexGeneration) return;
       if (stamps.size >= 512) stamps.clear();
       stamps.set(key, stamp);
     }
@@ -290,11 +302,12 @@ export function createViteAnalysisCache(options: {
     timer ??= setTimeout(() => {
       timer = undefined;
       const pages = [...pendingPages.values()];
+      const generation = indexGeneration;
       pendingPages.clear();
       flushing = true;
       flush = (async () => {
         for (const page of pages) {
-          if (closed) return;
+          if (closed || generation !== indexGeneration) return;
           try {
             await persistPage(page);
           } catch (error: unknown) {
@@ -318,7 +331,13 @@ export function createViteAnalysisCache(options: {
       queueFlush();
     },
     async invalidate(file: string, revision: string | null, topology: boolean): Promise<void> {
+      // Stop writing an obsolete page while fresh AST jobs need the SQLite worker.
+      // The orchestrator publishes updated snapshots after invalidation.
+      indexGeneration++;
+      clearTimeout(timer);
+      timer = undefined;
       stamps.clear();
+      if (pendingPages.size) queueFlush();
       try {
         await (await opening)?.invalidateSource(file, revision, topology);
       } catch (error: unknown) {
@@ -336,6 +355,7 @@ export function createViteAnalysisCache(options: {
     async clear(
       filter: { scope?: CacheIdentity['scope']; kind?: CacheIdentity['kind'] } = {},
     ): Promise<number> {
+      indexGeneration++;
       stamps.clear();
       known.clear();
       pendingPages.clear();

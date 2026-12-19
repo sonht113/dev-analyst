@@ -350,7 +350,12 @@ export async function startLocalBridge(options: {
               }
               reply(payload);
             },
-            () => fail('unavailable'),
+            (error: unknown) =>
+              fail(
+                error instanceof DevAnalystError && error.code === 'AI_CONTEXT_REJECTED'
+                  ? 'restricted'
+                  : 'unavailable',
+              ),
           )
           .finally(() => {
             previews--;

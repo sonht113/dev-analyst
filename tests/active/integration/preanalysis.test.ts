@@ -129,6 +129,33 @@ it('fingerprints JSON resolver configuration and malformed dependencies independ
   );
 });
 
+it('warms the page and screen workers only once across tabs and retains one after use', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'devanalyst-worker-start-'));
+  roots.push(root);
+  const workers = createWorkerAnalyzer({ workspaceRoot: root });
+  stops.push(workers.close);
+  expect(workers.stats().spawned).toBe(0);
+  workers.warmup();
+  workers.warmup();
+  expect(workers.stats()).toEqual({ spawned: 2, idle: 2 });
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'src/App.tsx'), 'export function App(){return <button>Run</button>}');
+  const sources = [{ file: 'src/App.tsx', start: null, end: null }];
+  const jobs = Promise.all([
+    workers.analyzeDetailed({ requestId: 'first', sources }),
+    workers.analyzeScreen(sources),
+  ]);
+  workers.warmup();
+  expect(workers.stats()).toEqual({ spawned: 2, idle: 0 });
+  const [page, screen] = await jobs;
+  expect(page.completion).toBe('complete');
+  expect(screen.completion).toBe('complete');
+  expect(workers.stats()).toEqual({ spawned: 2, idle: 1 });
+  await workers.close();
+  workers.warmup();
+  expect(workers.stats()).toEqual({ spawned: 2, idle: 0 });
+});
+
 it('reuses warm analysis workers, replaces cancelled ones and releases idle ones on close', async () => {
   const root = await mkdtemp(join(tmpdir(), 'devanalyst-worker-pool-'));
   roots.push(root);

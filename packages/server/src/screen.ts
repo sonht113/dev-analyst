@@ -856,7 +856,9 @@ export function createScreenService(options: {
           page.files.add(element.file);
           if (!page.order.has(element.file)) page.order.set(element.file, page.order.size);
         }
-      if (page.files.size !== before) schedule(client, page, 150);
+      // Index batches arrive every 200 ms. Let consecutive roots settle together.
+      // Explicit component requests still run immediately.
+      if (page.files.size !== before) schedule(client, page, 275);
     },
     request(client: string, request: Request): void {
       if (stopped) return;

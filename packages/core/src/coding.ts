@@ -44,6 +44,6 @@ export const editPreviewSchema = z.strictObject({
     )
     .max(13),
   limited: z.boolean(),
-  error: z.enum(['unavailable', 'limit']).nullable(),
+  error: z.enum(['unavailable', 'limit', 'restricted']).nullable(),
 });
 export type EditPreview = z.infer<typeof editPreviewSchema>;
