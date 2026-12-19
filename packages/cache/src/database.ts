@@ -283,13 +283,18 @@ export async function openDatabase(input: unknown) {
           (await access.canonicalSourcePath(resolve(root, alias))) !== target
         )
           return false;
-      for (const path of missing) {
-        if (
-          !safeRelativeFile(path) ||
-          !(await access.sourcePath(resolve(root, path), true)) ||
-          (await access.canonicalSourcePath(resolve(root, path)))
-        )
-          return false;
+      for (let i = 0; i < missing.length; i += 4) {
+        const valid = await Promise.all(
+          missing
+            .slice(i, i + 4)
+            .map(
+              async (path) =>
+                safeRelativeFile(path) &&
+                !!(await access.sourcePath(resolve(root, path), true)) &&
+                !(await access.canonicalSourcePath(resolve(root, path))),
+            ),
+        );
+        if (!valid.every(Boolean)) return false;
       }
       return true;
     } catch {
@@ -302,12 +307,18 @@ export async function openDatabase(input: unknown) {
     literals?: ReadonlySet<string>,
   ): Promise<boolean> {
     const files = new Set<string>();
+    // Evidence and graph edges often repeat identical strings. The literal
+    // policy is fixed only for this payload, so never share checks across rows.
+    const checked = new Set<string>();
     let safe = true;
     function visit(value: unknown, key = ''): void {
+      if (!safe) return;
       if (typeof value === 'string') {
+        if (key === 'file') files.add(value);
+        if (checked.has(value)) return;
         if (!safePersistence(value) || (literals?.size && containsLiteral(value, literals)))
           safe = false;
-        if (key === 'file') files.add(value);
+        else if (checked.size < 2048) checked.add(value);
         return;
       }
       if (Array.isArray(value)) {

@@ -151,7 +151,9 @@ export async function createWorkspaceAccess(
               'The source path changed during authorization.',
             );
           }
-          const buffer = Buffer.alloc(maximum + 1);
+          // The extra byte detects growth. Still cap the allocation if the file
+          // grew between the path stat and opening the verified handle.
+          const buffer = Buffer.alloc(Math.min(opened.size, maximum) + 1);
           const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
           const after = await handle.stat();
           if (bytesRead > maximum)

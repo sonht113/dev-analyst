@@ -33,6 +33,28 @@ async function analyze(
 const kinds = (result: StaticAnalysisResult, kind: string) =>
   result.findings.filter((finding) => finding.detail.kind === kind);
 describe('static AST analysis engine', () => {
+  it('preserves import candidate order across batches and excludes denied paths', async () => {
+    const result = await analyze(
+      {
+        'src/App.tsx':
+          "import {save} from './action'; export function App(){return <button onClick={save}/>}",
+        'src/action.ts': 'export function save(){}',
+      },
+      { source: { include: ['src/**'], exclude: ['src/action.jsx'] } },
+    );
+    expect(result.completion).toBe('complete');
+    expect(result.missingDependencies).toEqual([
+      'src/action.tsx',
+      'src/action.d.ts',
+      'src/action.js',
+      'src/action.mjs',
+      'src/action.cjs',
+      'src/action/index.ts',
+      'src/action/index.tsx',
+      'src/action/index.js',
+      'src/action/index.jsx',
+    ]);
+  });
   it.each(['ts', 'js', 'tsx', 'jsx'])(
     'parses %s and returns structured source evidence without executing application code',
     async (extension) => {

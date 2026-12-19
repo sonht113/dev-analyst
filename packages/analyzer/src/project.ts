@@ -494,11 +494,18 @@ export async function loadProject(
   );
   budget.check();
   const missingDependencies: string[] = [];
-  for (const file of missed) {
-    if (await access.sourcePath(resolve(options.workspaceRoot, file), true))
-      missingDependencies.push(file);
+  // These policy checks are independent once resolution has finished. Preserve
+  // discovery order and check cancellation between small batches of realpaths.
+  const candidates = [...missed];
+  for (let i = 0; i < candidates.length; i += 4) {
     budget.check();
+    const batch = candidates.slice(i, i + 4);
+    const allowed = await Promise.all(
+      batch.map((file) => access.sourcePath(resolve(options.workspaceRoot, file), true)),
+    );
+    missingDependencies.push(...batch.filter((_, index) => allowed[index]));
   }
+  budget.check();
   return {
     originals: texts,
     program,
