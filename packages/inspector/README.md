@@ -20,6 +20,8 @@ The beta.8 IDE preview adds **Developer → Business**. Inspect a selected contr
 
 Use **Developer → Source → Edit with AI** to preview the selected context, compare changes inline or side by side, request refinements and apply or reject the latest draft. Keep the notification open for undo. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 
+In the beta.9 workspace, select a label or container around a form control. **Component definition** changes the edit target, while **Component** context adds a read-only reference. If only the target is available, the inspector switches to **Selection** and tells you why. See the [form walkthrough](https://github.com/sonht113/dev-analyst/blob/master/docs/playgrounds.md#edit-a-form-in-the-beta9-workspace).
+
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).
 
 License: MIT.

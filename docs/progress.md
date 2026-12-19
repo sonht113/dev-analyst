@@ -2,6 +2,30 @@
 
 ## Beta.9 · [Các phase và điều kiện qua bước](implementation-plan.md#beta9--các-phase-thực-hiện)
 
+### Sửa biểu mẫu ngày 19/12/2026
+
+[Sửa với AI](inspector-ui.md#sửa-với-ai) hỗ trợ khung JSX và định nghĩa component có trường biểu mẫu được phép. Nếu bản xem trước chỉ có vùng đích hợp lệ, Inspector tự chuyển về **Đoạn đang chọn** và thông báo. [ADR 0060](adr/0060-edit-filter-jsx.md) mô tả kiểm tra mã nguồn và giới hạn riêng tư.
+
+Trên Chromium, nút **Xem diff** đã bật ở 15 vị trí từng bị chặn và 5 định nghĩa component trong cả ba cấu hình React + Vite, Next.js webpack và Next.js Turbopack. Trên React + Vite, Codex `gpt-6-luna` mức Low tạo được diff cho định nghĩa `DemoOptions`. Bản thử được từ chối. Kiểm tra ghi file dùng bản sao riêng. Lượt `pnpm check` đạt 615 test, bỏ qua 2. Cả 8 bài E2E liên quan đã qua.
+
+### HMR và chỉ mục ngày 19/12/2026
+
+[Vòng ba](beta9-performance.md#vòng-ba--hmr-và-chỉ-mục-sau-khi-lưu) đo 20 lần ghi mỗi lượt trên React + Vite, AI tắt. Trong bốn lượt sau tối ưu, trung vị cập nhật chỉ mục file vừa sửa còn 170–194 ms với một tab và 163–170 ms khi chờ cả bốn tab. Mốc trước tương ứng là 713–715 ms và 716–729 ms. Độ trễ DOM ít thay đổi. [ADR 0059](adr/0059-hmr-index.md) mô tả cách loại kết quả lỗi thời ngay khi sửa và ưu tiên phiên bản vừa ghi. Sau lần lưu cuối, các mục đã thu thập trên toàn trang đạt READY trong 0,48–1,75 giây.
+
+Kiểm tra vòng ba trên Windows đạt `pnpm check` với 611 test qua, 2 bỏ qua theo nền tảng. Example đạt 6/6. Chromium đạt 90/92 ở lượt đầy đủ, gồm các ca HMR, hai tab, thay node và hoàn tác trong fixture Vite. Bài xem trước dòng trong cây Overview và bài hoàn tác trên Next.js Turbopack lỗi ở lượt này. Chạy riêng 3 lần mỗi bài đạt 6/6 với cùng mã và kỳ vọng. Chưa xác định nguyên nhân hai lỗi gián đoạn.
+
+### Đo và tối ưu hiệu năng ngày 19/12/2026
+
+Vòng hai đo 6 phiên mới trên React + Vite. Thời gian trung vị từ Alt + click đến panel giảm từ 1.150,4 xuống 561,5 ms. Hai lượt mở lại trên 2 tab có p95 60,7–65,3 ms, trên 4 tab là 84,7–87,1 ms. Khi 4 tab đổi nút, p95 là 76,0–80,6 ms. [ADR 0058](adr/0058-first-inspection.md) ghi nhận chi phí nạp worker sớm và cách gom tác vụ. Một lần gọi Codex thật với gpt-6-luna mức low cho 4 nhận định có dẫn nguồn sau 15,76 giây. Xem [phương pháp và phạm vi đo](beta9-performance.md).
+
+Kiểm tra vòng hai trên Windows đạt `pnpm check` với 607 test qua, 2 bỏ qua theo nền tảng, Chromium 91/91 và example 6/6. Hai lượt HMR có p95 cập nhật DOM 66,1–67,8 ms. P95 để chỉ mục sẵn sàng đúng revision tăng lên 1,43–1,64 giây, cần theo dõi thêm.
+
+### Mốc đối chứng sau vòng một
+
+[Benchmark Windows](beta9-performance.md) đo AST trên ba entry và Alt + click qua Chromium với AI tắt. Hai lượt sau tối ưu có p50 khi mở lại nút duyệt là 30,5 và 31,7 ms, so với 60,2 và 61,3 ms trước đó. Cả hai nút trong một tab đều có p95 dưới 100 ms. Với hai tab đồng thời, p95 còn 104,7 và 108,7 ms. Lần mở đầu khi chưa có cache vẫn trên một giây. Kết quả AST cuối mỗi lượt có cùng fingerprint sau khi loại thời gian. P95 của App, nút 保存 và SQLite còn biến động. Xem cách chạy lại bằng `pnpm benchmark:beta9` và giới hạn của từng phép đo trong báo cáo.
+
+Trên Windows với Node 24.22.1 và pnpm 10.33.0, `pnpm check` đạt với 606 test thành công và 2 bỏ qua. Chromium đạt 89/90 ở lượt đầy đủ. Đã tái hiện riêng việc Chromium ghi CRLF khi sao chép đoạn mã nhiều dòng trên Windows, sửa kỳ vọng clipboard theo nền tảng và chạy lại thành công ca duyệt diff, áp dụng và hoàn tác. Example dùng plugin workspace đạt 6/6. Phép đo HMR riêng qua 20 lần sửa ghi nhận p95 cập nhật DOM 61,3 ms và p95 chỉ mục sẵn sàng với revision mới 781,4 ms.
+
 ### 9.1 · Mốc đối chiếu ngày 18/12/2026
 
 Hai cây source ở `400545c`, plugin workspace beta.8 với thay đổi cache đang có, Node 26.13.1, pnpm 10.33.0, AI tắt. Dùng [tám tình huống](master-plan.md#5-phạm-vi-đề-xuất-cho-beta9) làm đáp án kỹ thuật. Đo `analyzeScreen` với `screenLimits`, mỗi entry một lần trong cùng tiến trình khi đang chạy kiểm thử khác. Số liệu này chỉ đo AST cục bộ.

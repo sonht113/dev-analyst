@@ -262,6 +262,8 @@ For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models
 
 The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Each **Request further changes** submission sends the new instruction, original target, latest draft and the same checked references to that CLI. The review frame retains the instruction history in memory. Only **Apply** writes the reviewed proposal to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
 
+In the beta.9 workspace, [form edits](adr/0060-edit-filter-jsx.md) use the existing edit and path permissions. Select the enclosing JSX or a verified component definition. **Component** context adds the enclosing definition as a read-only reference after the same checks. When a valid preview has no extra references, the inspector announces the switch to **Selection** and saves it. A blocked target remains blocked.
+
 ## Options
 
 All sections are optional; unknown keys and invalid types/bounds fail validation.

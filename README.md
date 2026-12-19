@@ -81,6 +81,8 @@ Phần này dùng mã nguồn đang phát triển cho beta.9. Các lệnh cài n
 
 Có thể làm các bước này khi tắt AI. Xem [kết quả kiểm chứng bằng Codex](docs/beta9-codex-validation.md) và [cách chạy E2E với tài khoản thật](docs/testing.md#kiểm-tra-bằng-codex-thật). Các lượt gọi thật gửi trích đoạn mã được phép và câu hỏi tới Codex, có dùng hạn mức của tài khoản.
 
+[Benchmark beta.9](docs/beta9-performance.md) ghi lại thời gian mở Inspector lần đầu và cập nhật chỉ mục sau khi lưu file với một hoặc bốn tab React + Vite.
+
 ### Thử sửa mã trong playground React
 
 Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ thư mục gốc thay cho `pnpm dev:react`. Khi bật AI, playground mặc định gửi chuỗi tiếng Nhật trong mã nguồn được phép để dịch khi mở trang.
@@ -93,7 +95,9 @@ Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **
 
 Để sửa riêng tiêu đề một card, rê chuột lên **注文総数** rồi chọn **Sửa với AI → Phạm vi sửa → Giá trị prop · title**. Kiểm tra nơi gọi trước khi gửi để tránh đổi JSX dùng chung cho nhiều card.
 
-Xem [cách chạy với Codex, cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
+**Biểu mẫu trong workspace beta.9.** Chọn nhãn hoặc khung bao quanh ô nhập ở `OrderFilters` hoặc `OrderDrawer`. Dùng **Phạm vi sửa → JSX đang chọn** để sửa khung, hoặc **Định nghĩa component** để sửa cả hàm. Cảnh báo mã dùng chung vẫn cho phép xem diff. Khi thiếu mã tham khảo, Inspector tự chuyển về **Đoạn đang chọn** và báo lý do. Vùng có mật khẩu hoặc dữ liệu riêng tư vẫn bị chặn.
+
+Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save-local-codex-settings), [chạy với cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
 
 ## Dùng inspector
 

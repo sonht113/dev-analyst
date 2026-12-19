@@ -97,6 +97,15 @@ Both playgrounds accept all three provider settings. The edit flag alone leaves 
 
 See [the inspector guide](inspector-ui.md#sửa-với-ai) for other contexts and [troubleshooting](troubleshooting.md#sửa-với-ai) if the editor or diff is unavailable.
 
+## Edit a form in the beta.9 workspace
+
+In either playground, Alt+Click a label or container around a control. Try the filters in `OrderFilters`, a checkbox label in `DemoOptions`, the table header in `OrderTable`, a cell in `OrderRow` or the quantity and note labels in `OrderDrawer`.
+
+1. Open **Developer → Source**. Choose the selected JSX to change just that range. Choose **Component definition** to edit the shared function. The shared-code warning describes potential impact.
+2. Choose **Component** under **Context** to include the enclosing definition as a read-only reference. If the target is already the whole component or no eligible references remain, the inspector announces the switch to **Selection** and remembers it. Manually unchecking every reference requires selecting one again or choosing **Selection** yourself.
+3. Check **View context**. A binding such as `checked={selected}` or `value={note}` is source code. The inspector never reads the current field value for an edit. Direct control targets, password fields, private regions, unsupported input types and unsafe defaults remain restricted. See [the form checks](adr/0060-edit-filter-jsx.md).
+4. Ask for a label change and press **Review diff**. Choose **Reject** to finish the exercise without changing the file.
+
 ## Reading and using a hover panel
 
 Hover text or a control to see how its component works ([ADR 0027](adr/0027-component-flow-popup.md)), then move into the displayed panel. A short target dwell and the gap between element/panel preserve the selection during this movement. Once inside, controls become available and the current selection stays still while you scroll, select/copy text, open the declaration or focus panel controls. The host page does not scroll with the panel's wheel actions.

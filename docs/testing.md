@@ -82,19 +82,25 @@ pnpm test:independent
 
 ## Commands
 
-| Command                          | Purpose                                                                                             |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile` | Install the twelve active workspace projects, including the root                                    |
-| `pnpm lint`                      | ESLint on active code, dependency boundaries, and formatting                                        |
-| `pnpm typecheck`                 | Build declaration prerequisites and check active libraries, tooling/tests, and both apps            |
-| `pnpm test`                      | Build packages and run all active Vitest unit/integration tests                                     |
-| `pnpm test:unit`                 | Unit tests, excluding active integration files                                                      |
-| `pnpm test:integration`          | Real Vite/bridge, CLI/consumer startup, and production builds                                       |
-| `pnpm build`                     | Build nine libraries and both playgrounds                                                           |
-| `pnpm test:independent`          | Build each active library with generated outputs removed first                                      |
-| `pnpm test:packages`             | Public exports, private path rejection, declarations/maps, local archives, CLI smoke checks         |
-| `pnpm test:e2e`                  | Chromium route/inspector/privacy/keyboard, React HMR, lifecycle, retry, restart, and teardown tests |
-| `pnpm test:smoke`                | All unit/integration tests followed by Chromium E2E                                                 |
+| Command                             | Purpose                                                                                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`    | Install the twelve active workspace projects, including the root                                                                              |
+| `pnpm lint`                         | ESLint on active code, dependency boundaries, and formatting                                                                                  |
+| `pnpm typecheck`                    | Build declaration prerequisites and check active libraries, tooling/tests, and both apps                                                      |
+| `pnpm test`                         | Build packages and run all active Vitest unit/integration tests                                                                               |
+| `pnpm test:unit`                    | Unit tests, excluding active integration files                                                                                                |
+| `pnpm test:integration`             | Real Vite/bridge, CLI/consumer startup, and production builds                                                                                 |
+| `pnpm build`                        | Build nine libraries and both playgrounds                                                                                                     |
+| `pnpm test:independent`             | Build each active library with generated outputs removed first                                                                                |
+| `pnpm test:packages`                | Public exports, private path rejection, declarations/maps, local archives, CLI smoke checks                                                   |
+| `pnpm test:e2e`                     | Chromium route/inspector/privacy/keyboard, React HMR, lifecycle, retry, restart, and teardown tests                                           |
+| `pnpm test:smoke`                   | All unit/integration tests followed by Chromium E2E                                                                                           |
+| `pnpm benchmark:beta9`              | [Measure screen analysis, SQLite and the React + Vite inspector](beta9-performance.md) with AI disabled                                       |
+| `pnpm benchmark:beta9 --startup`    | Measure six fresh servers, temporary project copies and Chromium sessions with AI disabled                                                    |
+| `pnpm benchmark:beta9 --tabs`       | Measure paired and four-tab selections, then alternate between two controls with AI disabled                                                  |
+| `pnpm benchmark:beta9 --hmr`        | Measure 20 edits to a temporary demo copy with AI disabled                                                                                    |
+| `pnpm benchmark:beta9 --hmr-tabs`   | Measure 20 edits across four tabs, waiting for the matching revision in every tab with AI disabled                                            |
+| `pnpm benchmark:beta9 --codex-luna` | Opt in to one real Codex explanation of the demo Save action using gpt-6-luna at low effort. Sends permitted demo evidence and may cost money |
 
 The root `tsconfig.json` extends `tsconfig.tools.json` and references the nine active package projects directly. Editors can therefore discover the same strict tooling/test configuration checked by `pnpm typecheck`, including Node types and browser runtime globals. Files outside each package's production `include` (such as unit tests) join this root project rather than an inferred editor project. The separate `tsconfig.packages.json` still controls library-only builds.
 
