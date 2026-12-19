@@ -1,18 +1,29 @@
-import process from 'node:process';
 import { defineConfig } from '@sonht113/vite-plugin';
+import { loadEnv } from 'vite';
 
-const provider = process.env['DEVANALYST_AI'];
+const env = loadEnv('development', import.meta.dirname, 'DEVANALYST_');
+const provider = env['DEVANALYST_AI'];
+const enabled = provider === '1' || provider === 'auto' || provider === 'codex';
+const model = env['DEVANALYST_CODEX_MODEL'];
+
 export default defineConfig({
   source: { include: ['src/**'] },
   analysis: { depth: 'standard' },
   inspector: { language: 'vi', layout: 'ide', theme: 'dark' },
   // Only "auto" grants both CLIs access to permitted evidence and screen texts.
   ai: {
-    enabled: provider === '1' || provider === 'auto' || provider === 'codex',
-    editSource: process.env['DEVANALYST_EDIT_SOURCE'] === '1',
-    translateRuntimeText: process.env['DEVANALYST_RUNTIME_TEXT'] === '1',
+    enabled,
+    editSource: enabled && env['DEVANALYST_EDIT_SOURCE'] === '1',
+    translateRuntimeText: enabled && env['DEVANALYST_RUNTIME_TEXT'] === '1',
     permittedPaths: ['src/**'],
     provider: provider === 'codex' ? 'codex' : 'claude-code',
+    ...(provider === 'codex' && model
+      ? {
+          providers: { codex: { enabled: true, model, codingModel: model } },
+          effort: { coding: 'low' },
+          timeoutMs: 90_000,
+        }
+      : {}),
     ...(provider === 'auto'
       ? {
           mode: 'auto-fallback',

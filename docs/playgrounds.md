@@ -36,6 +36,19 @@ Translations can be reused from the local cache. In beta.8, `DEVANALYST_AI=codex
 
 Add `DEVANALYST_RUNTIME_TEXT=1` when starting either playground to enable **Translate this text** in Overview for eligible Japanese text. Pressing the button sends the selected demo text to the active provider.
 
+### Save local Codex settings
+
+In the beta.9 workspace, save these settings in the Git-ignored `apps/playground-react/.env.local` to keep Codex enabled between React + Vite sessions. Run `pnpm dev:react` after signing in.
+
+```dotenv
+DEVANALYST_AI=codex
+DEVANALYST_CODEX_MODEL=gpt-6-luna
+DEVANALYST_EDIT_SOURCE=1
+DEVANALYST_RUNTIME_TEXT=0
+```
+
+With Codex alone, setting the model uses it for analysis, automatic source translation and reviewed edits, with low editing effort and a 90-second timeout. Opening a screen can send Japanese source texts to OpenAI and use quota. Edits require **Apply**. Shell variables take precedence, so set `DEVANALYST_AI=0` before starting the server to disable AI for that session.
+
 ## Codex on Windows
 
 Run these checks in PowerShell. Use native `codex.exe` 0.177.3 or 0.177.4 with the ChatGPT file login for this session. Windows reads `auth.json` under `$env:CODEX_HOME` if set or `$env:USERPROFILE\.codex` otherwise. Run `codex.exe login` separately if needed.
@@ -62,7 +75,7 @@ Use `pnpm dev:next` for Next.js. To try reviewed edits, also set `$env:DEVANALYS
 
 ## Review a source edit
 
-Use the repository playgrounds for [0.1.0-beta.8](releasing.md#010-beta8). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
+The playgrounds support reviewed edits from [0.1.0-beta.8](releasing.md#010-beta8). Start one server from the repository root after signing in to the selected CLI. The examples use a POSIX shell.
 
 ```sh
 # React + Vite with Claude Code
@@ -75,7 +88,7 @@ DEVANALYST_AI=codex DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
 DEVANALYST_AI=auto DEVANALYST_EDIT_SOURCE=1 pnpm dev:next
 ```
 
-Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Omit the edit flag and restart to keep AI available without source edits.
+Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Set `DEVANALYST_EDIT_SOURCE=0` and restart to keep AI available without source edits, including when a local file enables edits.
 
 1. Alt+Click **保存** in Inspector Lab. In **Developer → Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
 2. Ask to replace `保存` with `確認` and preserve `onClick`. Press **Review diff** or Enter. Use **Stop** to cancel. Each edit stays with the chosen provider even when the shared setting uses automatic fallback.
