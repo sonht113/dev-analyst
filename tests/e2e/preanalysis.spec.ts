@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@sonht113/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 let root: string, url: string, server: ViteDevServer, plugin: DevAnalystPlugin;
 const snapshot = (page: Page) =>
   page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().pageAnalysis ?? null);
@@ -104,6 +105,64 @@ test('automatically indexes visible interactive elements, deduplicates shared JS
   await expect(page.getByRole('button', { name: 'Count 1', exact: true })).toBeVisible();
   expect(JSON.stringify(await snapshot(page))).not.toContain('PRIVATE');
 });
+test('two tabs reopen the same selection without repeating priority messages or sharing snapshots', async ({
+  page,
+  context,
+}) => {
+  const tabs = [page, await context.newPage()];
+  const results = await Promise.all(
+    tabs.map(async (tab) => {
+      let priorities = 0;
+      tab.on('websocket', (socket) =>
+        socket.on('framesent', ({ payload }) => {
+          if (typeof payload === 'string' && payload.includes('"type":"page.priority"'))
+            priorities++;
+        }),
+      );
+      await tab.goto(url);
+      await expect
+        .poll(
+          async () =>
+            (await snapshot(tab))?.items.some(
+              (item) => item.file === 'src/Shared.tsx' && item.state === 'READY',
+            ),
+          { timeout: 15000 },
+        )
+        .toBe(true);
+      const button = tab.getByRole('button', { name: 'Shared', exact: true }).first();
+      async function select() {
+        await button.click({ modifiers: ['Alt'] });
+        await tab.waitForFunction(() => {
+          const state = window.__DEVANALYST_INSPECTOR__?.getSnapshot();
+          return state?.pinned && state.inspection?.analysis.state === 'READY';
+        });
+        const id = await tab.evaluate(
+          () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.requestId,
+        );
+        await tab.keyboard.press('Escape');
+        return id;
+      }
+      const first = await select();
+      const second = await select();
+      expect(second).not.toBe(first);
+      expect(priorities).toBe(0);
+      return tab.evaluate(() => {
+        const bridge = window.__DEVANALYST_BRIDGE__;
+        const original = bridge?.getSnapshot().pageAnalysis;
+        if (!original?.items[0]) throw Error('Missing index');
+        original.items[0].state = 'FAILED';
+        original.route.pathname = '/changed';
+        const next = bridge?.getSnapshot().pageAnalysis;
+        return { id: next?.requestId, route: next?.route.pathname, state: next?.items[0]?.state };
+      });
+    }),
+  );
+  expect(new Set(results.map((r) => r.id)).size).toBe(2);
+  for (const result of results) {
+    expect(result.route).toBe('/');
+    expect(result.state).not.toBe('FAILED');
+  }
+});
 test('keeps rendering responsive during collection and refreshes HMR revisions without losing React state', async ({
   page,
 }, testInfo) => {
@@ -166,6 +225,61 @@ test('keeps rendering responsive during collection and refreshes HMR revisions w
   } finally {
     await writeFile(file, original);
   }
+});
+
+test('both tabs index the committed revision after ref reuse, replacement and undo', async ({
+  page,
+  context,
+}) => {
+  const tabs = [page, await context.newPage()];
+  const file = 'src/Shared.tsx';
+  const path = join(root, file);
+  const original = await readFile(path, 'utf8');
+  const origins = await Promise.all(
+    tabs.map(async (tab) => {
+      await tab.goto(url);
+      await tab.getByRole('button', { name: 'Count 0', exact: true }).click();
+      return tab.evaluate(() => performance.timeOrigin);
+    }),
+  );
+  async function indexed(source: string, label: string) {
+    const revision = createHash('sha256').update(source).digest('hex');
+    await Promise.all(
+      tabs.map(async (tab, i) => {
+        await expect(tab.getByRole('button', { name: label, exact: true })).toHaveCount(2);
+        await expect
+          .poll(
+            async () => {
+              const items = (await snapshot(tab))?.items ?? [];
+              return (
+                items.some(
+                  (item) =>
+                    item.file === file && item.revision === revision && item.state === 'READY',
+                ) && items.some((item) => item.file === 'src/App.tsx' && item.state === 'READY')
+              );
+            },
+            { timeout: 15000 },
+          )
+          .toBe(true);
+        expect(await tab.evaluate(() => performance.timeOrigin)).toBe(origins[i]);
+        await expect(tab.getByRole('button', { name: 'Count 1', exact: true })).toBeVisible();
+      }),
+    );
+  }
+  await indexed(original, 'Shared');
+  try {
+    const updated = original.replace('>Shared<', '>Renamed<');
+    await writeFile(path, updated);
+    await indexed(updated, 'Renamed');
+    const replaced = original
+      .replace('<button ', '<button key="second" ')
+      .replace('>Shared<', '>Replaced<');
+    await writeFile(path, replaced);
+    await indexed(replaced, 'Replaced');
+  } finally {
+    await writeFile(path, original);
+  }
+  await indexed(original, 'Shared');
 });
 
 test('selecting an uncached shared component raises its priority even when the background queue is full', async ({

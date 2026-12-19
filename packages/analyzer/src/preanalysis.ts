@@ -82,7 +82,10 @@ interface Entry {
   order: number;
   used: number;
   stage: 'static' | 'ai' | null;
+  edited?: boolean;
+  deferred?: { file: string; until: number };
   controller?: AbortController;
+  retireTimer?: ReturnType<typeof setTimeout>;
 }
 interface Page {
   id: string;
@@ -112,6 +115,7 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
     activeAI = 0,
     stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
   const notifications = new Set<string>();
   let notifyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -279,6 +283,9 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
   }
   function pump(): void {
     if (stopped) return;
+    clearTimeout(rebuildTimer);
+    let resume = Infinity;
+    const now = Date.now();
     // Keep urgent uncached sites in the bounded page index until an active slot/entry can yield.
     const waiting = [...pages.values()]
       .flatMap((page) => [...page.elements.values()])
@@ -287,14 +294,26 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
       )
       .sort((a, b) => (priorities.get(keyOf(b)) ?? 0) - (priorities.get(keyOf(a)) ?? 0));
     for (const element of waiting) admit(element, true);
+    // Freshly committed edits precede ordinary page work, below hover and selection.
+    const rank = (entry: Entry) => Math.max(priority(entry), entry.edited ? 80 : 0);
     const queued = [...entries.values()]
-      .filter((entry) => entry.stage && !entry.controller && priority(entry) >= 0)
-      .sort((a, b) => priority(b) - priority(a) || a.order - b.order);
+      .filter((entry) => {
+        if (!entry.stage || entry.controller || priority(entry) < 0) return false;
+        if (entry.deferred && entry.deferred.until > now && rank(entry) < 80) {
+          resume = Math.min(resume, entry.deferred.until);
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => rank(b) - rank(a) || a.order - b.order);
+    if (Number.isFinite(resume)) rebuildTimer = setTimeout(pump, resume - now);
     for (const entry of queued) {
       const ai = entry.stage === 'ai';
       if (ai ? activeAI >= 1 : active >= limits.concurrency) continue;
       if (ai) activeAI++;
       else active++;
+      delete entry.edited;
+      delete entry.deferred;
       const job = run(entry, ai);
       jobs.add(job);
       const settled = () => {
@@ -379,7 +398,15 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
               });
         }
       } else {
-        if (!entry.result && options.persistence && subscriber && element) {
+        // A watcher already invalidated this dependency graph. Rebuild directly
+        // instead of loading and decoding the historical graph from SQLite.
+        if (
+          !entry.result &&
+          entry.cache !== 'stale' &&
+          options.persistence &&
+          subscriber &&
+          element
+        ) {
           const page = snapshot(subscriber[0]);
           if (page) {
             const restored = await options.persistence
@@ -488,6 +515,8 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
       }
     } finally {
       clearTimeout(deadline);
+      clearTimeout(entry.retireTimer);
+      delete entry.retireTimer;
       if (entry.controller === controller) delete entry.controller;
       if (
         controller.signal.aborted &&
@@ -555,9 +584,17 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
           page.boosts.delete(victim.elementId);
         }
         if (urgent) page.boosts.set(element.elementId, urgent === 'selected' ? 100 : 90);
+        const previous = page.elements.get(element.elementId);
         page.elements.set(element.elementId, element);
         rebuildPriorities();
-        if (!admit(element, urgent !== null)) page.limited = true;
+        const entry = admit(element, urgent !== null);
+        if (!entry) page.limited = true;
+        else if (
+          previous?.file === element.file &&
+          previous.revision !== element.revision &&
+          entry.stage === 'static'
+        )
+          entry.edited = true;
       }
       cancelUnused();
       schedule();
@@ -582,12 +619,20 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
       notify();
     },
     remove(client: string): void {
-      pages.delete(client);
+      if (!pages.delete(client)) return;
       cancelUnused();
       notify();
     },
     invalidate(file: string, topologyChanged = false, observedRevision?: string): void {
+      // Drop invalid evidence immediately. When a mounted file changes, allow its
+      // new binding to arrive before spending the only worker on its importers.
+      const mounted =
+        observedRevision &&
+        !topologyChanged &&
+        [...entries.values()].some((entry) => entry.file === file && priority(entry) >= 0);
+      const until = Date.now() + 225;
       for (const entry of entries.values()) {
+        if (mounted && entry.deferred?.file === file) entry.deferred.until = until;
         // A watcher can deliver a save after Vite has already transformed/analyzed that revision.
         if (
           observedRevision &&
@@ -616,7 +661,18 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
           entry.result?.missingDependencies?.includes(file) === true;
         if (affected || entry.controller) {
           entry.generation++;
-          entry.controller?.abort();
+          // Invalidate immediately, even while an unrelated root's dependencies
+          // are unknown. A short AST pass can finish and return its worker to
+          // the pool. current() discards the obsolete reply before publication.
+          const activeJob = entry.controller;
+          if (
+            mounted &&
+            !affected &&
+            activeJob &&
+            (entry.state === 'ANALYZING' || entry.retireTimer)
+          ) {
+            entry.retireTimer ??= setTimeout(() => activeJob.abort(), 75);
+          } else activeJob?.abort();
           delete entry.result;
           delete entry.explanations;
           entry.bytes = 0;
@@ -626,6 +682,9 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
           entry.error = 'SOURCE_CHANGED';
           // A dependency edit can reuse current root metadata; a root edit needs a fresh mapping revision.
           entry.stage = entry.file !== file && priority(entry) >= 0 ? 'static' : null;
+          delete entry.edited;
+          if (mounted && entry.stage) entry.deferred = { file, until };
+          else delete entry.deferred;
         }
       }
       schedule();
@@ -655,6 +714,7 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
     async stop(): Promise<void> {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(rebuildTimer);
       clearTimeout(notifyTimer);
       for (const entry of entries.values()) entry.controller?.abort();
       pages.clear();

@@ -25,6 +25,12 @@ export function startPagePreanalysis(options: {
   let page: BrowserPageAnalysis | null = null;
   const items = new Map<string, PageElement & PageItemStatus>();
   const pending = new Map<string, PageElement>();
+  // A hint only. A new revision must still have a visible, verified live binding.
+  const mounted = new Map<string, WeakRef<Element>>();
+  const changedSites = new Set<string>();
+  const changedFiles = new Set<string>();
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastEditFlush = -Infinity;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
@@ -90,10 +96,15 @@ export function startPagePreanalysis(options: {
       kind,
     };
   }
-  function add(element: PageElement, priority = false): void {
+  function forget(id: string): void {
+    items.delete(id);
+    pending.delete(id);
+    mounted.delete(id);
+    changedSites.delete(id);
+  }
+  function add(node: Element, element: PageElement, priority = false): void {
     if (!page) return;
     const previous = items.get(element.elementId);
-    if (previous?.revision === element.revision && previous.kind === element.kind) return;
     if (!previous && items.size >= 128) {
       page = { ...page, limited: true };
       if (!priority) return;
@@ -101,9 +112,11 @@ export function startPagePreanalysis(options: {
         [...items.values()].find((item) => item.kind === 'component') ??
         items.values().next().value;
       if (!victim) return;
-      items.delete(victim.elementId);
-      pending.delete(victim.elementId);
+      forget(victim.elementId);
     }
+    if (typeof WeakRef !== 'undefined' && mounted.get(element.elementId)?.deref() !== node)
+      mounted.set(element.elementId, new WeakRef(node));
+    if (previous?.revision === element.revision && previous.kind === element.kind) return;
     items.set(element.elementId, {
       ...element,
       state: 'NOT_ANALYZED',
@@ -112,15 +125,29 @@ export function startPagePreanalysis(options: {
       error: null,
     });
     pending.set(element.elementId, element);
+    if (previous && previous.revision !== element.revision) {
+      if (!changedSites.size) {
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flush, Math.max(4, lastEditFlush + 50 - performance.now()));
+      }
+      changedSites.add(element.elementId);
+    }
     queueFlush();
   }
   function queueFlush(): void {
-    if (!stopped && !paused) flushTimer ??= setTimeout(flush, 200);
+    if (!stopped && !paused) flushTimer ??= setTimeout(flush, changedSites.size ? 50 : 200);
   }
   function flush(): void {
     flushTimer = undefined;
     if (!page || stopped || paused) return;
-    const batch = [...pending.values()].slice(0, 8);
+    if (changedSites.size) lastEditFlush = performance.now();
+    // Fill spare slots with the regular backlog so repeated saves don't stall discovery.
+    const queued = [...pending.values()];
+    if (changedSites.size)
+      queued.sort(
+        (a, b) => Number(changedSites.has(b.elementId)) - Number(changedSites.has(a.elementId)),
+      );
+    const batch = queued.slice(0, 8);
     const payload = {
       requestId: page.requestId,
       route: page.route,
@@ -134,15 +161,15 @@ export function startPagePreanalysis(options: {
       batch.pop();
     if (!batch.length && pending.size) {
       // An individual structural record/route can exceed a deliberately tiny transport limit.
-      const oversized = pending.keys().next().value;
-      if (oversized) {
-        pending.delete(oversized);
-        items.delete(oversized);
-      }
+      const oversized = queued[0];
+      if (oversized) forget(oversized.elementId);
       page = { ...page, limited: true };
       options.changed();
     } else if (options.send('page.index', payload)) {
-      for (const element of batch) pending.delete(element.elementId);
+      for (const element of batch) {
+        pending.delete(element.elementId);
+        changedSites.delete(element.elementId);
+      }
     }
     if (pending.size) queueFlush();
   }
@@ -220,7 +247,7 @@ export function startPagePreanalysis(options: {
             }
           }
           const element = structural(node);
-          if (element) add(element);
+          if (element) add(node, element);
         }
         page = { ...page, scanned: visited, limited: page.limited || visited >= 3000 };
         if ((walker || roots.length) && visited < 3000) {
@@ -245,12 +272,50 @@ export function startPagePreanalysis(options: {
     }
     scanTimer ??= setTimeout(scan, 150);
   }
+  function refresh(file: string): void {
+    if (stopped || paused || !page) return;
+    // Keep the normal scan for replaced nodes, lazy mounts and late React commits.
+    schedule();
+    if (changedFiles.size >= 128 || ![...items.values()].some((item) => item.file === file)) return;
+    changedFiles.add(file);
+    refreshTimer ??= setTimeout(recheck, 16);
+  }
+  function recheck(retry = true): void {
+    refreshTimer = undefined;
+    const start = performance.now();
+    let count = 0;
+    const updated = new Set<string>();
+    try {
+      for (const [id, item] of items) {
+        if (!changedFiles.has(item.file)) continue;
+        if (count++ >= 24 || performance.now() - start >= 4) break;
+        const node = mounted.get(id)?.deref();
+        if (!node?.isConnected || node.getRootNode() !== document) continue;
+        const next = structural(node);
+        if (next?.elementId === id && next.revision !== item.revision) {
+          add(node, next);
+          updated.add(item.file);
+        }
+      }
+    } catch {
+      if (page) page = { ...page, limited: true };
+    }
+    // The watcher can beat React's commit. Retry unresolved files just once.
+    for (const file of updated) changedFiles.delete(file);
+    if (retry && changedFiles.size) refreshTimer = setTimeout(() => recheck(false), 50);
+    else changedFiles.clear();
+  }
   function pause(): void {
     paused = true;
     scanGeneration++;
     running = false;
     clearTimeout(scanTimer);
     clearTimeout(flushTimer);
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    mounted.clear();
+    changedSites.clear();
+    changedFiles.clear();
     scanTimer = undefined;
     flushTimer = undefined;
     for (const observer of observers.values()) observer.disconnect();
@@ -286,20 +351,31 @@ export function startPagePreanalysis(options: {
       queueFlush();
       schedule();
     },
-    refresh: schedule,
+    refresh,
     prioritize(element: Element, priority: 'hovered' | 'selected'): void {
       if (!page || paused || stopped) return;
       const metadata = structural(element);
       if (!metadata) return;
-      const key = `${metadata.elementId}:${priority}`;
+      // There is no queue position to raise for a completed revision. Sending a
+      // boost would queue a second validation and broadcast progress to all tabs.
+      // The inspection request still validates the selected result on the server.
+      const known = items.get(metadata.elementId);
       if (
-        lastPriority === key ||
+        known?.revision === metadata.revision &&
+        known.kind === metadata.kind &&
+        known.state === 'READY' &&
+        known.aiState !== 'QUEUED'
+      )
+        return;
+      const key = `${metadata.elementId}:${metadata.revision}:${priority}`;
+      if (
+        (lastPriority === key && known?.revision === metadata.revision) ||
         (priority === 'hovered' && performance.now() - lastPriorityAt < 100)
       )
         return;
       lastPriority = key;
       lastPriorityAt = performance.now();
-      add(metadata, true);
+      add(element, metadata, true);
       const sent = options.send('page.priority', {
         requestId: page.requestId,
         element: metadata,
@@ -316,7 +392,13 @@ export function startPagePreanalysis(options: {
       for (const item of value.items) {
         const previous = items.get(item.elementId);
         if (previous?.revision === item.revision)
-          items.set(item.elementId, { ...previous, ...item });
+          items.set(item.elementId, {
+            ...previous,
+            state: item.state,
+            aiState: item.aiState,
+            cache: item.cache,
+            error: item.error,
+          });
       }
       page = {
         ...page,
@@ -326,8 +408,18 @@ export function startPagePreanalysis(options: {
       };
       options.changed();
     },
+    get requestId() {
+      return page?.requestId;
+    },
+    // Route and item records contain only primitives. Keep public snapshots detached.
     getSnapshot: (): BrowserPageAnalysis | null =>
-      page ? structuredClone({ ...page, items: [...items.values()] }) : null,
+      page
+        ? {
+            ...page,
+            route: { ...page.route },
+            items: Array.from(items.values(), (item) => ({ ...item })),
+          }
+        : null,
     pause,
     stop(): void {
       stopped = true;
