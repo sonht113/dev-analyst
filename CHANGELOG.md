@@ -1,0 +1,108 @@
+# Changelog
+
+Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên bản. Xem [hướng dẫn phát hành](docs/releasing.md) để biết quy trình và kết quả kiểm chứng.
+
+Định dạng dựa trên [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.1.0-beta.9] - 2026-12-19
+
+### Added
+
+- Thêm bài thực hành trên website để thử các điều kiện duyệt đơn, xem luồng gọi và duyệt diff mẫu.
+- Playground React đọc tùy chọn Codex từ tệp môi trường cục bộ để giữ lựa chọn model, dịch tự động và sửa mã giữa các lần chạy.
+
+### Changed
+
+- Chuẩn bị worker phân tích từ tuyến đường đầu tiên đủ điều kiện và giảm xác minh trùng lặp khi mở nhiều tab.
+- Ưu tiên cập nhật những điểm JSX thuộc tệp vừa lưu. Trong phép đo React + Vite trên Windows với AI tắt, trung vị cập nhật chỉ mục giảm từ 713–729 ms xuống 163–194 ms qua các lượt đo một và bốn tab.
+- Làm mới website với giao diện cam và xanh lam, mục lục theo vị trí đọc, sao chép Markdown và tìm kiếm tiếng Việt không dấu.
+
+### Fixed
+
+- Cho phép duyệt bản sửa ở khung JSX chứa các ô nhập đủ điều kiện hoặc ở định nghĩa component đã xác minh. Các trường nhạy cảm vẫn bị chặn.
+- Tự chuyển sang phạm vi Đoạn đang chọn khi vùng đích hợp lệ nhưng thiếu mã tham khảo.
+
+## [0.1.0-beta.8] - 2026-12-18
+
+### Added
+
+- Bố cục IDE có cây component và công cụ Developer, Tester. Tab Nghiệp vụ mở các vị trí mã nguồn liên quan đến từng bước xử lý.
+- Chuyển giữa Claude Code và Codex CLI. Có thể bật dự phòng tự động nếu đã cấp quyền cho cả hai nhà cung cấp.
+- Duyệt diff trước khi áp dụng bản sửa, chọn đích sửa cụ thể, so sánh các bản nháp và hoàn tác sau khi kiểm tra mã nguồn.
+
+## [0.1.0-beta.7] - 2026-12-16
+
+### Added
+
+- Tạo ca kiểm thử thủ công, ghi kết quả và xuất Markdown hoặc TSV.
+- Tìm ảnh hưởng API qua các phân tích gần đây trong tab. Phân biệt nơi gửi yêu cầu và nơi có thể dùng dữ liệu.
+- Dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh bằng từ điển dự án.
+
+### Changed
+
+- Truy vết hành động qua custom hook và hiển thị điều kiện ẩn, khóa và xác nhận.
+
+## [0.1.0-beta.6] - 2026-12-16
+
+### Added
+
+- Di chuyển popup đã ghim bằng chuột hoặc bàn phím.
+
+### Fixed
+
+- Cải thiện đường dẫn editor, quyền cache SQLite và khởi động tiến trình trên Windows.
+- Giữ popup trong vùng nhìn khi đổi kích thước cửa sổ và tôn trọng chế độ giảm chuyển động.
+
+## [0.1.0-beta.5] - 2026-12-16
+
+### Changed
+
+- Cải thiện ánh xạ React, tóm tắt thao tác và dịch văn bản hiển thị.
+- Mở rộng peer dependency của Vite và CLI để hỗ trợ Vite từ 7.1.0 hoặc 8.3.5 trong các dòng tương ứng.
+
+## [0.1.0-beta.4] - 2026-12-15
+
+### Added
+
+- Hiển thị trạng thái AI trong terminal và popup Inspector.
+- Đưa khai báo cùng tệp vào bằng chứng nguồn và dịch nhãn được chọn bởi điều kiện literal.
+
+### Fixed
+
+- Báo đúng sự kiện thêm tệp khi một tệp mới được ghi lại trong cùng đợt thông báo.
+
+## [0.1.0-beta.3] - 2026-12-15
+
+### Added
+
+- Hỏi tiếp về phần tử đã chọn, dịch màn hình, chọn model theo tác vụ và mở mã trong Zed.
+- Hiển thị tóm tắt component khi rê chuột và hỗ trợ dải phiên bản Next.js rộng hơn.
+
+### Changed
+
+- Hỗ trợ Node.js từ 22.13.0 trong dòng 22 và từ 24.0.0 trở lên.
+- Gắn tag latest cho beta để lệnh cài mặc định nhận bản hiện hành.
+
+### Removed
+
+- Ngừng hỗ trợ Vue và Nuxt. Phạm vi hiện tại gồm React + Vite và Next.js App Router với React.
+
+## [0.1.0-beta.2] - 2026-12-01
+
+### Changed
+
+- CLI dùng Vite của ứng dụng để tránh cài hai bản Vite trong cùng dự án.
+- Dùng dải phiên bản cho Vite và các thư viện dùng chung.
+
+### Fixed
+
+- Nhận diện lời gọi Axios qua client được import từ module khác.
+
+## [0.1.0-beta.1] - 2026-12-01
+
+### Added
+
+- Phát hành beta công khai đầu tiên theo MIT dưới scope @sonht113 trên npm.
+- Cung cấp Inspector phát triển, ánh xạ JSX, phân tích nguồn, cache và tích hợp AI tùy chọn.
