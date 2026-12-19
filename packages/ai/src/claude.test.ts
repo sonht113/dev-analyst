@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { access, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { createClaudeCodeProvider } from './index.js';
+import { defineConfig } from '@sonht113/core';
+import {
+  createClaudeCodeProvider,
+  eligibleEditSources,
+  previewEditSources,
+  selectedSourceEvidence,
+} from './index.js';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
 import { RequestGate, resolveExecutable } from './process.js';
 import { sensitiveText } from './context.js';
@@ -24,6 +30,132 @@ async function until(work: () => Promise<boolean>) {
   throw new Error('Fixture did not start');
 }
 describe('Claude CLI provider', () => {
+  it('allows public filter JSX only as an explicit edit target and rechecks controls before inference', async () => {
+    const f = await fixture();
+    const ai = { ...f.options.ai, editSource: true };
+    const policy = { ...defineConfig({ ai }), workspaceRoot: f.root };
+    const provider = createClaudeCodeProvider({ ...f.options, ai });
+    const signal = new AbortController().signal;
+    async function source(fragment: string) {
+      await writeFile(join(f.root, f.file), fragment);
+      return {
+        source: {
+          file: f.file,
+          start: { line: 1, column: 1 },
+          end: { line: 1, column: fragment.length + 1 },
+        },
+        revision: createHash('sha256').update(fragment).digest('hex'),
+      };
+    }
+    const fragment =
+      '<div><input type="search" value={query}/><select value={sort}><option value="id">保存</option></select></div>';
+    const target = await source(fragment);
+    expect(await eligibleEditSources(policy, [target], signal)).toContain(target);
+    expect((await previewEditSources(policy, [target], signal)).snippets[0]?.code).toBe(fragment);
+    expect(await selectedSourceEvidence(policy, [target], signal)).toEqual([]);
+    const instruction = 'Rename the action';
+    await expect(
+      provider.proposeEdit({ ...target, instruction, context: [target] }),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    for (const control of [
+      '<input type={"password"}/>',
+      '<input type={kind}/>',
+      '<input type="hidden"/>',
+      '<input value="private"/>',
+      '<input value={"private"}/>',
+      '<input defaultValue={query}/>',
+      '<input {...props}/>',
+      '<input type="checkbox" defaultChecked={selected}/>',
+      '<input type="checkbox" checked="private"/>',
+      '<input type="checkbox" type="password"/>',
+      '<input type="number" value={123}/>',
+      '<input type="file"/>',
+      '<select value="private"/>',
+      '<textarea>private</textarea>',
+      '<textarea>{note}</textarea>',
+      '<textarea defaultValue={note}/>',
+      '<textarea value="private"/>',
+      '<textarea {...props}/>',
+      '<input/><script/>',
+      '<input/><div contentEditable/>',
+      '<input data-private/>',
+      '<input/><span>{"<input>"}</span>',
+      '<input/><input type="password"/>',
+    ]) {
+      const blocked = await source('<div>' + control + '</div>');
+      await expect(previewEditSources(policy, [blocked], signal)).rejects.toMatchObject({
+        code: 'AI_CONTEXT_REJECTED',
+      });
+      await expect(provider.proposeEdit({ ...blocked, instruction })).rejects.toMatchObject({
+        code: 'AI_CONTEXT_REJECTED',
+      });
+    }
+    expect(await f.calls()).toHaveLength(0);
+  });
+
+  it('rechecks the whole form definition for editing and explicit component references only', async () => {
+    const f = await fixture();
+    const ai = { ...f.options.ai, editSource: true };
+    const policy = { ...defineConfig({ ai }), workspaceRoot: f.root };
+    const provider = createClaudeCodeProvider({ ...f.options, ai });
+    const signal = new AbortController().signal;
+    const label = '<h2>保存</h2>';
+    const form =
+      '<form>' +
+      label +
+      '<input type="checkbox" checked={rows.length > 0 && rows.every(row => selected.includes(row.id))}/><input type="number" min="1" max="99" value={count}/><textarea value={note} maxLength={500}/></form>';
+    const instruction = 'Rename the title';
+    for (const allowed of [false, true]) {
+      const body = allowed ? form : form.replace('</form>', '<input type={"password"}/></form>');
+      const code = 'export function OrderForm(){return ' + body + '}';
+      await writeFile(join(f.root, f.file), code);
+      function range(text: string) {
+        const column = code.indexOf(text) + 1;
+        return {
+          source: {
+            file: f.file,
+            start: { line: 1, column },
+            end: { line: 1, column: column + text.length },
+          },
+          revision: createHash('sha256').update(code).digest('hex'),
+        };
+      }
+      const target = range(label);
+      const definition = range(code);
+      const component = { ...definition, role: 'component' as const };
+      const preview = await previewEditSources(policy, [target, component], signal);
+      expect(preview.snippets).toHaveLength(allowed ? 2 : 1);
+      expect(preview.limited).toBe(!allowed);
+      expect(
+        (await previewEditSources(policy, [target, definition], signal)).snippets,
+      ).toHaveLength(1);
+      expect(await selectedSourceEvidence(policy, [component], signal)).toEqual([]);
+      const request = { ...target, instruction, context: [component] };
+      if (allowed) {
+        await expect(provider.proposeEdit(request)).resolves.toMatchObject({
+          replacement: '<h2>確認</h2>',
+        });
+        await expect(provider.proposeEdit({ ...definition, instruction })).resolves.toMatchObject({
+          replacement: code.replace('保存', '確認'),
+        });
+        const call = (await f.calls()).find((item) => item.input);
+        expect(JSON.parse(call?.input ?? 'null')).toEqual({
+          fragment: label,
+          instruction,
+          context: [code],
+        });
+      } else {
+        await expect(provider.proposeEdit(request)).rejects.toMatchObject({
+          code: 'AI_CONTEXT_REJECTED',
+        });
+        await expect(provider.proposeEdit({ ...definition, instruction })).rejects.toMatchObject({
+          code: 'AI_CONTEXT_REJECTED',
+        });
+        expect(await f.calls()).toHaveLength(0);
+      }
+    }
+  });
+
   it('requires separate edit consent, exact permitted source and a safe instruction', async () => {
     const f = await fixture();
     const ai = { ...f.options.ai, editSource: true };

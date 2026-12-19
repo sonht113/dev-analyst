@@ -100,6 +100,8 @@ export interface QaDraftRequest {
 export interface EditSource {
   readonly source: SourceReference;
   readonly revision: string;
+  /** Only the server-resolved enclosing declaration for explicit Component context. */
+  readonly role?: 'component';
 }
 export interface EditRequest extends EditSource {
   readonly progress?: (phase: 'thinking' | 'validating') => void;

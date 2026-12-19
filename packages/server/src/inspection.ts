@@ -104,7 +104,11 @@ function editSources(
         if (item && containsRange(ref, item.source)) sources.splice(index, 1);
       }
     }
-    sources.push({ source: ref, revision });
+    sources.push(
+      context === 'component' && ref === grant.component && ref !== source
+        ? { source: ref, revision, role: 'component' }
+        : { source: ref, revision },
+    );
   }
   return sources;
 }

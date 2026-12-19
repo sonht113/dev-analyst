@@ -178,7 +178,10 @@ export function startBridgeRuntime(options: {
       record(value) &&
       typeof value['id'] === 'string' &&
       typeof value['limited'] === 'boolean' &&
-      (value['error'] === null || value['error'] === 'unavailable' || value['error'] === 'limit') &&
+      (value['error'] === null ||
+        value['error'] === 'unavailable' ||
+        value['error'] === 'limit' ||
+        value['error'] === 'restricted') &&
       (value['targets'] === undefined ||
         (Array.isArray(value['targets']) &&
           value['targets'].length <= 12 &&

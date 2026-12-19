@@ -1505,6 +1505,152 @@ test('Quick edit separates prop, caller, shared JSX, component and handler befor
   }
 });
 
+test('editing a filter toolbar previews its JSX without runtime values and keeps password wrappers blocked', async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const toolbar = `<div id="toolbar" style={{padding:20}}>
+    <h2>保存</h2>
+    <input value={query} onChange={e=>setQuery(e.target.value)}/>
+    <select value={sort} onChange={()=>{}}>
+      <option value="id">ID</option>
+      {Object.entries(labels).map(([value,name])=><option key={value} value={value}>{name}</option>)}
+    </select>
+  </div>`;
+  const fixture = `import {useState} from 'react';
+    export default function App(){
+      const [query,setQuery]=useState(''), sort='id', labels={amount:'Amount'};
+      return <main><section id="blocked" style={{padding:20}}><input type="password"/></section>${toolbar}</main>
+    }`;
+  try {
+    await writeFile(file, fixture);
+    await start('standard', undefined, 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const card = panel(page);
+    const composer = card.locator('.edit-source');
+    const review = composer.getByRole('button', { name: 'Review diff' });
+    await open(page, '#blocked');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(composer).toContainText('Source policy blocks this range');
+    await expect(composer.locator('.edit-impact')).toBeHidden();
+    await expect(review).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.locator('#toolbar input').fill('RUNTIME_FILTER_SENTINEL');
+    await open(page, '#toolbar');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(review).toBeEnabled({ timeout: 10000 });
+    await composer.locator('.coding-preview summary').click();
+    await expect(composer.locator('.coding-preview pre').first()).toHaveText(toolbar);
+    await composer.locator('textarea').fill('Rename the toolbar title');
+    const scope = composer.getByLabel('Context', { exact: true });
+    await scope.selectOption('component');
+    // The enclosing App includes a password. Only the selected toolbar can be sent.
+    await expect(scope).toHaveValue('selection');
+    await expect(composer).toContainText('Switched to Selection');
+    await expect(composer.locator('textarea')).toHaveValue('Rename the toolbar title');
+    await expect(review).toBeEnabled();
+    await review.click();
+    const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+    const apply = frame.getByRole('button', { name: 'Apply' });
+    await expect(apply).toBeEnabled({ timeout: 15000 });
+    const calls = await cli.calls();
+    expect(calls.some((call) => call.input?.includes('RUNTIME_FILTER_SENTINEL'))).toBe(false);
+    const edit = calls.find((call) => call.input?.includes('Rename the toolbar title'));
+    expect(JSON.parse(edit?.input ?? 'null')).toEqual({
+      fragment: toolbar,
+      instruction: 'Rename the toolbar title',
+    });
+    expect(await readFile(file, 'utf8')).toBe(fixture);
+    await apply.click();
+    await expect.poll(() => readFile(file, 'utf8')).toBe(fixture.replace('保存', '確認'));
+    await expect(page.locator('#toolbar h2')).toHaveText('確認');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
+test('form definitions support reviewed edits and missing related code falls back to the selected target', async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const form = `<form id="order-form" style={{padding:20}}>
+      <h2>保存</h2>
+      <label><input type="checkbox" checked={selected} onChange={e=>setSelected(e.target.checked)}/>Priority</label>
+      <input type="number" min="1" max="99" value={quantity} onChange={e=>setQuantity(Number(e.target.value))}/>
+      <textarea value={note} maxLength={500} onChange={e=>setNote(e.target.value)}/>
+    </form>`;
+  const definition = `export default function OrderForm(){
+    const [selected,setSelected]=useState(false), [quantity,setQuantity]=useState(1), [note,setNote]=useState('');
+    return ${form}
+  }`;
+  const fixture = "import {useState} from 'react';\n" + definition;
+  try {
+    await writeFile(file, fixture);
+    await start('standard', undefined, 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await page.locator('#order-form textarea').fill('NOTE_RUNTIME_SENTINEL');
+    await open(page, '#order-form');
+    const card = panel(page);
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const composer = card.locator('.edit-source');
+    const review = composer.getByRole('button', { name: 'Review diff' });
+    await expect(review).toBeEnabled({ timeout: 10000 });
+    const scope = composer.getByLabel('Context', { exact: true });
+    const snippets = composer.locator('.coding-preview pre');
+    await scope.selectOption('related');
+    await expect(scope).toHaveValue('selection');
+    await expect(composer).toContainText('Switched to Selection');
+    await expect(snippets).toHaveCount(1);
+    await expect(snippets.first()).toHaveText(form);
+    await expect(review).toBeEnabled();
+    await scope.selectOption('component');
+    await expect(snippets).toHaveCount(2);
+    await expect(snippets.last()).toHaveText(definition);
+    const picker = composer.locator('.edit-picker select');
+    const option = picker.locator('option').filter({ hasText: 'Component definition' });
+    await picker.selectOption({ label: await option.innerText() });
+    // The target now contains the whole component so no duplicate reference is needed.
+    await expect(scope).toHaveValue('selection');
+    await expect(snippets).toHaveCount(1);
+    await expect(snippets.first()).toHaveText(definition);
+    await expect(review).toBeEnabled();
+    await composer.locator('textarea').fill('Rename the order form title');
+    await review.click();
+    const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+    const apply = frame.getByRole('button', { name: 'Apply' });
+    await expect(apply).toBeEnabled({ timeout: 15000 });
+    const calls = await cli.calls();
+    expect(calls.some((call) => call.input?.includes('NOTE_RUNTIME_SENTINEL'))).toBe(false);
+    const edit = calls.find((call) => call.input?.includes('Rename the order form title'));
+    expect(JSON.parse(edit?.input ?? 'null')).toEqual({
+      fragment: definition,
+      instruction: 'Rename the order form title',
+    });
+    expect(await readFile(file, 'utf8')).toBe(fixture);
+    await apply.click();
+    await expect.poll(() => readFile(file, 'utf8')).toBe(fixture.replace('保存', '確認'));
+    await expect(page.locator('#order-form h2')).toHaveText('確認');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('AI source edit requires isolated approval, applies only the selected JSX and allows guarded undo', async ({
   page,
   context,
@@ -1596,10 +1742,11 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     const copyButtons = composer.getByRole('button', { name: 'Copy code' });
     await expect(copyButtons).toHaveCount(2);
     for (const index of [1, 0]) {
+      const snippet = await snippets.nth(index).textContent();
+      // Chromium writes native CRLF line endings to the Windows clipboard.
+      const expected = process.platform === 'win32' ? snippet?.replace(/\r?\n/g, '\r\n') : snippet;
       await copyButtons.nth(index).click();
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toBe(await snippets.nth(index).textContent());
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
     }
     const reference = composer.locator('.coding-preview input:enabled');
     await expect(reference).toBeChecked();

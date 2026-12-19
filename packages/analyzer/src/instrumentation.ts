@@ -301,7 +301,7 @@ export function validSourceSyntax(file: string, code: string): boolean {
  * type-checked or emitted. `ts.transpileModule` reported the same diagnostics but re-parsed and
  * emitted the whole module, which was about two thirds of the instrumentation time.
  */
-function hasSyntaxErrors(ast: ts.SourceFile): boolean {
+export function hasSyntaxErrors(ast: ts.SourceFile): boolean {
   const host: ts.CompilerHost = {
     getSourceFile: (name) => (name === ast.fileName ? ast : undefined),
     getDefaultLibFileName: () => 'lib.d.ts',

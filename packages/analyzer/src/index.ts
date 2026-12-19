@@ -11,6 +11,7 @@ export interface StaticAnalyzer {
   analyze(request: AnalysisRequest): Promise<readonly Finding[]>;
 }
 export { instrumentReactSource, validSourceSyntax } from './instrumentation.js';
+export { isEditableFormWrapper } from './edit-form.js';
 export type { InstrumentationResult, MappingDiagnostic } from './instrumentation.js';
 export { createWorkspaceAccess } from './workspace.js';
 export type { WorkspaceAccess } from './workspace.js';
