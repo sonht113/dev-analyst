@@ -136,7 +136,7 @@ Configure all nine packages listed under [Release contents](#release-contents). 
 
 **Releasing:**
 
-1. Bump the versions of the packages to release, commit, and get the change onto `master` with passing CI.
+1. Bump the versions of the packages to release and add a dated entry to [CHANGELOG.md](../CHANGELOG.md). Use `## [version] - YYYY-MM-DD`, the existing category headings and one line per list item. Commit the changes and get them onto `master` with passing CI.
 2. Wait for **Full verification** to pass on the commit to be tagged. GitHub Actions starts it when package manifests or the workflow change on `master`. You can also start it manually in Actions. This workflow covers browser E2E and independent builds across the Node.js test matrix.
 3. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
 4. Tag that `master` commit and push the tag:
@@ -149,6 +149,10 @@ Configure all nine packages listed under [Release contents](#release-contents). 
 The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify both `latest` and `beta` and install from the public registry in a separate consumer. If npm denies dist-tag access, a signed-in package maintainer can run the `npm dist-tag add` commands printed by the workflow.
 
 A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run`.
+
+After a successful tag publication, the Release workflow creates a [GitHub Release](https://github.com/sonht113/dev-analyst/releases) with the notes from the tagged commit. Versions with a prerelease suffix are marked as pre-releases. Re-running the workflow keeps an existing GitHub Release. The manual rehearsal validates the changelog entry and previews npm publication. If the announcement job fails after npm succeeds, re-run the failed job.
+
+Preview the exact release notes locally with `node scripts/release-notes.mjs v0.1.0-beta.9`. The same changelog also powers the [website history](https://sonht113.github.io/dev-analyst/changelog/).
 
 Install the integration you need:
 

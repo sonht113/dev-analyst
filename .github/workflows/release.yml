@@ -51,6 +51,8 @@ jobs:
       - name: Use an npm CLI with trusted publishing support (>= 11.5.1)
         run: npm install --global npm@11.21.0 && npm --version
       - run: pnpm install --frozen-lockfile
+      - name: Validate changelog entry for the release
+        run: node scripts/release-notes.mjs "$RELEASE_TAG" > /dev/null
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -60,3 +62,34 @@ jobs:
           args=(--release-tag "$RELEASE_TAG")
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node scripts/publish-packages.mjs "${args[@]}"
+
+  announce:
+    name: Create GitHub Release
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Publish the changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" --json tagName > /dev/null 2>&1; then
+            echo "GitHub Release $RELEASE_TAG already exists."
+            exit 0
+          fi
+          notes_file="$RUNNER_TEMP/devanalyst-release-notes.md"
+          node scripts/release-notes.mjs "$RELEASE_TAG" > "$notes_file"
+          args=(--verify-tag --title "DevAnalyst $RELEASE_TAG" --notes-file "$notes_file")
+          if [[ "$RELEASE_TAG" == *-* ]]; then args+=(--prerelease --latest=false); fi
+          gh release create "$RELEASE_TAG" "${args[@]}"

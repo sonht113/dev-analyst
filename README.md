@@ -1,5 +1,10 @@
 # DevAnalyst
 
+[![npm version](https://img.shields.io/npm/v/@sonht113/vite-plugin)](https://www.npmjs.com/package/@sonht113/vite-plugin)
+[![npm downloads](https://img.shields.io/npm/dm/@sonht113/vite-plugin)](https://www.npmjs.com/package/@sonht113/vite-plugin)
+[![CI](https://github.com/sonht113/dev-analyst/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sonht113/dev-analyst/actions/workflows/ci.yml)
+[![License MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **AI-Powered Frontend Code Inspector** — kiểm tra phần tử trên trình duyệt, tìm vị trí trong source và xem điều kiện hiển thị, handler, API, navigation có bằng chứng nguồn.
 
 - Hover để đọc giải thích component; **Alt+Click** để chọn phần tử và xem source.
@@ -15,6 +20,8 @@ Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopa
 DevAnalyst dùng giấy phép **MIT**. Trên npm, cả hai tag `latest` và `beta` của 9 package `@sonht113/*` đều trỏ tới [`0.1.0-beta.9`](docs/releasing.md#010-beta9).
 
 [Plugin Vite trên npm](https://www.npmjs.com/package/@sonht113/vite-plugin) · [Plugin Next.js trên npm](https://www.npmjs.com/package/@sonht113/next-plugin) · [CLI trên npm](https://www.npmjs.com/package/@sonht113/cli)
+
+[Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/sonht113/dev-analyst/releases)
 
 **Điểm mới trong beta.9** — Inspector khởi động sẵn worker cho lần chọn đầu tiên và ưu tiên cập nhật chỉ mục của file vừa lưu. Bạn có thể [sửa khung bao quanh ô nhập](docs/playgrounds.md#edit-a-form-in-the-beta9-workspace) và duyệt diff trước khi áp dụng.
 
