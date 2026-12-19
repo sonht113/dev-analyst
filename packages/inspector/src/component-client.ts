@@ -9,6 +9,7 @@ import type {
 } from '@sonht113/core';
 import {
   resolveComponentBoundary,
+  resolveComponentId,
   resolveElementSource,
   type ComponentBoundary,
 } from './mapping-runtime.js';
@@ -310,8 +311,7 @@ function instanceOf(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (++visited > 1500) return null;
     const element = node as Element;
-    const mapping = resolveElementSource(element);
-    if (mapping.status !== 'VERIFIED' || mapping.component?.id !== own.component.id) continue;
+    if (resolveComponentId(element) !== own.component.id) continue;
     if (resolveComponentBoundary(element)?.element !== element) continue;
     if (element === own.element) position = total;
     total++;

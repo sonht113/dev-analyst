@@ -111,9 +111,11 @@ export function selectUsage(
   const usages = same.length ? same : flow.usages;
   const first = usages[0];
   if (!first) return { usage: null, candidates: 0 };
+  if (usages.length === 1) return { usage: first, candidates: 1 };
   const facts = ({ data, conditions, actions, controls }: ComponentUsage) =>
     JSON.stringify([data, conditions, actions, controls]);
-  if (usages.every((usage) => facts(usage) === facts(first)))
+  const expected = facts(first);
+  if (usages.every((usage) => usage === first || facts(usage) === expected))
     return { usage: first, candidates: 1 };
   if (
     same.length &&

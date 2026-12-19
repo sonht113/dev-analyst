@@ -92,11 +92,7 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
     pooled.worker.ref();
     return pooled;
   }
-  function release(pooled: PooledWorker): void {
-    if (closed || pooled.jobs >= maxJobsPerWorker || idle.length >= maxIdleWorkers) {
-      void terminate(pooled);
-      return;
-    }
+  function park(pooled: PooledWorker): void {
     // Idle workers never keep the host process alive.
     pooled.worker.unref();
     pooled.idleTimer = setTimeout(() => {
@@ -105,6 +101,13 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
     }, idleTimeoutMs);
     pooled.idleTimer.unref();
     idle.push(pooled);
+  }
+  function release(pooled: PooledWorker): void {
+    if (closed || pooled.jobs >= maxJobsPerWorker || idle.length >= maxIdleWorkers) {
+      void terminate(pooled);
+      return;
+    }
+    park(pooled);
   }
 
   // Trusted child executes only this package's entry point, never application modules, so its
@@ -187,6 +190,12 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
       )) satisfies ScreenAnalyzer as ScreenAnalyzer,
     editRanges: (sources: readonly SourceReference[], edits: EditLookup, signal?: AbortSignal) =>
       run<EditRanges>({ options, edits }, sources, signal),
+    /** Load the first page and screen workers once, without reading project sources. */
+    warmup(): void {
+      if (closed || spawned) return;
+      park(spawn());
+      park(spawn());
+    },
     /** Pool counters for diagnostics and tests. */
     stats(): { readonly spawned: number; readonly idle: number } {
       return { spawned, idle: idle.length };
