@@ -1,6 +1,6 @@
 # DevAnalyst beta releases
 
-[Version 0.1.0-beta.8](#010-beta8) covers nine active packages. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
+[Version 0.1.0-beta.9](#010-beta9) covers nine active packages. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
 
 ## 0.1.0-beta.1
 
@@ -33,9 +33,17 @@ Verified registry outcome (2026-12-01):
 - `devanalyst analyze` reported Axios calls through the shared `axios.create` client, e.g. `VERIFIED POST /api/orders` with baseURL `/api`, and `INFERRED` for template-literal endpoints. The Vite 8.4.0 dev server served the inspector runtime and instrumented JSX, and bridge status was `ready`. The production build contained no `__devanalyst` markers.
 - Not run for this release: browser E2E and a manual Alt+Click session.
 
+## 0.1.0-beta.9
+
+This beta covers all nine active packages. Use matching versions of the framework plugin and CLI. The [release policy](adr/0034-beta-as-latest.md) keeps the prerelease suffix on npm.
+
+- [First inspection](adr/0058-first-inspection.md) warms shared analysis workers and avoids duplicate validation across tabs. After a save, [indexing](adr/0059-hmr-index.md) prioritizes changed JSX sites. The [React + Vite measurements](beta9-performance.md) cover one and four tabs on Windows with AI disabled.
+- [Reviewed edits](adr/0060-edit-filter-jsx.md) support eligible form containers and component definitions. Password fields and direct control targets stay blocked. When a valid target has no usable references, the inspector switches to Selection.
+- The [React playground](playgrounds.md#save-local-codex-settings) can load local Codex preferences from an ignored environment file. AI and source editing remain opt-in.
+
 ## 0.1.0-beta.8
 
-All nine active `@sonht113/*` packages were [published on npm](https://github.com/sonht113/dev-analyst/actions/runs/50243354518) on 2026-12-18. Both `beta` and `latest` point to `0.1.0-beta.8` for every package. The [release tag](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.8) points to [`8fed415`](https://github.com/sonht113/dev-analyst/commit/8fed41591d358487b98b3f051c917decd0175f4c).
+All nine active `@sonht113/*` packages were [published on npm](https://github.com/sonht113/dev-analyst/actions/runs/50243354518) on 2026-12-18. At publication, both `beta` and `latest` pointed to `0.1.0-beta.8` for every package. The [release tag](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.8) points to [`8fed415`](https://github.com/sonht113/dev-analyst/commit/8fed41591d358487b98b3f051c917decd0175f4c).
 
 [CI](https://github.com/sonht113/dev-analyst/actions/runs/50241797213) and [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/50241797214) passed on that commit. The matrix covered Node.js 22.13.0, 24 and 26 and all six Vite and Next.js configurations. The [documentation deployment](https://github.com/sonht113/dev-analyst/actions/runs/50241797247) also passed.
 
@@ -128,13 +136,13 @@ Configure all nine packages listed under [Release contents](#release-contents). 
 4. Tag that `master` commit and push the tag:
 
    ```sh
-   git tag v0.1.0-beta.8
-   git push origin v0.1.0-beta.8
+   git tag v0.1.0-beta.9
+   git push origin v0.1.0-beta.9
    ```
 
 The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify the `beta` tags and install from the public registry in a separate consumer, as before.
 
-A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8 --dry-run`.
+A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run`.
 
 Install the integration you need:
 
@@ -167,8 +175,8 @@ pnpm test:e2e
 Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8 --dry-run
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.8
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run
+node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9
 ```
 
 Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions. Verify every `latest` and `beta` tag and install an integration from the public registry in a separate consumer before reporting success.

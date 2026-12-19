@@ -2,7 +2,7 @@
 
 Shared development-only Node.js bridge, source mapping, analysis workers, cache and selected inspection services.
 
-This documentation covers `0.1.0-beta.8`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.9`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@sonht113/vite-plugin` or `@sonht113/next-plugin` integration. Use public exports only; private source imports are unsupported.
 
@@ -10,7 +10,7 @@ DevAnalyst is development-only. AI is opt-in, source access is bounded by explic
 
 Use the [manual QA and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and export manual test results. AI rewrites are optional. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
-Version 0.1.0-beta.8 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
+Version 0.1.0-beta.9 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
 The local server verifies file revisions before applying a proposal. It keeps the latest undo action in memory for up to five minutes while the file matches. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 
