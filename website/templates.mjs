@@ -1,6 +1,7 @@
 import { aiEditDemo, inspectorDemo, videoDialog, videoTrigger } from './videos.mjs';
 import { escapeHtml, npmScope, repository, upstream, icon } from './components.mjs';
 import { guides, viteInstall, nextInstall } from './guides.mjs';
+import { changelogCategories } from '../scripts/changelog.mjs';
 
 const groups = ['Bắt đầu', 'Sử dụng', 'Tra cứu'];
 const bySlug = Object.fromEntries(guides.map((guide) => [guide.slug, guide]));
@@ -23,11 +24,12 @@ function searchDialog() {
   </dialog>`;
 }
 
-function layout({ title, description, base, content }) {
+function layout({ title, description, base, content, changelog = false }) {
   const menu = `<a href="{{base}}#bat-dau">Bắt đầu</a>
         ${guideLink('inspector', 'Hướng dẫn')}
         ${guideLink('lab', 'Thực hành')}
-        ${guideLink('compatibility')}`;
+        ${guideLink('compatibility')}
+        <a href="{{base}}changelog/"${changelog ? ' aria-current="page"' : ''}>Changelog</a>`;
   return `<!doctype html>
 <html lang="vi" data-base="${base}">
 <head>
@@ -65,6 +67,7 @@ function layout({ title, description, base, content }) {
       <nav aria-label="Liên kết cuối trang">
         ${guideLink('troubleshooting')}
         ${guideLink('packages', 'Packages')}
+        <a href="{{base}}changelog/">Changelog</a>
         <a href="${upstream('docs/releasing.md')}">Phát hành</a>
         <a href="${upstream('LICENSE')}">MIT License</a>
         <a href="${repository}">GitHub ↗</a>
@@ -74,6 +77,60 @@ function layout({ title, description, base, content }) {
   ${searchDialog()}
 </body>
 </html>`.replaceAll('{{base}}', base);
+}
+
+export function renderChangelog(releases) {
+  const title = 'Lịch sử phát hành';
+  const description = 'Tính năng, cải tiến và bản sửa lỗi qua từng phiên bản DevAnalyst.';
+  return layout({
+    title: `${title} · DevAnalyst`,
+    description,
+    base: '../',
+    changelog: true,
+    content: `<main id="noi-dung" tabindex="-1">
+      <header class="changelog-header">
+        <div class="frame">
+          <h1>${title}</h1>
+          <p>${description}</p>
+          <div class="changelog-links">
+            <a href="${upstream('CHANGELOG.md')}">CHANGELOG.md trên GitHub</a>
+            <a href="${repository}/releases">GitHub Releases</a>
+          </div>
+        </div>
+      </header>
+      <div class="frame changelog-layout">
+        <nav class="changelog-nav" aria-label="Phiên bản">
+          <h2>Phiên bản</h2>
+          <ul>${releases.map(({ version }) => `<li><a href="#v${version}">${version}</a></li>`).join('')}</ul>
+        </nav>
+        <div class="changelog-releases">
+          ${releases
+            .map(
+              ({
+                version,
+                date,
+                groups,
+              }) => `<article class="changelog-release" id="v${version}" aria-labelledby="release-${version}">
+            <header>
+              <h2 id="release-${version}">${version}</h2>
+              <time datetime="${date}">${date.split('-').reverse().join('/')}</time>
+            </header>
+            ${groups
+              .map(
+                ({ category, items }) => `<section class="changelog-group">
+              <h3>${changelogCategories[category]}</h3>
+              <ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+            </section>`,
+              )
+              .join('')}
+            <a class="text-link" href="${repository}/tree/v${version}">Xem tag v${version} ${icon('arrow')}</a>
+          </article>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </main>`,
+  });
 }
 
 function demo() {
@@ -226,6 +283,7 @@ export function renderHome() {
       <h2>Cập nhật gần đây</h2>
       <a href="{{base}}guide/inspector/#sua-bieu-mau"><strong>npm beta.9</strong> Sửa biểu mẫu và tự chuyển ngữ cảnh ${icon('arrow')}</a>
       <a href="{{base}}guide/inspector/#sua-voi-ai"><strong>npm beta.8</strong> Duyệt diff, tinh chỉnh và hoàn tác ${icon('arrow')}</a>
+      <a href="{{base}}changelog/"><strong>Changelog</strong> Xem lịch sử phát hành ${icon('arrow')}</a>
     </section>
   </main>
   ${videoDialog(inspectorDemo)}

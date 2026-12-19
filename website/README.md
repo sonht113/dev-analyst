@@ -22,6 +22,8 @@ Mở [bản xem trước](http://127.0.0.1:4175/dev-analyst/). Server preview m�
 
 ## Cập nhật nội dung
 
+- [CHANGELOG.md](../CHANGELOG.md) cung cấp nội dung cho trang [/changelog/](https://sonht113.github.io/dev-analyst/changelog/) và ghi chú GitHub Release. Giữ một đề mục có phiên bản và ngày cho mỗi bản đã phát hành. Dùng nhóm thay đổi theo mẫu hiện có và viết mỗi mục trong một dòng.
+
 - `guides.mjs` chứa nội dung hướng dẫn, ví dụ lệnh và liên kết tới tài liệu nguồn trong `docs/`.
 - Sau khi build, thử liên kết **Truy vết nút duyệt đơn** trên trang chủ, mở tiếp phần phân biệt client và server của Next.js rồi tìm `CODEX_HOME` trong ô tìm kiếm. Đối chiếu thông tin trên npm với [ghi chú phát hành beta.9](../docs/releasing.md#010-beta9). Hai video vẫn minh họa beta.8.
 - `templates.mjs` render trang chủ và các trang hướng dẫn. `assets/` chứa giao diện, tìm kiếm, theme và demo. Font Inter tự lưu trữ theo [SIL Open Font License](assets/inter-OFL.txt).

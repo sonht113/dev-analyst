@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
+import console from 'node:console';
 import { cp, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
+import { readChangelog } from '../scripts/changelog.mjs';
 import { guides } from './guides.mjs';
-import { renderGuide, renderHome } from './templates.mjs';
+import { renderChangelog, renderGuide, renderHome } from './templates.mjs';
 
 const website = await realpath(fileURLToPath(new URL('.', import.meta.url)));
 const output = join(website, 'dist');
 const assetSource = join(website, 'assets');
 const assetFiles = await readdir(assetSource, { withFileTypes: true });
+const releases = await readChangelog();
 const pages = new Map([
   ['index.html', renderHome()],
+  ['changelog/index.html', renderChangelog(releases)],
   ...guides.map((guide) => [`guide/${guide.slug}/index.html`, renderGuide(guide)]),
 ]);
 const css = await readFile(join(assetSource, 'site.css'), 'utf8');
@@ -31,7 +35,18 @@ const searchIndex = guides.flatMap(({ slug, title, description, sections, group 
   ];
 });
 
-assert.equal(pages.size, guides.length + 1, 'Guide routes must be unique');
+searchIndex.push(
+  { href: 'changelog/', title: 'Changelog', group: 'Tra cứu', text: 'Lịch sử phát hành' },
+  ...releases.map(({ version, groups }) => ({
+    href: 'changelog/#v' + version,
+    title: 'Changelog',
+    section: version,
+    group: 'Tra cứu',
+    text: groups.flatMap(({ items }) => items).join(' '),
+  })),
+);
+
+assert.equal(pages.size, guides.length + 2, 'Website routes must be unique');
 const files = new Set([
   ...pages.keys(),
   ...assetFiles.filter((file) => file.isFile()).map((file) => `assets/${file.name}`),

@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'CHANGELOG.md'
+      - 'scripts/changelog.mjs'
       - '.github/workflows/docs-pages.yml'
   push:
     branches: [master]
     paths:
       - 'website/**'
+      - 'CHANGELOG.md'
+      - 'scripts/changelog.mjs'
       - '.github/workflows/docs-pages.yml'
   workflow_dispatch:
 
