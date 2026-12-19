@@ -47,7 +47,7 @@ function layout({ title, description, base, content }) {
   <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.8</a></div>
+      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.9</a></div>
       <nav class="topnav" aria-label="Điều hướng chính">${menu}</nav>
       <div class="top-actions">
         <button class="search-trigger" type="button" data-search aria-label="Tìm tài liệu" aria-keyshortcuts="/ Control+K Meta+K" hidden><span class="search-icon" aria-hidden="true"></span><span class="search-label">Tìm tài liệu</span><kbd aria-hidden="true">Ctrl K</kbd></button>
@@ -216,7 +216,7 @@ export function renderHome() {
       ${videoCard(inspectorDemo)}${videoCard(aiEditDemo)}
     </section>
     <section class="frame timing" id="hieu-nang" aria-labelledby="timing-title">
-      <div><p class="eyebrow">${icon('clock')} WORKSPACE BETA.9</p>
+      <div><p class="eyebrow">${icon('clock')} BENCHMARK BETA.9</p>
       <h2 id="timing-title">Cập nhật chỉ mục sau khi lưu</h2>
       <p>Thời gian trung vị qua các lượt đo một và bốn tab trên Windows, React + Vite, AI tắt. Đây là thời gian chỉ mục nhận phiên bản mới. HMR được đo riêng.</p>
       <a class="text-link" href="${upstream('docs/beta9-performance.md')}">Xem cách đo và kết quả ${icon('arrow')}</a></div>
@@ -224,7 +224,7 @@ export function renderHome() {
     </section>
     <section class="frame changes" aria-label="Phiên bản">
       <h2>Cập nhật gần đây</h2>
-      <a href="{{base}}guide/inspector/#sua-bieu-mau"><strong>Workspace beta.9</strong> Sửa biểu mẫu và tự chuyển ngữ cảnh ${icon('arrow')}</a>
+      <a href="{{base}}guide/inspector/#sua-bieu-mau"><strong>npm beta.9</strong> Sửa biểu mẫu và tự chuyển ngữ cảnh ${icon('arrow')}</a>
       <a href="{{base}}guide/inspector/#sua-voi-ai"><strong>npm beta.8</strong> Duyệt diff, tinh chỉnh và hoàn tác ${icon('arrow')}</a>
     </section>
   </main>
@@ -307,7 +307,7 @@ export function renderGuide(guide) {
     <nav class="sidebar" aria-label="Tài liệu DevAnalyst">${navigation}</nav>
     <details class="mobile-side"><summary>Mục lục tài liệu</summary><nav aria-label="Tài liệu DevAnalyst">${navigation}</nav></details>
     <main class="article" id="noi-dung" tabindex="-1">
-      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">Workspace beta.9</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
+      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">beta.9</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
       <h1>${guide.heading || title}</h1>
       <p class="article-lead">${description}</p>
       ${lab ? '' : `<details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>`}</div>

@@ -40,7 +40,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.8</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.9</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -195,12 +195,12 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.8</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.9</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Dùng <code>@beta</code> để theo dõi các bản beta. Để dùng đúng bản này, cài cả CLI và plugin với hậu tố <code>@0.1.0-beta.8</code>.</p>
+        <p>Để dùng đúng bản này, cài cả CLI và plugin với hậu tố <code>@0.1.0-beta.9</code>.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',
@@ -269,8 +269,8 @@ npm view @sonht113/next-plugin dist-tags`,
       },
       {
         id: 'truy-vet-thao-tac',
-        title: 'Truy vết nút duyệt đơn trong bản workspace',
-        body: `<p>Ví dụ này dùng mã đang phát triển cho beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bản npm beta.8 có thể hiển thị ít bước hơn. Bạn có thể làm bài kiểm tra này khi tắt AI.</p><p><a class="try-link" href="{{base}}guide/lab/">Thử ngay trên ví dụ tương tác →</a></p>
+        title: 'Truy vết nút duyệt đơn trong beta.9',
+        body: `<p>Ví dụ này dùng beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bạn có thể làm bài kiểm tra này khi tắt AI.</p><p><a class="try-link" href="{{base}}guide/lab/">Thử ngay trên ví dụ tương tác →</a></p>
         <ol>
           <li>Chọn một đơn đang chờ duyệt. Dùng <kbd>Alt</kbd> + click vào nút duyệt hàng loạt. Mở <strong>Nghiệp vụ</strong> và <strong>Mã nguồn</strong> để đối chiếu cùng vị trí JSX.</li>
           <li>Kiểm tra bốn điều kiện bật nút. Người dùng có quyền <code>reviewer</code>, đã chọn ít nhất một đơn, mọi đơn đã chọn đều <code>pending</code> và ứng dụng không bận.</li>
@@ -304,11 +304,11 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
           <li>Chọn <strong>Song song</strong> khi khung đủ rộng. Dùng <strong>Yêu cầu chỉnh sửa thêm</strong> để tiếp tục. Từ v2, chọn <strong>So sánh với → v1</strong> hoặc <strong>Dùng lại v1</strong> để đối chiếu hoặc khôi phục tại máy. Kiểm tra lại với <strong>Mã gốc</strong> trước khi áp dụng. Giới hạn 8 lượt mỗi phiên chọn và 5 phút kể từ bản đầu.</li>
           <li>Đọc các dòng thêm và xóa rồi chọn <strong>Từ chối</strong> hoặc <strong>Áp dụng</strong>. Thao tác áp dụng ghi vào file thật. Giữ thông báo để <strong>Hoàn tác</strong> trong 5 phút nếu file còn khớp. Tải lại toàn trang làm mất thông báo.</li>
         </ol>
-        <p>Trong workspace beta.9, bạn có thể <a href="#sua-bieu-mau">thử sửa biểu mẫu</a> hoặc <a href="{{base}}guide/claude/#luu-codex">lưu cấu hình Codex cho playground React</a>. Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
+        <p>Trong beta.9, bạn có thể <a href="#sua-bieu-mau">thử sửa biểu mẫu</a> hoặc <a href="{{base}}guide/claude/#luu-codex">lưu cấu hình Codex cho playground React</a>. Xem <a href="{{base}}guide/claude/#du-lieu">dữ liệu gửi tới AI</a> và <a href="${upstream('docs/troubleshooting.md#sửa-với-ai')}">cách xử lý khi popup không mở</a>.</p>`,
       },
       {
         id: 'sua-bieu-mau',
-        title: 'Sửa biểu mẫu trong workspace beta.9',
+        title: 'Sửa biểu mẫu trong beta.9',
         body: `<p>Thử trên playground React + Vite hoặc Next.js của repository. Trong bảng đơn hàng, mở chi tiết một đơn rồi dùng <kbd>Alt</kbd> + click vào nhãn số lượng hoặc ghi chú trong <code>OrderDrawer</code>. Chọn nhãn hoặc khung bao quanh ô nhập.</p>
         <ol>
           <li>Mở <strong>Developer → Mã nguồn</strong>. Trong <strong>Phạm vi sửa</strong>, chọn <strong>JSX đang chọn</strong> để sửa nhãn hoặc <strong>Định nghĩa component</strong> để sửa cả hàm dùng chung.</li>
@@ -531,7 +531,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
         id: 'tai-khoan-codex',
         title: 'Kiểm tra tài khoản Codex trước khi chạy',
         body: `<p>Chạy <code>codex login status</code> trong cùng terminal sẽ khởi động dev server. Đăng nhập thành công vẫn có thể gặp <code>AI_QUOTA_EXHAUSTED</code> nếu tài khoản hết hạn mức.</p>
-        <p>Trên macOS, bản npm beta.8 dùng hồ sơ mặc định. Bản workspace cho beta.9 ưu tiên <code>CODEX_HOME</code> của phiên hiện tại như trên Windows x64. Khi đặt biến này, dùng thư mục riêng bên trong thư mục người dùng, ngoài dự án. Nếu đường dẫn không an toàn, DevAnalyst từ chối dùng tài khoản đó. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">quyền truy cập file đăng nhập</a>.</p>`,
+        <p>Từ beta.9, trên macOS, DevAnalyst ưu tiên <code>CODEX_HOME</code> của phiên hiện tại như trên Windows x64. Khi đặt biến này, dùng thư mục riêng bên trong thư mục người dùng, ngoài dự án. Nếu đường dẫn không an toàn, DevAnalyst từ chối dùng tài khoản đó. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">quyền truy cập file đăng nhập</a>.</p>`,
       },
       {
         id: 'du-lieu',
@@ -575,7 +575,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
         title: 'Vì sao Xem diff bị khóa?',
         body: `<p><strong>VERIFIED JSX origin</strong> xác nhận vị trí mã nguồn. Cảnh báo dùng chung cho biết một thay đổi có thể ảnh hưởng nhiều nơi. Quyền sửa được kiểm tra riêng.</p>
         <ul>
-          <li>Chờ tải xong <strong>Xem ngữ cảnh</strong>. Trong workspace beta.9, nếu chỉ có vùng đích hợp lệ, Inspector tự chuyển về <strong>Đoạn đang chọn</strong>. Nếu bạn tự bỏ chọn mọi đoạn tham khảo, hãy chọn lại một đoạn hoặc tự đổi ngữ cảnh.</li>
+          <li>Chờ tải xong <strong>Xem ngữ cảnh</strong>. Trong beta.9, nếu chỉ có vùng đích hợp lệ, Inspector tự chuyển về <strong>Đoạn đang chọn</strong>. Nếu bạn tự bỏ chọn mọi đoạn tham khảo, hãy chọn lại một đoạn hoặc tự đổi ngữ cảnh.</li>
           <li>Với <a href="{{base}}guide/inspector/#sua-bieu-mau">biểu mẫu</a>, chọn nhãn hoặc khung bao quanh ô nhập. Tránh vùng chứa mật khẩu, giá trị mặc định nhạy cảm hoặc mã được đánh dấu riêng tư.</li>
           <li>Nếu thiếu ô sửa, kiểm tra <code>ai.enabled</code>, <code>ai.editSource</code>, <code>source.include</code> và <code>ai.permittedPaths</code>. Sau khi đổi cấu hình, khởi động lại dev server rồi chọn lại phần tử.</li>
         </ul>`,

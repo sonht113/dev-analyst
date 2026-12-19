@@ -12,9 +12,11 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst dùng giấy phép **MIT** và gồm 9 package `@sonht113/*`. Xem [ghi chú phát hành 0.1.0-beta.8](docs/releasing.md#010-beta8).
+DevAnalyst dùng giấy phép **MIT** và gồm 9 package `@sonht113/*`. Xem [ghi chú phát hành 0.1.0-beta.9](docs/releasing.md#010-beta9).
 
-**Điểm mới trong beta.8** — Mở **Tổng quan** để duyệt cây component hoặc **Developer → [Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
+**Điểm mới trong beta.9** — Inspector khởi động sẵn worker cho lần chọn đầu tiên và ưu tiên cập nhật chỉ mục của file vừa lưu. Bạn có thể [sửa khung bao quanh ô nhập](docs/playgrounds.md#edit-a-form-in-the-beta9-workspace) và duyệt diff trước khi áp dụng.
+
+Mở **Tổng quan** để duyệt cây component hoặc **Developer → [Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -73,7 +75,7 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 
 ### Truy vết một thao tác trong bản workspace
 
-Phần này dùng mã nguồn đang phát triển cho beta.9. Các lệnh cài npm ở trên vẫn dùng bản đã phát hành.
+Dùng beta.9 để thử các bước sau trong playground React hoặc Next.js.
 
 1. Trong playground, chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Developer → Nghiệp vụ** và **Mã nguồn**.
 2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
@@ -95,7 +97,7 @@ Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **
 
 Để sửa riêng tiêu đề một card, rê chuột lên **注文総数** rồi chọn **Sửa với AI → Phạm vi sửa → Giá trị prop · title**. Kiểm tra nơi gọi trước khi gửi để tránh đổi JSX dùng chung cho nhiều card.
 
-**Biểu mẫu trong workspace beta.9.** Chọn nhãn hoặc khung bao quanh ô nhập ở `OrderFilters` hoặc `OrderDrawer`. Dùng **Phạm vi sửa → JSX đang chọn** để sửa khung, hoặc **Định nghĩa component** để sửa cả hàm. Cảnh báo mã dùng chung vẫn cho phép xem diff. Khi thiếu mã tham khảo, Inspector tự chuyển về **Đoạn đang chọn** và báo lý do. Vùng có mật khẩu hoặc dữ liệu riêng tư vẫn bị chặn.
+**Biểu mẫu trong beta.9.** Chọn nhãn hoặc khung bao quanh ô nhập ở `OrderFilters` hoặc `OrderDrawer`. Dùng **Phạm vi sửa → JSX đang chọn** để sửa khung, hoặc **Định nghĩa component** để sửa cả hàm. Cảnh báo mã dùng chung vẫn cho phép xem diff. Khi thiếu mã tham khảo, Inspector tự chuyển về **Đoạn đang chọn** và báo lý do. Vùng có mật khẩu hoặc dữ liệu riêng tư vẫn bị chặn.
 
 Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save-local-codex-settings), [chạy với cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
 

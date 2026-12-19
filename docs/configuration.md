@@ -240,7 +240,7 @@ Configuration is **trusted executable project code**, loaded through Vite's publ
 
 ## Reviewed source edits
 
-`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.8](releasing.md#010-beta8). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.9](releasing.md#010-beta9). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
 
 ```ts
 import { defineConfig } from '@sonht113/vite-plugin';
@@ -262,7 +262,7 @@ For Claude, `ai.providers.claude.models.coding` takes precedence over `ai.models
 
 The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Each **Request further changes** submission sends the new instruction, original target, latest draft and the same checked references to that CLI. The review frame retains the instruction history in memory. Only **Apply** writes the reviewed proposal to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
 
-In the beta.9 workspace, [form edits](adr/0060-edit-filter-jsx.md) use the existing edit and path permissions. Select the enclosing JSX or a verified component definition. **Component** context adds the enclosing definition as a read-only reference after the same checks. When a valid preview has no extra references, the inspector announces the switch to **Selection** and saves it. A blocked target remains blocked.
+In beta.9, [form edits](adr/0060-edit-filter-jsx.md) use the existing edit and path permissions. Select the enclosing JSX or a verified component definition. **Component** context adds the enclosing definition as a read-only reference after the same checks. When a valid preview has no extra references, the inspector announces the switch to **Selection** and saves it. A blocked target remains blocked.
 
 ## Options
 

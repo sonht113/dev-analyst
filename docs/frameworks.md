@@ -46,7 +46,7 @@ Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configurat
 
 Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
-Dùng `@beta` để theo dõi các bản beta hoặc chỉ định `@0.1.0-beta.8` cho cả CLI và plugin để cố định phiên bản.
+Để cố định phiên bản, thêm `@0.1.0-beta.9` cho cả CLI và plugin.
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 

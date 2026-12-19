@@ -35,7 +35,11 @@ Verified registry outcome (2026-12-01):
 
 ## 0.1.0-beta.9
 
-This beta covers all nine active packages. Use matching versions of the framework plugin and CLI. The [release policy](adr/0034-beta-as-latest.md) keeps the prerelease suffix on npm.
+All nine active packages were [published to npm](https://github.com/sonht113/dev-analyst/actions/runs/50484686043) on 2026-12-19 from [`v0.1.0-beta.9`](https://github.com/sonht113/dev-analyst/tree/v0.1.0-beta.9) at [`381099b`](https://github.com/sonht113/dev-analyst/commit/381099b8c901b3a3d0034f346a8abffd83415b56). The registry check confirmed `latest` at `0.1.0-beta.9` for all nine. At that check `beta` still pointed to `0.1.0-beta.8` because npm denied the trusted publisher permission to change dist-tags. Use `@0.1.0-beta.9` on both the CLI and the framework plugin to pin this release.
+
+[CI](https://github.com/sonht113/dev-analyst/actions/runs/50482888741), [Full verification](https://github.com/sonht113/dev-analyst/actions/runs/50482888769) and the [dry run](https://github.com/sonht113/dev-analyst/actions/runs/50482903124) passed. Full verification covered Node.js 22.13.0, 24 and 26 and six framework configurations. The Vite 7.3.8 job passed on rerun after a browser navigation was aborted during a server restart. The separate [tag CI](https://github.com/sonht113/dev-analyst/actions/runs/50484686019) passed on rerun after a temporary directory cleanup failed.
+
+A fresh npm consumer installed all nine packages with strict peer checks. Archive hashes matched registry metadata, the consumer lockfile and the provenance subjects. Provenance referenced the release tag and commit. Public imports, private subpath rejection, internal versions, CLI version, Vite development instrumentation and production exclusion passed. The independent React example passed type checking, 11 unit tests, five Chromium tests and production exclusion checks across 16 assets.
 
 - [First inspection](adr/0058-first-inspection.md) warms shared analysis workers and avoids duplicate validation across tabs. After a save, [indexing](adr/0059-hmr-index.md) prioritizes changed JSX sites. The [React + Vite measurements](beta9-performance.md) cover one and four tabs on Windows with AI disabled.
 - [Reviewed edits](adr/0060-edit-filter-jsx.md) support eligible form containers and component definitions. Password fields and direct control targets stay blocked. When a valid target has no usable references, the inspector switches to Selection.
@@ -140,7 +144,7 @@ Configure all nine packages listed under [Release contents](#release-contents). 
    git push origin v0.1.0-beta.9
    ```
 
-The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify the `beta` tags and install from the public registry in a separate consumer, as before.
+The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify both `latest` and `beta` and install from the public registry in a separate consumer. If npm denies dist-tag access, a signed-in package maintainer can run the `npm dist-tag add` commands printed by the workflow.
 
 A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run`.
 

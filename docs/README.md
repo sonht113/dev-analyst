@@ -4,18 +4,18 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Cài đặt và sử dụng
 
-| Hướng dẫn                                                               | Nội dung                                                                        |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [Cài vào ứng dụng](frameworks.md)                                       | Packages, phiên bản, React/Vite, Next App Router, gỡ cài đặt và giới hạn        |
-| [Inspector](inspector-ui.md)                                            | Hover, chọn phần tử, source, bản dịch, confidence, theme và privacy             |
-| [Sửa với AI](inspector-ui.md#sửa-với-ai)                                | Duyệt diff từ beta.8, sửa biểu mẫu và tự chuyển ngữ cảnh trong workspace beta.9 |
-| [Thử sửa biểu mẫu](playgrounds.md#edit-a-form-in-the-beta9-workspace)   | Chọn JSX hoặc định nghĩa component, kiểm tra quyền và mã tham khảo              |
-| [Kiểm thử thủ công](inspector-ui.md#thử-một-ca-trên-react-playground)   | Điều kiện ẩn và khóa, luồng nghiệp vụ, kết quả QA và ảnh hưởng API              |
-| [Từ điển dự án](configuration.md#project-glossary)                      | Thuật ngữ Nhật sang tiếng Việt hoặc tiếng Anh khi AI tắt                        |
-| [Cấu hình, CLI và editor](configuration.md)                             | File/mode config, source paths, options, diagnostics, VS Code/Cursor/Zed        |
-| [Claude Code](claude-code.md) và [Codex](configuration.md#ai-providers) | Bật AI, consent, thời điểm truyền dữ liệu, readiness và provider API            |
-| [Xử lý lỗi](troubleshooting.md)                                         | Triệu chứng, kiểm tra và recovery                                               |
-| [Trạng thái phát hành](releasing.md)                                    | Bản npm đã phát hành, scope, MIT và release procedure                           |
+| Hướng dẫn                                                               | Nội dung                                                                 |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [Cài vào ứng dụng](frameworks.md)                                       | Packages, phiên bản, React/Vite, Next App Router, gỡ cài đặt và giới hạn |
+| [Inspector](inspector-ui.md)                                            | Hover, chọn phần tử, source, bản dịch, confidence, theme và privacy      |
+| [Sửa với AI](inspector-ui.md#sửa-với-ai)                                | Duyệt diff từ beta.8, sửa biểu mẫu và tự chuyển ngữ cảnh trong beta.9    |
+| [Thử sửa biểu mẫu](playgrounds.md#edit-a-form-in-the-beta9-workspace)   | Chọn JSX hoặc định nghĩa component, kiểm tra quyền và mã tham khảo       |
+| [Kiểm thử thủ công](inspector-ui.md#thử-một-ca-trên-react-playground)   | Điều kiện ẩn và khóa, luồng nghiệp vụ, kết quả QA và ảnh hưởng API       |
+| [Từ điển dự án](configuration.md#project-glossary)                      | Thuật ngữ Nhật sang tiếng Việt hoặc tiếng Anh khi AI tắt                 |
+| [Cấu hình, CLI và editor](configuration.md)                             | File/mode config, source paths, options, diagnostics, VS Code/Cursor/Zed |
+| [Claude Code](claude-code.md) và [Codex](configuration.md#ai-providers) | Bật AI, consent, thời điểm truyền dữ liệu, readiness và provider API     |
+| [Xử lý lỗi](troubleshooting.md)                                         | Triệu chứng, kiểm tra và recovery                                        |
+| [Trạng thái phát hành](releasing.md)                                    | Bản npm đã phát hành, scope, MIT và release procedure                    |
 
 ## Chạy thử và phát triển
 
