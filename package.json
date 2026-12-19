@@ -23,6 +23,7 @@
     "test": "pnpm build:packages && vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "benchmark:beta9": "pnpm build:packages && node --experimental-strip-types tests/active/beta9-benchmark.ts",
     "test:packages": "node scripts/verify-packages.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:packages",
