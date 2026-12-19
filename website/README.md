@@ -1,6 +1,6 @@
 # Website tài liệu DevAnalyst
 
-Website tĩnh tiếng Việt cho [GitHub Pages](https://sonht113.github.io/dev-analyst/), dùng Node.js theo yêu cầu của repository. Bản build gồm HTML, CSS, JavaScript, video và mục lục tìm kiếm. Khung demo tương tác trên trang chủ dùng mã mẫu minh họa.
+Website tĩnh tiếng Việt cho [GitHub Pages](https://sonht113.github.io/dev-analyst/), dùng Node.js theo yêu cầu của repository. Bản build gồm HTML, CSS, JavaScript, video và mục lục tìm kiếm. Khung demo trên trang chủ và bài thực hành duyệt đơn chạy trong trình duyệt với dữ liệu mẫu. Cả hai đều không gọi API nghiệp vụ, gửi yêu cầu tới AI hay sửa file.
 
 ## Xem trước tại máy
 
@@ -12,6 +12,13 @@ node website/preview.mjs
 ```
 
 Mở [bản xem trước](http://127.0.0.1:4175/dev-analyst/). Server preview mô phỏng đường dẫn project của GitHub Pages. Sau khi sửa nội dung hoặc asset, chạy lại build và tải lại trang. Build kiểm tra liên kết, tài nguyên và anchor nội bộ tại `/` và `/dev-analyst/`.
+
+## Kiểm tra giao diện
+
+- Trên trang chủ, chọn hai nhãn tiếng Nhật để đổi mã minh họa. Đổi React + Vite sang Next.js, chọn npm hoặc pnpm và kiểm tra lệnh vừa sao chép.
+- Trong [hướng dẫn Vite](http://127.0.0.1:4175/dev-analyst/guide/vite/), cuộn để kiểm tra mục lục, thử **Chép Markdown** và tìm `duyet don` bằng Ctrl+K. Các nút sao chép cần trình duyệt cho phép truy cập clipboard.
+- Trong [bài thực hành](http://127.0.0.1:4175/dev-analyst/guide/lab/), chọn đơn, thay đổi quyền, trạng thái đơn và trạng thái bận. Kiểm tra dòng mã được đánh dấu, mở luồng gọi, thử đổi nhãn rồi hoàn tác và đặt lại.
+- Thử giao diện sáng và tối ở cả màn hình rộng lẫn điện thoại. Ở màn hình nhỏ, dùng trình đơn đầu trang và mục lục thu gọn.
 
 ## Cập nhật nội dung
 

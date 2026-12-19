@@ -14,14 +14,15 @@ const pages = new Map([
   ...guides.map((guide) => [`guide/${guide.slug}/index.html`, renderGuide(guide)]),
 ]);
 const css = await readFile(join(assetSource, 'site.css'), 'utf8');
-const searchIndex = guides.flatMap(({ slug, title, description, sections }) => {
+const searchIndex = guides.flatMap(({ slug, title, description, sections, group }) => {
   const href = `guide/${slug}/`;
   return [
-    { href, title, text: description },
+    { href, title, group, text: description },
     ...sections.map(({ id, title: section, body }) => ({
       href: `${href}#${id}`,
       title,
       section,
+      group,
       text: body
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
