@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { createWorkspaceAccess } from './workspace.js';
-import { isSafeCacheContent } from '@sonht113/cache';
-import { DevAnalystError, type DevAnalystConfig, type TranslationLanguage } from '@sonht113/core';
-import { glossaryTranslation } from '@sonht113/inspector/glossary';
+import { isSafeCacheContent } from '@devanalyst/cache';
+import { DevAnalystError, type DevAnalystConfig, type TranslationLanguage } from '@devanalyst/core';
+import { glossaryTranslation } from '@devanalyst/inspector/glossary';
 
 export type Lookup = (text: string, language: TranslationLanguage) => string | null;
 

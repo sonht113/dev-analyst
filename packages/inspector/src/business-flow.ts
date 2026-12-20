@@ -4,7 +4,7 @@ import type {
   ComponentEffect,
   ComponentItem,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { paintCopyableBlock } from './code-view.js';
 import {
   translatedLabels,

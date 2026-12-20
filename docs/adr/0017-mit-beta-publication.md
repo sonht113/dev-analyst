@@ -1,6 +1,6 @@
 # ADR 0017 — MIT beta and personal npm scope
 
-Status: accepted by explicit owner request and follow-up choices.
+Status: accepted for the original beta. [ADR 0061](0061-npm-organization-scope.md) supersedes the personal npm scope decision.
 
 The owner authorized publication of a first beta, selected the MIT license, and chose `@sonht113/*` after the authenticated account `sonht113` received `Scope not found` for the proposed `devanalyst` organization. This supersedes the historical package-scope decision only. DevAnalyst remains the product name, `devanalyst` the CLI, and `devanalyst.config.ts` the configuration file. The eleven active directories and four supported integration targets remain unchanged.
 

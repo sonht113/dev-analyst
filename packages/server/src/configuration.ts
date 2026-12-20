@@ -5,7 +5,7 @@ import {
   DevAnalystError,
   type DevAnalystConfig,
   type DevAnalystConfigInput,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 /** Trusted executable project configuration, like vite.config.ts. Arrays replace; sections merge. */
 export type ConfigurationFile = DevAnalystConfigInput & {

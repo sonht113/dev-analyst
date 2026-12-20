@@ -3,7 +3,7 @@ import type {
   InspectorUpdate,
   RoutePayload,
   TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { ComponentTarget, TranslationSnapshot } from './component-client.js';
 import type { ElementMetadata } from './metadata.js';
 export interface PreparedTranslation {
@@ -38,7 +38,7 @@ export interface InspectionSnapshot {
   readonly ai: InspectionLane;
   readonly followups: readonly FollowUpTurn[];
 }
-/** Mirrors the bridge contract in @sonht113/core without importing runtime schemas. */
+/** Mirrors the bridge contract in @devanalyst/core without importing runtime schemas. */
 export const FOLLOWUP_QUESTION_MAX_LENGTH = 500;
 export const FOLLOWUP_LIMIT = 8;
 export type AskResult =

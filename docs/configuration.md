@@ -1,8 +1,8 @@
 # Configuration, CLI and editor navigation
 
-The project identity is DevAnalyst, configuration is `devanalyst.config.ts`, and the binary is `devanalyst`. The MIT beta uses `@sonht113/*`; see [release status](releasing.md). File/mode configuration is shared by the supported integrations; project CLI `dev`/`doctor` remain Vite-specific. No legacy-name binary or configuration alias is installed.
+The project identity is DevAnalyst, configuration is `devanalyst.config.ts`, and the binary is `devanalyst`. The MIT beta uses `@devanalyst/*`; see [release status](releasing.md). File/mode configuration is shared by the supported integrations; project CLI `dev`/`doctor` remain Vite-specific. No legacy-name binary or configuration alias is installed.
 
-Register `devanalyst()` from `@sonht113/vite-plugin` alongside the React plugin in `vite.config.ts` once. Run the application's usual Vite dev script: browser injection, bootstrap credentials, bridge ports, worker startup and teardown are automatic. Never manually copy bridge tokens or put them in URLs.
+Register `devanalyst()` from `@devanalyst/vite-plugin` alongside the React plugin in `vite.config.ts` once. Run the application's usual Vite dev script: browser injection, bootstrap credentials, bridge ports, worker startup and teardown are automatic. Never manually copy bridge tokens or put them in URLs.
 
 ## Cấu hình devanalyst.config.ts
 
@@ -25,13 +25,13 @@ Với React/Vite, có thể tạo file mặc định bằng lệnh sau từ root
 node packages/cli/dist/bin.js setup apps/playground-react
 ```
 
-Với Next, tạo file thủ công bằng helper của `@sonht113/next-plugin`; CLI `setup` hiện sinh import dành cho Vite.
+Với Next, tạo file thủ công bằng helper của `@devanalyst/next-plugin`; CLI `setup` hiện sinh import dành cho Vite.
 
 ### Ví dụ đầy đủ cho React playground
 
 ```ts
 // apps/playground-react/devanalyst.config.ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   workspaceRoot: '.',
@@ -69,14 +69,14 @@ export default defineConfig({
 
 Khi dùng ví dụ cho framework khác, đổi helper import và source includes theo app:
 
-| Target     | Import `defineConfig` từ | Include mặc định                   |
-| ---------- | ------------------------ | ---------------------------------- |
-| React/Vite | `@sonht113/vite-plugin`  | `['src/**']`                       |
-| Next       | `@sonht113/next-plugin`  | `['app/**', 'src/**', 'pages/**']` |
+| Target     | Import `defineConfig` từ  | Include mặc định                   |
+| ---------- | ------------------------- | ---------------------------------- |
+| React/Vite | `@devanalyst/vite-plugin` | `['src/**']`                       |
+| Next       | `@devanalyst/next-plugin` | `['app/**', 'src/**', 'pages/**']` |
 
 Đừng dùng nguyên `include: ['src/**']` cho app có source trong `app/`; các file ngoài allowlist sẽ không được map/đọc/mở editor. `.env`, Git internals, keys và các sensitive patterns bắt buộc vẫn bị loại trừ dù thay custom exclusions.
 
-`defineConfig` của các integration hỗ trợ **file input và environments**. Helper cùng tên trong `@sonht113/core` là validator cho cấu hình đã resolve; không dùng nó cho file có `environments`.
+`defineConfig` của các integration hỗ trợ **file input và environments**. Helper cùng tên trong `@devanalyst/core` là validator cho cấu hình đã resolve; không dùng nó cho file có `environments`.
 
 ### Environment và precedence
 
@@ -103,7 +103,7 @@ Sau khi sửa file config hoặc module cấu hình được import, **restart d
 Nếu app ở `apps/my-web-app` cần đọc `packages/ui` cùng repository, đặt config tại app root và giới hạn workspace như sau:
 
 ```ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   workspaceRoot: '../..',
@@ -145,7 +145,7 @@ Bộ test dùng owned executable fixtures để xác minh file/dòng/cột và a
 
 ## CLI, diagnostics và cache
 
-Trong repository, chạy từ root bằng `node packages/cli/dist/bin.js`. Khi `@sonht113/cli` được cài/link đầy đủ vào consumer, binary tương ứng là `devanalyst`.
+Trong repository, chạy từ root bằng `node packages/cli/dist/bin.js`. Khi `@devanalyst/cli` được cài/link đầy đủ vào consumer, binary tương ứng là `devanalyst`.
 
 | Nhu cầu                                        | Ví dụ từ root repository                                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -176,7 +176,7 @@ Exit codes CLI: `0` thành công/help, `1` operational/readiness failure, `2` c�
 Thêm mục sau vào cấu hình DevAnalyst để dịch thuật ngữ Nhật theo dự án ngay cả khi AI tắt.
 
 ```ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   translation: {
@@ -203,7 +203,7 @@ Place this file at the **Vite application root**, which may differ from the conf
 
 ```ts
 // devanalyst.config.ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   source: { include: ['src/**'], exclude: ['src/generated/**'] },
@@ -234,16 +234,16 @@ For Claude Code, `ai.models.translate` defaults to `haiku` and `ai.models.explai
 
 Resolution order: safe defaults → file base → `environments[Vite mode]` → inline `devanalyst({ config })`. Objects merge by section; arrays replace. Mandatory sensitive-file exclusions are always added back. Inline `bridge` settings override `config.bridge`. Explicit `preanalysis.analyzer.limits` override the depth profile. Environments use the Vite mode (`--mode testing`), not an implicit `.env`/`NODE_ENV` overlay. `NODE_ENV=production`, Vite production mode and builds disable runtime injection regardless of environment overrides. Every declared environment is validated; nested environments are invalid.
 
-The helper exported by `@sonht113/vite-plugin` types the **file input** including environments. `defineConfig` in `@sonht113/core` remains the browser-safe immediate schema/default validator; it does not load files or accept environments.
+The helper exported by `@devanalyst/vite-plugin` types the **file input** including environments. `defineConfig` in `@devanalyst/core` remains the browser-safe immediate schema/default validator; it does not load files or accept environments.
 
 Configuration is **trusted executable project code**, loaded through Vite's public TypeScript loader, just like `vite.config.ts`. Do not run CLI/configuration commands in an untrusted checkout. Application sources used for analysis remain parse-only. The entry file must be a regular non-symlink file up to 64 KiB. Missing files use defaults; syntax/import/schema errors report safe option names and recovery without printing supplied values. Imported configuration modules share the trusted-code boundary. Restart Vite after changing configuration or imported configuration helpers. Invalid plugin configuration leaves the host application usable and disables DevAnalyst; `doctor` and CLI `dev` fail with actionable errors.
 
 ## Reviewed source edits
 
-`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.9](releasing.md#010-beta9). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@sonht113/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.10](releasing.md#010-beta10). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@devanalyst/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
 
 ```ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   source: { include: ['src/**'] },
@@ -318,7 +318,7 @@ Low-level Node integration options remain in `devanalyst({...})`: `enabled`, `pr
 
 ## Commands and diagnostics
 
-When `@sonht113/cli` is installed/linked in a consumer, run `devanalyst`. In this repository after `pnpm build:packages`, use `node packages/cli/dist/bin.js` in place of the binary.
+When `@devanalyst/cli` is installed/linked in a consumer, run `devanalyst`. In this repository after `pnpm build:packages`, use `node packages/cli/dist/bin.js` in place of the binary.
 
 ```sh
 devanalyst --help
@@ -333,7 +333,7 @@ devanalyst cache inspect .
 devanalyst cache clear .
 ```
 
-- `setup` creates `devanalyst.config.ts` with only the `defineConfig` import and an empty object; the defaults (`src/**`, AI disabled) apply. It never overwrites a file or rewrites Vite configuration; add the plugin once if missing. It then loads the new file, and removes it with an `INVALID_CONFIG` error if loading fails, for example when `@sonht113/vite-plugin` is not a direct dependency of the project (pnpm does not expose it through the CLI). Install both packages before running it.
+- `setup` creates `devanalyst.config.ts` with only the `defineConfig` import and an empty object; the defaults (`src/**`, AI disabled) apply. It never overwrites a file or rewrites Vite configuration; add the plugin once if missing. It then loads the new file, and removes it with an `INVALID_CONFIG` error if loading fails, for example when `@devanalyst/vite-plugin` is not a direct dependency of the project (pnpm does not expose it through the CLI). Install both packages before running it.
 - `doctor` validates Vite configuration, reports each permitted CLI’s version, compatibility and login status in `routing.providers` and indicates which provider can start. It keeps the legacy `claude` field for Claude projects. AI-disabled checks are advisory. The default check starts neither the bridge nor inference. Login alone cannot establish model entitlement or remaining quota.
 - `doctor --probe-codex` explicitly requests a synthetic translation from an enabled Codex provider using its configured model. It can consume quota. The command does not send project source, retry inference or switch providers. Inspect `routing.providers.codex.diagnostics` for the failure stage, tested versions, required flags missing from the detected CLI, timing and recovery. A failed probe exits nonzero. See [ADR 0050](adr/0050-codex-diagnostics.md).
 - `status` uses a bounded, read-only same-origin diagnostic endpoint on the exact local HTTP Vite base URL. Default is `http://127.0.0.1:5173/`; supply a different port/base when needed. It reports bridge state, browser count and aggregate mapping counts, including skipped sites by reason code. The response excludes credentials, routes, local paths and source text. Redirects/remote URLs are rejected. Failure suggests starting Vite, using its correct base, and checking CSP `connect-src`. No bridge port/token setup is needed.
@@ -355,14 +355,14 @@ Missing/disabled editors, excluded/missing files, invalid positions and source c
 
 ## Phase 11 framework integrations
 
-The same configuration contract is shared by React/Vite and Next/React. Import `defineConfig` from the installed integration package. React/Vite uses the Vite mode; Next selects `development`. New source defaults, startup, client/server boundaries and the CLI's Vite-specific dev/doctor limits are documented in the [framework guide](frameworks.md). The shared Node implementation now lives in `@sonht113/server`; existing Vite exports remain compatible.
+The same configuration contract is shared by React/Vite and Next/React. Import `defineConfig` from the installed integration package. React/Vite uses the Vite mode; Next selects `development`. New source defaults, startup, client/server boundaries and the CLI's Vite-specific dev/doctor limits are documented in the [framework guide](frameworks.md). The shared Node implementation now lives in `@devanalyst/server`; existing Vite exports remain compatible.
 
 ## AI providers
 
-AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@sonht113/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
+AI mặc định tắt. Cấu hình cũ tiếp tục dùng Claude. Để dùng riêng Codex, đặt `ai.provider: 'codex'`, bật `ai.enabled` và khai báo `ai.permittedPaths`. Để đổi giữa hai CLI, thêm cấu hình sau vào `devanalyst.config.ts`. Với Next.js, dùng `defineConfig` từ `@devanalyst/next-plugin` và thay `src/**` bằng đường dẫn được phép như `app/**`.
 
 ```ts
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   ai: {

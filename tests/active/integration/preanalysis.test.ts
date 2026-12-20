@@ -7,8 +7,8 @@ import {
   createPageOrchestrator,
   createWorkerAnalyzer,
   createWorkspaceAccess,
-} from '@sonht113/analyzer';
-import { configSchema } from '@sonht113/core';
+} from '@devanalyst/analyzer';
+import { configSchema } from '@devanalyst/core';
 const roots: string[] = [];
 const stops: (() => void | Promise<void>)[] = [];
 afterEach(async () => {

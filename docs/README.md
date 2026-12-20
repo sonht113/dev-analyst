@@ -15,7 +15,7 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 | [Cấu hình, CLI và editor](configuration.md)                             | File/mode config, source paths, options, diagnostics, VS Code/Cursor/Zed |
 | [Claude Code](claude-code.md) và [Codex](configuration.md#ai-providers) | Bật AI, consent, thời điểm truyền dữ liệu, readiness và provider API     |
 | [Xử lý lỗi](troubleshooting.md)                                         | Triệu chứng, kiểm tra và recovery                                        |
-| [Trạng thái phát hành](releasing.md#010-beta9)                          | `latest` và `beta` cùng trỏ tới `0.1.0-beta.9` trên cả 9 package npm     |
+| [Trạng thái phát hành](releasing.md#npm-scope-migration)                | Chuyển 9 package sang `@devanalyst/*` và lịch sử các bản npm             |
 
 ## Chạy thử và phát triển
 

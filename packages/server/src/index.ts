@@ -16,20 +16,20 @@ import {
   type PageOrchestratorOptions,
   type PageAnalysisSnapshot,
   type StaticAnalyzerOptions,
-} from '@sonht113/analyzer';
+} from '@devanalyst/analyzer';
 import {
   createAIRouter,
   type ClaudeCodeOptions,
   type ClaudeReadiness,
   type AIRouter,
-} from '@sonht113/ai';
-import { isSafeCacheContent, type CacheInspection, type CacheIdentity } from '@sonht113/cache';
+} from '@devanalyst/ai';
+import { isSafeCacheContent, type CacheInspection, type CacheIdentity } from '@devanalyst/cache';
 import { createViteAnalysisCache } from './cache.js';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep, relative, isAbsolute } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Server, ServerResponse } from 'node:http';
-import type { FrameworkId } from '@sonht113/core';
+import type { FrameworkId } from '@devanalyst/core';
 import {
   bridgeOptionsSchema,
   configSchema,
@@ -39,7 +39,7 @@ import {
   type DevAnalystConfigInput,
   type SerializedError,
   createLogger,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import {
   startLocalBridge,
   isLoopbackPeer,
@@ -852,30 +852,30 @@ export function createDevelopmentIntegration(
         }
       : undefined;
   const assets: Readonly<Record<string, string>> = {
-    'client.js': '@sonht113/inspector/runtime',
-    'browser.js': '@sonht113/inspector/browser',
-    'component-client.js': '@sonht113/inspector/component-client',
-    'qa-cases.js': '@sonht113/inspector/qa-cases',
-    'analysis-tools.js': '@sonht113/inspector/analysis-tools',
-    'component-view.js': '@sonht113/inspector/component-view',
-    'code-view.js': '@sonht113/inspector/code-view',
-    'metadata.js': '@sonht113/inspector/metadata',
-    'edit-controls.js': '@sonht113/inspector/edit-controls',
-    'tokenize.js': '@sonht113/inspector/tokenize',
-    'edit-review.js': '@sonht113/inspector/edit-review',
-    'inspection-client.js': '@sonht113/inspector/inspection-client',
-    'overview-tree.js': '@sonht113/inspector/overview-tree',
-    'compact-view.js': '@sonht113/inspector/compact-view',
-    'business-flow.js': '@sonht113/inspector/business-flow',
-    'ide-panel.js': '@sonht113/inspector/ide-panel',
-    'ide-styles.js': '@sonht113/inspector/ide-styles',
-    'ide-window.js': '@sonht113/inspector/ide-window',
-    'inspection-panel.js': '@sonht113/inspector/inspection-panel',
-    'inspection-strings.js': '@sonht113/inspector/inspection-strings',
-    'glossary.js': '@sonht113/inspector/glossary',
-    'preanalysis-runtime.js': '@sonht113/inspector/preanalysis-runtime',
-    'runtime-text.js': '@sonht113/inspector/runtime-text',
-    'mapping-runtime.js': '@sonht113/inspector/mapping-runtime',
+    'client.js': '@devanalyst/inspector/runtime',
+    'browser.js': '@devanalyst/inspector/browser',
+    'component-client.js': '@devanalyst/inspector/component-client',
+    'qa-cases.js': '@devanalyst/inspector/qa-cases',
+    'analysis-tools.js': '@devanalyst/inspector/analysis-tools',
+    'component-view.js': '@devanalyst/inspector/component-view',
+    'code-view.js': '@devanalyst/inspector/code-view',
+    'metadata.js': '@devanalyst/inspector/metadata',
+    'edit-controls.js': '@devanalyst/inspector/edit-controls',
+    'tokenize.js': '@devanalyst/inspector/tokenize',
+    'edit-review.js': '@devanalyst/inspector/edit-review',
+    'inspection-client.js': '@devanalyst/inspector/inspection-client',
+    'overview-tree.js': '@devanalyst/inspector/overview-tree',
+    'compact-view.js': '@devanalyst/inspector/compact-view',
+    'business-flow.js': '@devanalyst/inspector/business-flow',
+    'ide-panel.js': '@devanalyst/inspector/ide-panel',
+    'ide-styles.js': '@devanalyst/inspector/ide-styles',
+    'ide-window.js': '@devanalyst/inspector/ide-window',
+    'inspection-panel.js': '@devanalyst/inspector/inspection-panel',
+    'inspection-strings.js': '@devanalyst/inspector/inspection-strings',
+    'glossary.js': '@devanalyst/inspector/glossary',
+    'preanalysis-runtime.js': '@devanalyst/inspector/preanalysis-runtime',
+    'runtime-text.js': '@devanalyst/inspector/runtime-text',
+    'mapping-runtime.js': '@devanalyst/inspector/mapping-runtime',
   };
   server.use((request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://localhost');

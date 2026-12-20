@@ -11,7 +11,7 @@ import {
   type RoutePayload,
   type StaticAnalysisResult,
   type SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { AnalysisRequest } from './index.js';
 
 const limitsSchema = z.strictObject({

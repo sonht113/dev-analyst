@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { z } from 'zod';
-import type { EditOption, SourceReference } from '@sonht113/core';
+import type { EditOption, SourceReference } from '@devanalyst/core';
 import { AnalysisBudget, type ResolvedAnalyzerOptions } from './analysis-options.js';
 import { isPrivateElement } from './component-text.js';
 import { ComponentTracer, type Usage } from './component-trace.js';

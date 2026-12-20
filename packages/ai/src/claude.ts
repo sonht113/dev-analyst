@@ -5,7 +5,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { DevAnalystError, findingSchema, isSafeSourceContent, providerOrder } from '@sonht113/core';
+import {
+  DevAnalystError,
+  findingSchema,
+  isSafeSourceContent,
+  providerOrder,
+} from '@devanalyst/core';
 import type {
   EditingProvider,
   ClaudeReadiness,

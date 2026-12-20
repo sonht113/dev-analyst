@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { valueBindings, declarationsOf } from './value-source.js';
-import type { AnalysisConfidence, SourceReference } from '@sonht113/core';
+import type { AnalysisConfidence, SourceReference } from '@devanalyst/core';
 import type { SemanticModel } from './semantic.js';
 import {
   conditionExpressions,

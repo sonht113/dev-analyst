@@ -6,7 +6,7 @@ import type {
   RoutePayload,
   ScreenTranslation,
   TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import {
   resolveComponentBoundary,
   resolveComponentId,

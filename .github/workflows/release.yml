@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes @sonht113/* packages through npm trusted publishing (GitHub Actions OIDC).
+# Publishes @devanalyst/* packages through npm trusted publishing (GitHub Actions OIDC).
 # No npm token is stored in the repository or in GitHub secrets.
 # - Push a tag vX.Y.Z[-pre] on a commit in master to publish packages with that version.
 # - Run manually (workflow_dispatch) to rehearse a release tag as a dry run.

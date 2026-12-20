@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
-import { analyzeScreen, createWorkerAnalyzer, screenLimits } from '@sonht113/analyzer';
+import { analyzeScreen, createWorkerAnalyzer, screenLimits } from '@devanalyst/analyzer';
 import {
   componentUpdateSchema,
   configSchema,
@@ -15,7 +15,7 @@ import {
   type PageElement,
   type RuntimeTranslation,
   type ScreenTranslation,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { createViteAnalysisCache } from '../../../packages/server/src/cache.js';
 import { createScreenService } from '../../../packages/server/src/screen.js';
 import { claudeFixture } from '../helpers/claude-fixture.js';

@@ -6,19 +6,19 @@ import {
   previewEditSources,
   type EditSource,
   type AIRouter,
-} from '@sonht113/ai';
+} from '@devanalyst/ai';
 import {
   createPageOrchestrator,
   createWorkerAnalyzer,
   type StaticAnalyzerOptions,
-} from '@sonht113/analyzer';
-import type { WorkspaceAccess } from '@sonht113/analyzer/workspace';
+} from '@devanalyst/analyzer';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import {
   cacheFingerprint,
   createCacheKey,
   isSafeCacheContent,
   type CacheIdentityInput,
-} from '@sonht113/cache';
+} from '@devanalyst/cache';
 import {
   DevAnalystError,
   type ClientEvent,
@@ -32,13 +32,13 @@ import {
   type SourceReference,
   type InspectorUpdate,
   type Finding,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { createScreenService } from './screen.js';
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
 import { previewEdit } from './source-edit.js';
 import { containerEvidence, selectComponentSummary, selectInspection } from './inspection-view.js';
-import { glossaryTranslation } from '@sonht113/inspector/glossary';
+import { glossaryTranslation } from '@devanalyst/inspector/glossary';
 import type { Lookup } from './glossary.js';
 type Request = Extract<ClientEvent, { type: 'inspector.request' }>['payload'];
 type Ask = Extract<ClientEvent, { type: 'inspector.ask' }>['payload'];

@@ -76,7 +76,7 @@ Do điều kiện có thể lấy từ module import, các file mã nguồn tron
 
 ## Provider API
 
-Build with `pnpm build:packages`, install a native Claude Code executable that provides the required restricted options ([ADR 0024](adr/0024-claude-cli-capability-check.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@sonht113/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
+Build with `pnpm build:packages`, install a native Claude Code executable that provides the required restricted options ([ADR 0024](adr/0024-claude-cli-capability-check.md)), and authenticate it separately using Claude's own supported flow. This package retains the project's `@devanalyst/ai` name. It is Node-only, opt-in and development-only; no SDK entitlement is assumed from CLI login.
 
 When you explicitly inspect an action or ask about it, the configured provider may receive additional permitted excerpts from the caller, guard, hook, service, state-dependent JSX and reducer. Matching layout and route or menu guards may also be included. The selection and dependencies are checked again before reuse. Limit `ai.permittedPaths` to source suitable for transmission. Missing evidence can yield UNKNOWN. See [ADR 0056](adr/0056-selected-ai-context.md).
 
@@ -88,7 +88,7 @@ Check the installation and local CLI auth status without inference:
 
 ```sh
 node --input-type=module <<'JS'
-import { createClaudeCodeProvider } from '@sonht113/ai';
+import { createClaudeCodeProvider } from '@devanalyst/ai';
 const provider = createClaudeCodeProvider({ workspaceRoot: process.cwd() });
 console.log(await provider.checkReadiness());
 JS
@@ -98,7 +98,7 @@ Auth status leaves `nonInteractive: 'unverified'`. An explicitly enabled readine
 
 ```sh
 node --input-type=module <<'JS'
-import { createClaudeCodeProvider } from '@sonht113/ai';
+import { createClaudeCodeProvider } from '@devanalyst/ai';
 const provider = createClaudeCodeProvider({
   workspaceRoot: process.cwd(),
   ai: { enabled: true, permittedPaths: ['apps/playground-react/src/**'] },
@@ -114,8 +114,8 @@ JS
 Use deterministic findings as explanation context. The example below is a Node program for an explicitly permitted React workspace; it sends the selected source evidence when enabled:
 
 ```ts
-import { createStaticAnalyzer } from '@sonht113/analyzer';
-import { createClaudeCodeProvider } from '@sonht113/ai';
+import { createStaticAnalyzer } from '@devanalyst/analyzer';
+import { createClaudeCodeProvider } from '@devanalyst/ai';
 
 const workspaceRoot = process.cwd();
 const source = { include: ['apps/playground-react/src/**'] };

@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { startNextDevelopment } from '@sonht113/next-plugin';
+import { startNextDevelopment } from '@devanalyst/next-plugin';
 // Only "auto" grants both CLIs access to permitted evidence and screen texts.
 const provider = process.env.DEVANALYST_AI;
 const ai = provider === '1' || provider === 'auto' || provider === 'codex';

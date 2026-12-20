@@ -15,7 +15,7 @@ import type {
   ComponentStep,
   ComponentText,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import {
   componentChain,
   componentTarget,

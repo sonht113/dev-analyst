@@ -1,4 +1,4 @@
-import type { CodingSelection } from '@sonht113/core';
+import type { CodingSelection } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 
 const messages = {

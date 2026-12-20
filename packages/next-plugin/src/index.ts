@@ -9,15 +9,15 @@ import { createHash } from 'node:crypto';
 import console from 'node:console';
 import { watch } from 'chokidar';
 import { browserRule, type LoaderRule } from './turbopack.js';
-import { createWorkspaceAccess } from '@sonht113/analyzer';
-import { DevAnalystError, configSchema } from '@sonht113/core';
+import { createWorkspaceAccess } from '@devanalyst/analyzer';
+import { DevAnalystError, configSchema } from '@devanalyst/core';
 import {
   createDevelopmentIntegration,
   loadConfiguration,
   analysisLimits,
   startCompilerService,
   type DevelopmentIntegrationOptions,
-} from '@sonht113/server';
+} from '@devanalyst/server';
 
 /** Narrow public custom-server/loader contracts avoid exposing Next's private implementation types. */
 interface NextApp {
@@ -82,7 +82,7 @@ export function withDevAnalyst<T extends object>(
     const socket = process.env[socketVariable],
       workspaceRoot = process.env[rootVariable];
     if (phase !== 'phase-development-server' || !socket || !workspaceRoot) return config;
-    const loader = fileURLToPath(import.meta.resolve('@sonht113/next-plugin/loader'));
+    const loader = fileURLToPath(import.meta.resolve('@devanalyst/next-plugin/loader'));
     const options = { socket, workspaceRoot };
     const turbo = 'turbopack' in config && record(config.turbopack) ? config.turbopack : {};
     const rule = browserRule(installedNextVersion(), { loaders: [{ loader, options }] });
@@ -315,5 +315,5 @@ export async function startNextDevelopment(
   }
 }
 
-export { defineConfig } from '@sonht113/server';
-export type { ConfigurationFile } from '@sonht113/server';
+export { defineConfig } from '@devanalyst/server';
+export type { ConfigurationFile } from '@devanalyst/server';

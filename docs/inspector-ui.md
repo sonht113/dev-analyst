@@ -1,6 +1,6 @@
 # Translation and AI inspector
 
-Hướng dẫn này áp dụng cho [0.1.0-beta.9](releasing.md#010-beta9). Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này áp dụng cho [0.1.0-beta.10](releasing.md#010-beta10). Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 ## IDE preview
 

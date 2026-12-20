@@ -64,7 +64,7 @@ try {
   }
   mock.method(childProcess, 'spawn', redirect);
   syncBuiltinESMExports();
-  const { createCodexProvider } = await import('@sonht113/ai');
+  const { createCodexProvider } = await import('@devanalyst/ai');
   const p = createCodexProvider({
     executable,
     workspaceRoot: workspace,

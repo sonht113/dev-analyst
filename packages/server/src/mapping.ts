@@ -1,10 +1,10 @@
-import type { FrameworkId, PageElement, SourceModuleManifest } from '@sonht113/core';
+import type { FrameworkId, PageElement, SourceModuleManifest } from '@devanalyst/core';
 import { performance } from 'node:perf_hooks';
 import {
   createFrameworkAdapter,
   type MappingDiagnostic,
   type SourceInspectionOrigin,
-} from '@sonht113/analyzer';
+} from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from './workspace.js';
 
 export interface SourceMappingDiagnostic {

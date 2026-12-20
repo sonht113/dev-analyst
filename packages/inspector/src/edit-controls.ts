@@ -5,7 +5,7 @@ import type {
   CodingSelection,
   EditPreview,
   EditContext,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 import { paintCopyableBlock } from './code-view.js';
 

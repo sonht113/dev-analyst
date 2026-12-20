@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## npm organization scope — 2026-12-20
+
+The workspace uses `@devanalyst/*` for the nine active libraries, integrations, CLI and release checks. [ADR 0061](adr/0061-npm-organization-scope.md) records the migration. Existing release reports refer to the packages published at the time. The owner authorized [beta.10](releasing.md#010-beta10) under the new names.
+
+On Windows with Node 24.22.1 and pnpm 10.33.0, all nine packages built independently. An isolated consumer installed the nine local archives, imported their public entries, rejected private source imports and generated a Vite configuration with the new scope. Offline npm dry runs checked the archive names only. The npm CLI subsequently confirmed the organization owner.
+
+Lint, typecheck, both playground builds, package checks and 94 Chromium tests passed. Parallel Vitest runs hit timeouts during worker cancellation and cache startup. With `VITEST_MAX_WORKERS=1`, `pnpm test` passed 619 tests with two skipped, using the original timeouts. A copy of the Japanese example using local archives passed typecheck, 11 unit tests, five Chromium tests and the production scan. Its workspace fixture passed all six Chromium tests.
+
 ## Beta.9 · [Các phase và điều kiện qua bước](implementation-plan.md#beta9--các-phase-thực-hiện)
 
 ### Sửa biểu mẫu ngày 19/12/2026
@@ -398,7 +406,7 @@ Historical `tests/unit/boundaries.test.ts` and `tests/e2e/playgrounds.spec.ts` r
 
 ## Remaining delivery gates
 
-Deliver authenticated model quality verification, whole-project cache/performance hardening, wider accessibility/failure coverage and release preparation. Phase 10 delivers configuration/diagnostics and source editor navigation within its documented native local envelope. NPM scope (`@sonht113/*`), MIT licensing and the beta release policy are resolved ([ADR 0017](adr/0017-mit-beta-publication.md)); a stable release remains a separate owner decision. Keep all F01–F18 acceptance criteria; no publication or later phase is authorized by this status update.
+Deliver authenticated model quality verification, whole-project cache/performance hardening, wider accessibility/failure coverage and release preparation. Phase 10 delivers configuration/diagnostics and source editor navigation within its documented native local envelope. The MIT beta uses the [organization scope](adr/0061-npm-organization-scope.md). Keep all F01–F18 acceptance criteria. Publication and later phases require separate owner decisions.
 
 ## Future Roadmap
 

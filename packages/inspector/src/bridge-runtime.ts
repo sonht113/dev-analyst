@@ -13,7 +13,7 @@ import type {
   PageProgress,
   RoutePayload,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { startPagePreanalysis, type BrowserPageAnalysis } from './preanalysis-runtime.js';
 
 export interface BrowserBridgeSnapshot {

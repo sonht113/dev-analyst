@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { validSourceSyntax, type WorkspaceAccess } from '@sonht113/analyzer';
-import { DevAnalystError, type SourceReference } from '@sonht113/core';
+import { validSourceSyntax, type WorkspaceAccess } from '@devanalyst/analyzer';
+import { DevAnalystError, type SourceReference } from '@devanalyst/core';
 
 export interface SourceEdit {
   source: SourceReference;

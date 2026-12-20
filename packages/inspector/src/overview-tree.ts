@@ -1,4 +1,4 @@
-import type { ComponentNode, ComponentReference, SourceReference } from '@sonht113/core';
+import type { ComponentNode, ComponentReference, SourceReference } from '@devanalyst/core';
 import { componentChain, type ComponentSnapshot } from './component-client.js';
 import { setIcon } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';

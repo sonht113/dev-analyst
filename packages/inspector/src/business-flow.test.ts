@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentAction, ComponentControl, SourceReference } from '@sonht113/core';
+import type { ComponentAction, ComponentControl, SourceReference } from '@devanalyst/core';
 import { businessFlows } from './business-flow.js';
 
 const source = (line: number, file = 'src/Page.tsx'): SourceReference => ({

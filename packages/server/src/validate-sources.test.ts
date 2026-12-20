@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import type { WorkspaceAccess } from '@sonht113/analyzer/workspace';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import { sourceValidator } from './validate-sources.js';
 
 it('bounds reads and checks hashes, missing files and aliases afresh across batches', async () => {

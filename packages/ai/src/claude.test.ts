@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { access, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { defineConfig } from '@sonht113/core';
+import { defineConfig } from '@devanalyst/core';
 import {
   createClaudeCodeProvider,
   eligibleEditSources,

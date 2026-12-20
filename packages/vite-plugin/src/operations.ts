@@ -1,1 +1,1 @@
-export * from '@sonht113/server/operations';
+export * from '@devanalyst/server/operations';

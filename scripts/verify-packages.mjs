@@ -26,7 +26,7 @@ function record(value) {
 }
 
 for (const { directory, manifest } of workspaces) {
-  if (!manifest.name.startsWith('@sonht113/')) continue;
+  if (!manifest.name.startsWith('@devanalyst/')) continue;
   /** @type {{version: string, exports: Record<string, {types: string, import: string}>, bin?: Record<string, string>}} */
   const metadata = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
   const entry = metadata.exports['.'];
@@ -85,7 +85,7 @@ for (const { directory, manifest } of workspaces) {
       'package/dist/index.js',
       'package/dist/index.d.ts',
       'package/src/index.ts',
-      ...(manifest.name === '@sonht113/ai' ? ['package/src/codex-windows.cs'] : []),
+      ...(manifest.name === '@devanalyst/ai' ? ['package/src/codex-windows.cs'] : []),
       'package/README.md',
       'package/LICENSE',
     ]) {
@@ -138,7 +138,7 @@ for (const { directory, manifest } of workspaces) {
       bundled === undefined || (typeof bundled === 'string' && /^[\^~]/.test(bundled)),
       `${manifest.name}: vite must be a range or a peer dependency, not an exact pin`,
     );
-    if (manifest.name === '@sonht113/cli')
+    if (manifest.name === '@devanalyst/cli')
       assert.ok(
         bundled === undefined && typeof peers['vite'] === 'string',
         `${manifest.name}: the CLI must start the consumer's Vite through a peer dependency`,

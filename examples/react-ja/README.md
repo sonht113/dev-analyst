@@ -2,9 +2,11 @@
 
 App quản lý bán hàng có kiến trúc chia theo nghiệp vụ, **toàn bộ UI bằng tiếng Nhật**, dùng để kiểm tra DevAnalyst như một người dùng thật: **cài package từ npm**, chạy với Vite của chính project, rồi Alt+Click để kiểm tra mapping và phân tích.
 
-Project này **không** thuộc pnpm workspace của repository. File `pnpm-workspace.yaml` riêng trong thư mục này khiến pnpm coi example là một project độc lập, nên mọi package `@sonht113/*` đều được tải từ registry công khai. Đừng xoá file đó: nếu thiếu, pnpm sẽ dùng workspace của repo và **không cài gì** vào example, khiến app báo lỗi import khi chạy.
+Project này **không** thuộc pnpm workspace của repository. File `pnpm-workspace.yaml` riêng trong thư mục này khiến pnpm coi example là một project độc lập, nên mọi package `@devanalyst/*` đều được tải từ registry công khai. Đừng xoá file đó: nếu thiếu, pnpm sẽ dùng workspace của repo và **không cài gì** vào example, khiến app báo lỗi import khi chạy.
 
 ## Chạy thử
+
+Từ beta.10, ví dụ dùng CLI và plugin thuộc [scope npm mới](../../docs/releasing.md#npm-scope-migration). Chạy lại `pnpm install` khi chuyển từ bản cũ để cập nhật lockfile riêng của ví dụ.
 
 Yêu cầu Node.js `^22.13.0 || >=24.0.0` và `pnpm@10.33.0`.
 
@@ -125,8 +127,8 @@ pnpm build           # bản production không được chứa inspector
 
 ## Thử bản beta mới
 
-Ví dụ cố định CLI và plugin ở `0.1.0-beta.9`. Để thử bản mặc định trên npm, chạy lệnh sau trong thư mục ví dụ.
+Ví dụ cố định CLI và plugin ở `0.1.0-beta.10`. Để thử bản mặc định trên npm, chạy lệnh sau trong thư mục ví dụ.
 
 ```sh
-pnpm add -D @sonht113/vite-plugin@latest @sonht113/cli@latest
+pnpm add -D @devanalyst/vite-plugin@latest @devanalyst/cli@latest
 ```

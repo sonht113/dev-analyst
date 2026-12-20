@@ -4,7 +4,7 @@ import {
   type ScreenAnalysisResult,
   type SourceReference,
   type StaticAnalysisResult,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { EditLookup, EditRanges } from './edit-ranges.js';
 import type { AnalysisRequest } from './index.js';
 import {

@@ -5,18 +5,18 @@ import {
   type CacheInspection,
   type CacheIdentity,
   type CachePayload,
-} from '@sonht113/cache';
+} from '@devanalyst/cache';
 import {
   DevAnalystError,
   type DevAnalystConfig,
   type PageElement,
   type StaticAnalysisResult,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type {
   PageAnalysisSnapshot,
   PageOrchestratorOptions,
   StaticAnalyzerOptions,
-} from '@sonht113/analyzer';
+} from '@devanalyst/analyzer';
 
 /** Node-only composition: persisted context contains fingerprints and source facts, never browser text/values. */
 export function createViteAnalysisCache(options: {

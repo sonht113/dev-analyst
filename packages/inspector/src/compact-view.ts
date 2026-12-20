@@ -4,7 +4,7 @@ import type {
   ComponentItem,
   InspectorItem,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { translatedLabels, type TranslationSnapshot } from './component-client.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { actionText, describeGuard, effectText, outcomes, words } from './qa-cases.js';

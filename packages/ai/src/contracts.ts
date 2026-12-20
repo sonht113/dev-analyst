@@ -1,6 +1,6 @@
 import type { CodexDiagnostics } from './codex-policy.js';
 import { z } from 'zod';
-import { translationLanguageSchema } from '@sonht113/core';
+import { translationLanguageSchema } from '@devanalyst/core';
 import type {
   DevAnalystConfig,
   CodingSelection,
@@ -9,7 +9,7 @@ import type {
   Finding,
   SerializedError,
   TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 export interface ExplanationRequest {
   readonly requestId: string;

@@ -1,4 +1,4 @@
-import { tokenize } from '@sonht113/inspector/tokenize';
+import { tokenize } from '@devanalyst/inspector/tokenize';
 
 export function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');

@@ -4,7 +4,7 @@
 
 The standalone Japanese React consumer now uses feature components and hooks for dashboard, catalog, orders and checkout, with a separate application shell and lazy route pages. It remains outside the active workspace and consumes npm packages; see [ADR 0039](adr/0039-react-ja-feature-architecture.md) and its [architecture/test guide](../examples/react-ja/README.md).
 
-The owner-authorized MIT beta uses the public package scope `@sonht113/*`; the product, CLI and configuration remain DevAnalyst/`devanalyst`/`devanalyst.config.ts`. Historical ADR/validation records retain the original scope. Package directories and runtime boundaries are unchanged. See [ADR 0017](adr/0017-mit-beta-publication.md).
+The nine packages use the npm organization scope `@devanalyst/*` ([ADR 0061](adr/0061-npm-organization-scope.md)). The MIT license, DevAnalyst product name, `devanalyst` CLI, `devanalyst.config.ts`, package directories and runtime boundaries stay unchanged. [Release records](releasing.md) retain the names originally published.
 
 The [floating analysis switch](adr/0016-floating-analysis-toggle.md) coordinates browser inspection and tab-owned analysis through the existing bridge lifecycle. Off releases DOM observation/selection, cancels/disconnects that client's work and stops its page collector; on reboots the collector and authenticated connection for the current route. Browser lifecycle suspension remains independent of the user's enabled state.
 
@@ -14,17 +14,17 @@ Phase 11 explicitly added Next.js + React alongside React + Vite. [ADR 0013](adr
 
 ## Active package boundaries
 
-| Package                 | Responsibility                                                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@sonht113/core`        | Browser-safe contracts, validation, framework IDs/capabilities, evidence and logging                                                          |
-| `@sonht113/inspector`   | Shared native browser UI/route runtime, neutral origin registry                                                                               |
-| `@sonht113/analyzer`    | Guarded source reads, concrete FrameworkAdapter contract, independent JSX mapping and bounded source analysis                                 |
-| `@sonht113/server`      | Actual development host contract, authenticated bridge, mapping registry, queue, selected analysis, AI/cache/editor/configuration composition |
-| `@sonht113/vite-plugin` | Real Vite lifecycle/HTML/transforms/watchers and compatibility reexports                                                                      |
-| `@sonht113/next-plugin` | Public Next dev server and Webpack/Turbopack loader integration, client bootstrap                                                             |
-| `@sonht113/ai`          | Claude Code and Codex CLI routing, isolation and guarded evidence context                                                                     |
-| `@sonht113/cache`       | Worker-owned SQLite, framework/policy/hash identity, invalidation                                                                             |
-| `@sonht113/cli`         | Setup/doctor/status/dev/cache/analyze/open; dev/project doctor remain Vite-specific                                                           |
+| Package                   | Responsibility                                                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@devanalyst/core`        | Browser-safe contracts, validation, framework IDs/capabilities, evidence and logging                                                          |
+| `@devanalyst/inspector`   | Shared native browser UI/route runtime, neutral origin registry                                                                               |
+| `@devanalyst/analyzer`    | Guarded source reads, concrete FrameworkAdapter contract, independent JSX mapping and bounded source analysis                                 |
+| `@devanalyst/server`      | Actual development host contract, authenticated bridge, mapping registry, queue, selected analysis, AI/cache/editor/configuration composition |
+| `@devanalyst/vite-plugin` | Real Vite lifecycle/HTML/transforms/watchers and compatibility reexports                                                                      |
+| `@devanalyst/next-plugin` | Public Next dev server and Webpack/Turbopack loader integration, client bootstrap                                                             |
+| `@devanalyst/ai`          | Claude Code and Codex CLI routing, isolation and guarded evidence context                                                                     |
+| `@devanalyst/cache`       | Worker-owned SQLite, framework/policy/hash identity, invalidation                                                                             |
+| `@devanalyst/cli`         | Setup/doctor/status/dev/cache/analyze/open; dev/project doctor remain Vite-specific                                                           |
 
 Active applications are `playground-react` and `playground-next`. Other historical tests remain excluded. All Node integrations supply real host middleware, bound HTTP server, source watchers and teardown through `DevelopmentHost`; no fake Vite object or private browser framework runtime is used.
 
@@ -135,7 +135,7 @@ Workspace globs, lockfile importers, scripts, TypeScript references, lint/test/p
 
 Phase 02 tests verify that actual Vite/React production builds exclude browser runtime injection, bridge endpoints/credentials, and leaked local paths. Future inspector and AI implementation must preserve production exclusion. DevAnalyst failures must not crash or block the host app. Require keyboard/accessibility coverage, editor navigation to VS Code/Cursor, configuration/diagnostics, privacy controls, error recovery, and measured performance.
 
-The [implementation plan](implementation-plan.md) and its Definition of Done cover every required feature. React + Vite product completion requires working runtime features, integration/E2E evidence, documentation, and NPM release preparation. Scope ownership, licensing, and release policy remain pending; no automatic publication is authorized.
+The [implementation plan](implementation-plan.md) and its Definition of Done cover every required feature. React + Vite product completion requires working runtime features, integration/E2E evidence, documentation, and npm release preparation. Follow the [organization release procedure](releasing.md#npm-scope-migration) after explicit owner authorization.
 
 ## Future Roadmap
 

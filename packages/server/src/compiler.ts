@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, chmod, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { workspacePathSchema } from '@sonht113/core';
+import { workspacePathSchema } from '@devanalyst/core';
 export interface CompilerResult {
   readonly code: string;
   readonly map: object | null;

@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { ComponentApi, ComponentReference, ComponentStep } from '@sonht113/core';
+import type { ComponentApi, ComponentReference, ComponentStep } from '@devanalyst/core';
 import type { ComponentInfo, SemanticModel } from './semantic.js';
 import { requestOf } from './extract.js';
 import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';

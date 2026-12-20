@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type { SemanticModel } from './semantic.js';
-import type { Evidence } from '@sonht113/core';
+import type { Evidence } from '@devanalyst/core';
 import { evidenceOf, sourceOf, textOf } from './syntax.js';
 
 /** Find lexical declarations, without executing getters, calls or resolving current values. */

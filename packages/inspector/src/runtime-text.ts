@@ -1,4 +1,4 @@
-import type { RuntimeTranslation, TranslationLanguage } from '@sonht113/core';
+import type { RuntimeTranslation, TranslationLanguage } from '@devanalyst/core';
 import type { ElementMetadata } from './metadata.js';
 
 /** Matches `runtimeTextLimit` in core, which the server enforces; a value import would pull in zod. */

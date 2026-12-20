@@ -5,8 +5,8 @@ import type {
   StaticAnalysisResult,
   StaticAnalysisFinding,
   SourceReference,
-} from '@sonht113/core';
-import { isSafeCacheContent } from '@sonht113/cache';
+} from '@devanalyst/core';
+import { isSafeCacheContent } from '@devanalyst/cache';
 function contains(source: SourceReference, point: SourceReference): boolean {
   const start = source.start,
     end = source.end,

@@ -27,7 +27,7 @@ export function callout(title, body) {
 }
 
 export const repository = 'https://github.com/sonht113/dev-analyst';
-export const npmScope = 'https://www.npmjs.com/package/@sonht113';
+export const npmScope = 'https://www.npmjs.com/package/@devanalyst';
 
 export function upstream(file) {
   return `${repository}/blob/master/${file}`;

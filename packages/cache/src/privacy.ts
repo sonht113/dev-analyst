@@ -4,10 +4,10 @@ import {
   isSafeSourceContent,
   workspacePathSchema,
   type Evidence,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { z } from 'zod';
 import type { staticResultSchema } from './payload.js';
-export { isSafeSourceContent as safePersistence } from '@sonht113/core';
+export { isSafeSourceContent as safePersistence } from '@devanalyst/core';
 
 /** The marker can be stored, but must never be presented as source evidence. */
 export function isSafeCacheContent(value: string): boolean {

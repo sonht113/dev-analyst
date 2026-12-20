@@ -1,4 +1,4 @@
-import type { TranslationLanguage } from '@sonht113/core';
+import type { TranslationLanguage } from '@devanalyst/core';
 
 /** Local lexical candidates, never claims about application behavior. Original text is never changed. */
 const terms: Readonly<Record<string, Readonly<Record<TranslationLanguage, string>>>> = {

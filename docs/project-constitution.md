@@ -7,7 +7,7 @@ Status: foundational requirements supplied in Prompt 00. The owner explicitly au
 - Project name: **DevAnalyst**.
 - Product description: **AI-Powered Frontend Code Inspector**.
 - Intended repository name: `devanalyst`.
-- Current NPM scope: `@sonht113`, explicitly selected by the owner for the MIT beta after the original `@devanalyst` organization was unavailable to the authenticated account. See [ADR 0017](adr/0017-mit-beta-publication.md).
+- The owner selected the npm organization scope `@devanalyst` for all nine active packages. See [ADR 0061](adr/0061-npm-organization-scope.md).
 - CLI command: `devanalyst`.
 - Configuration file: `devanalyst.config.ts`.
 - Primary AI integration: Claude Code CLI.
@@ -82,15 +82,15 @@ Use this stack unless a documented technical limitation justifies an alternative
 
 Active package boundaries:
 
-- `@sonht113/core`
-- `@sonht113/vite-plugin`
-- `@sonht113/inspector`
-- `@sonht113/analyzer`
-- `@sonht113/ai`
-- `@sonht113/cache`
-- `@sonht113/cli`
-- `@sonht113/server`
-- `@sonht113/next-plugin`
+- `@devanalyst/core`
+- `@devanalyst/vite-plugin`
+- `@devanalyst/inspector`
+- `@devanalyst/analyzer`
+- `@devanalyst/ai`
+- `@devanalyst/cache`
+- `@devanalyst/cli`
+- `@devanalyst/server`
+- `@devanalyst/next-plugin`
 
 Active playgrounds are React/Vite (`playground-react`) and Next/React (`playground-next`) under `apps/`. See [structure](repository-structure.md) and [framework limits](frameworks.md). Unrelated historical tests remain preserved and excluded.
 

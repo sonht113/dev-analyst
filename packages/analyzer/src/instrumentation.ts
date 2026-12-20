@@ -8,7 +8,7 @@ import {
   type MappingSite,
   type SourceModuleManifest,
   type SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 export interface MappingDiagnostic {
   readonly code:

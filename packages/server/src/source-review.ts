@@ -2,8 +2,8 @@ import { reviewDiff, escapeHtml } from './review-diff.js';
 import { reviewScript, style, comparisonStyle } from './review-ui.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { WorkspaceAccess } from '@sonht113/analyzer';
-import { DevAnalystError, codingSelectionSchema, inspectorQuestionSchema } from '@sonht113/core';
+import type { WorkspaceAccess } from '@devanalyst/analyzer';
+import { DevAnalystError, codingSelectionSchema, inspectorQuestionSchema } from '@devanalyst/core';
 import { commitEdit } from './source-edit.js';
 import { reviewSessions, type Propose } from './review-session.js';
 

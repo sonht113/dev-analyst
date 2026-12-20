@@ -2,12 +2,12 @@ import { aiEditDemo } from './videos.mjs';
 import { callout, installCommands, npmScope, snippet, upstream } from './components.mjs';
 
 export const viteInstall = installCommands(
-  'pnpm add -D @sonht113/vite-plugin @sonht113/cli',
-  'npm install -D @sonht113/vite-plugin @sonht113/cli',
+  'pnpm add -D @devanalyst/vite-plugin @devanalyst/cli',
+  'npm install -D @devanalyst/vite-plugin @devanalyst/cli',
 );
 export const nextInstall = installCommands(
-  'pnpm add -D @sonht113/next-plugin',
-  'npm install -D @sonht113/next-plugin',
+  'pnpm add -D @devanalyst/next-plugin',
+  'npm install -D @devanalyst/next-plugin',
 );
 const ignoreCache =
   '<p>Thêm <code>.cache/</code> vào <code>.gitignore</code> để giữ cache ngoài Git.</p>';
@@ -40,13 +40,13 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.9</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.10</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
         id: 'cai-package',
         title: '1. Cài package',
-        body: `<p>Chạy tại root ứng dụng. Có thể bỏ <code>@sonht113/cli</code> nếu chỉ dùng inspector.</p>${viteInstall}`,
+        body: `<p>Chạy tại root ứng dụng. Có thể bỏ <code>@devanalyst/cli</code> nếu chỉ dùng inspector.</p>${viteInstall}`,
       },
       {
         id: 'dang-ky-plugin',
@@ -56,7 +56,7 @@ ${snippet(
   'vite.config.ts',
   `import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { devanalyst } from '@sonht113/vite-plugin';
+import { devanalyst } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   plugins: [react(), devanalyst()],
@@ -100,7 +100,7 @@ ${verifyInspector}
 ${snippet(
   'next.config.ts',
   `import type { NextConfig } from 'next';
-import { withDevAnalyst } from '@sonht113/next-plugin';
+import { withDevAnalyst } from '@devanalyst/next-plugin';
 
 const config: NextConfig = { reactStrictMode: true };
 export default withDevAnalyst(config);`,
@@ -113,7 +113,7 @@ export default withDevAnalyst(config);`,
 ${snippet(
   'app/layout.tsx (hoặc src/app/layout.tsx)',
   `import type { ReactNode } from 'react';
-import { DevAnalystClient } from '@sonht113/next-plugin/client';
+import { DevAnalystClient } from '@devanalyst/next-plugin/client';
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -134,7 +134,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 ${snippet(
   'dev.mjs',
   `import process from 'node:process';
-import { startNextDevelopment } from '@sonht113/next-plugin';
+import { startNextDevelopment } from '@devanalyst/next-plugin';
 
 const server = await startNextDevelopment({
   root: process.cwd(),
@@ -195,17 +195,17 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.9</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.10</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
         </tbody></table>
-        <p>Để dùng đúng bản này, cài cả CLI và plugin với hậu tố <code>@0.1.0-beta.9</code>.</p>
+        <p>Beta.9 được phát hành dưới scope cũ. Khi chuyển sang <code>@devanalyst/*</code>, hãy cập nhật cả tên dependency và import trong ứng dụng cùng các file cấu hình.</p>
         <p>React 18.3 chạy được trong lần thử với Vite 8 nhưng nằm ngoài hỗ trợ chính thức. Next 16.0–16.4.5 nằm ngoài khoảng peer công bố.</p>
 ${snippet(
   'Terminal · kiểm tra bản phân phối',
-  `npm view @sonht113/vite-plugin dist-tags
-npm view @sonht113/next-plugin dist-tags`,
+  `npm view @devanalyst/vite-plugin dist-tags
+npm view @devanalyst/next-plugin dist-tags`,
 )}
         <p>Xem <a href="${upstream('docs/releasing.md')}">lịch sử phát hành</a> và <a href="${upstream('docs/phase-11-validation.md')}">báo cáo kiểm thử framework</a>.</p>`,
       },
@@ -426,14 +426,14 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         <p>Vite mặc định đọc <code>src/**</code> và chọn environment theo Vite mode. Next mặc định đọc <code>app/**</code>, <code>src/**</code> và <code>pages/**</code>, dùng environment <code>development</code>. Với shared components, khai báo <code>workspaceRoot</code> và <code>source.include</code> phù hợp trong workspace được phép, theo <a href="${upstream('docs/configuration.md#monorepo-và-shared-components')}">ví dụ monorepo</a>.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
-  `import { defineConfig } from '@sonht113/vite-plugin';
+  `import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   source: { include: ['src/**'] },
   inspector: { language: 'vi', theme: 'system', hoverDelayMs: 2000 },
 });`,
 )}
-        <p>Với Next, import <code>defineConfig</code> từ <code>@sonht113/next-plugin</code> và dùng đường dẫn của app. Ví dụ <code>['app/**', 'components/**']</code> nếu hai thư mục này nằm ở root.</p>`,
+        <p>Với Next, import <code>defineConfig</code> từ <code>@devanalyst/next-plugin</code> và dùng đường dẫn của app. Ví dụ <code>['app/**', 'components/**']</code> nếu hai thư mục này nằm ở root.</p>`,
       },
       {
         id: 'tu-dien',
@@ -441,7 +441,7 @@ export default defineConfig({
         body: `<p>Từ <code>0.1.0-beta.7</code>, thêm <code>translation</code> vào cấu hình hiện có. Đường dẫn tính từ <code>workspaceRoot</code>.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
-  `import { defineConfig } from '@sonht113/vite-plugin';
+  `import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   translation: {
@@ -463,7 +463,7 @@ ${snippet(
       {
         id: 'cli',
         title: 'CLI và cache',
-        body: `<p>Cài <code>@sonht113/cli</code> trực tiếp nếu cần chạy CLI. <code>setup</code> sinh cấu hình Vite; <code>doctor</code> và <code>dev</code> kiểm tra/khởi động dự án Vite. Với Next, tạo config thủ công và dùng wrapper.</p>
+        body: `<p>Cài <code>@devanalyst/cli</code> trực tiếp nếu cần chạy CLI. <code>setup</code> sinh cấu hình Vite; <code>doctor</code> và <code>dev</code> kiểm tra/khởi động dự án Vite. Với Next, tạo config thủ công và dùng wrapper.</p>
 ${snippet(
   'Terminal · Vite',
   `pnpm exec devanalyst setup .
@@ -496,7 +496,7 @@ pnpm exec devanalyst status . --url http://127.0.0.1:5173/`,
         body: `<p>Mapping và phân tích tĩnh hoạt động với AI ở trạng thái tắt mặc định. Ví dụ dưới đây dùng Claude Code. Cài và đăng nhập CLI native có đủ tùy chọn no-tools và khai báo <code>ai.enabled</code> cùng danh sách <code>ai.permittedPaths</code> cụ thể. Bản <code>0.1.0-beta.6</code> bổ sung hỗ trợ file <code>.exe</code> gốc trên Windows với CLI giả lập trong kiểm thử.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
-  `import { defineConfig } from '@sonht113/vite-plugin';
+  `import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   ai: {
@@ -506,7 +506,7 @@ export default defineConfig({
   },
 });`,
 )}
-        <p>Với Next, đổi import sang <code>@sonht113/next-plugin</code> và chọn thư mục phù hợp, ví dụ <code>app/**</code>. Khởi động lại app. Trạng thái AI trong terminal/popup phản ánh khả năng dùng CLI và xác thực; request thực tế còn phụ thuộc model và quota.</p>`,
+        <p>Với Next, đổi import sang <code>@devanalyst/next-plugin</code> và chọn thư mục phù hợp, ví dụ <code>app/**</code>. Khởi động lại app. Trạng thái AI trong terminal/popup phản ánh khả năng dùng CLI và xác thực; request thực tế còn phụ thuộc model và quota.</p>`,
       },
       {
         id: 'chon-nha-cung-cap',
@@ -583,7 +583,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
       {
         id: 'peer-dependencies',
         title: 'Cài đặt báo ERESOLVE',
-        body: `<p>Đối chiếu Node.js và peer dependency của version đang cài. Nâng framework lên một phiên bản nằm trong <a href="{{base}}guide/compatibility/#phien-ban">phạm vi đã kiểm thử</a> và thử lại. Cập nhật đồng bộ các package <code>@sonht113/*</code> mà app cài trực tiếp.</p>`,
+        body: `<p>Đối chiếu Node.js và peer dependency của version đang cài. Nâng framework lên một phiên bản nằm trong <a href="{{base}}guide/compatibility/#phien-ban">phạm vi đã kiểm thử</a> và thử lại. Cập nhật đồng bộ các package <code>@devanalyst/*</code> mà app cài trực tiếp.</p>`,
       },
       {
         id: 'editor-va-claude',
@@ -604,7 +604,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
         id: 'npm',
         title: 'Các package trên npm',
         body: `<p>Cài integration tương ứng với app. Các thư viện dùng chung được kéo về qua dependency; cài CLI trực tiếp khi muốn gọi lệnh <code>devanalyst</code>.</p>
-        <dl class="package-list">${packages.map(([name, role]) => `<div><dt><a href="${npmScope}/${name}">@sonht113/${name}</a></dt><dd>${role}</dd></div>`).join('')}</dl>`,
+        <dl class="package-list">${packages.map(([name, role]) => `<div><dt><a href="${npmScope}/${name}">@devanalyst/${name}</a></dt><dd>${role}</dd></div>`).join('')}</dl>`,
       },
       {
         id: 'examples',

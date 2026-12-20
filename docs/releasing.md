@@ -1,12 +1,22 @@
 # DevAnalyst beta releases
 
-[Version 0.1.0-beta.9](#010-beta9) covers nine active packages. The earlier eleven-package reports below predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
+## npm scope migration
+
+The workspace uses `@devanalyst/*` from [beta.10](#010-beta10) onward ([ADR 0061](adr/0061-npm-organization-scope.md)). The [beta.9 publication](#010-beta9) covers nine packages under the original `@sonht113/*` scope. Earlier eleven-package reports predate [the removal of Vue and Nuxt](adr/0020-remove-vue-and-nuxt.md).
+
+Treat the new names as separate packages and check trusted publishing for each one. The GitHub owner in the [workflow settings](#automated-publication-trusted-publishing) remains `sonht113`. If initial publication requires manual authentication, use the [manual procedure](#validation-and-publication).
+
+Once the new packages are available, replace the old direct dependencies and all matching imports together, including `devanalyst.config.ts`, Vite or Next configuration, Next's dev server and the `/client` entry. Reinstall to update the lockfile. The CLI remains `devanalyst`. Existing applications can stay on the original packages until they migrate.
+
+## 0.1.0-beta.10
+
+The owner authorized publication of the nine active packages under `@devanalyst/*` on 2026-12-20. The npm registry confirmed that `sonht113` owns the organization. The release uses the [existing beta tag policy](adr/0034-beta-as-latest.md) and retains the MIT license. Check [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. The original packages remain available under their existing names.
 
 ## 0.1.0-beta.1
 
 The owner authorized a first public beta under the MIT license. Version **`0.1.0-beta.1` is published and verified on npm** for all eleven active packages under `@sonht113/*`, with public access and the `beta` tag. The release source is [commit 94bc580](https://github.com/sonht113/dev-analyst/commit/94bc580). Root and playground manifests stay private. Preparation and successful archive checks alone are not proof of publication.
 
-The owner selected the personal npm scope `@sonht113/*` after the `devanalyst` organization check returned `Scope not found`. The authenticated npm account is `sonht113`, establishing ownership of this personal scope. Imports, manifests, workspace filters and current setup documentation use the chosen scope. The product remains DevAnalyst, with the `devanalyst` binary and `devanalyst.config.ts`. See [ADR 0017](adr/0017-mit-beta-publication.md).
+The owner selected the personal npm scope `@sonht113/*` after the `devanalyst` organization check returned `Scope not found`. The authenticated npm account was `sonht113`. See [ADR 0017](adr/0017-mit-beta-publication.md) for this historical choice.
 
 Pre-publication validation on Node 22.23.2 / pnpm 10.33.0 passed: eleven independent builds, `pnpm check` (361 unit/integration tests, lint/typecheck, four app builds and archive/CLI checks), and 60 Chromium E2E tests. An isolated consumer installed all eleven candidate archives with strict peers, imported their public entries, rejected a private subpath, served instrumented React and browser runtimes without Vite errors, and built production without inspector markers. Its installed CLI printed `0.1.0-beta.1`. Local archive overrides were used only in that temporary consumer, not published manifests. Registry publication/installation remain separate checks below.
 
@@ -139,26 +149,26 @@ Configure all nine packages listed under [Release contents](#release-contents). 
 1. Bump the versions of the packages to release and add a dated entry to [CHANGELOG.md](../CHANGELOG.md). Use `## [version] - YYYY-MM-DD`, the existing category headings and one line per list item. Commit the changes and get them onto `master` with passing CI.
 2. Wait for **Full verification** to pass on the commit to be tagged. GitHub Actions starts it when package manifests or the workflow change on `master`. You can also start it manually in Actions. This workflow covers browser E2E and independent builds across the Node.js test matrix.
 3. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
-4. Tag that `master` commit and push the tag:
+4. Set `RELEASE_TAG` to the new approved Git tag, including its `v` prefix. Tag that `master` commit and push the tag.
 
    ```sh
-   git tag v0.1.0-beta.9
-   git push origin v0.1.0-beta.9
+   git tag "$RELEASE_TAG"
+   git push origin "$RELEASE_TAG"
    ```
 
 The workflow refuses tags whose commit is not in `master`. It runs lint, typecheck, unit/integration tests and package verification, then publishes in dependency order the packages whose version equals the tag. Already published versions are skipped, so a failed run can be re-run. Any other unpublished version fails the run. Afterwards, verify both `latest` and `beta` and install from the public registry in a separate consumer. If npm denies dist-tag access, a signed-in package maintainer can run the `npm dist-tag add` commands printed by the workflow.
 
-A local rehearsal needs no credentials: `node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run`.
+To rehearse locally, run `node scripts/publish-packages.mjs --release-tag "$RELEASE_TAG" --dry-run`.
 
 After a successful tag publication, the Release workflow creates a [GitHub Release](https://github.com/sonht113/dev-analyst/releases) with the notes from the tagged commit. Versions with a prerelease suffix are marked as pre-releases. Re-running the workflow keeps an existing GitHub Release. The manual rehearsal validates the changelog entry and previews npm publication. If the announcement job fails after npm succeeds, re-run the failed job.
 
-Preview the exact release notes locally with `node scripts/release-notes.mjs v0.1.0-beta.9`. The same changelog also powers the [website history](https://sonht113.github.io/dev-analyst/changelog/).
+Preview the exact release notes locally with `node scripts/release-notes.mjs "$RELEASE_TAG"`. The same changelog also powers the [website history](https://sonht113.github.io/dev-analyst/changelog/).
 
-Install the integration you need:
+After publication, install the integration you need.
 
 ```sh
-pnpm add -D @sonht113/vite-plugin
-# Or: @sonht113/next-plugin. CLI is optional: @sonht113/cli.
+pnpm add -D @devanalyst/vite-plugin
+# Or: @devanalyst/next-plugin. CLI is optional: @devanalyst/cli.
 ```
 
 ## Release contents
@@ -185,8 +195,8 @@ pnpm test:e2e
 Only the nine approved package manifests are publishable (`private: false`). Root and playground manifests remain private. Commit the reviewed release source and metadata. Use the [automated workflow](#automated-publication-trusted-publishing) by default. Manual fallback, from a clean `master` branch: first inspect the dry run, then publish:
 
 ```sh
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9 --dry-run
-node scripts/publish-packages.mjs --release-tag v0.1.0-beta.9
+node scripts/publish-packages.mjs --release-tag "$RELEASE_TAG" --dry-run
+node scripts/publish-packages.mjs --release-tag "$RELEASE_TAG"
 ```
 
 Follow npm's interactive authentication/2FA flow when required; never store tokens or one-time codes in source or release logs. If a publication partially succeeds, inspect registry versions and retry only missing package versions. Do not overwrite published versions. Verify every `latest` and `beta` tag and install an integration from the public registry in a separate consumer before reporting success.

@@ -1,5 +1,5 @@
-import { componentKey } from '@sonht113/analyzer';
-import { isSafeCacheContent } from '@sonht113/cache';
+import { componentKey } from '@devanalyst/analyzer';
+import { isSafeCacheContent } from '@devanalyst/cache';
 import type {
   ComponentFlow,
   ComponentControl,
@@ -9,7 +9,7 @@ import type {
   ComponentText,
   ComponentUsage,
   ScreenAnalysisResult,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 const maxNodes = 60,
   maxDepth = 6,

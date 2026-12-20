@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { componentItemSchema, type ComponentFlow } from '@sonht113/core';
+import { componentItemSchema, type ComponentFlow } from '@devanalyst/core';
 import { analyzeScreen, screenLimits } from './index.js';
 
 const roots: string[] = [];

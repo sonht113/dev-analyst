@@ -9,7 +9,7 @@ import {
 import type { EditRequest } from './contracts.js';
 import { modelResponseSchema, translationResponseSchema } from './contracts.js';
 import type { ProcessResult } from './process.js';
-import { qaDraftSchema, type TranslationLanguage } from '@sonht113/core';
+import { qaDraftSchema, type TranslationLanguage } from '@devanalyst/core';
 
 function portableJsonSchema(schema: z.ZodType): string {
   const generated: Record<string, unknown> = { ...z.toJSONSchema(schema) };

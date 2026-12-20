@@ -22,7 +22,7 @@ import {
   type BridgeBootstrap,
   type SerializedError,
   type AiStatus,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 export interface BridgeClient {
   readonly id: string;

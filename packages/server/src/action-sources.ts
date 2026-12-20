@@ -1,11 +1,11 @@
-import { componentKey } from '@sonht113/analyzer';
+import { componentKey } from '@devanalyst/analyzer';
 import type {
   ComponentControl,
   ComponentRequest,
   ComponentUsage,
   ScreenAnalysisResult,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { selectUsage, type ComponentIndex } from './screen-view.js';
 
 type Placement = Pick<ComponentRequest, 'ancestors' | 'instance'>;

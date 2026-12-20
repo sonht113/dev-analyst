@@ -1,1 +1,1 @@
-export * from '@sonht113/server/inspection-view';
+export * from '@devanalyst/server/inspection-view';

@@ -135,10 +135,10 @@ Cách này dùng code mới nhất trong repository, dành cho người phát tr
 
 ```sh
 # React + Vite
-pnpm --filter my-web-app add -D '@sonht113/vite-plugin@workspace:*'
+pnpm --filter my-web-app add -D '@devanalyst/vite-plugin@workspace:*'
 
 # Next.js
-pnpm --filter my-web-app add -D '@sonht113/next-plugin@workspace:*'
+pnpm --filter my-web-app add -D '@devanalyst/next-plugin@workspace:*'
 ```
 
 4. Chạy `pnpm build:packages`, rồi đăng ký plugin theo [hướng dẫn React hoặc Next](frameworks.md#thêm-devanalyst-vào-ứng-dụng), bỏ qua bước cài từ npm. Chạy lại lệnh build và restart dev server mỗi khi cập nhật repository.

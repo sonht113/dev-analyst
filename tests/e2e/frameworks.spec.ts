@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { serverEventSchema, type InspectorUpdate } from '@sonht113/core';
+import { serverEventSchema, type InspectorUpdate } from '@devanalyst/core';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
 import { registerNextCodex } from './next-codex.live.js';
 import { stopChild } from '../active/helpers/child.js';

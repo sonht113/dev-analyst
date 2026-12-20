@@ -4,7 +4,7 @@ import type {
   ComponentControl,
   ComponentItem,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 
 import {

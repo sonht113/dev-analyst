@@ -5,8 +5,8 @@ import type {
   Finding,
   SourceReference,
   StaticAnalysisResult,
-} from '@sonht113/core';
-import { DevAnalystError, findingSchema } from '@sonht113/core';
+} from '@devanalyst/core';
+import { DevAnalystError, findingSchema } from '@devanalyst/core';
 import type { AnalysisRequest, StaticAnalyzer } from './index.js';
 import {
   analyzerOptionsSchema,

@@ -3,7 +3,7 @@ import { nodeFixture } from './executable.js';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { Finding } from '@sonht113/core';
+import type { Finding } from '@devanalyst/core';
 export async function claudeFixture(scenario: Readonly<Record<string, unknown>> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'devanalyst-ai-test-'));
   const file = 'src/App.tsx';

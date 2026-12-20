@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { createStaticAnalyzer } from '@sonht113/analyzer';
+import { createStaticAnalyzer } from '@devanalyst/analyzer';
 import {
   openPersistentCache,
   cacheFingerprint,
@@ -15,7 +15,7 @@ import {
   type PersistentAnalysisCache,
   type CacheIdentityInput,
   type CachePayload,
-} from '@sonht113/cache';
+} from '@devanalyst/cache';
 import { payloadSchema } from './payload.js';
 
 const roots: string[] = [],

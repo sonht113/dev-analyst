@@ -1,10 +1,10 @@
-# @sonht113/cache
+# @devanalyst/cache
 
 Worker-owned SQLite persistence for source-hash-validated DevAnalyst analysis. Raw runtime values are not persisted.
 
-This documentation covers `0.1.0-beta.9`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.10`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
-This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@sonht113/vite-plugin` or `@sonht113/next-plugin` integration. Use public exports only; private source imports are unsupported.
+This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@devanalyst/vite-plugin` or `@devanalyst/next-plugin` integration. Use public exports only; private source imports are unsupported.
 
 DevAnalyst is development-only. AI is opt-in, source access is bounded by explicit policy, and source-backed findings distinguish VERIFIED, INFERRED and UNKNOWN. Static code references do not prove runtime execution.
 

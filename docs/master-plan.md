@@ -190,7 +190,7 @@ Mục tiêu phản hồi có cache dưới 100 ms lấy từ [tiêu chí hoàn t
 - Giữ [hai tích hợp đã được phép](frameworks.md#verified-envelope). Dùng React + Vite làm hành trình chính. Với Next.js + React, kiểm tra cả Webpack và Turbopack khi thay logic dùng chung. Tôn trọng ranh giới client/server, trả `UNKNOWN` khi thiếu bằng chứng client.
 - Áp dụng [chính sách kiểm thử](testing.md) cho chín package và hai playground. Với thay đổi triển khai, chạy `pnpm check`, Chromium E2E liên quan, kiểm tra app thật, HMR, production exclusion, quyền riêng tư và khả năng phục hồi. Ghi rõ các phần bỏ qua hoặc chưa chạy.
 - Giữ yêu cầu F01–F18. Đối chiếu độ chính xác theo A–D, kiểm thử keyboard, focus, theme, zoom, màn hình nhỏ và lỗi bridge. Bằng chứng từ fixture không thay thế đánh giá AI đã xác thực trên ca có đáp án.
-- Báo rõ phạm vi hỗ trợ, giới hạn, hiệu năng và phương án quay lại khi có hồi quy. Tuân thủ [quy trình phát hành](releasing.md) cho MIT và `@sonht113/*`. Root và playground vẫn private. Mỗi lần publish cần chủ dự án cho phép riêng.
+- Báo rõ phạm vi hỗ trợ, giới hạn, hiệu năng và phương án quay lại khi có hồi quy. Tuân thủ [quy trình phát hành](releasing.md) cho MIT và `@devanalyst/*`. Root và playground vẫn private. Mỗi lần publish cần chủ dự án cho phép riêng.
 
 ### Những quyết định còn mở
 

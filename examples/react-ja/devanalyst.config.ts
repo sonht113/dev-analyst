@@ -1,4 +1,4 @@
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   source: { include: ['src/**'], exclude: ['**/*.test.*'] },

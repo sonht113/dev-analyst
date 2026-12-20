@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
-import { DevAnalystError } from '@sonht113/core';
+import { DevAnalystError } from '@devanalyst/core';
 import { aiError, type Options } from './options.js';
 import { cancellation, resolveExecutable, runProcess, type Executable } from './process.js';
 

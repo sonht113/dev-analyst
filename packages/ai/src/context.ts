@@ -5,7 +5,7 @@ import {
   createWorkspaceAccess,
   isEditableFormWrapper,
   type WorkspaceAccess,
-} from '@sonht113/analyzer';
+} from '@devanalyst/analyzer';
 import {
   DevAnalystError,
   evidenceSchema,
@@ -18,7 +18,7 @@ import {
   type EditPreview,
   type Finding,
   type TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type {
   EditRequest,
   EditSource,

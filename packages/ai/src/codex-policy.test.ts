@@ -1,4 +1,4 @@
-import { DevAnalystError } from '@sonht113/core';
+import { DevAnalystError } from '@devanalyst/core';
 import { expect, it } from 'vitest';
 import {
   CodexCheck,

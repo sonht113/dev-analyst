@@ -1,26 +1,26 @@
-# @sonht113/next-plugin
+# @devanalyst/next-plugin
 
 Development-only DevAnalyst integration for Next.js App Router client JSX, using a public custom development server and compiler loader.
 
-This documentation covers `0.1.0-beta.9`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.10`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
-Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@sonht113/*` packages are installed automatically.
+Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@devanalyst/*` packages are installed automatically.
 
 ```sh
-npm install -D @sonht113/next-plugin
+npm install -D @devanalyst/next-plugin
 ```
 
 ```ts
 // next.config.ts
-import { withDevAnalyst } from '@sonht113/next-plugin';
+import { withDevAnalyst } from '@devanalyst/next-plugin';
 export default withDevAnalyst({ reactStrictMode: true });
 ```
 
-Add `<DevAnalystClient />` from `@sonht113/next-plugin/client` once inside the root layout body. Start development through the required public wrapper:
+Add `<DevAnalystClient />` from `@devanalyst/next-plugin/client` once inside the root layout body. Start development through the required public wrapper:
 
 ```js
 // dev.mjs
-import { startNextDevelopment } from '@sonht113/next-plugin';
+import { startNextDevelopment } from '@devanalyst/next-plugin';
 
 const server = await startNextDevelopment({
   root: process.cwd(),
@@ -45,7 +45,7 @@ DevAnalyst is development-only. AI is opt-in, source access is bounded by explic
 
 Use the [manual QA and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and export manual test results. AI rewrites are optional. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
-Version 0.1.0-beta.9 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
+Version 0.1.0-beta.10 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
 For a client JSX element under `app/`, enable `ai.editSource` with AI consent and allow its file in both `source.include` and `ai.permittedPaths`. Review the diff before applying it. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 

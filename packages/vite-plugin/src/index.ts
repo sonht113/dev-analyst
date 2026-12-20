@@ -1,8 +1,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { bridgeOptionsSchema, configSchema, DevAnalystError } from '@sonht113/core';
-import { createAIRouter } from '@sonht113/ai';
+import { bridgeOptionsSchema, configSchema, DevAnalystError } from '@devanalyst/core';
+import { createAIRouter } from '@devanalyst/ai';
 import {
   createDevelopmentIntegration,
   loadConfiguration,
@@ -11,7 +11,7 @@ import {
   type DevelopmentApi,
   type DevelopmentSnapshot,
   type DevelopmentHost,
-} from '@sonht113/server';
+} from '@devanalyst/server';
 export {
   loadConfiguration,
   defineConfig,
@@ -21,13 +21,13 @@ export {
   inspectProviders,
   manageCache,
   analyzeSource,
-} from '@sonht113/server';
+} from '@devanalyst/server';
 export type {
   ConfigurationFile,
   SourceMappingDiagnostic,
   BridgeClient,
   BridgeLifecycleEvent,
-} from '@sonht113/server';
+} from '@devanalyst/server';
 export type ViteIntegrationOptions = DevelopmentIntegrationOptions;
 export type DevAnalystPluginApi = DevelopmentApi;
 export type DevAnalystPluginSnapshot = DevelopmentSnapshot;
@@ -56,7 +56,7 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
     )
       // Ordinary Vite loads and imports do not need a snapshot of every tab.
       return ['starting', 'ready'].includes(current.getSnapshot().state)
-        ? '@sonht113/inspector/mapping-runtime'
+        ? '@devanalyst/inspector/mapping-runtime'
         : undefined;
     return undefined;
   }

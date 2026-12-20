@@ -5,7 +5,7 @@ import {
   DevAnalystError,
   type DevAnalystConfig,
   type CodingModel,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 export const claudeOptionsSchema = z.strictObject({
   workspaceRoot: z.string().min(1).max(4096),

@@ -1,4 +1,4 @@
-import { DevAnalystError } from '@sonht113/core';
+import { DevAnalystError } from '@devanalyst/core';
 import {
   loadConfiguration,
   inspectProviders,
@@ -6,7 +6,7 @@ import {
   analyzeSource,
   openSource,
   type DevAnalystPluginApi,
-} from '@sonht113/vite-plugin';
+} from '@devanalyst/vite-plugin';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { resolve } from 'node:path';
@@ -62,7 +62,7 @@ Usage: devanalyst [--help | --version]
   analyze <workspace-relative-file> [root] [--mode MODE]
   open <workspace-relative-file> [root] [--line N] [--column N] [--mode MODE]
 
-Register devanalyst() from @sonht113/vite-plugin in Vite plugins once.
+Register devanalyst() from @devanalyst/vite-plugin in Vite plugins once.
 The development bridge starts automatically. Configuration: devanalyst.config.ts.
 setup creates a safe configuration without overwriting existing files or enabling AI.
 Stop Vite before offline cache administration; restart it after clearing.
@@ -102,7 +102,7 @@ export async function startDevelopmentServer(
     if (!server.config.plugins.some((plugin) => plugin.name === 'devanalyst')) {
       throw new DevAnalystError(
         'INVALID_CONFIG',
-        'Add devanalyst() from @sonht113/vite-plugin to Vite plugins before running devanalyst dev.',
+        'Add devanalyst() from @devanalyst/vite-plugin to Vite plugins before running devanalyst dev.',
       );
     }
     await server.listen();
@@ -196,7 +196,7 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
           // Only the import and an empty object: every default (src/**, AI off) already applies.
           await writeFile(
             file,
-            "import { defineConfig } from '@sonht113/vite-plugin';\n\nexport default defineConfig({});\n",
+            "import { defineConfig } from '@devanalyst/vite-plugin';\n\nexport default defineConfig({});\n",
             { flag: 'wx', mode: 0o600 },
           );
         } catch {
@@ -212,7 +212,7 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
           await unlink(file).catch(() => undefined);
           throw new DevAnalystError(
             'INVALID_CONFIG',
-            'The generated devanalyst.config.ts could not be loaded, so it was removed. Install @sonht113/vite-plugin as a direct dev dependency of this project, then run setup again.',
+            'The generated devanalyst.config.ts could not be loaded, so it was removed. Install @devanalyst/vite-plugin as a direct dev dependency of this project, then run setup again.',
           );
         }
         output.stdout(
@@ -247,7 +247,7 @@ export async function runCli(args: readonly string[], output: CliOutput): Promis
         const codex = routing?.providers['codex'];
         const aiStarted = !!probe && codex?.diagnostics?.probeAttempted === true;
         const recovery = !configured
-          ? 'Add devanalyst() from @sonht113/vite-plugin to Vite plugins.'
+          ? 'Add devanalyst() from @devanalyst/vite-plugin to Vite plugins.'
           : codex?.error && codex.diagnostics
             ? codex.diagnostics.recovery
             : 'Run your Vite dev command, then devanalyst status --url <Vite URL>. CLI compatibility/authentication is separate from live inference readiness.';

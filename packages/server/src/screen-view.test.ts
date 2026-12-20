@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { ComponentFlow, ComponentUsage } from '@sonht113/core';
-import { componentKey } from '@sonht113/analyzer';
+import type { ComponentFlow, ComponentUsage } from '@devanalyst/core';
+import { componentKey } from '@devanalyst/analyzer';
 import {
   describeComponent,
   exploreComponent,

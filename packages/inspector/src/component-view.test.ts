@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentAction, ComponentCondition, ComponentEffect } from '@sonht113/core';
+import type { ComponentAction, ComponentCondition, ComponentEffect } from '@devanalyst/core';
 import { groupConditions, isMinor, successOutcome, numericTranslation } from './component-view.js';
 
 const source = { file: 'src/App.tsx', start: null, end: null };

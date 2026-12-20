@@ -22,8 +22,8 @@ try {
     await cp(join(base, file), join(root, file), { recursive: true });
   }
   await cp(join(base, 'tests/workspace'), join(root, 'tests/e2e'), { recursive: true });
-  await mkdir(join(root, 'node_modules/@sonht113'), { recursive: true });
-  for (const name of ['vite', '@sonht113/vite-plugin']) {
+  await mkdir(join(root, 'node_modules/@devanalyst'), { recursive: true });
+  for (const name of ['vite', '@devanalyst/vite-plugin']) {
     const source = name === 'vite' ? base : join(base, '../..');
     await symlink(
       await realpath(join(source, 'node_modules', name)),

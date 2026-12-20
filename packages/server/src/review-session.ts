@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { WorkspaceAccess } from '@sonht113/analyzer';
-import { DevAnalystError, inspectorQuestionSchema, type CodingSelection } from '@sonht113/core';
+import type { WorkspaceAccess } from '@devanalyst/analyzer';
+import { DevAnalystError, inspectorQuestionSchema, type CodingSelection } from '@devanalyst/core';
 import { checkDraft, type SourceEdit } from './source-edit.js';
 import { reviewDiff } from './review-diff.js';
 

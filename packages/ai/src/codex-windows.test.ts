@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defineConfig } from '@sonht113/core';
+import { defineConfig } from '@devanalyst/core';
 import { codexFixture } from '../../../tests/active/helpers/codex-fixture.js';
 import { createAIRouter, createCodexProvider } from './index.js';
 import { windowsCapabilities } from './codex-windows.js';

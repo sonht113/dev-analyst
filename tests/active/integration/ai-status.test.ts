@@ -9,7 +9,7 @@ import {
   serverEventSchema,
   type AiStatus,
   type DevAnalystConfigInput,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { devanalyst } from '../../../packages/vite-plugin/src/index.js';
 import { codexFixture, hasCodexSandbox } from '../helpers/codex-fixture.js';
 import { claudeFixture } from '../helpers/claude-fixture.js';

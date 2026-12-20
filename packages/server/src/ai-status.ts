@@ -1,4 +1,4 @@
-import type { AiStatus, DevAnalystConfig, LogLevel } from '@sonht113/core';
+import type { AiStatus, DevAnalystConfig, LogLevel } from '@devanalyst/core';
 type Language = DevAnalystConfig['inspector']['language'];
 type Message =
   | 'off'

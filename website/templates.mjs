@@ -49,7 +49,7 @@ function layout({ title, description, base, content, changelog = false }) {
   <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.9</a></div>
+      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.10</a></div>
       <nav class="topnav" aria-label="Điều hướng chính">${menu}</nav>
       <div class="top-actions">
         <button class="search-trigger" type="button" data-search aria-label="Tìm tài liệu" aria-keyshortcuts="/ Control+K Meta+K" hidden><span class="search-icon" aria-hidden="true"></span><span class="search-label">Tìm tài liệu</span><kbd aria-hidden="true">Ctrl K</kbd></button>
@@ -365,7 +365,7 @@ export function renderGuide(guide) {
     <nav class="sidebar" aria-label="Tài liệu DevAnalyst">${navigation}</nav>
     <details class="mobile-side"><summary>Mục lục tài liệu</summary><nav aria-label="Tài liệu DevAnalyst">${navigation}</nav></details>
     <main class="article" id="noi-dung" tabindex="-1">
-      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">beta.9</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
+      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">beta.10</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
       <h1>${guide.heading || title}</h1>
       <p class="article-lead">${description}</p>
       ${lab ? '' : `<details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>`}</div>

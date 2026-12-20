@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defineConfig } from '@sonht113/core';
+import { defineConfig } from '@devanalyst/core';
 import { loadGlossary } from './glossary.js';
 
 it('prioritizes project translations per language and rejects malformed or excluded files', async () => {

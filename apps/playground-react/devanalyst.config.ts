@@ -1,4 +1,4 @@
-import { defineConfig } from '@sonht113/vite-plugin';
+import { defineConfig } from '@devanalyst/vite-plugin';
 import { loadEnv } from 'vite';
 
 const env = loadEnv('development', import.meta.dirname, 'DEVANALYST_');

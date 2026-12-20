@@ -47,6 +47,23 @@ describe('workspace dependency boundaries', () => {
     expect(await checkBoundaries()).toEqual([]);
   });
 
+  it('rejects a library outside the DevAnalyst scope even without consumers', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devanalyst-scope-'));
+    try {
+      await mkdir(join(root, 'apps'));
+      await mkdir(join(root, 'packages/core/src'), { recursive: true });
+      await writeFile(
+        join(root, 'packages/core/package.json'),
+        JSON.stringify({ name: '@other/core' }),
+      );
+      expect(await checkBoundaries(root)).toEqual([
+        '@other/core: expected workspace package name @devanalyst/core',
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('rejects Node imports, undeclared imports, deep imports, and relative escapes in browser code', async () => {
     const root = await mkdtemp(join(tmpdir(), 'devanalyst-boundaries-'));
     try {
@@ -55,21 +72,21 @@ describe('workspace dependency boundaries', () => {
       await mkdir(join(root, 'packages/inspector/src'), { recursive: true });
       await writeFile(
         join(root, 'packages/core/package.json'),
-        JSON.stringify({ name: '@sonht113/core' }),
+        JSON.stringify({ name: '@devanalyst/core' }),
       );
       await writeFile(join(root, 'packages/core/src/index.ts'), 'export {};');
       await writeFile(
         join(root, 'packages/inspector/package.json'),
         JSON.stringify({
-          name: '@sonht113/inspector',
-          dependencies: { '@sonht113/core': 'workspace:*' },
+          name: '@devanalyst/inspector',
+          dependencies: { '@devanalyst/core': 'workspace:*' },
         }),
       );
       await writeFile(
         join(root, 'packages/inspector/src/index.ts'),
         `
         import 'node:fs';
-        export * from '@sonht113/core/private';
+        export * from '@devanalyst/core/private';
         import 'undeclared';
         import '../../core/src/index.js';
       `,

@@ -6,6 +6,12 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2026-12-20
+
+### Changed
+
+- Chuyển 9 package sang scope npm @devanalyst. Khi nâng cấp, đổi cả dependency và import trong ứng dụng, kể cả file cấu hình. Lệnh devanalyst giữ nguyên.
+
 ## [0.1.0-beta.9] - 2026-12-19
 
 ### Added

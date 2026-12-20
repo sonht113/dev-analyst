@@ -1,4 +1,4 @@
-import { DevAnalystError } from '@sonht113/core';
+import { DevAnalystError } from '@devanalyst/core';
 
 // Admit releases only after testing the sandbox, switches and event stream together.
 const testedVersions = Object.freeze(

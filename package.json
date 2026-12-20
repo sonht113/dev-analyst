@@ -35,10 +35,10 @@
     "dev:next": "pnpm build:packages && pnpm --filter playground-next dev"
   },
   "devDependencies": {
-    "@sonht113/ai": "workspace:*",
-    "@sonht113/analyzer": "workspace:*",
-    "@sonht113/core": "workspace:*",
-    "@sonht113/vite-plugin": "workspace:*",
+    "@devanalyst/ai": "workspace:*",
+    "@devanalyst/analyzer": "workspace:*",
+    "@devanalyst/core": "workspace:*",
+    "@devanalyst/vite-plugin": "workspace:*",
     "@eslint/js": "^10.0.0",
     "@jridgewell/trace-mapping": "0.3.31",
     "@playwright/test": "1.65.0",
@@ -55,9 +55,9 @@
     "vite": "8.3.5",
     "vitest": "5.0.5",
     "ws": "8.23.2",
-    "@sonht113/cache": "workspace:*",
-    "@sonht113/next-plugin": "workspace:*",
-    "@sonht113/server": "workspace:*"
+    "@devanalyst/cache": "workspace:*",
+    "@devanalyst/next-plugin": "workspace:*",
+    "@devanalyst/server": "workspace:*"
   },
   "license": "MIT"
 }

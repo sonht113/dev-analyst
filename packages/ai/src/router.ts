@@ -4,7 +4,7 @@ import {
   type AiStatus,
   type DevAnalystConfig,
   type ProviderName,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { createClaudeCodeProvider, createCodexProvider } from './claude.js';
 import type { EditingProvider } from './contracts.js';
 import {

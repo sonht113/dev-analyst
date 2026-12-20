@@ -6,9 +6,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createWorkspaceAccess } from '@sonht113/analyzer';
+import { createWorkspaceAccess } from '@devanalyst/analyzer';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DevAnalystError, bridgeOptionsSchema } from '@sonht113/core';
+import { DevAnalystError, bridgeOptionsSchema } from '@devanalyst/core';
 import { reviewSessions } from './review-session.js';
 import { commitEdit, previewEdit } from './source-edit.js';
 

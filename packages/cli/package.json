@@ -1,6 +1,6 @@
 {
-  "name": "@sonht113/cli",
-  "version": "0.1.0-beta.9",
+  "name": "@devanalyst/cli",
+  "version": "0.1.0-beta.10",
   "private": false,
   "description": "DevAnalyst cli package",
   "type": "module",
@@ -31,8 +31,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@sonht113/core": "workspace:*",
-    "@sonht113/vite-plugin": "workspace:*"
+    "@devanalyst/core": "workspace:*",
+    "@devanalyst/vite-plugin": "workspace:*"
   },
   "bin": {
     "devanalyst": "./dist/bin.js"

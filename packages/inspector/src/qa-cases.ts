@@ -4,7 +4,7 @@ import type {
   ComponentEffect,
   QaDraft,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 type Language = QaDraft['language'];
 export function words(lang: Language) {

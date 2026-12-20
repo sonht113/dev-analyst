@@ -1,4 +1,4 @@
-import type { SourceReference } from '@sonht113/core';
+import type { SourceReference } from '@devanalyst/core';
 import { setIcon, type createInspectionPanel } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import { createBusinessFlow, createActionEvidence } from './business-flow.js';

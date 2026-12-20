@@ -11,7 +11,7 @@ import type {
   ComponentText,
   ScreenAnalysisResult,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import {
   AnalysisBudget,
   AnalysisStop,

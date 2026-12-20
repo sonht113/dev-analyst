@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defineConfig } from '@sonht113/core';
+import { defineConfig } from '@devanalyst/core';
 import { nodeFixture } from '../../../tests/active/helpers/executable.js';
 import { openSource } from './editor.js';
 

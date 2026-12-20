@@ -1,6 +1,6 @@
 {
-  "name": "@sonht113/server",
-  "version": "0.1.0-beta.9",
+  "name": "@devanalyst/server",
+  "version": "0.1.0-beta.10",
   "private": false,
   "description": "DevAnalyst shared development-only Node services",
   "type": "module",
@@ -93,12 +93,12 @@
   "dependencies": {
     "@fontsource-variable/inter": "5.3.2",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
-    "@sonht113/core": "workspace:*",
-    "@sonht113/inspector": "workspace:*",
+    "@devanalyst/core": "workspace:*",
+    "@devanalyst/inspector": "workspace:*",
     "ws": "^8.23.0",
-    "@sonht113/analyzer": "workspace:*",
-    "@sonht113/ai": "workspace:*",
-    "@sonht113/cache": "workspace:*",
+    "@devanalyst/analyzer": "workspace:*",
+    "@devanalyst/ai": "workspace:*",
+    "@devanalyst/cache": "workspace:*",
     "vite": "^7.1.0 || ^8.3.5"
   },
   "devDependencies": {

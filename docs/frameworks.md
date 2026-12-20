@@ -1,6 +1,6 @@
 # Framework integrations
 
-DevAnalyst supports React + Vite and Next.js + React. Phase 11 added Next.js + React to React + Vite, by explicit owner authorization ([ADR 0013](adr/0013-framework-adapters.md)). Vue 3 + Vite and Nuxt 4 support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). The MIT beta uses `@sonht113/*` ([ADR 0017](adr/0017-mit-beta-publication.md)); see [release status and installation](releasing.md) before installing from npm. Add the corresponding integration as a development dependency. Workspace consumers use `workspace:*` and build prerequisites with `pnpm build:packages` first.
+DevAnalyst supports React + Vite and Next.js + React. Phase 11 added Next.js + React to React + Vite, by explicit owner authorization ([ADR 0013](adr/0013-framework-adapters.md)). Vue 3 + Vite and Nuxt 4 support was removed on 2026-12-01 ([ADR 0020](adr/0020-remove-vue-and-nuxt.md)). The workspace uses `@devanalyst/*` ([ADR 0061](adr/0061-npm-organization-scope.md)). Workspace consumers use `workspace:*` and build prerequisites with `pnpm build:packages` first.
 
 ## Verified envelope
 
@@ -19,7 +19,7 @@ Chọn package theo framework của app.
 
 |                           | React + Vite                                                                | Next.js (App Router)                                                    |
 | ------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **Cài thêm**              | `@sonht113/vite-plugin` (thêm `@sonht113/cli` để dùng CLI)                  | `@sonht113/next-plugin`                                                 |
+| **Cài thêm**              | `@devanalyst/vite-plugin` (thêm `@devanalyst/cli` để dùng CLI)              | `@devanalyst/next-plugin`                                               |
 | **App phải có sẵn**       | `vite` `^7.1.0` hoặc `^8.3.5`, `@vitejs/plugin-react`, `react`, `react-dom` | `next` `^15.5.0` hoặc `^16.4.6`, `react` và `react-dom` `^19.0.0`       |
 | **Tạo file cấu hình**     | `devanalyst setup .` tạo `devanalyst.config.ts` nếu cần chỉnh mặc định      | Tạo `devanalyst.config.ts` bằng tay nếu cần                             |
 | **Hệ điều hành**          | macOS, Linux, Windows                                                       | macOS, Linux, Windows từ `0.1.0-beta.6`                                 |
@@ -31,14 +31,14 @@ Cài vào **`devDependencies`** (`-D`) vì DevAnalyst chỉ chạy khi phát tri
 
 **Không cần tự cài** các package dưới đây. npm/pnpm tự kéo chúng về cùng integration:
 
-| Package               | Nhiệm vụ                                                     |
-| --------------------- | ------------------------------------------------------------ |
-| `@sonht113/core`      | Kiểu dữ liệu, kiểm tra cấu hình                              |
-| `@sonht113/inspector` | Giao diện popup chạy trong trình duyệt                       |
-| `@sonht113/server`    | Cầu nối giữa trình duyệt và dev server, mở file trong editor |
-| `@sonht113/analyzer`  | Phân tích source TypeScript/JSX                              |
-| `@sonht113/cache`     | Lưu kết quả phân tích bằng SQLite có sẵn trong Node.js       |
-| `@sonht113/ai`        | Gọi Claude Code hoặc Codex CLI khi bạn bật AI                |
+| Package                 | Nhiệm vụ                                                     |
+| ----------------------- | ------------------------------------------------------------ |
+| `@devanalyst/core`      | Kiểu dữ liệu, kiểm tra cấu hình                              |
+| `@devanalyst/inspector` | Giao diện popup chạy trong trình duyệt                       |
+| `@devanalyst/server`    | Cầu nối giữa trình duyệt và dev server, mở file trong editor |
+| `@devanalyst/analyzer`  | Phân tích source TypeScript/JSX                              |
+| `@devanalyst/cache`     | Lưu kết quả phân tích bằng SQLite có sẵn trong Node.js       |
+| `@devanalyst/ai`        | Gọi Claude Code hoặc Codex CLI khi bạn bật AI                |
 
 Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configuration.md#ai-providers) theo nhà cung cấp đã chọn. Để mở mã nguồn từ popup, dùng **VS Code, Cursor hoặc Zed**.
 
@@ -46,32 +46,28 @@ Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configurat
 
 Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
-Ngày 19/12/2026, cả 9 package trên npm đã đồng bộ `latest` và `beta` ở [`0.1.0-beta.9`](releasing.md#010-beta9). Cài mới không ghi tag hoặc dùng `@beta` đều nhận cùng phiên bản. Hai tag có thể thay đổi ở lần phát hành sau. Để cố định phiên bản, thêm `@0.1.0-beta.9` cho cả CLI và plugin.
+Từ [beta.10](releasing.md#010-beta10), các lệnh cài đặt bên dưới dùng `@devanalyst/*`. Để cố định phiên bản, thêm `@0.1.0-beta.10` vào tên từng package. Nếu ứng dụng vẫn dùng scope cũ, xem [hướng dẫn cho beta.9](https://github.com/sonht113/dev-analyst/blob/v0.1.0-beta.9/docs/frameworks.md).
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 
 ```sh
-npm view @sonht113/vite-plugin dist-tags
-npm view @sonht113/next-plugin dist-tags
-npm view @sonht113/cli dist-tags
+npm view @devanalyst/vite-plugin dist-tags
+npm view @devanalyst/next-plugin dist-tags
+npm view @devanalyst/cli dist-tags
 ```
 
-Đang dùng `beta.1` hoặc `beta.2` thì nên nâng cấp. Các bản đó chưa có popup giải thích component khi hover, dịch cả màn hình, hỏi đáp, `ai.models`, `inspector.hoverDelayMs` và Zed; AI chỉ nhận đúng Claude Code `2.1.323`. Nâng cùng lúc mọi package `@sonht113/*` mà app cài trực tiếp:
-
-```sh
-npm install -D @sonht113/vite-plugin@latest   # hoặc @sonht113/next-plugin@latest
-```
+Khi chuyển scope, thay các dependency cũ bằng tên mới trong `package.json` và cập nhật toàn bộ import, kể cả trong `devanalyst.config.ts`. Với Next.js, kiểm tra thêm `next.config.ts`, `dev.mjs` và import `@devanalyst/next-plugin/client` trong layout. Chạy lại trình quản lý package để cập nhật lockfile. Lệnh `devanalyst` giữ nguyên.
 
 ### React + Vite
 
-**Bước 1: cài plugin.** Nếu dùng `setup` hoặc `doctor` như bên dưới, cài thêm CLI trực tiếp vào app. File cấu hình import `@sonht113/vite-plugin`, nên app cần khai báo plugin trong `devDependencies` để pnpm có thể resolve import. Chọn lệnh theo trình quản lý package của app.
+**Bước 1: cài plugin.** Nếu dùng `setup` hoặc `doctor` như bên dưới, cài thêm CLI trực tiếp vào app. File cấu hình import `@devanalyst/vite-plugin`, nên app cần khai báo plugin trong `devDependencies` để pnpm có thể resolve import. Chọn lệnh theo trình quản lý package của app.
 
 ```sh
 # npm
-npm install -D @sonht113/vite-plugin @sonht113/cli
+npm install -D @devanalyst/vite-plugin @devanalyst/cli
 
 # pnpm
-pnpm add -D @sonht113/vite-plugin @sonht113/cli
+pnpm add -D @devanalyst/vite-plugin @devanalyst/cli
 ```
 
 Nếu cài bản npm `0.1.0-beta.4` và app cần bổ sung Vite hoặc React plugin, dùng lệnh sau.
@@ -86,7 +82,7 @@ npm install -D 'vite@^8.3.5' @vitejs/plugin-react
 // vite.config.ts
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { devanalyst } from '@sonht113/vite-plugin';
+import { devanalyst } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   plugins: [react(), devanalyst()],
@@ -124,10 +120,10 @@ Mapping dùng public React refs cho phần tử HTML/SVG trong JSX/TSX. Code tro
 
 ```sh
 # npm
-npm install -D @sonht113/next-plugin
+npm install -D @devanalyst/next-plugin
 
 # pnpm
-pnpm add -D @sonht113/next-plugin
+pnpm add -D @devanalyst/next-plugin
 ```
 
 Nếu npm báo `ERESOLVE`, app đang dùng Next hoặc React ngoài khoảng hỗ trợ. Nâng lên rồi cài lại, không cần `--force`:
@@ -143,7 +139,7 @@ npm install next@latest react@latest react-dom@latest
 ```ts
 // next.config.ts
 import type { NextConfig } from 'next';
-import { withDevAnalyst } from '@sonht113/next-plugin';
+import { withDevAnalyst } from '@devanalyst/next-plugin';
 
 const config: NextConfig = { reactStrictMode: true };
 export default withDevAnalyst(config);
@@ -154,7 +150,7 @@ export default withDevAnalyst(config);
 ```tsx
 // app/layout.tsx
 import type { ReactNode } from 'react';
-import { DevAnalystClient } from '@sonht113/next-plugin/client';
+import { DevAnalystClient } from '@devanalyst/next-plugin/client';
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -173,7 +169,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 ```js
 // dev.mjs
 import process from 'node:process';
-import { startNextDevelopment } from '@sonht113/next-plugin';
+import { startNextDevelopment } from '@devanalyst/next-plugin';
 
 const server = await startNextDevelopment({
   root: process.cwd(),
@@ -211,7 +207,7 @@ Không có file cấu hình thì DevAnalyst đọc `app/**`, `src/**` và `pages
 
 ```ts
 // devanalyst.config.ts
-import { defineConfig } from '@sonht113/next-plugin';
+import { defineConfig } from '@devanalyst/next-plugin';
 
 export default defineConfig({
   source: { include: ['app/**', 'components/**'] },
@@ -232,8 +228,8 @@ Bản build production không chứa DevAnalyst; xem [hướng dẫn build produ
 
 ### Gỡ DevAnalyst
 
-- **React + Vite:** bỏ `devanalyst()` khỏi `vite.config.ts`, rồi `npm uninstall @sonht113/vite-plugin @sonht113/cli`.
-- **Next.js:** bỏ `withDevAnalyst` và `<DevAnalystClient />`, đổi script `dev` về `next dev`, xóa `dev.mjs`, rồi `npm uninstall @sonht113/next-plugin`.
+- **React + Vite:** bỏ `devanalyst()` khỏi `vite.config.ts`, rồi `npm uninstall @devanalyst/vite-plugin @devanalyst/cli`.
+- **Next.js:** bỏ `withDevAnalyst` và `<DevAnalystClient />`, đổi script `dev` về `next dev`, xóa `dev.mjs`, rồi `npm uninstall @devanalyst/next-plugin`.
 - Xóa `devanalyst.config.ts` và thư mục `.cache/devanalyst` nếu có.
 
 ## Next.js
@@ -244,7 +240,7 @@ The tested setup uses App Router, root base path, local HTTP, the listed bundler
 
 ## Configuration, diagnosis and recovery
 
-Both integrations share [typed configuration, consent, shortcuts, depth, exclusions, debug and editor safeguards](configuration.md). Import `defineConfig` from the installed integration (`@sonht113/vite-plugin` or `@sonht113/next-plugin`). React + Vite uses the Vite mode; Next selects the `development` environment. Config changes require restart. Next source defaults include `app/**`, `src/**`, `pages/**`. Extend includes explicitly for authorized local packages. Mandatory sensitive exclusions still apply.
+Both integrations share [typed configuration, consent, shortcuts, depth, exclusions, debug and editor safeguards](configuration.md). Import `defineConfig` from the installed integration (`@devanalyst/vite-plugin` or `@devanalyst/next-plugin`). React + Vite uses the Vite mode; Next selects the `development` environment. Config changes require restart. Next source defaults include `app/**`, `src/**`, `pages/**`. Extend includes explicitly for authorized local packages. Mandatory sensitive exclusions still apply.
 
 `devanalyst status --url http://127.0.0.1:<app-port>` reads the same credential-free diagnostics for every target. `devanalyst dev` and its project/plugin `doctor` checks remain Vite-specific; start Next through its documented integration. Offline `analyze` currently defaults to React; use the public analyzer API with `framework: 'next-react'` for explicit framework analysis. Do not interpret a Vite-only doctor result as evidence that a Next integration is broken.
 

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { analyzeScreen, screenLimits } from '@sonht113/analyzer';
-import { selectedSourceEvidence } from '@sonht113/ai';
-import { configSchema, type ComponentUsage } from '@sonht113/core';
+import { analyzeScreen, screenLimits } from '@devanalyst/analyzer';
+import { selectedSourceEvidence } from '@devanalyst/ai';
+import { configSchema, type ComponentUsage } from '@devanalyst/core';
 import { indexComponents } from './screen-view.js';
 import { actionSources } from './action-sources.js';
 

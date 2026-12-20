@@ -8,7 +8,7 @@ import {
   configSchema,
   sourceReferenceSchema,
   type DevAnalystConfig,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { createWorkspaceAccess } from './workspace.js';
 
 type EditorCommand = DevAnalystConfig['editor']['command'];

@@ -1,7 +1,7 @@
 # DevAnalyst
 
-[![npm version](https://img.shields.io/npm/v/@sonht113/vite-plugin)](https://www.npmjs.com/package/@sonht113/vite-plugin)
-[![npm downloads](https://img.shields.io/npm/dm/@sonht113/vite-plugin)](https://www.npmjs.com/package/@sonht113/vite-plugin)
+[![npm version](https://img.shields.io/npm/v/@devanalyst/vite-plugin)](https://www.npmjs.com/package/@devanalyst/vite-plugin)
+[![npm downloads](https://img.shields.io/npm/dm/@devanalyst/vite-plugin)](https://www.npmjs.com/package/@devanalyst/vite-plugin)
 [![CI](https://github.com/sonht113/dev-analyst/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sonht113/dev-analyst/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -17,9 +17,9 @@
 
 Hỗ trợ **React + Vite** và **Next.js + React** (App Router, Webpack/Turbopack) trong [phạm vi đã kiểm thử](docs/frameworks.md#verified-envelope). Vue/Nuxt đã bị gỡ bỏ; Angular, Svelte và các integration khác nằm ngoài phạm vi.
 
-DevAnalyst dùng giấy phép **MIT**. Trên npm, cả hai tag `latest` và `beta` của 9 package `@sonht113/*` đều trỏ tới [`0.1.0-beta.9`](docs/releasing.md#010-beta9).
+DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#010-beta10), cả 9 package dùng scope `@devanalyst/*`. Khi nâng cấp từ beta.9, hãy đổi tên dependency và các import trong ứng dụng, kể cả trong `devanalyst.config.ts`. Lệnh `devanalyst` giữ nguyên.
 
-[Plugin Vite trên npm](https://www.npmjs.com/package/@sonht113/vite-plugin) · [Plugin Next.js trên npm](https://www.npmjs.com/package/@sonht113/next-plugin) · [CLI trên npm](https://www.npmjs.com/package/@sonht113/cli)
+[Hướng dẫn chuyển scope](docs/releasing.md#npm-scope-migration) · [Plugin Vite](packages/vite-plugin/README.md) · [Plugin Next.js](packages/next-plugin/README.md) · [CLI](packages/cli/README.md)
 
 [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/sonht113/dev-analyst/releases)
 
@@ -38,8 +38,8 @@ Cần Node.js `^22.13.0 || >=24.0.0`. Khoảng phiên bản framework của bả
 Trong app đã có React, Vite và `@vitejs/plugin-react`:
 
 ```sh
-pnpm add -D @sonht113/vite-plugin @sonht113/cli
-# Hoặc: npm install -D @sonht113/vite-plugin @sonht113/cli
+pnpm add -D @devanalyst/vite-plugin @devanalyst/cli
+# Hoặc: npm install -D @devanalyst/vite-plugin @devanalyst/cli
 ```
 
 Thêm plugin một lần vào `vite.config.ts`, giữ các plugin hiện có:
@@ -47,7 +47,7 @@ Thêm plugin một lần vào `vite.config.ts`, giữ các plugin hiện có:
 ```ts
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { devanalyst } from '@sonht113/vite-plugin';
+import { devanalyst } from '@devanalyst/vite-plugin';
 
 export default defineConfig({
   plugins: [react(), devanalyst()],
@@ -61,8 +61,8 @@ Xem [cài đặt React + Vite đầy đủ](docs/frameworks.md#react--vite) đ�
 ### Next.js + React
 
 ```sh
-pnpm add -D @sonht113/next-plugin
-# Hoặc: npm install -D @sonht113/next-plugin
+pnpm add -D @devanalyst/next-plugin
+# Hoặc: npm install -D @devanalyst/next-plugin
 ```
 
 Next cần ba bước đăng ký: bọc config bằng `withDevAnalyst`, đặt `<DevAnalystClient />` vào root layout và dùng wrapper `startNextDevelopment` trong `dev.mjs`. Làm theo [hướng dẫn Next App Router](docs/frameworks.md#nextjs--app-router) trước khi chạy app; gọi `next dev` trực tiếp sẽ không có DevAnalyst. Production giữ native `next build`/`next start`.

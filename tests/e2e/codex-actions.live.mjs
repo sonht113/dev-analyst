@@ -34,10 +34,10 @@ try {
         include: ['src/**/*'],
       }),
     );
-  await mkdir(join(root, 'node_modules/@sonht113'), { recursive: true });
+  await mkdir(join(root, 'node_modules/@devanalyst'), { recursive: true });
   await symlink(
-    await realpath(resolve('node_modules/@sonht113/vite-plugin')),
-    join(root, 'node_modules/@sonht113/vite-plugin'),
+    await realpath(resolve('node_modules/@devanalyst/vite-plugin')),
+    join(root, 'node_modules/@devanalyst/vite-plugin'),
   );
   const files = ja
     ? [
@@ -124,7 +124,7 @@ try {
       api +
       "} from './" +
       apiFile +
-      "';import react from '@vitejs/plugin-react';import {devanalyst} from '@sonht113/vite-plugin';export default {plugins:[" +
+      "';import react from '@vitejs/plugin-react';import {devanalyst} from '@devanalyst/vite-plugin';export default {plugins:[" +
       api +
       '(),react(),devanalyst({preanalysis:{backgroundAI:false},config:' +
       JSON.stringify(config) +

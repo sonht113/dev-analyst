@@ -7,11 +7,11 @@ import { dirname, resolve, join } from 'node:path';
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
-import { openPersistentCache, cacheFingerprint, type CacheIdentityInput } from '@sonht113/cache';
-import { defineConfig } from '@sonht113/core';
+import { openPersistentCache, cacheFingerprint, type CacheIdentityInput } from '@devanalyst/cache';
+import { defineConfig } from '@devanalyst/core';
 import { claudeFixture } from '../helpers/claude-fixture.js';
 import { codexFixture } from '../helpers/codex-fixture.js';
-import { bridgeBootstrapSchema } from '@sonht113/core';
+import { bridgeBootstrapSchema } from '@devanalyst/core';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -46,7 +46,7 @@ async function fixture(configured = true): Promise<{ root: string; port: number 
   await writeFile(
     join(root, 'vite.config.mjs'),
     configured
-      ? 'import {devanalyst} from "@sonht113/vite-plugin"; export default {plugins:[devanalyst()]};'
+      ? 'import {devanalyst} from "@devanalyst/vite-plugin"; export default {plugins:[devanalyst()]};'
       : 'export default {};',
   );
   return { root, port };
@@ -191,7 +191,7 @@ describe('actual CLI and consumer npm dev startup', () => {
     expect(await created.done).toBe(0);
     const original = await readFile(join(root, 'devanalyst.config.ts'), 'utf8');
     expect(original).toBe(
-      "import { defineConfig } from '@sonht113/vite-plugin';\n\nexport default defineConfig({});\n",
+      "import { defineConfig } from '@devanalyst/vite-plugin';\n\nexport default defineConfig({});\n",
     );
     const again = run();
     expect(await again.done).toBe(2);
@@ -209,7 +209,7 @@ describe('actual CLI and consumer npm dev startup', () => {
   });
 
   it('setup removes the file it created when the plugin cannot be resolved', async () => {
-    // Outside the workspace nothing provides @sonht113/vite-plugin, as with a project that installed only the CLI under pnpm.
+    // Outside the workspace nothing provides @devanalyst/vite-plugin, as with a project that installed only the CLI under pnpm.
     const root = await mkdtemp(join(tmpdir(), 'devanalyst-setup-'));
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
@@ -266,7 +266,7 @@ describe('actual CLI and consumer npm dev startup', () => {
     cleanup.push(() => rm(cli.root, { recursive: true, force: true }));
     await writeFile(
       join(root, 'vite.config.mjs'),
-      `import {devanalyst} from '@sonht113/vite-plugin'; export default {plugins:[devanalyst({config:{ai:{enabled:true,permittedPaths:['src/**']}},preanalysis:{claude:{executable:${JSON.stringify(cli.executable)}}}})]};`,
+      `import {devanalyst} from '@devanalyst/vite-plugin'; export default {plugins:[devanalyst({config:{ai:{enabled:true,permittedPaths:['src/**']}},preanalysis:{claude:{executable:${JSON.stringify(cli.executable)}}}})]};`,
     );
     const doctor = launch(
       process.execPath,
@@ -302,7 +302,7 @@ describe('actual CLI and consumer npm dev startup', () => {
         };
         return writeFile(
           join(root, 'vite.config.mjs'),
-          `import {devanalyst} from '@sonht113/vite-plugin';export default {plugins:[devanalyst({config:${JSON.stringify(config)}})]};`,
+          `import {devanalyst} from '@devanalyst/vite-plugin';export default {plugins:[devanalyst({config:${JSON.stringify(config)}})]};`,
         );
       };
       const doctor = (probe: boolean) =>

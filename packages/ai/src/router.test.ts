@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defineConfig, type DevAnalystConfigInput } from '@sonht113/core';
+import { defineConfig, type DevAnalystConfigInput } from '@devanalyst/core';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
 import { codexFixture, hasCodexSandbox } from '../../../tests/active/helpers/codex-fixture.js';
 import { createAIRouter, createCodexProvider } from './index.js';

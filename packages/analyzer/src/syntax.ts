@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { Evidence, SourceReference, StaticCondition } from '@sonht113/core';
+import type { Evidence, SourceReference, StaticCondition } from '@devanalyst/core';
 export const virtualRoot = '/__devanalyst_workspace__/';
 export function sourceOf(node: ts.Node): SourceReference {
   const sf = node.getSourceFile();

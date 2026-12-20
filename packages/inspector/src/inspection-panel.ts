@@ -4,7 +4,7 @@ import type {
   InspectorItem,
   SourceReference,
   TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { ElementMetadata } from './metadata.js';
 import type { ComponentBoundary } from './mapping-runtime.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';

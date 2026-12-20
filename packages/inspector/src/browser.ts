@@ -4,7 +4,7 @@ import type {
   DevAnalystConfig,
   SourceReference,
   TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { EditControlsOptions } from './edit-controls.js';
 import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';

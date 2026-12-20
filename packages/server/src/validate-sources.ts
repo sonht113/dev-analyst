@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import type { WorkspaceAccess } from '@sonht113/analyzer/workspace';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 
 // Revalidate on every request. Bound concurrent file handles and stop at the
 // first failing batch, even for screens with thousands of missing candidates.

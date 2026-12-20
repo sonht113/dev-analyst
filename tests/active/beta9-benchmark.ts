@@ -4,9 +4,9 @@ import {
   createStaticAnalyzer,
   createWorkspaceAccess,
   screenLimits,
-} from '@sonht113/analyzer';
-import { cacheFingerprint, openPersistentCache, type CacheIdentityInput } from '@sonht113/cache';
-import { configSchema } from '@sonht113/core';
+} from '@devanalyst/analyzer';
+import { cacheFingerprint, openPersistentCache, type CacheIdentityInput } from '@devanalyst/cache';
+import { configSchema } from '@devanalyst/core';
 import { createHash } from 'node:crypto';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';

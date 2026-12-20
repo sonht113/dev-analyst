@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { inspectorItemSchema, inspectorUpdateSchema, type InspectorUpdate } from '@sonht113/core';
+import { inspectorItemSchema, inspectorUpdateSchema, type InspectorUpdate } from '@devanalyst/core';
 import {
   createInspectionClient,
   FOLLOWUP_LIMIT,

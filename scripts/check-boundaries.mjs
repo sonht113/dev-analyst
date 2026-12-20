@@ -2,7 +2,7 @@ import { builtinModules } from 'node:module';
 import console from 'node:console';
 import process from 'node:process';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -10,7 +10,7 @@ import ts from 'typescript';
 /** @typedef {{directory: string, manifest: Manifest}} Workspace */
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const browserPackages = new Set(['@sonht113/core', '@sonht113/inspector']);
+const browserPackages = new Set(['@devanalyst/core', '@devanalyst/inspector']);
 const builtins = new Set(builtinModules.map((name) => name.replace(/^node:/, '')));
 
 /** @param {string} root @returns {Promise<Workspace[]>} */
@@ -142,7 +142,7 @@ export async function checkBoundaries(root = repositoryRoot) {
       if (byName.has(name) && !version.startsWith('workspace:')) {
         errors.push(`${manifest.name}: internal dependency ${name} must use workspace:`);
       }
-      if (name.startsWith('@sonht113/') && !byName.has(name)) {
+      if (name.startsWith('@devanalyst/') && !byName.has(name)) {
         errors.push(`${manifest.name}: unknown workspace dependency ${name}`);
       }
       if (browserPackages.has(manifest.name) && byName.has(name) && !browserPackages.has(name)) {
@@ -150,6 +150,10 @@ export async function checkBoundaries(root = repositoryRoot) {
       }
     }
     if (!relative(root, directory).startsWith(`packages${sep}`)) continue;
+    const expectedName = `@devanalyst/${basename(directory)}`;
+    if (manifest.name !== expectedName) {
+      errors.push(`${manifest.name}: expected workspace package name ${expectedName}`);
+    }
     for (const file of await sourceFiles(resolve(directory, 'src'))) {
       const { imports, dynamic } = extractImports(await readFile(file, 'utf8'), file);
       if (dynamic)

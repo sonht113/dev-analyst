@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { FrameworkCapabilities, FrameworkId } from '@sonht113/core';
+import type { FrameworkCapabilities, FrameworkId } from '@devanalyst/core';
 import { instrumentReactSource, type InstrumentationResult } from './instrumentation.js';
 
 /** Pure source mapping contract. No DOM/runtime traversal, source I/O, or application evaluation. */

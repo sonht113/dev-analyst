@@ -10,7 +10,7 @@ import type {
   StaticAnalysisDetail,
   StaticAnalysisFinding,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import type { StaticProject } from './project.js';
 import type { AnalysisBudget } from './analysis-options.js';
 import { AnalysisStop } from './analysis-options.js';

@@ -4,7 +4,7 @@ import type {
   MappingSite,
   SourceModuleManifest,
   SourceReference,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 
 type MappingElement = Pick<Element, 'nodeType' | 'localName' | 'isConnected'>;
 interface ModuleRecord {

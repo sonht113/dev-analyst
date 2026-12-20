@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@sonht113/ai';
-import { componentKey, type ScreenAnalyzer } from '@sonht113/analyzer';
-import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@sonht113/cache';
+import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanalyst/ai';
+import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
+import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@devanalyst/cache';
 import {
   DevAnalystError,
   type ClientEvent,
@@ -15,10 +15,10 @@ import {
   type ScreenAnalysisResult,
   type ScreenTranslation,
   type TranslationLanguage,
-} from '@sonht113/core';
+} from '@devanalyst/core';
 import { actionSources } from './action-sources.js';
-import { qaCases } from '@sonht113/inspector/qa-cases';
-import { glossaryTranslation } from '@sonht113/inspector/glossary';
+import { qaCases } from '@devanalyst/inspector/qa-cases';
+import { glossaryTranslation } from '@devanalyst/inspector/glossary';
 import type { Lookup } from './glossary.js';
 import type { createViteAnalysisCache } from './cache.js';
 import type { createSourceMapping } from './mapping.js';

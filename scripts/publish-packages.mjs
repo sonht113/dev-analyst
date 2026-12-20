@@ -1,5 +1,5 @@
 /**
- * Publishes the release-tagged @sonht113/* packages to npm.
+ * Publishes the release-tagged @devanalyst/* packages to npm.
  *
  * Usage: node scripts/publish-packages.mjs --release-tag v0.1.0-beta.4 [--dry-run]
  *
@@ -23,7 +23,7 @@ import { fileURLToPath, URL } from 'node:url';
 import { readWorkspaces } from './check-boundaries.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const SCOPE = '@sonht113/';
+const SCOPE = '@devanalyst/';
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 /** @param {string} message @returns {never} */
