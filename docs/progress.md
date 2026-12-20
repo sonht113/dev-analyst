@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Model settings by task — 2026-12-20
+
+The workspace adds per-provider [model settings](configuration.md#models-by-task) for translation, background analysis, selected explanation, follow-up chat, QA and source edits. [ADR 0062](adr/0062-task-model-settings.md) covers session scope and review pinning. Chromium with CLI fixtures verified the selected chat model, coding defaults, synchronization across two tabs and reset. These checks do not establish access to live models or publish a new npm version.
+
 ## npm organization scope — 2026-12-20
 
 The workspace uses `@devanalyst/*` for the nine active libraries, integrations, CLI and release checks. [ADR 0061](adr/0061-npm-organization-scope.md) records the migration. Existing release reports refer to the packages published at the time. The owner authorized [beta.10](releasing.md#010-beta10) under the new names.

@@ -1651,6 +1651,72 @@ test('form definitions support reviewed edits and missing related code falls bac
   }
 });
 
+test('task models apply across tabs, reach the chat CLI and reset to project defaults', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60000);
+  await server.close();
+  const other = await context.newPage();
+  try {
+    await start('standard', await codexFixture(cli.root), 'ide', false, true);
+    for (const tab of [page, other]) {
+      await tab.goto(url);
+      await expect
+        .poll(() => tab.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+        .toBe('connected');
+      await open(tab);
+      await panel(tab).locator('.ide-prefs').click();
+    }
+    const card = panel(page);
+    const controls = card.locator('.task-models');
+    const field = (task: string) => controls.locator('select[data-task=' + task + ']:visible');
+    await expect(field('background')).toHaveCount(0);
+    await expect(field('translate')).toHaveValue('haiku');
+    await expect(field('coding')).toHaveValue('opus');
+    await field('coding').selectOption('haiku');
+    await field('chat').selectOption('opus');
+    await controls.getByRole('button', { name: 'Codex' }).click();
+    await expect(field('translate')).toHaveValue('gpt-6-luna');
+    await expect(field('explain')).toHaveValue('gpt-6.2-sol');
+    await field('coding').selectOption('gpt-5.6-luna');
+    await controls.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(controls.getByRole('status')).toHaveText('Applied');
+    await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('opus');
+    await other.reload();
+    await expect
+      .poll(() =>
+        other.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.models?.revision),
+      )
+      .toBe(1);
+    await open(other);
+    await panel(other).locator('.ide-prefs').click();
+    await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('opus');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const edit = card.locator('.edit-source');
+    await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('haiku');
+    await edit.getByLabel('Provider', { exact: true }).selectOption('codex');
+    await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
+    await card.locator('.ide-tabs [data-icon=chat]').click();
+    const chat = card.locator('.followup textarea');
+    await chat.fill('Explain this action with my chosen model');
+    await chat.press('Enter');
+    await expect(card.locator('.followup-answer').first()).toBeVisible({ timeout: 15000 });
+    const call = (await cli.calls()).find((entry) =>
+      entry.input?.includes('Explain this action with my chosen model'),
+    );
+    expect(call?.args[call.args.indexOf('--model') + 1]).toBe('opus');
+    await card.locator('.ide-prefs').click();
+    await controls.getByRole('button', { name: 'Project defaults' }).click();
+    await controls.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('sonnet');
+  } finally {
+    await other.close();
+    await server.close();
+    await start();
+  }
+});
+
 test('AI source edit requires isolated approval, applies only the selected JSX and allows guarded undo', async ({
   page,
   context,
@@ -1722,12 +1788,19 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     const model = composer.getByLabel('Model', { exact: true });
     const effort = composer.getByLabel('Effort', { exact: true });
     const scope = composer.getByLabel('Context', { exact: true });
-    await expect(model).toHaveValue('sonnet');
+    await expect(model).toHaveValue('opus');
     await expect(effort).toHaveValue('medium');
     await expect(scope).toHaveValue('selection');
     const codingProvider = composer.getByLabel('Provider', { exact: true });
     await codingProvider.selectOption('codex');
     await expect(model).toHaveValue('gpt-6.3-astra');
+    await expect(model.locator('option')).toHaveCount(9);
+    for (const luna of ['gpt-6-luna', 'gpt-5.6-luna']) {
+      await model.selectOption(luna);
+      await expect(model).toHaveValue(luna);
+      await expect(effort).toHaveValue('medium');
+    }
+    await model.selectOption('gpt-6.3-astra');
     await effort.selectOption('xhigh');
     await model.selectOption('gpt-6.1-terra');
     await expect(effort).toHaveValue('medium');

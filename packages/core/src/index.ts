@@ -2,6 +2,8 @@ export {
   claudeModelSchema,
   providerOrder,
   type ProviderName,
+  type ModelTask,
+  type TaskModelMenu,
   configSchema,
   defineConfig,
   logLevelSchema,
@@ -29,6 +31,8 @@ export type {
   RoutePayload,
   BridgeBootstrap,
   AiStatus,
+  ModelSettings,
+  TaskChoices,
 } from './events.js';
 export {
   evidenceSchema,

@@ -379,7 +379,7 @@ export function createScreenService(options: {
     hashes: Run['result']['hashes'],
   ) {
     const { loaded } = shelves[language];
-    const destination = router.identity('translate').provider;
+    const destination = router.identity('translate');
     const files = new Map<string, ComponentText[]>();
     for (const text of texts)
       if (!lookup(language, text))
@@ -396,7 +396,9 @@ export function createScreenService(options: {
           const hit = await store.get(identity(language, file, revision, part), {
             allowStale: true,
           });
-          if (router.identity('translate').provider !== destination) return;
+          const current = router.identity('translate');
+          if (current.provider !== destination.provider || current.model !== destination.model)
+            return;
           if (hit.status === 'miss' || hit.payload.type !== 'translation') break;
           for (const finding of hit.payload.findings) {
             const text = byText.get(finding.evidence?.code ?? '');
@@ -412,7 +414,7 @@ export function createScreenService(options: {
     }
   }
   async function save(language: TranslationLanguage, run: Run): Promise<void> {
-    const destination = router.identity('translate').provider;
+    const destination = router.identity('translate');
     const { known, saved } = shelves[language];
     const store = await options.persistence.store();
     if (!store || stopped) return;
@@ -447,7 +449,9 @@ export function createScreenService(options: {
       const list = [...findings.values()];
       try {
         for (let part = 0; part * 64 < Math.min(list.length, 256); part++) {
-          if (router.identity('translate').provider !== destination) return;
+          const current = router.identity('translate');
+          if (current.provider !== destination.provider || current.model !== destination.model)
+            return;
           const key = identity(language, file, revision, part);
           const { generation } = await store.get(key);
           await store.put({

@@ -53,7 +53,7 @@ pnpm dev:full
 
 Chế độ `full` bật dịch tự động khi mở trang và phân tích nền. Các yêu cầu có thể tiêu tốn hạn mức và gửi chữ tiếng Nhật, đoạn mã được phép trong `src/**` (trừ file test), câu hỏi hoặc yêu cầu sửa tới Anthropic và OpenAI. Claude được ưu tiên. Codex dự phòng khi Claude không khả dụng, hết hạn mức hoặc bị giới hạn tốc độ. Có thể đổi CLI trong inspector.
 
-Với chữ tiếng Nhật chưa có bản dịch, chọn phần tử rồi bấm nút dịch để gửi chữ đang hiển thị. Khi **Sửa với AI**, hãy chọn nhà cung cấp và model, xem phần chênh lệch rồi duyệt trước khi ghi file. Xem [hướng dẫn cấu hình](../../docs/configuration.md#reviewed-source-edits).
+Với chữ tiếng Nhật chưa có bản dịch, chọn phần tử rồi bấm nút dịch để gửi chữ đang hiển thị. Khi **Sửa với AI**, hãy chọn nhà cung cấp và model, xem phần chênh lệch rồi duyệt trước khi ghi file. Example đặt effort sửa mã ban đầu là `high`. Lựa chọn model ở đây chỉ áp dụng cho thao tác sửa. Xem [cấu hình model theo tác vụ](../../docs/configuration.md#reviewed-source-edits).
 
 ## Kiến trúc frontend
 

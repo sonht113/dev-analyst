@@ -4,15 +4,17 @@ import {
   type AiStatus,
   type DevAnalystConfig,
   type ProviderName,
+  type ModelTask,
+  type ModelSettings,
 } from '@devanalyst/core';
 import { createClaudeCodeProvider, createCodexProvider } from './claude.js';
 import type { EditingProvider } from './contracts.js';
 import {
   aiError,
-  claudeModels,
+  modelTasks,
   codingModels,
+  taskModelMenu,
   type ClaudeCodeOptions,
-  type ClaudeTask,
 } from './options.js';
 import { Deadline, RequestGate } from './process.js';
 
@@ -53,23 +55,67 @@ export function createAIRouter(settings: Settings) {
   const gate = new RequestGate(ai.concurrency, 16);
   const claude = ai.providers?.claude;
   const codex = ai.providers?.codex;
-  const models = claudeModels(
-    { models: { ...ai.models, ...claude?.models } },
-    settings.claude?.model,
+  const menus = order.map((name) =>
+    taskModelMenu(ai, name, name === 'claude' ? settings.claude?.model : undefined),
   );
-  const codexModel = codex?.model ?? 'gpt-6.3-astra';
+  const sessions = new Map(modelTasks.map((task) => [task, new AbortController()]));
+  let preferences: ModelSettings = { revision: 0 };
 
-  function identity(task: ClaudeTask) {
-    return active === 'codex'
-      ? { provider: 'codex', model: codexModel }
-      : { provider: 'claude-code', model: models[task] };
+  function modelFor(name: ProviderName, task: ModelTask) {
+    const model = menus.find((menu) => menu.provider === name)?.choices[task][
+      preferences[name]?.[task] ?? 0
+    ];
+    if (!model) throw aiError('INVALID_CONFIG');
+    return model;
+  }
+  function identity(task: ModelTask) {
+    return {
+      provider: active === 'codex' ? 'codex' : 'claude-code',
+      model: modelFor(active, task),
+    };
   }
   function snapshot(): AiStatus {
-    if (!ai.enabled || (order.length === 1 && active === 'claude')) return status;
+    const current = preferences.revision ? { ...status, models: preferences } : status;
+    if (!ai.enabled || (order.length === 1 && active === 'claude')) return current;
     return {
-      ...status,
+      ...current,
       routing: { active, selection, automatic, switchable: order.length > 1, reason, revision },
     };
+  }
+  function selectModels(next: ModelSettings) {
+    if (!ai.enabled || epoch.signal.aborted || next.revision !== preferences.revision) return false;
+    const changed = new Set<ModelTask>();
+    for (const name of ['claude', 'codex'] as const) {
+      const requested = next[name];
+      const menu = menus.find((item) => item.provider === name);
+      if (!menu) {
+        if (requested) return false;
+        continue;
+      }
+      for (const task of modelTasks) {
+        const index = requested?.[task] ?? 0;
+        if (
+          !Number.isInteger(index) ||
+          !menu.choices[task][index] ||
+          (task === 'coding' && !ai.editSource && index)
+        )
+          return false;
+        if (index !== (preferences[name]?.[task] ?? 0)) changed.add(task);
+      }
+    }
+    if (!changed.size) return false;
+    preferences = { ...structuredClone(next), revision: preferences.revision + 1 };
+    // Reviews already submitted are pinned to their explicitly selected model.
+    for (const task of changed)
+      if (task !== 'coding') {
+        sessions.get(task)?.abort();
+        sessions.set(task, new AbortController());
+      }
+    publish(
+      status.state === 'ready' ? { ...status, verification: 'login-detected' } : status,
+      true,
+    );
+    return true;
   }
   function publish(next: AiStatus, force = false) {
     if (
@@ -82,19 +128,23 @@ export function createAIRouter(settings: Settings) {
     status = next;
     settings.changed?.(snapshot());
   }
-  function build(name: ProviderName, limits: Limits) {
+  function build(name: ProviderName, limits: Limits, task: ModelTask = 'explain') {
+    const model = modelFor(name, task);
     const base = { workspaceRoot: settings.workspaceRoot, source, ...limits };
     return name === 'codex'
       ? createCodexProvider({
           ...base,
           ai,
           executable: codex?.executable ?? 'codex',
-          model: codexModel,
+          model,
         })
       : createClaudeCodeProvider({
           ...base,
           ...settings.claude,
-          ai: { ...ai, models: { ...ai.models, ...claude?.models, ...models } },
+          ai:
+            task === 'coding'
+              ? ai
+              : { ...ai, models: { ...ai.models, translate: model, explain: model } },
           executable: claude?.executable ?? settings.claude?.executable ?? 'claude',
         });
   }
@@ -113,6 +163,7 @@ export function createAIRouter(settings: Settings) {
 
   /** Retries stay inside a provider. Each permitted destination is tried at most once. */
   async function dispatch<T>(
+    task: ModelTask | 'check',
     signal: AbortSignal | undefined,
     work: (name: ProviderName, signal: AbortSignal) => Promise<T>,
     pinned?: ProviderName,
@@ -122,10 +173,11 @@ export function createAIRouter(settings: Settings) {
     if (signal !== undefined && !(signal instanceof AbortSignal))
       throw aiError('AI_CONTEXT_REJECTED');
     const session = epoch.signal;
-    const deadline = new Deadline(
-      ai.timeoutMs,
-      signal ? AbortSignal.any([signal, session]) : session,
-    );
+    const signals = [session];
+    if (signal) signals.push(signal);
+    const taskSignal = task === 'check' ? undefined : sessions.get(task)?.signal;
+    if (taskSignal) signals.push(taskSignal);
+    const deadline = new Deadline(ai.timeoutMs, AbortSignal.any(signals));
     try {
       return await gate.run(deadline.signal, async () => {
         if (pinned) {
@@ -178,39 +230,60 @@ export function createAIRouter(settings: Settings) {
   }
   function provider(
     limits: Limits = {},
+    purpose: 'explain' | 'chat' | 'background' = 'explain',
   ): Pick<
     EditingProvider,
     'explain' | 'explainDetailed' | 'translate' | 'draftCase' | 'proposeEdit'
   > {
     // Validate configured CLI options at service creation, before accepting any requests.
-    const providers = new Map(order.map((name) => [name, build(name, limits)] as const));
-    function get(name: ProviderName) {
-      const instance = providers.get(name);
-      if (!instance) throw aiError('AI_DISABLED');
+    const providers = new Map<string, { model: string; instance: EditingProvider }>();
+    function get(name: ProviderName, task: ModelTask) {
+      const key = name + ':' + task;
+      const model = modelFor(name, task);
+      const existing = providers.get(key);
+      if (existing?.model === model) return existing.instance;
+      const instance = build(name, limits, task);
+      providers.set(key, { model, instance });
       return instance;
     }
+    for (const name of order) get(name, purpose);
     return {
       explain: (request) =>
-        dispatch(request.signal, (name, signal) => get(name).explain({ ...request, signal })),
+        dispatch(purpose, request.signal, (name, signal) =>
+          get(name, purpose).explain({ ...request, signal }),
+        ),
       explainDetailed: (request) =>
-        dispatch(request.signal, (name, signal) =>
-          get(name).explainDetailed({ ...request, signal }),
+        dispatch(purpose, request.signal, (name, signal) =>
+          get(name, purpose).explainDetailed({ ...request, signal }),
         ),
       translate: (request) =>
         dispatch(
+          'translate',
           request.signal,
-          (name, signal) => get(name).translate({ ...request, signal }),
+          (name, signal) => get(name, 'translate').translate({ ...request, signal }),
           undefined,
           (result) => (result.translations.length ? 'inference-verified' : undefined),
         ),
       proposeEdit: (request) =>
         dispatch(
+          'coding',
           request.signal,
-          (name, signal) => get(name).proposeEdit({ ...request, signal }),
+          (name, signal) =>
+            get(name, 'coding').proposeEdit({
+              ...request,
+              signal,
+              coding: request.coding ?? {
+                provider: name,
+                model: modelFor(name, 'coding'),
+                effort: ai.effort?.coding ?? 'medium',
+              },
+            }),
           request.coding?.provider,
         ),
       draftCase: (request) =>
-        dispatch(request.signal, (name, signal) => get(name).draftCase({ ...request, signal })),
+        dispatch('qa', request.signal, (name, signal) =>
+          get(name, 'qa').draftCase({ ...request, signal }),
+        ),
     };
   }
   async function check() {
@@ -218,6 +291,7 @@ export function createAIRouter(settings: Settings) {
     const session = epoch.signal;
     try {
       await dispatch(
+        'check',
         session,
         async (name, signal) => {
           const result = await build(name, {}).checkReadiness({ signal });
@@ -263,7 +337,7 @@ export function createAIRouter(settings: Settings) {
         async (name) =>
           [
             name,
-            await build(name, {}).checkReadiness({
+            await build(name, {}, 'translate').checkReadiness({
               signal: epoch.signal,
               probe: probe === 'codex' && name === 'codex',
             }),
@@ -284,9 +358,11 @@ export function createAIRouter(settings: Settings) {
     };
   }
   const editModels = order.flatMap((name) =>
-    codingModels(ai, name, name === 'claude' ? models.explain : codexModel),
+    codingModels(ai, name, name === 'claude' ? settings.claude?.model : undefined),
   );
   return {
+    menus,
+    selectModels,
     editModels,
     provider,
     identity,

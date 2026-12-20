@@ -3,6 +3,7 @@ import type {
   EditOption,
   CodingMenu,
   CodingSelection,
+  ModelSettings,
   EditPreview,
   EditContext,
 } from '@devanalyst/core';
@@ -139,9 +140,12 @@ export function createEditControls(
       values.find((value) => value === menu.effort) ??
       'medium';
   }
+  let selectedModels: ModelSettings | undefined;
   function setModels(preferred: unknown) {
     const models = menu.models.filter((entry) => entry.provider === provider.select.value);
     model.select.replaceChildren(...models.map((entry) => new Option(entry.model, entry.model)));
+    const name = models[0]?.provider;
+    if (name) model.select.selectedIndex = selectedModels?.[name]?.coding ?? 0;
     if (typeof preferred === 'string' && models.some((entry) => entry.model === preferred))
       model.select.value = preferred;
   }
@@ -300,6 +304,16 @@ export function createEditControls(
   });
   return {
     reset,
+    updateModels(next: ModelSettings | undefined) {
+      if (next?.revision === selectedModels?.revision) return;
+      const name = currentModel()?.provider;
+      const previous = selectedModels;
+      selectedModels = next;
+      if (name && (previous?.[name]?.coding ?? 0) !== (next?.[name]?.coding ?? 0)) {
+        setModels(null);
+        setEfforts(effort.select.value);
+      }
+    },
     update(id: string, nextTarget: string, nextLanguage: DisplayLanguage) {
       if (language !== nextLanguage) {
         language = nextLanguage;

@@ -58,6 +58,119 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
   return { ...f, router, provider: router.provider(), codex: executable, profile };
 }
 describe('AI provider routing', () => {
+  it('uses project defaults per task and applies only allowed, current settings atomically', () => {
+    const config = defineConfig({
+      ai: {
+        enabled: true,
+        permittedPaths: ['src/**'],
+        editSource: true,
+        models: { chat: 'custom-chat' },
+        providers: {
+          claude: { enabled: true, models: { qa: 'custom-qa' } },
+          codex: { enabled: true, models: { background: 'custom-bg', coding: 'custom-coding' } },
+        },
+      },
+    });
+    const router = createAIRouter({ config, workspaceRoot: tmpdir() });
+    const tasks = ['translate', 'background', 'explain', 'chat', 'qa', 'coding'] as const;
+    const models = () => tasks.map((task) => router.identity(task).model);
+    const zero = { translate: 0, background: 0, explain: 0, chat: 0, qa: 0, coding: 0 };
+    expect(models()).toEqual(['haiku', 'haiku', 'sonnet', 'custom-chat', 'custom-qa', 'opus']);
+    expect(
+      router.selectModels({ revision: 0, claude: { ...zero, chat: 1 }, codex: { ...zero, qa: 9 } }),
+    ).toBe(false);
+    expect(router.identity('chat').model).toBe('custom-chat');
+    expect(router.selectModels({ revision: 0, claude: { ...zero, chat: 1 } })).toBe(true);
+    expect(router.identity('chat').model).toBe('sonnet');
+    expect(router.selectModels({ revision: 0 })).toBe(false);
+    expect(router.select('codex')).toBe(true);
+    expect(models()).toEqual([
+      'gpt-6-luna',
+      'custom-bg',
+      'gpt-6.2-sol',
+      'gpt-6.2-sol',
+      'gpt-6.2-sol',
+      'custom-coding',
+    ]);
+    expect(router.selectModels({ revision: 1 })).toBe(true);
+    expect(router.select('claude')).toBe(true);
+    expect(router.identity('chat').model).toBe('custom-chat');
+    router.stop();
+  });
+
+  it('routes background, deep analysis, chat, QA and translation through their own models', async () => {
+    const f = await setup('standard', {
+      models: {
+        background: 'light',
+        explain: 'deep',
+        chat: 'chat',
+        qa: 'qa',
+        translate: 'translate',
+      },
+    });
+    await f.router.provider({}, 'background').explain(f.request);
+    await f.provider.explain(f.request);
+    await f.router.provider({}, 'chat').explain(f.request);
+    await f.provider.draftCase({
+      files: [f.file],
+      sourceHashes: f.request.sourceHashes,
+      facts: {
+        language: 'vi',
+        label: '保存',
+        event: 'onClick',
+        scenario: 'Click',
+        evidence: '!busy',
+      },
+    });
+    await f.provider.translate({
+      requestId: 't',
+      texts: [{ id: 'x', text: '保存', file: f.file }],
+      sourceHashes: f.request.sourceHashes,
+    });
+    expect(
+      (await f.calls())
+        .filter((call) => call.input)
+        .map((call) => call.args[call.args.indexOf('--model') + 1]),
+    ).toEqual(['light', 'deep', 'chat', 'qa', 'translate']);
+  });
+
+  it('keeps editing presets independent of translation and explanation models', () => {
+    const config = defineConfig({
+      ai: {
+        enabled: true,
+        editSource: true,
+        permittedPaths: ['src/**'],
+        providers: {
+          claude: { enabled: true },
+          codex: { enabled: true, model: 'gpt-6.2-sol', codingModel: 'gpt-6-luna' },
+        },
+      },
+    });
+    const router = createAIRouter({ config, workspaceRoot: tmpdir() });
+    try {
+      expect(router.identity('translate').model).toBe('haiku');
+      expect(router.identity('explain').model).toBe('sonnet');
+      expect(router.select('codex')).toBe(true);
+      expect(router.identity('translate').model).toBe('gpt-6.2-sol');
+      expect(router.identity('explain').model).toBe('gpt-6.2-sol');
+      const models = router.editModels.filter(({ provider }) => provider === 'codex');
+      expect(models.map(({ model }) => model)).toEqual([
+        'gpt-6-luna',
+        'gpt-6.3-astra',
+        'gpt-6.2-sol',
+        'gpt-6.2-astra',
+        'gpt-6.1-terra',
+        'gpt-6.1-sol',
+        'gpt-6-astra',
+        'gpt-6-sol',
+        'gpt-5.6-luna',
+      ]);
+      expect(models[0]?.efforts).toEqual(['low', 'medium', 'high']);
+    } finally {
+      router.stop();
+    }
+  });
+
   it.each([
     ['error_during_execution', 'Unknown failure', 'AI_CLI_FAILED'],
     ['error_max_budget_usd', 'Budget limit reached', 'AI_BUDGET_EXCEEDED'],

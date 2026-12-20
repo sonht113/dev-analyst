@@ -5,6 +5,9 @@ import {
   DevAnalystError,
   type DevAnalystConfig,
   type CodingModel,
+  type ModelTask,
+  type ProviderName,
+  type TaskModelMenu,
 } from '@devanalyst/core';
 
 export const claudeOptionsSchema = z.strictObject({
@@ -139,34 +142,74 @@ export const safetyArguments: readonly string[] = Object.freeze([
   }),
 ]);
 
+const defaultCodexModel = 'gpt-6.3-astra';
+// Shared by the menu and the CLI request validator. Keep hidden CLI entries out of the presets.
+const codexPresets = [
+  defaultCodexModel,
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-terra',
+  'gpt-6.1-sol',
+  'gpt-6-astra',
+  'gpt-6-sol',
+  'gpt-6-luna',
+  'gpt-5.6-luna',
+];
+
+const claudePresets = ['sonnet', 'opus', 'haiku'];
+export const modelTasks: readonly ModelTask[] = [
+  'translate',
+  'background',
+  'explain',
+  'chat',
+  'qa',
+  'coding',
+];
+
+export function taskModelMenu(
+  ai: DevAnalystConfig['ai'],
+  provider: ProviderName,
+  fallback?: string,
+): TaskModelMenu {
+  const claude = provider === 'claude';
+  const codex = ai.providers?.codex;
+  const overrides = claude
+    ? { ...ai.models, ...ai.providers?.claude?.models }
+    : (codex?.models ?? {});
+  // Inline legacy options are validated when the provider starts. Never expose an
+  // invalid value in the browser menu or let it break the host's cache setup.
+  const safeFallback = claudeModelSchema.safeParse(fallback).data;
+  const base = claude ? safeFallback : (codex?.model ?? safeFallback);
+  const light = base ?? (claude ? 'haiku' : 'gpt-6-luna');
+  const analysis = overrides.explain ?? base ?? (claude ? 'sonnet' : 'gpt-6.2-sol');
+  const choices = (first: string) => [
+    ...new Set([first, ...(claude ? claudePresets : codexPresets)]),
+  ];
+  return {
+    provider,
+    choices: {
+      translate: choices(overrides.translate ?? light),
+      background: choices(overrides.background ?? light),
+      explain: choices(analysis),
+      chat: choices(overrides.chat ?? analysis),
+      qa: choices(overrides.qa ?? analysis),
+      coding: choices(
+        overrides.coding ??
+          (claude
+            ? (overrides.explain ?? base ?? 'opus')
+            : (codex?.codingModel ?? base ?? defaultCodexModel)),
+      ),
+    },
+  };
+}
+
 /** Only project-configured models and these bounded presets can be requested by the inspector. */
 export function codingModels(
   ai: DevAnalystConfig['ai'],
   provider: CodingModel['provider'],
   base?: string,
 ): CodingModel[] {
-  const claude = ai.providers?.claude?.models;
-  const codex = ai.providers?.codex;
-  const models =
-    provider === 'claude'
-      ? [
-          claude?.coding ??
-            ai.models.coding ??
-            claude?.explain ??
-            ai.models.explain ??
-            base ??
-            'sonnet',
-          'sonnet',
-          'opus',
-          'haiku',
-        ]
-      : [
-          codex?.codingModel ?? codex?.model ?? base ?? 'gpt-6.3-astra',
-          'gpt-6.3-astra',
-          'gpt-6.2-astra',
-          'gpt-6.1-terra',
-        ];
-  return [...new Set(models)].map((model) => {
+  return taskModelMenu(ai, provider, base).choices.coding.map((model) => {
     const efforts: CodingModel['efforts'][number][] = ['low', 'medium', 'high'];
     if (
       (provider === 'claude' && model === 'opus') ||

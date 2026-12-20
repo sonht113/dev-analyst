@@ -2,6 +2,8 @@
 
 Hướng dẫn này áp dụng cho [0.1.0-beta.10](releasing.md#010-beta10). Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
+**Bản workspace sau beta.10** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
+
 ## IDE preview
 
 Hai playground beta.9 bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.

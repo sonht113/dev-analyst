@@ -51,7 +51,7 @@ Mặc định `doctor` chỉ kiểm tra CLI và đăng nhập. Riêng [`doctor -
 - Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và nhấn **Dịch đoạn này** trên phần tử đã chọn ở chế độ mở rộng. Khi đó, chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
 - Popup của action đặt API lên đầu, hiển thị payload và nêu điều xảy ra khi API thành công, lỗi hoặc kết thúc (chuyển đến màn hình nào, cập nhật gì), dựa trên phân tích tĩnh nên không chứng minh code đã chạy.
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
-- Mặc định dịch bằng `haiku`, giải thích và hỏi đáp bằng `sonnet`. Đổi bằng `ai.models: { translate, explain }` ([ADR 0032](adr/0032-model-per-task.md)).
+- Trong bản workspace, mặc định dịch và phân tích nền bằng `haiku`, giải thích, chat và QA bằng `sonnet`, sửa mã bằng `opus`. Chọn lại trong [Cài đặt → Model theo tác vụ](configuration.md#models-by-task).
 - Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
 
 Ví dụ tùy chọn Vite, khi file config đã bật AI và giới hạn paths:

@@ -6,6 +6,7 @@ import type {
   TranslationLanguage,
 } from '@devanalyst/core';
 import type { EditControlsOptions } from './edit-controls.js';
+import { createModelSettings, type ModelControls } from './model-settings.js';
 import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
@@ -70,6 +71,7 @@ export interface ElementInspectorOptions {
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
   /** Explicit follow-up question about the current expanded selection. */
   readonly coding?: EditControlsOptions;
+  readonly models?: ModelControls;
   readonly onReviewEdit?: ReviewEdit;
   readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
@@ -367,6 +369,17 @@ export function startElementInspector(
     .phase{border-left:2px solid #8190a555;padding-left:10px;margin-top:6px} .phase[data-moment=error]{border-color:#b45309} #surface[data-theme=dark] .phase[data-moment=error]{border-color:#fcd34d} .component-view .phase-title{font-weight:600;font-size:11.5px;margin:0} .phase-title .section-note{font-weight:400}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
+    .task-models{border:1px solid var(--edge);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:12px;color:var(--fg);background:var(--bg)}
+    .task-models>div:first-child,.task-models>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+    .task-models>div:first-child>div{display:flex;gap:3px;padding:3px;border-radius:7px;background:var(--surface)}
+    #panel .task-models button{padding:5px 9px;font-size:12px;border-radius:5px}
+    #panel .task-models button:disabled{opacity:.55;cursor:default}
+    #panel .task-models button[aria-pressed=true],#panel .task-models>div:last-child button:last-child{color:white;background:#235fc9;border-color:#235fc9}
+    .task-models>div:nth-child(2){margin-top:6px}
+    .task-models label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:3px 0}
+    #panel .task-models select{min-width:0;width:100%;padding:4px 6px;font-size:12px}
+    .task-models p{margin:6px 0 10px;color:var(--muted);line-height:1.45}
+    .task-models [role=status]{margin-right:auto;overflow-wrap:anywhere}
     .box:is(.component,.text-selection){background:transparent;border-style:dashed}
     .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
     .box.active-selection{background:transparent}
@@ -673,6 +686,7 @@ export function startElementInspector(
   // Only the master on/off control floats. Explicit selection is a panel action
   // so leaving selection mode cannot be mistaken for disabling passive hover.
   const extra = document.createElement('div');
+  const renderModels = options.models ? createModelSettings(content.more, options.models) : null;
   extra.className = 'inspection-copy';
   content.more.append(extra);
   const copyAction = button('', extra, () => {
@@ -1287,6 +1301,13 @@ export function startElementInspector(
       : '';
     text(aiLine, fallback ? summary + ' · ' + fallback : summary);
     renderProviders(bridge?.ai);
+    renderModels?.(
+      displayLanguage,
+      bridge?.ai?.models,
+      bridge?.status === 'connected' && !!bridge.ai,
+      routing?.active,
+    );
+    content.updateCodingModels(bridge?.ai?.models);
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,

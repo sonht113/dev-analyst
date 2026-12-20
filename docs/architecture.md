@@ -71,6 +71,10 @@ Phase 07 sends bounded structural metadata and verified JSX IDs to the authentic
 
 Node.js owns workspace-contained source reads, AST analysis, subprocesses, scheduling, persistent SQLite caching, and editor-opening controls. Each concrete framework integration owns automatic development-only startup and shutdown. Browser packages must not import Node.js modules or Node-only workspace packages. Validate messages and authorized workspace access before dispatching work.
 
+## Task models
+
+[ADR 0062](adr/0062-task-model-settings.md) defines the per-provider model menu. The authenticated bridge carries validated menu indexes and a settings revision. The server chooses a model for each task after routing to an enabled CLI, including fallback. A new task selection cancels obsolete work for that task. Translation, selected analysis and background cache keys include the resolved destination. All tabs share the server session. Reviewed submissions retain their explicit model.
+
 ## Reviewed source edits
 
 [ADR 0060](adr/0060-edit-filter-jsx.md) permits a selected JSX container or component definition with supported form controls after AST validation. The same checks cover the server-resolved enclosing declaration in Component context. Automatic analysis and related code retain their form exclusions. When a valid preview has no additional references, the inspector switches to Selection and announces the change.
