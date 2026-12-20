@@ -64,7 +64,7 @@ export interface ElementInspectorOptions {
   /** Prepared component facts and translations; without it hover shows element facts only. */
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
-    'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
+    'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations' | 'previewStep'
   >;
   readonly onProvider?: (selection: 'claude' | 'codex' | 'auto' | 'check') => boolean;
   /** Target language of translations: once at start with the saved choice, then on each change. */
@@ -722,6 +722,7 @@ export function startElementInspector(
           () => {
             notice = 'Display preferences use session memory.';
           },
+          options.components?.previewStep,
         )
       : null;
   const quickEdit = button('', body, () => {

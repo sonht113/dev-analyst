@@ -219,6 +219,13 @@ export const ideStyles = `
 .business-guard {color:light-dark(#885300,#f4c380);font-size:11.5px}
 .business-location {justify-content:space-between;margin-top:10px;font:11.5px var(--mono)}
 .business-location button {flex:none}
+#panel.ide .business-proof .source-code {max-height:min(42vh,360px)}
+#panel.ide .business-block.expanded .source-code {max-height:62vh}
+#panel.ide .business-full {margin:6px 6px 0 0;color:var(--active);font-size:11.5px}
+#panel.ide .business-full[aria-busy] {cursor:progress}
+#panel.ide .business-proof .code-line[data-selected] {background:color-mix(in srgb,var(--active) 15%,transparent);box-shadow:inset 3px 0 var(--active)}
+.business-related {margin-top:8px}
+.business-related summary {cursor:pointer;overflow-wrap:anywhere}
 .business-pane .section-note {font-size:11.5px}
 @container (max-width:485px) {
   .business-tools {flex-wrap:wrap;justify-content:center}

@@ -1,5 +1,6 @@
 import type {
   ComponentItem,
+  ComponentRequest,
   QaDraft,
   ComponentReference,
   ComponentUpdate,
@@ -251,7 +252,19 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
     typeof value['limited'] === 'boolean' &&
     typeof value['reset'] === 'boolean' &&
     count(value['candidates'], 999) &&
-    list(value['items'], 32, item)
+    list(value['items'], 32, item) &&
+    (value['snippets'] === undefined ||
+      list(
+        value['snippets'],
+        3,
+        (snippet) =>
+          record(snippet) &&
+          source(snippet['source']) &&
+          (snippet['totalLines'] === undefined ||
+            (count(snippet['totalLines'], 262145) && snippet['totalLines'] !== 0)) &&
+          text(snippet['code'], 4096) &&
+          !!snippet['code'],
+      ))
   );
 }
 export function isScreenTranslation(value: unknown): value is ScreenTranslation {
@@ -350,8 +363,15 @@ export function createComponentClient(options: {
   // The worker has an 8 s analysis budget and up to 5 s of startup grace.
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let controls: ComponentTarget | null = null;
+  type Snippets = NonNullable<ComponentUpdate['snippets']>;
+  let preview: {
+    id: string;
+    finish: (snippets: Snippets) => void;
+    accept: (update: ComponentUpdate) => void;
+  } | null = null;
   let pending: { id: string; finish: (draft: QaDraft | null, code: string) => void } | null = null;
   function clearRequest(): void {
+    preview?.finish([]);
     pending?.finish(null, 'SOURCE_CHANGED');
     controls = null;
     clearTimeout(deadline);
@@ -378,6 +398,7 @@ export function createComponentClient(options: {
     // The render loop repeats this call; a refused send is retried at most once a second.
     if (signature === key && !(failed && Date.now() - attempted >= 1000)) return;
     clearTimeout(deadline);
+    preview?.finish([]);
     pending?.finish(null, 'SOURCE_CHANGED');
     controls = target.explore === 'controls' ? target : null;
     signature = key;
@@ -428,6 +449,54 @@ export function createComponentClient(options: {
     describe(target: ComponentTarget): void {
       describe(target);
     },
+    previewStep(step: NonNullable<ComponentRequest['step']>): Promise<Snippets> {
+      preview?.finish([]);
+      return new Promise((resolve) => {
+        if (
+          !controls ||
+          current?.state !== 'READY' ||
+          current.requestId !== step.snapshot ||
+          stopped
+        )
+          return resolve([]);
+        const id = crypto.randomUUID();
+        const timer = setTimeout(() => finish([]), 5000);
+        function finish(snippets: Snippets) {
+          clearTimeout(timer);
+          if (preview?.id === id) preview = null;
+          resolve(snippets);
+        }
+        let block: Snippets[number] | undefined;
+        function accept(update: ComponentUpdate) {
+          if (update.state === 'FAILED') return finish([]);
+          if (step.expand === undefined)
+            return finish(update.state === 'READY' ? (update.snippets ?? []) : []);
+          const part = update.snippets?.[0];
+          if (
+            !part ||
+            update.snippets?.length !== 1 ||
+            part.totalLines !== undefined ||
+            update.reset !== !block ||
+            (block && JSON.stringify(block.source) !== JSON.stringify(part.source))
+          )
+            return finish([]);
+          const code = (block?.code ?? '') + part.code;
+          if (code.length > 256 * 1024) return finish([]);
+          block = { code, source: part.source };
+          if (update.state === 'READY') finish([block]);
+        }
+        preview = { id, finish, accept };
+        if (
+          !options.send('component.request', {
+            ...controls,
+            requestId: id,
+            route: options.route(),
+            step,
+          })
+        )
+          finish([]);
+      });
+    },
     draft(index: number, language: QaDraft['language']): Promise<QaDraft> {
       return new Promise((resolve, reject) => {
         if (!current || current.state !== 'READY' || !controls || pending || stopped) {
@@ -456,6 +525,10 @@ export function createComponentClient(options: {
     },
     accept(input: unknown): boolean {
       if (!isComponentUpdate(input)) return false;
+      if (preview?.id === input.requestId) {
+        preview.accept(input);
+        return true;
+      }
       if (pending?.id === input.requestId) {
         const draft = input.items[0];
         pending.finish(

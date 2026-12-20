@@ -237,6 +237,17 @@ export type ComponentItem = z.infer<typeof componentItemSchema>;
 /** Structural request: which mapped component to describe and where it is mounted. */
 export const componentRequestSchema = z.strictObject({
   requestId: z.uuid(),
+  /** One step of the last delivered business diagram. No client-supplied source ranges. */
+  step: z
+    .strictObject({
+      snapshot: z.uuid(),
+      item: z.number().int().min(0).max(499),
+      group: z.enum(['visible', 'disabled', 'action', 'effect']),
+      index: z.number().int().min(0).max(11),
+      /** Ordinal of a truncated block in the preview, including related handlers. */
+      expand: z.number().int().min(0).max(2).optional(),
+    })
+    .optional(),
   /** One explicit rewrite of a server-generated case. No user-entered result travels. */
   qa: z
     .strictObject({
@@ -271,6 +282,16 @@ export const componentUpdateSchema = z.strictObject({
   candidates: z.number().int().min(0).max(999),
   reset: z.boolean(),
   items: z.array(componentItemSchema).max(32),
+  snippets: z
+    .array(
+      z.strictObject({
+        source: sourceReferenceSchema,
+        code: z.string().min(1).max(4096),
+        totalLines: z.number().int().positive().max(262145).optional(),
+      }),
+    )
+    .max(3)
+    .optional(),
 });
 export type ComponentUpdate = z.infer<typeof componentUpdateSchema>;
 
@@ -348,6 +369,10 @@ export interface ComponentFlow {
   readonly routed: readonly string[];
 }
 export interface ScreenAnalysisResult {
+  /** Node-only enclosing blocks for local diagram previews, separate from provider evidence. */
+  readonly flowRanges?: Readonly<
+    Record<string, { scope: SourceReference; handler?: SourceReference }>
+  >;
   /** Node-only source ranges linked to gates, callbacks and state transitions. */
   readonly excerpts?: Readonly<Record<string, readonly SourceReference[]>>;
   readonly sourceAliases?: Readonly<Record<string, string>>;

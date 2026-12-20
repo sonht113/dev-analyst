@@ -855,11 +855,11 @@ function Child(){return <button onClick={()=>window.location.assign('/profile')}
 export default function App(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(false);
  async function send(){
-  setBusy(true);
+${('  // ' + 'prepare request '.repeat(6) + '\n').repeat(24)}  setBusy(true);
   try {await fetch('/api/submit',{method:'POST'});window.location.assign('/done')}
   catch {setError(true)}
   finally {setBusy(false)}
- }
+${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
  return <main style={{padding:20}}>
  <section style={{padding:15}}>{!error && <button disabled={busy} id="send" onClick={send}>Submit</button>}</section>
  <button id="cancel" onClick={()=>window.location.assign('/cancel')}>Cancel</button>
@@ -912,9 +912,47 @@ export default function App(){
     await expect(diagram.locator('[data-moment=after]')).toContainText('/done');
     await expect(diagram.locator('[data-moment=error]')).toContainText('Record the error');
     await expect(diagram.locator('[data-moment=always]')).toContainText('End the busy state');
+    const proof = pane.locator('.business-proof');
+    const primary = proof.locator('.business-code pre');
+    const selected = primary.locator('.code-line[data-selected]');
+    await diagram.locator('[data-kind=visible]').click();
+    await expect(primary).toContainText('!error && <button');
+    await diagram.locator('[data-kind=disabled]').click();
+    await expect(primary).toContainText('<button disabled={busy}');
+    await expect(primary).toContainText('Submit</button>');
+    await expect(primary).not.toContainText('Cancel');
+    await expect(proof.locator('.business-full')).toHaveCount(0);
+    await diagram.locator('[data-kind=action]').click();
+    await expect(proof.locator('.business-related pre').first()).toContainText(
+      'async function send()',
+    );
+    const handler = proof.locator('.business-related').first();
+    await handler.getByRole('button', { name: 'Show full code (54 lines)' }).click();
+    await expect(handler.locator('.code-line')).toHaveCount(54);
+    await expect(handler).toContainText('finish request');
+    await diagram.locator('[data-moment=error] button').click();
+    await expect(selected).toContainText('catch {setError(true)}');
     await diagram.locator('[data-kind=api]').press('Enter');
     await expect(pane.locator('.business-proof')).toContainText('src/App.tsx');
-    await expect(pane.locator('.business-proof pre')).toContainText("fetch('/api/submit'");
+    const toggle = proof.locator('.business-code .business-full');
+    await expect(toggle).toHaveText('Show full code (54 lines)');
+    await expect(primary.locator('.code-line')).toHaveCount(32);
+    await expect(primary).not.toContainText('async function send()');
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(primary.locator('.code-line')).toHaveCount(54);
+    await expect(primary).toContainText('async function send()');
+    await expect(primary).toContainText('setBusy(true)');
+    await expect(primary).toContainText('finally {setBusy(false)}');
+    await expect(selected).toHaveAttribute('data-line', '31');
+    await expect(selected).toBeInViewport();
+    await expect(selected).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(selected).toContainText("fetch('/api/submit'");
+    await expect(proof).not.toContainText(/Cancel|PRIVATE_ON_CLICK/);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(primary.locator('.code-line')).toHaveCount(32);
+    await expect(selected).toContainText("fetch('/api/submit'");
     await pane.getByRole('button', { name: 'Zoom in' }).click();
     await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
     await flow.locator(':scope > summary').click();
@@ -925,7 +963,7 @@ export default function App(){
     await expect(flow).not.toHaveAttribute('open');
     await flow.locator(':scope > summary').press('Space');
     await expect(diagram).toBeVisible();
-    await expect(pane.locator('.business-proof pre')).toContainText("fetch('/api/submit'");
+    await expect(primary).toContainText("fetch('/api/submit'");
     await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
     const viewport = pane.locator('.business-viewport');
     await viewport.scrollIntoViewIfNeeded();

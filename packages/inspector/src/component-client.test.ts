@@ -39,6 +39,59 @@ function setup(send = vi.fn<(type: string, payload: unknown) => boolean>(() => t
   return { client, send, id: () => client.getSnapshot()?.requestId ?? '' };
 }
 
+it('only resolves the current diagram selection and drops late or oversized snippets', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const step = { snapshot: id(), item: 0, group: 'action' as const, index: 0 };
+  const first = client.previewStep(step);
+  const previous = send.mock.calls.at(-1)?.[1];
+  const last = client.previewStep({ ...step, group: 'effect' });
+  const request = send.mock.calls.at(-1)?.[1];
+  if (!previous || typeof previous !== 'object' || !request || typeof request !== 'object')
+    throw Error('Missing requests');
+  const snippets = [{ source: text.source, code: 'send()' }];
+  client.accept(update(String(Reflect.get(previous, 'requestId')), { items: [], snippets }));
+  expect(await first).toEqual([]);
+  const current = String(Reflect.get(request, 'requestId'));
+  expect(
+    client.accept(update(current, { snippets: [{ source: text.source, code: 'x'.repeat(4097) }] })),
+  ).toBe(false);
+  client.accept(update(current, { items: [], snippets }));
+  expect(await last).toEqual(snippets);
+  const canceled = client.previewStep(step);
+  client.cancel();
+  expect(await canceled).toEqual([]);
+});
+
+it('assembles expanded code only for matching, uninterrupted blocks', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  for (const sameFile of [true, false]) {
+    const result = client.previewStep({
+      snapshot: id(),
+      item: 0,
+      group: 'action',
+      index: 0,
+      expand: 1,
+    });
+    const request = send.mock.calls.at(-1)?.[1];
+    if (!request || typeof request !== 'object') throw Error('Missing request');
+    const current = String(Reflect.get(request, 'requestId'));
+    client.accept(
+      update(current, {
+        items: [],
+        state: 'ANALYZING',
+        snippets: [{ source: text.source, code: 'send(' }],
+      }),
+    );
+    const source = sameFile ? text.source : { ...text.source, file: 'src/Other.tsx' };
+    client.accept(update(current, { items: [], reset: false, snippets: [{ source, code: ')' }] }));
+    expect(await result).toEqual(sameFile ? [{ source, code: 'send()' }] : []);
+  }
+});
+
 it('asks once per component, joins frames, and reuses a prepared description', () => {
   const { client, send, id } = setup();
   client.describe(target('App'));

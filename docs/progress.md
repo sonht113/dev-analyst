@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Business step previews — 2026-12-20
+
+The workspace adds [local source previews](adr/0063-flow-source-preview.md) with selected lines and related handlers. Chromium checked API, error and disabled steps, expansion of a 54-line handler and collapse to the 32-line preview. Both catalog layouts of the React example checked the body of the selected cart reducer branch.
+
 ## Model settings by task — 2026-12-20
 
 The workspace adds per-provider [model settings](configuration.md#models-by-task) for translation, background analysis, selected explanation, follow-up chat, QA and source edits. [ADR 0062](adr/0062-task-model-settings.md) covers session scope and review pinning. Chromium with CLI fixtures verified the selected chat model, coding defaults, synchronization across two tabs and reset. These checks do not establish access to live models or publish a new npm version.

@@ -694,6 +694,7 @@ export function createDevelopmentIntegration(
       source: configuration.data.source,
     });
     screen = createScreenService({
+      access,
       glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,
