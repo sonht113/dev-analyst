@@ -7,5 +7,10 @@
   "注文を確定する": { "vi": "Xác nhận đặt hàng", "en": "Place order" },
   "注文履歴": { "vi": "Lịch sử đơn hàng", "en": "Order history" },
   "発送済みにする": { "vi": "Đánh dấu đã gửi hàng", "en": "Mark as shipped" },
+  "一括発送": { "vi": "Giao hàng hàng loạt", "en": "Batch shipping" },
+  "少額順に選択": { "vi": "Chọn từ đơn giá trị thấp nhất", "en": "Select lowest totals first" },
+  "選択解除": { "vi": "Bỏ chọn tất cả", "en": "Clear selection" },
+  "一括発送する": { "vi": "Giao các đơn đã chọn", "en": "Ship selected orders" },
+  "発送を確定する": { "vi": "Xác nhận giao hàng", "en": "Confirm shipment" },
   "売上レポート": { "vi": "Báo cáo doanh thu", "en": "Sales report" }
 }

@@ -14,6 +14,7 @@ import type {
   User,
 } from './src/types.ts';
 import { calculateTotals } from './src/utils/pricing.ts';
+import { assessShipment, MAX_ORDERS, MIN_ORDERS } from './src/features/orders/shipment.ts';
 
 /**
  * 開発／プレビュー用のモックAPI。データはサーバーのメモリ内だけに保持される。
@@ -174,6 +175,30 @@ function seedOrders(products: readonly Product[]): Order[] {
   const find = (id: number) => products.find((product) => product.id === id);
   return [
     createOrder(
+      1007,
+      '佐藤 花子',
+      [line(find(101), 3)],
+      'VIP20',
+      'pending',
+      '2026-12-03T15:30:00+09:00',
+    ),
+    createOrder(
+      1006,
+      '山田 太郎',
+      [line(find(301), 1)],
+      null,
+      'pending',
+      '2026-12-02T12:10:00+09:00',
+    ),
+    createOrder(
+      1005,
+      '山田 太郎',
+      [line(find(103), 1)],
+      null,
+      'pending',
+      '2026-12-01T09:20:00+09:00',
+    ),
+    createOrder(
       1001,
       '山田 太郎',
       [line(find(301), 1), line(find(303), 1)],
@@ -239,7 +264,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 export function mockApi(): Plugin {
   const products = seedProducts();
   const orders = seedOrders(products);
-  let nextOrderId = 1005;
+  let nextOrderId = 1008;
 
   function authenticate(request: IncomingMessage): User {
     const match = /^Bearer demo-(\d+)$/.exec(request.headers.authorization ?? '');
@@ -345,6 +370,29 @@ export function mockApi(): Plugin {
     throw new HttpError(400, '変更できないステータスです');
   }
 
+  function shipBatch(user: User, input: unknown): Order[] {
+    if (user.role !== 'admin') throw new HttpError(403, '一括発送は管理者のみ実行できます。');
+    const ids: unknown = isRecord(input) ? input['orderIds'] : undefined;
+    if (
+      !Array.isArray(ids) ||
+      ids.length < MIN_ORDERS ||
+      ids.length > MAX_ORDERS ||
+      !ids.every((id: unknown) => typeof id === 'number' && Number.isSafeInteger(id) && id > 0) ||
+      new Set(ids).size !== ids.length
+    ) {
+      throw new HttpError(400, '一括発送する注文番号が正しくありません。');
+    }
+    // 全件を最新の状態で検証してから、一度に反映する。
+    const selected = orders.filter((order) => ids.includes(order.id));
+    if (selected.length !== ids.length || selected.some((order) => order.status !== 'pending')) {
+      throw new HttpError(409, '注文の状態が変わりました。発送せずに一覧を更新します。');
+    }
+    if (!assessShipment(selected).eligible) {
+      throw new HttpError(400, '一括発送の金額上限を超えています。');
+    }
+    return selected.map((order) => replaceOrder({ ...order, status: 'shipped' }));
+  }
+
   function dashboard(): DashboardSummary {
     const active = orders.filter((order) => order.status !== 'cancelled');
     return {
@@ -405,11 +453,15 @@ export function mockApi(): Plugin {
     }
     if (path === '/api/orders' && method === 'POST')
       return [201, placeOrder(user, await readJson(request))];
+    if (path === '/api/orders/ship' && method === 'POST')
+      return [200, shipBatch(user, await readJson(request))];
 
     const orderMatch = /^\/api\/orders\/(\d+)$/.exec(path);
     if (orderMatch && method === 'GET') return [200, findOrder(Number(orderMatch[1]))];
-    if (orderMatch && method === 'PATCH')
-      return [200, changeStatus(user, findOrder(Number(orderMatch[1])), await readJson(request))];
+    if (orderMatch && method === 'PATCH') {
+      const input = await readJson(request);
+      return [200, changeStatus(user, findOrder(Number(orderMatch[1])), input)];
+    }
 
     const couponMatch = /^\/api\/coupons\/([A-Za-z0-9]+)$/.exec(path);
     if (couponMatch && method === 'GET') {

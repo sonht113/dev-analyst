@@ -18,7 +18,7 @@ export function DashboardAlerts({
 
       {data.pendingCount > 0 && role === 'admin' && (
         <div className="alert alert--info">
-          未処理の注文があります。
+          未処理の注文が{data.pendingCount}件あります。
           <Link to="/orders?status=pending">発送処理へ進む</Link>
         </div>
       )}

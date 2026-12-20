@@ -2,7 +2,8 @@
 import { cp, mkdir, mkdtemp, rm, symlink, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 
 const base = fileURLToPath(new URL('../', import.meta.url));
 const root = await mkdtemp(join(base, '.devanalyst-e2e-local-'));

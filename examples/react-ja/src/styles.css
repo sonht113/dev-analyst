@@ -384,6 +384,108 @@ label {
 }
 
 /* カート・注文 */
+.shipment {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 18px 20px;
+  border: 1px solid #c8d9f6;
+}
+
+.shipment__header,
+.shipment h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.shipment__header {
+  grid-column: 1 / -1;
+  border-bottom: 1px solid #e5ebf3;
+  padding-bottom: 12px;
+  font-size: 0.875rem;
+}
+
+.shipment h2 {
+  margin: 0;
+  color: #16365c;
+}
+
+.shipment svg {
+  color: var(--primary);
+}
+
+.shipment__header .muted {
+  margin-right: auto;
+}
+
+.shipment__body {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 12px 28px;
+  align-items: center;
+  color: #526579;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.shipment strong {
+  color: #102a43;
+  font-size: 1.25rem;
+}
+
+.shipment__over,
+.shipment__over strong {
+  color: var(--danger);
+  accent-color: var(--danger);
+}
+
+.shipment progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 3px;
+}
+
+.shipment__feedback {
+  display: grid;
+  gap: 2px;
+}
+
+.shipment__submit {
+  padding: 10px 20px;
+  font-weight: 600;
+}
+
+.orders-table {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-table .order-selected {
+  background: #edf4ff;
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.orders-table input {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: var(--primary);
+}
+
+@media (max-width: 1050px) {
+  .shipment__body {
+    grid-template-columns: auto 1fr;
+  }
+
+  .shipment__feedback {
+    grid-column: 1 / -1;
+  }
+}
+
 .checkout {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -509,7 +611,33 @@ dd {
     flex-wrap: wrap;
   }
 
+  .shipment,
   .checkout {
     grid-template-columns: 1fr;
+  }
+
+  .shipment {
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .shipment__body {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+    column-gap: 8px;
+  }
+
+  .shipment__header {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .orders-table th,
+  .orders-table td {
+    padding: 8px 6px;
+  }
+
+  .shipment__header button {
+    padding: 7px;
   }
 }

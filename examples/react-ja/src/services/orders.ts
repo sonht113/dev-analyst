@@ -29,3 +29,8 @@ export async function shipOrder(id: number): Promise<Order> {
   const { data } = await http.patch<Order>(`/orders/${id}`, { status: 'shipped' });
   return data;
 }
+
+export async function shipOrders(orderIds: readonly number[]): Promise<Order[]> {
+  const { data } = await http.post<Order[]>('/orders/ship', { orderIds });
+  return data;
+}

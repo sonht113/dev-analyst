@@ -87,4 +87,14 @@ test('workspace evidence follows both cart layouts and separates coupon, open, c
     ["role === 'admin'", "order.status === 'pending'", 'setAction'],
     /PATCH|403/,
   );
+  await page.getByRole('button', { name: '少額順に選択' }).click();
+  const review = page.getByRole('button', { name: '一括発送する' });
+  await inspect(review, ['reviewShipment', 'setAction'], /POST|shipOrders/);
+  await review.click();
+  await inspect(
+    dialog.getByRole('button', { name: '発送を確定する' }),
+    ['handleConfirm', 'shipOrders', 'POST /api/orders/ship'],
+    /createOrder/,
+  );
+  await expect(dialog).toBeVisible();
 });

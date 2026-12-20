@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { login } from './login';
 
 declare global {
   interface Window {
@@ -14,15 +15,6 @@ declare global {
       };
     };
   }
-}
-
-async function login(page: Page, role: 'admin' | 'staff' = 'admin') {
-  await page.goto('/login');
-  await page
-    .getByRole('button', { name: role === 'admin' ? '管理者で入力' : 'スタッフで入力' })
-    .click();
-  await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'ダッシュボード', exact: true })).toBeVisible();
 }
 
 test('catalog view, shared cart state, coupon, checkout and order mutation', async ({ page }) => {
@@ -90,6 +82,9 @@ test('staff navigation and direct protected route', async ({ page }) => {
   await expect(page).toHaveURL('/');
   await page.goto('/orders?status=pending');
   await expect(page.getByRole('heading', { name: '注文履歴' })).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page.getByRole('region', { name: '一括発送' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '発送済みにする' })).toHaveCount(0);
 });
 
