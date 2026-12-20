@@ -771,6 +771,23 @@ test('IDE compact preview follows the exact control, shows state dependencies an
     await expect(quick.locator('.quick-gate code')).toHaveText(['count<5', 'count>3 || busy']);
     await expect(quick).not.toContainText('NEVER_IN_PREVIEW');
     const line = await card.locator('.quick-file').innerText();
+    // Clicking another control in the same mounted App keeps the open preview.
+    await page.locator('#counter').click();
+    await page.waitForTimeout(300);
+    await expect(card.locator('.quick-file')).toHaveText(line);
+    await expect(quick.locator('.quick-title')).toContainText('Lưu');
+    const child = page.getByRole('link', { name: 'Profile', exact: true });
+    await child.evaluate((node) =>
+      node.addEventListener('click', (event) => event.preventDefault()),
+    );
+    await child.click();
+    await expect(card.locator('#heading')).toContainText('Child');
+    await expect(quick.locator('.quick-title')).toContainText('Profile');
+    await expect(quick).not.toContainText('/api/save');
+    await page.locator('#counter').click();
+    await expect(quick.locator('.quick-title')).toContainText('Count');
+    await expect(card).toHaveAttribute('role', 'tooltip');
+    expect(await inferenceCount()).toBe(before);
     await hover('#counter');
     await expect(quick.locator('.quick-title')).toContainText('Count');
     await expect(quick.locator('.quick-impact')).toContainText('Lưu');
@@ -787,6 +804,22 @@ test('IDE compact preview follows the exact control, shows state dependencies an
     if (!bounds) throw Error('Missing compact preview');
     await page.mouse.move(bounds.x + 12, bounds.y + 12);
     await card.locator('#actions [data-icon=pin]').click();
+    const pinnedBox = await card.boundingBox();
+    if (!pinnedBox) throw Error('Missing pinned preview');
+    await child.hover();
+    await expect(quick.locator('.quick-title')).toContainText('Lưu');
+    await child.click();
+    await expect(quick.locator('.quick-title')).toContainText('Profile');
+    await expect(card.locator('#actions [data-icon=pin]')).toHaveAttribute('aria-pressed', 'true');
+    expect(await card.boundingBox()).toMatchObject({ x: pinnedBox.x, y: pinnedBox.y });
+    await page
+      .locator('#save')
+      .evaluate((el) =>
+        el.addEventListener('click', (event) => event.stopPropagation(), { once: true }),
+      );
+    await page.locator('#save').click();
+    await expect(card.locator('.quick-file')).toHaveText(line);
+    await expect(quick.locator('.quick-title')).toContainText('Lưu');
     await expect(card.locator('#ai-status')).toBeHidden();
     await card.locator('.quick-config').click();
     await expect(card.locator('#ai-status')).toBeVisible();
@@ -1335,7 +1368,19 @@ test('IDE overview shows component structure and reuses translations for props, 
     await expect(group.locator('[data-testid=translation-row]')).toHaveCount(compact.length);
     await page.locator('#counter').click();
     await expect(page.locator('#counter')).toHaveText('Count 1');
-    await expect(original).toHaveText('★ 注文総数');
+    await expect(original).toHaveText('Count 1');
+    await expect(card.locator('#heading')).toContainText('App');
+    await expect(active).toHaveCount(0);
+    await expect(outline).toHaveCount(0);
+    await expect(card).toHaveAttribute('data-tab', 'overview');
+    await page.locator('#metric').click();
+    await expect(card.locator('#heading')).toContainText('Metric');
+    await expect(original).toHaveText('注文総数');
+    await expect(active).toHaveCount(0);
+    await expect(outline).toHaveCount(0);
+    await page.locator('#combined').click();
+    await expectOutline(active, '#metric');
+    await expectOutline(outline, '#combined');
     await page.locator('#metric').click();
     await expectOutline(outline, '#metric');
     await expect(active).toHaveCSS('outline-style', 'solid');

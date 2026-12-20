@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Switching hover previews — 2026-12-20
+
+The workspace supports [plain clicks between mounted components](adr/0064-hover-preview-click.md) in hover previews and pinned panels. Chromium checked the compact IDE and classic views, including two rows of one component, native click handling, same-component selection and positioning after dragging a pinned panel.
+
 ## Business step previews — 2026-12-20
 
 The workspace adds [local source previews](adr/0063-flow-source-preview.md) with selected lines and related handlers. Chromium checked API, error and disabled steps, expansion of a 54-line handler and collapse to the 32-line preview. Both catalog layouts of the React example checked the body of the selected cart reducer branch.

@@ -169,7 +169,12 @@ function enablePanelMovement(panel: HTMLElement, grip: HTMLButtonElement) {
     const rect = panel.getBoundingClientRect();
     move(rect.x + dx * 16, rect.y + dy * 16);
   });
-  return { stop, fit };
+  function hold(): void {
+    if (panel.classList.contains('moved')) return;
+    const { x, y } = panel.getBoundingClientRect();
+    move(x, y);
+  }
+  return { stop, fit, hold };
 }
 
 /** Development-only DOM inspector; delegates source analysis through explicit callbacks. */
@@ -507,6 +512,8 @@ export function startElementInspector(
   let inspecting = false;
   let pinned = false;
   let hoverDismissed = false;
+  /** Preview kept open by a host click. Nearby native controls must remain clickable. */
+  let clickedPreview: Element | null = null;
   let panelEngaged = false,
     pointerInPanel = false,
     focusInPanel = false;
@@ -853,6 +860,7 @@ export function startElementInspector(
     };
   }
   function close(): void {
+    clickedPreview = null;
     tree.reset();
     content.resetEdits();
     ide?.close();
@@ -962,6 +970,7 @@ export function startElementInspector(
     const scopeChanged = scope?.element !== translationScope?.element;
     if (scopeChanged) translationScope = scope ? { ...scope, active: selected ?? element } : null;
     if (element === selected && full === detailed && precise === exact && !scopeChanged) return;
+    if (full || clickedPreview !== element) clickedPreview = null;
     exact = precise;
     observer.disconnect();
     observer.observe(element);
@@ -1212,7 +1221,7 @@ export function startElementInspector(
         components.getTranslations(),
         metadata,
         preview,
-        !!ide && !metadata && !error,
+        (!!ide || clickedPreview === selected) && !metadata && !error,
         !!ide?.active &&
           overview &&
           !translationScope &&
@@ -1603,11 +1612,14 @@ export function startElementInspector(
           commit();
           return;
         }
-        const point = lastPoint;
-        close();
-        lastPoint = point;
-        candidate = element;
-        candidatePrecise = precise;
+        // Keep the open preview available for a click during the next component's dwell.
+        if (!boundary || !owner || privateElement(element)) {
+          const point = lastPoint;
+          close();
+          lastPoint = point;
+          candidate = element;
+          candidatePrecise = precise;
+        }
         wait();
       }, 180);
   }
@@ -1666,7 +1678,7 @@ export function startElementInspector(
     const card = panel.getBoundingClientRect();
     const topPoint = viewportPoint(lastPoint);
     // Read-only previews remain click-through until the pointer deliberately enters
-    // their bounds. Descendants of a large trigger still receive native actions.
+    // their bounds. A preview can stay open over other controls in the same component.
     const inside =
       !!topPoint &&
       topPoint.x >= card.left &&
@@ -1675,7 +1687,7 @@ export function startElementInspector(
       topPoint.y <= card.bottom;
     if (!inside) hoverDismissed = false;
     const nestedControl =
-      anchor?.contains(element) &&
+      (anchor?.contains(element) || (clickedPreview && boundary?.element.contains(element))) &&
       element.closest(
         'button,a[href],input,select,textarea,summary,[contenteditable],[role=button]',
       );
@@ -1734,6 +1746,70 @@ export function startElementInspector(
     select(element, true);
     pin.focus({ preventScroll: true });
   }
+  /** Pinning stops pointer tracking. A deliberate click can still change the component. */
+  function plainClick(event: MouseEvent): boolean {
+    const scope = translationScope ?? boundary;
+    if (
+      !selected ||
+      (!pinned && (!scope || detailed)) ||
+      (ide?.active && panel.dataset['window'] === 'min') ||
+      !menu.hidden ||
+      panel.hidden ||
+      panel.inert ||
+      event.button !== 0 ||
+      event.detail === 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return false;
+    const element = target(event);
+    if (
+      !element ||
+      privateElement(element) ||
+      element.ownerDocument.getSelection()?.isCollapsed === false
+    )
+      return false;
+    const next = resolveComponentBoundary(element);
+    if (!next || resolveElementSource(next.element).status !== 'VERIFIED') return false;
+
+    // Text in the current component or inside the original selected subtree stays a text pick.
+    // A shared page ancestor alone must not turn a different component into a text pick.
+    const same = next.element === scope?.element;
+    if (
+      detailed &&
+      (!ide?.active || ide.overview) &&
+      scope?.element.contains(element) &&
+      (same || (translationScope?.active ?? selected).contains(element)) &&
+      resolveElementSource(scope.element).status === 'VERIFIED' &&
+      resolveElementSource(element).status === 'VERIFIED' &&
+      hitsVisibleText(element, event.clientX, event.clientY)
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      select(element, true, 'selected', true, scope);
+      return true;
+    }
+    if (same && pinned) return true;
+    if (detailed && resolveElementSource(element).status !== 'VERIFIED') return false;
+    if (pinned && !ide?.active) movement.hold();
+    cancelHover();
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+    panelEngaged = pointerInPanel = focusInPanel = false;
+    ignored = null;
+    lastExact = false;
+    // Compare mounted boundaries, including distinct rows rendered by one component.
+    candidate = clickedPreview = same ? selected : element;
+    if (same) {
+      lastPoint = null;
+      render();
+      return true;
+    }
+    lastPoint = { x: event.clientX, y: event.clientY, doc: element.ownerDocument };
+    select(element, detailed, detailed ? 'selected' : 'hovered');
+    return true;
+  }
   function click(event: MouseEvent): void {
     if (!analysisEnabled) return;
     // Opening the panel can move the mouse-up hit target. Consume the click
@@ -1746,32 +1822,7 @@ export function startElementInspector(
     }
     if (owned(event)) return;
     if (!inspecting && !event.altKey) {
-      if (!pinned) close();
-      else if (
-        detailed &&
-        menu.hidden &&
-        (!ide?.active || (ide.overview && panel.dataset['window'] !== 'min')) &&
-        event.button === 0 &&
-        event.detail > 0 &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey
-      ) {
-        const scope = translationScope ?? boundary;
-        const element = target(event);
-        if (
-          element &&
-          scope?.element.contains(element) &&
-          resolveElementSource(scope.element).status === 'VERIFIED' &&
-          resolveElementSource(element).status === 'VERIFIED' &&
-          element.ownerDocument.getSelection()?.isCollapsed !== false &&
-          hitsVisibleText(element, event.clientX, event.clientY)
-        ) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          select(element, true, 'selected', true, scope);
-        }
-      }
+      if (!plainClick(event) && !pinned) close();
       return;
     }
     const element = target(event);

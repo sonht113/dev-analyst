@@ -11,7 +11,7 @@ Accepted on 2026-12-15 by owner request. Extends [ADR 0012](0012-developer-confi
 Plain hover waits before the popup opens: 2 seconds by default, set with `inspector.hoverDelayMs` (0–10000). A small ring next to the pointer fills during the wait.
 
 - One wait covers a component. Moving to another component restarts it; leaving, clicking and Escape cancel it. Nothing is selected or requested until the popup opens.
-- Moving within the component that the open popup describes does not wait again. Moving to another component closes the popup and waits again.
+- Moving within the component that the open popup describes does not wait again. The original behavior of closing the popup before waiting for another component is superseded by [ADR 0064](0064-hover-preview-click.md).
 - Alt+hover, Alt+Click and inspection mode are deliberate and do not wait.
 - The ring ignores the pointer, is hidden from assistive technology and does not animate when reduced motion is requested.
 
