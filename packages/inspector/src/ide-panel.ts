@@ -120,6 +120,20 @@ export function createIdePanel(
     },
     previewStep,
   );
+  // Persist only the disclosure preference, never the selection or its evidence.
+  const businessAiKey = 'devanalyst.business.ai.open';
+  try {
+    content.businessSection.open = sessionStorage.getItem(businessAiKey) === '1';
+  } catch {
+    notice();
+  }
+  content.businessSection.addEventListener('toggle', () => {
+    try {
+      sessionStorage.setItem(businessAiKey, content.businessSection.open ? '1' : '0');
+    } catch {
+      notice();
+    }
+  });
   const evidence = createActionEvidence(content.technical, content.openEvidence);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
@@ -188,7 +202,6 @@ export function createIdePanel(
     frame.handles(t('ideResize'));
     if (selected !== previous) {
       previous = selected;
-      content.businessSection.open = true;
       flow.section.open = true;
       body.scrollTop = 0;
     }

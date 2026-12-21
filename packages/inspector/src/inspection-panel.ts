@@ -59,6 +59,16 @@ export function businessLoading(
   return null;
 }
 
+function businessState(snapshot: InspectionSnapshot | null, pending: boolean, count: number) {
+  if (pending) return 'loading';
+  if (!snapshot) return 'unavailable';
+  const { analysis, ai } = snapshot;
+  if (ai.error === 'AI_DISABLED') return 'aiStatusOff';
+  if (analysis.state === 'STALE' || ai.state === 'STALE' || ai.cache === 'stale') return 'stale';
+  if (!count || analysis.state === 'FAILED' || ai.state !== 'READY') return 'unavailable';
+  return ai.limited || ai.completion === 'partial' ? 'partial' : 'ready';
+}
+
 interface FlowSection {
   readonly key: 'visibility' | 'value' | 'interaction';
   readonly items: readonly InspectorItem[];
@@ -495,8 +505,13 @@ export function createInspectionPanel(
   if (options.ide) businessAi.className = 'finding-sections';
   const businessSection = make('details', businessAi);
   businessSection.className = 'business-section';
-  businessSection.open = true;
-  const businessHeading = make('h3', make('summary', businessSection));
+  const businessSummary = make('summary', businessSection);
+  const businessHeading = make('h3', businessSummary);
+  const businessStatus = make('span', businessSummary);
+  businessStatus.className = 'business-status';
+  businessStatus.setAttribute('role', 'status');
+  const businessProvider = make('p', businessSection);
+  businessProvider.className = 'section-note business-provider';
   const businessMessage = make('div', businessSection);
   businessMessage.className = 'business-message ai-message section-note';
   businessMessage.setAttribute('role', 'status');
@@ -971,16 +986,16 @@ export function createInspectionPanel(
   }
   function renderBusinessExplanation(items: readonly InspectorItem[]): void {
     const pending = snapshot && businessLoading(snapshot.analysis, snapshot.ai);
-    set(
-      businessHeading,
-      [
-        label(language, 'businessExplanation'),
-        describeDestination(snapshot?.ai.destination) ||
-          (pending && options.models ? route('explain').text : ''),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    );
+    set(businessHeading, label(language, 'businessExplanation'));
+    const provider =
+      describeDestination(snapshot?.ai.destination) ||
+      (pending && options.models ? route('explain').text : '');
+    set(businessProvider, provider);
+    businessProvider.hidden = !provider;
+    const state = businessState(snapshot, !!pending, items.length);
+    businessStatus.dataset['state'] = state;
+    set(businessStatus, label(language, state === 'loading' ? 'businessPending' : state));
+    businessStatus.title = provider;
     if (items.length) businessSection.dataset['origin'] = 'ai';
     else delete businessSection.dataset['origin'];
     businessMessage.hidden = !pending && items.length > 0;

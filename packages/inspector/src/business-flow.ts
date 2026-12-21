@@ -68,6 +68,63 @@ const types = {
   call: 'effectCall',
   unknown: 'effectUnknown',
 } as const;
+// Keep original indexes for the source preview, even when other phases are interleaved.
+export function effectGroups(
+  effects: readonly ComponentEffect[],
+  moment: ComponentEffect['moment'],
+) {
+  const groups: { effect: ComponentEffect; index: number }[][] = [];
+  let previous: ComponentEffect | undefined;
+  for (const [index, effect] of effects.entries()) {
+    const setup =
+      moment === 'start' &&
+      effect.moment === moment &&
+      effect.type === 'state' &&
+      !effect.inferred &&
+      /^(?:set(?:Busy|Loading|Submitting)\(true\)|set(?:Error|Notice|Message)\((?:''|""|null|false)\))$/.test(
+        effect.text,
+      );
+    if (effect.moment === moment) {
+      const last = groups.at(-1);
+      const entry = { effect, index };
+      if (
+        setup &&
+        last &&
+        previous &&
+        previous.owner === effect.owner &&
+        previous.when === effect.when &&
+        previous.source.file === effect.source.file
+      )
+        last.push(entry);
+      else groups.push([entry]);
+    }
+    previous = setup ? effect : undefined;
+  }
+  return groups;
+}
+
+function icon(parent: HTMLElement, kind: string) {
+  const paths: Record<string, string> = {
+    search: 'M17 17l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+    action: 'M8 8l5 14 2-7 7-2z M4 4l1 1 M10 2v2 M2 10h2',
+    api: 'M3 7h18l-4-4 M21 17H3l4 4',
+    navigation: 'M3 12h18l-7-7 M21 12l-7 7',
+    state: 'M12 3L2 8l10 5 10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',
+    after: 'M3 12l6 6L21 6',
+    error: 'M12 3L2 21h20z M12 10v4 M12 17v.5',
+    always: 'M4 12a8 8 0 1 0 3-6L4 9 M4 3v6h6',
+    disabled: 'M5 11h14v10H5z M8 11V7a4 4 0 1 1 8 0v4',
+    visible: 'M12 2l10 10-10 10L2 12z M12 9v4 M12 16v.2',
+  };
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', paths[kind] ?? 'M8 6l-6 6 6 6 M16 6l6 6-6 6');
+  svg.append(path);
+  parent.prepend(svg);
+}
+
 function make<K extends keyof HTMLElementTagNameMap>(
   parent: HTMLElement,
   tag: K,
@@ -210,7 +267,7 @@ function pan(viewport: HTMLElement) {
       event.pointerType !== 'mouse' ||
       event.button !== 0 ||
       !(event.target instanceof Element) ||
-      event.target.closest('button')
+      event.target.closest('button,summary')
     )
       return;
     start = {
@@ -239,9 +296,11 @@ export function createBusinessFlow(
   previewStep?: ReturnType<typeof createComponentClient>['previewStep'],
 ) {
   const section = make(parent, 'details', 'business-section business-flow');
+  parent.prepend(section);
   section.open = true;
   const summary = make(section, 'summary', '');
   const heading = make(summary, 'h3', '');
+  const confidence = make(summary, 'span', 'confidence inferred');
   const root = make(section, 'div', 'business-content');
   let stamp = '';
   let translationVersion = -1;
@@ -289,6 +348,9 @@ export function createBusinessFlow(
     const { t: text } = words(language);
     const title = text('Luồng nghiệp vụ', 'Business flow', '業務フロー');
     heading.textContent = title;
+    confidence.textContent = t('inferred');
+    confidence.title = t('sourceOnly');
+    confidence.hidden = true;
     const note = (message: string) => make(root, 'p', 'section-note', message);
     if (!source || !snapshot || inspection?.analysis.state === 'STALE') {
       note(
@@ -307,10 +369,9 @@ export function createBusinessFlow(
     const all = businessFlows(snapshot.items, source, true);
     const { requestId, items } = snapshot;
     const scoped = component ? all : businessFlows(snapshot.items, source, false);
-    const controls = make(root, 'div', 'business-title');
-    const confidence = make(controls, 'span', 'confidence inferred', t('inferred'));
+    const controls = make(root, 'div', 'business-tools');
     const scopeName = text('Phạm vi sơ đồ', 'Diagram scope', '図の範囲');
-    make(controls, 'span', 'section-note', scopeName);
+
     const scope = make(controls, 'select', 'business-scope');
     scope.setAttribute('aria-label', scopeName);
     if (!component)
@@ -327,7 +388,11 @@ export function createBusinessFlow(
       metadata.childCount > 0;
     if (!component && container && !scoped.length && all.length) scope.value = 'component';
     scope.hidden = component;
-    if (component) make(controls, 'strong', '', snapshot.component.name);
+    if (component)
+      make(controls, 'strong', 'business-owner', snapshot.component.name).title =
+        scopeName + ' · ' + snapshot.component.name;
+    const chooser = make(controls, 'div', 'business-chooser');
+    const zoomTools = make(root, 'div', 'business-scale');
     if (snapshot.limited || snapshot.completion === 'partial') note(t('partialAnalysis'));
     if (snapshot.candidates > 1)
       note(t('ambiguousPlace').replace('{count}', String(snapshot.candidates)));
@@ -347,20 +412,23 @@ export function createBusinessFlow(
     };
     function renderScope() {
       body.replaceChildren();
+      chooser.replaceChildren();
+      zoomTools.replaceChildren();
+      zoomTools.hidden = true;
+      scope.title = scopeName + ' · ' + (scope.selectedOptions[0]?.textContent ?? '');
       refreshLabels = undefined;
       const flows = scope.value === 'component' ? all : scoped;
-      if (!component && scope.value === 'component') {
-        make(
-          body,
-          'p',
-          'section-note',
-          text(
-            'Sơ đồ bao gồm các thao tác của toàn component và các component con.',
-            'This diagram covers the whole component and its analyzed children.',
-            'コンポーネント全体と解析対象の子の操作を表示しています。',
-          ),
+      const whole = !component && scope.value === 'component';
+      if (whole) {
+        const message = text(
+          'Bao gồm thao tác của component và các component con.',
+          'Includes actions from this component and its analyzed children.',
+          'コンポーネント全体と解析対象の子の操作を表示しています。',
         );
+        scope.title += ' · ' + message;
+        if (container && !scoped.length) make(body, 'p', 'section-note', message);
       }
+      chooser.hidden = !flows.length;
       confidence.hidden = !flows.length;
       if (!flows.length) {
         make(
@@ -375,11 +443,18 @@ export function createBusinessFlow(
         );
         return;
       }
-      const index = make(body, 'details', 'business-index');
+      zoomTools.hidden = false;
+      const choose = make(chooser, 'select', 'business-actions');
+      choose.setAttribute('aria-label', t('sectionActions'));
+      const index = make(chooser, 'details', 'business-index');
       index.hidden = flows.length < 2;
       const searchLabel = text('Tìm hành động', 'Find an action', '操作を検索');
-      make(index, 'summary', '', searchLabel + ' · ' + flows.length);
-      const search = make(index, 'input', 'business-search');
+      const searchToggle = make(index, 'summary', '', String(flows.length));
+      icon(searchToggle, 'search');
+      searchToggle.title = searchLabel + ' · ' + flows.length;
+      searchToggle.setAttribute('aria-label', searchToggle.title);
+      const results = make(index, 'div', 'business-matches');
+      const search = make(results, 'input', 'business-search');
       search.type = 'search';
       search.maxLength = 160;
       search.placeholder = text(
@@ -388,17 +463,25 @@ export function createBusinessFlow(
         '名前、コンポーネント、API',
       );
       search.setAttribute('aria-label', searchLabel);
-      const groups = make(index, 'div', 'business-groups');
+      const groups = make(results, 'div', 'business-groups');
       const empty = make(
-        index,
+        results,
         'p',
         'section-note',
         text('Không có kết quả', 'No matches', '該当なし'),
       );
       empty.hidden = true;
-      const row = make(body, 'div', 'business-tools');
-      const choose = make(row, 'select', 'business-actions');
-      choose.setAttribute('aria-label', t('sectionActions'));
+      index.addEventListener('toggle', () => {
+        if (index.open) search.focus({ preventScroll: true });
+      });
+      index.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && index.open) {
+          event.stopPropagation();
+          event.preventDefault();
+          index.open = false;
+          searchToggle.focus();
+        }
+      });
       const owners = new Map<string, { options: HTMLOptGroupElement; list: HTMLOListElement }>();
       const entries = flows.map((flow, position) => {
         const owner = flow.control?.owner;
@@ -462,7 +545,8 @@ export function createBusinessFlow(
         }
         filter();
         const action = body.querySelector('[data-kind=action]');
-        const title = action?.querySelector('span:last-child');
+        choose.title = choose.selectedOptions[0]?.textContent ?? '';
+        const title = action?.querySelector('.business-name');
         const active = flows[Number(choose.value)];
         if (action && title && active) {
           title.textContent = caption(active);
@@ -489,11 +573,14 @@ export function createBusinessFlow(
       const proof = make(body, 'div', 'business-proof');
       proof.setAttribute('aria-live', 'polite');
       let scale = 100;
+      const row = zoomTools;
       function zoom(value: number) {
         const next = Math.max(60, Math.min(200, value));
         const ratio = next / scale;
         const center = (viewport.scrollLeft + viewport.clientWidth / 2) * ratio;
         graph.style.zoom = String(next / 100);
+        // Zoomed CSS pixels scale the diagram, while 100% tracks the native scrollport.
+        graph.style.width = next > 100 ? next + '%' : '100%';
         viewport.scrollLeft = center - viewport.clientWidth / 2;
         viewport.scrollTop *= ratio;
         scale = next;
@@ -521,11 +608,6 @@ export function createBusinessFlow(
         text('Phóng to hoặc khôi phục cửa sổ', 'Maximize or restore window', '最大化・元に戻す'),
         expand,
       );
-      const hint = text(
-        'Chọn một bước để xem mã nguồn. Kéo nền để di chuyển sơ đồ.',
-        'Select a step for source evidence. Drag the background to pan.',
-        '手順を選択してソースを表示。背景をドラッグして移動します。',
-      );
       function step(
         parent: HTMLElement,
         kind: string,
@@ -552,6 +634,7 @@ export function createBusinessFlow(
             make(line, 'strong', '', location);
             if (open && ref.start)
               button(line, '', t('openEditor'), t('openEditor'), () => void open(ref));
+            if (guard) make(proof, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
             const content = make(proof, 'div', 'business-code');
             showStepCode(content, language, ref, { code, source: ref });
             proof.scrollIntoView({ block: 'nearest' });
@@ -585,19 +668,25 @@ export function createBusinessFlow(
         );
         node.dataset['kind'] = kind;
         node.setAttribute('aria-pressed', 'false');
-        make(node, 'small', '', heading);
+        icon(make(node, 'small', '', heading), kind);
         if (guard) make(node, 'span', 'business-guard', t('onlyWhen') + ' ' + guard);
-        make(node, 'span', '', name);
+        make(node, 'span', 'business-name', name);
       }
       function draw() {
+        choose.title = choose.selectedOptions[0]?.textContent ?? '';
         const flow = flows[Number(choose.value)];
         if (!flow) return;
         graph.replaceChildren();
         proof.replaceChildren();
-        make(proof, 'p', 'section-note', hint);
+
         const { action, control } = flow;
         const item = items.indexOf(control ?? action);
-        const gates = make(graph, 'div', 'business-gates');
+        const count = (control?.visible.length ?? 0) + (control?.disabled.length ?? 0);
+        const conditions =
+          count >= 3 ? make(graph, 'details', 'business-group business-conditions') : null;
+        if (conditions)
+          make(conditions, 'summary', '', text('Điều kiện', 'Conditions', '条件') + ' · ' + count);
+        const gates = make(conditions ?? graph, 'div', 'business-gates');
         for (const group of ['visible', 'disabled'] as const) {
           const guards = control?.[group] ?? [];
           if (!guards.length) continue;
@@ -629,22 +718,38 @@ export function createBusinessFlow(
           action.when,
         );
         function phase(parent: HTMLElement, moment: ComponentEffect['moment']) {
-          const effects = action.effects.filter((e) => e.moment === moment);
+          const effects = effectGroups(action.effects, moment);
           if (!effects.length) return;
           const col = make(parent, 'div', 'business-column');
           col.dataset['moment'] = moment;
-          if (moment !== 'start') make(col, 'strong', 'business-phase', t(phases[moment]));
-          for (const effect of effects)
-            step(
-              col,
-              effect.type,
-              t(types[effect.type]),
-              effectText(effect, language),
-              effect.source,
-              effect.code ?? effect.text,
-              { item, group: 'effect', index: action.effects.indexOf(effect) },
-              effect.when,
-            );
+          if (moment !== 'start')
+            icon(make(col, 'strong', 'business-phase', t(phases[moment])), moment);
+          for (const group of effects) {
+            const folded =
+              group.length > 1 ? make(col, 'details', 'business-group business-setup') : null;
+            if (folded)
+              make(
+                folded,
+                'summary',
+                '',
+                text(
+                  'Chuẩn bị xử lý · ' + group.length + ' bước',
+                  'Preparation · ' + group.length + ' steps',
+                  '準備 · ' + group.length + ' ステップ',
+                ),
+              );
+            for (const { effect, index } of group)
+              step(
+                folded ?? col,
+                effect.type,
+                t(types[effect.type]),
+                effectText(effect, language),
+                effect.source,
+                effect.code ?? effect.text,
+                { item, group: 'effect', index },
+                effect.when,
+              );
+          }
         }
         phase(graph, 'start');
         const branches = make(graph, 'div', 'business-branches');
@@ -670,7 +775,22 @@ export function createBusinessFlow(
           new Date(batch.observedAt).toLocaleTimeString(language),
         ]
       : [];
-    note([t('sourceOnly'), ...observed].join(' · '));
+    const provenance = make(root, 'details', 'business-info');
+    make(provenance, 'summary', '', text('Cách đọc sơ đồ', 'Diagram guide', '図の見方'));
+    make(
+      provenance,
+      'p',
+      'section-note',
+      [
+        text(
+          'Chọn bước để xem mã. Kéo nền để di chuyển.',
+          'Select a step to view its code. Drag to pan.',
+          '手順を選択するとコードが表示されます。背景をドラッグして移動できます。',
+        ),
+        t('sourceOnly'),
+        ...observed,
+      ].join(' · '),
+    );
   }
   return { update, reset, section };
 }

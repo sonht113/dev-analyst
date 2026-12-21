@@ -1959,8 +1959,9 @@ export function startElementInspector(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
     if (surface.querySelector('.edit-dialog:modal')) return;
-    // Let the source composer handle Escape before dismissing the whole inspector.
-    if (event.key === 'Escape' && isOwned && element?.closest('.edit-source')) return;
+    // Let open inspector controls handle Escape before dismissing the whole inspector.
+    if (event.key === 'Escape' && isOwned && element?.closest('.edit-source,.business-index[open]'))
+      return;
     if (event.key === 'Escape' && waiting) {
       // Dismissed before it opened: stay quiet until the pointer reaches something else.
       ignored = candidate;

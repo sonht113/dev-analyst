@@ -783,7 +783,7 @@ test('IDE localizes source evidence and keeps full details without changing the 
       card.locator('.finding-sections [data-origin=ast] .confidence').first(),
     ).toHaveText('Đã xác minh');
     await card.locator('.ide-tabs [data-icon=business]').click();
-    await expect(card.locator('.business-section .confidence').first()).toHaveText('Suy luận');
+    await expect(card.locator('.business-flow .confidence')).toHaveText('Suy luận');
     await card.locator('.ide-prefs').click();
     await card.getByLabel('Ngôn ngữ giao diện', { exact: true }).selectOption('ja');
     await card.locator('.ide-tabs [data-icon=source]').click();
@@ -1046,9 +1046,9 @@ test('Business tab separates selected AI, scopes a page diagram and opens guarde
       `import {useState} from 'react';
 function Child(){return <button onClick={()=>window.location.assign('/profile')}>Profile</button>}
 export default function App(){
- const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(false),[notice,setNotice]=useState('');
  async function send(){
-${('  // ' + 'prepare request '.repeat(6) + '\n').repeat(24)}  setBusy(true);
+${('  // ' + 'prepare request '.repeat(6) + '\n').repeat(24)}  setBusy(true);setError(false);setNotice('');
   try {await fetch('/api/submit',{method:'POST'});window.location.assign('/done')}
   catch {setError(true)}
   finally {setBusy(false)}
@@ -1073,12 +1073,21 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await business.click();
     const loading = pane.locator('.business-message[role=status]');
     await expect(loading).toHaveText('AI is analyzing the business logic…', { timeout: 15000 });
-    await expect(loading).toBeVisible();
+    const status = pane.locator('.business-status');
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText('Analyzing…');
     await expect(pane.locator('.business-results')).toHaveAttribute('aria-busy', 'true');
     const explanation = pane.locator('.finding-sections .business-section');
     const flow = pane.locator('.business-flow');
-    await explanation.locator('summary').press('Enter');
+    await expect(explanation).not.toHaveAttribute('open');
     await expect(loading).toBeHidden();
+    await expect(pane.locator('.business-flow + .finding-sections')).toHaveCount(1);
+    await expect(diagram).toBeVisible();
+    const scroll = pane.locator('.business-viewport');
+    const startY = await scroll.evaluate((el) => {
+      el.scrollTop = 42;
+      return el.scrollTop;
+    });
     await expect(pane.locator('[data-origin=ai]')).toContainText('nút đăng ký một callback', {
       timeout: 15000,
     });
@@ -1087,7 +1096,9 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(explanation).not.toHaveAttribute('open');
     await expect(explanation.locator('.finding').first()).toBeHidden();
     await expect(diagram).toBeVisible();
-    await explanation.locator('summary').click();
+    await expect(status).toHaveText('Ready');
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(startY);
+    await explanation.locator('summary').press('Enter');
     await expect(explanation.locator('.finding').first()).toBeVisible();
     await expect(pane.locator('[data-origin=ast]')).toHaveCount(0);
     await expect(actions.locator('option')).toHaveCount(3);
@@ -1108,6 +1119,14 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     const proof = pane.locator('.business-proof');
     const primary = proof.locator('.business-code pre');
     const selected = primary.locator('.code-line[data-selected]');
+    const setup = diagram.locator('.business-setup');
+    await expect(setup).not.toHaveAttribute('open');
+    await expect(setup.locator('summary')).toHaveText('Preparation · 3 steps');
+    await setup.locator('summary').press('Enter');
+    await setup.locator('button').nth(1).click();
+    await expect(selected).toHaveAttribute('data-line', '30');
+    await expect(selected).toContainText('setError(false)');
+    await setup.locator('summary').click();
     await diagram.locator('[data-kind=visible]').click();
     await expect(primary).toContainText('!error && <button');
     await diagram.locator('[data-kind=disabled]').click();
@@ -1160,12 +1179,16 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
     const viewport = pane.locator('.business-viewport');
     await viewport.scrollIntoViewIfNeeded();
+    // At 120% the condition cards can extend beyond the viewport edges.
+    // Drag the background beside the centered action, clear of both cards.
     const box = await viewport.boundingBox();
-    if (!box) throw new Error('No diagram viewport');
+    const actionBox = await diagram.locator('[data-kind=action]').boundingBox();
+    if (!box || !actionBox) throw new Error('No diagram viewport or action');
     const left = await viewport.evaluate((node) => node.scrollLeft);
-    await page.mouse.move(box.x + 6, box.y + 10);
+    const y = actionBox.y + actionBox.height / 2;
+    await page.mouse.move(box.x + 6, y);
     await page.mouse.down();
-    await page.mouse.move(box.x + 70, box.y + 10, { steps: 5 });
+    await page.mouse.move(box.x + 70, y, { steps: 5 });
     await page.mouse.up();
     expect(await viewport.evaluate((node) => node.scrollLeft)).toBeLessThan(left);
     await pane.getByRole('button', { name: 'Reset zoom' }).click();
@@ -1181,17 +1204,21 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(diagram.locator('[data-moment=error]')).toHaveCount(0);
     await expect(pane.locator('.business-proof pre')).toHaveCount(0);
     await flow.locator(':scope > summary').click();
-    await explanation.locator('summary').click();
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(pane).toBeHidden();
     await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
     await expect(card.locator('.technical-details [data-origin=ast]')).toBeVisible();
     expect(await inferenceCount()).toBe(before);
     await page.keyboard.press('Escape');
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
     await open(page, '#shell');
     await business.click();
     await expect(flow).toHaveAttribute('open');
     await expect(explanation).toHaveAttribute('open');
+    await explanation.locator('summary').press('Space');
     await expect(pane.locator('.business-scope')).toHaveValue('component');
     await expect(actions).toContainText('Profile');
     await pane.locator('.business-scope').selectOption('selected');
@@ -1201,6 +1228,7 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await open(page, 'main > section');
     await business.click();
     await expect(actions.locator('option')).toHaveCount(1);
+    await expect(explanation).not.toHaveAttribute('open');
     await expect(actions).toContainText('Submit');
     await page.keyboard.press('Escape');
     await open(page, '#send');
@@ -1211,7 +1239,16 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(actions.locator('option')).toHaveCount(3);
     await page.setViewportSize({ width: 390, height: 780 });
     await expect.poll(() => card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect
+      .poll(() => viewport.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      .toBe(true);
     await card.screenshot({ path: testInfo.outputPath('business-mobile.png') });
+    const index = pane.locator('.business-index');
+    await index.locator(':scope > summary').press('Enter');
+    await expect(index.getByRole('searchbox')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(index).not.toHaveAttribute('open');
+    await expect(diagram).toBeVisible();
     expect(
       await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
     ).toBeNull();
