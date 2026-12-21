@@ -741,19 +741,30 @@ export function createInspectionPanel(
   function set(node: HTMLElement, value: string): void {
     if (node.textContent !== value) node.textContent = value;
   }
-  function sourceTranslation(): string {
-    if (
+  function translationBlocked(): boolean {
+    const lane = snapshot?.translation;
+    return (
       !metadata ||
       metadata.redacted ||
-      snapshot?.translation.error === 'PRIVATE_CONTEXT' ||
-      snapshot?.translation.error === 'ROUTE_EXCLUDED'
-    )
-      return '';
+      lane?.state === 'STALE' ||
+      lane?.cache === 'stale' ||
+      lane?.error === 'SOURCE_CHANGED' ||
+      lane?.error === 'PRIVATE_CONTEXT' ||
+      lane?.error === 'ROUTE_EXCLUDED'
+    );
+  }
+  function sourceTranslation(): string {
+    if (translationBlocked()) return '';
     if (prepared) return prepared.text;
     const lane = snapshot?.translation;
-    if (lane?.state === 'READY' || lane?.state === 'STALE') {
+    if (lane?.state === 'READY') {
       const text = lane.items
-        .filter((item) => item.group === 'translation')
+        .filter(
+          (item) =>
+            item.group === 'translation' &&
+            item.cacheStatus !== 'stale' &&
+            item.confidence !== 'UNKNOWN',
+        )
         .map((item) => item.description)
         .join('\n');
       if (text) return text;
@@ -761,12 +772,17 @@ export function createInspectionPanel(
     return glossaryTranslation(originalNode.textContent ?? '', target) ?? '';
   }
   function translatedText(): string {
-    return sourceTranslation() || (runtime?.state === 'READY' ? (runtime.translation ?? '') : '');
+    return (
+      sourceTranslation() ||
+      (!translationBlocked() && runtime?.state === 'READY' ? (runtime.translation ?? '') : '')
+    );
   }
   function translationNote(translated: string): string {
+    if (translationBlocked()) return status(snapshot?.translation);
     if (prepared) {
       const origin = label(language, prepared.origin === 'ai' ? 'originAi' : 'originGlossary');
-      const parts = [label(language, 'inferred'), origin, label(language, 'screenCache')];
+      const parts = [label(language, 'inferred'), origin];
+      if (!prepared.fromSelection) parts.push(label(language, 'screenCache'));
       if (prepared.destination) parts.push(describeDestination(prepared.destination));
       if (prepared.partial) parts.push(label(language, 'partial'));
       return parts.join(' · ');
@@ -1365,7 +1381,7 @@ export function createInspectionPanel(
     translation.lang = target;
     const source = sourceTranslation();
     const translated = translatedText();
-    const state = source ? undefined : runtime?.state;
+    const state = source || translationBlocked() ? undefined : runtime?.state;
     const lane = snapshot?.translation;
     const canRequest =
       expanded &&
@@ -1408,8 +1424,9 @@ export function createInspectionPanel(
             ? !translated
             : !snapshot?.analysis.items.length && !snapshot?.ai.items.length;
     }
-    // The analysis line below already explains that AI is off.
-    translationStatus.hidden = !state && !translated && lane?.error === 'AI_DISABLED';
+    const disabled = !state && !translated && lane?.error === 'AI_DISABLED';
+    translationStatus.hidden = !translationInfo && disabled;
+    if (disabled && translationInfo) set(translationStatus, label(language, 'aiStatusOff'));
     set(
       analysisStatus,
       (info
@@ -1438,21 +1455,23 @@ export function createInspectionPanel(
       translationInfo.hidden = !routine;
       if (routine) {
         set(translationInfo, label(language, 'sectionTranslation') + ' · ' + note);
-        const destination =
-          prepared?.destination ?? (state === 'READY' ? runtime?.destination : lane?.destination);
+        const cached =
+          prepared?.origin === 'ai' && !prepared.fromSelection
+            ? label(language, 'screenCache')
+            : !prepared && state !== 'READY' && lane?.cache === 'fresh'
+              ? cacheText(language, 'fresh')
+              : '';
         const confidence =
           prepared || state === 'READY' ? 'INFERRED' : (lane?.items[0]?.confidence ?? 'UNKNOWN');
         const origin =
           state === 'READY'
             ? label(language, 'runtimeText')
-            : prepared?.origin === 'glossary'
+            : prepared?.origin === 'glossary' || (!prepared && !lane?.destination)
               ? label(language, 'originGlossary')
-              : '';
+              : label(language, 'originAi');
         set(
           translationStatus,
-          [confidenceText(language, confidence), origin, describeDestination(destination)]
-            .filter(Boolean)
-            .join(' · '),
+          [confidenceText(language, confidence), origin, cached].filter(Boolean).join(' · '),
         );
       } else set(translationInfo, '');
       const warnings: string[] = [];
@@ -1559,6 +1578,7 @@ export function createInspectionPanel(
         metadata?.redacted,
         prepared?.text,
         prepared?.origin,
+        prepared?.fromSelection,
         ai?.routing?.revision,
         ai?.models?.revision,
         ai?.routing?.active,

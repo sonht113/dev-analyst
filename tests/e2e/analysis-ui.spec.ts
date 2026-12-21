@@ -38,13 +38,14 @@ async function start(
   translateRuntimeText = false,
   editSource = false,
   projectChat?: 'claude' | 'codex',
+  enabled = true,
 ) {
   plugin = devanalyst({
     config: {
       analysis: { depth },
       inspector: { layout },
       ai: {
-        enabled: true,
+        enabled,
         translateRuntimeText,
         editSource,
         permittedPaths: ['src/**'],
@@ -128,6 +129,72 @@ test.beforeEach(async ({ page }) => {
       { timeout: 15000 },
     )
     .toBe('READY');
+});
+
+test('IDE shares cached screen labels with AI off and reveals the original without changing the selected step', async ({
+  page,
+}) => {
+  // beforeEach prepared the screen only. No selected-element result exists.
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide', false, false, undefined, false);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const calls = await inferenceCount();
+    const card = panel(page);
+    const original = '申請内容を承認する';
+    const translated = 'VI ' + original;
+    await page.locator('#rare').hover({ modifiers: ['Alt'] });
+    await expect(card.locator('.quick-title')).toContainText(translated, { timeout: 15000 });
+    await open(page, '#rare');
+    await expect.poll(async () => (await state(page))?.translation.error).toBe('AI_DISABLED');
+    const value = card.locator('[data-testid=translation-text]');
+    await expect(value).toHaveText(translated);
+    await expect(card.locator('[data-testid=translation-status]')).toContainText(
+      'Cached screen translation',
+    );
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    const action = card.locator('.business-diagram [data-kind=action]');
+    await expect(action).toContainText(translated);
+    await action.click();
+    const proof = card.locator('.business-proof');
+    await expect(proof).toBeVisible();
+    const reveal = card.locator('.business-original');
+    const raw = card.locator('.business-original-text');
+    await expect(raw).toBeHidden();
+    await expect(reveal).toHaveAccessibleName('Original Japanese text');
+    await reveal.press('Enter');
+    await expect(raw).toBeVisible();
+    await expect(raw).toHaveText(original);
+    await expect(reveal).toHaveAttribute('aria-expanded', 'true');
+    await expect(action).toHaveAttribute('aria-pressed', 'true');
+    await expect(proof).toBeVisible();
+    await reveal.press('Space');
+    await expect(raw).toBeHidden();
+    await card.getByRole('button', { name: 'Zoom in' }).click();
+    const target = card.getByLabel('Translate to', { exact: true });
+    await card.locator('.ide-prefs').click();
+    await target.selectOption('en');
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(action.locator('.business-name')).toHaveText('Click “' + original + '”');
+    await expect(reveal).toBeHidden();
+    await expect(action).toHaveAttribute('aria-pressed', 'true');
+    await expect(card.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
+    await expect(proof).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(value).toHaveText('No translation yet.');
+    await expect(card.locator('[data-testid=translation-status]')).toHaveText('AI: off');
+    await card.locator('.ide-prefs').click();
+    await target.selectOption('vi');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(value).toHaveText(translated);
+    expect(await inferenceCount()).toBe(calls);
+  } finally {
+    await server.close();
+    await start();
+  }
 });
 
 test('hover shows prepared translations and component flow without starting AI and preserves ordinary host interaction', async ({

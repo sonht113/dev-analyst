@@ -645,14 +645,17 @@ export function createBusinessFlow(
     let translations = screen
       ? translatedLabels(snapshot.items, screen)
       : new Map<string, string>();
-    const caption = ({ action, control }: Flow) => {
+    const originalLabel = ({ action, control }: Flow) =>
+      control ? action.label || control.label || action.target : '';
+    const caption = (flow: Flow) => {
+      const { action, control } = flow;
       if (!control)
         return action.target === '[]'
           ? t('eventMount')
           : action.target
             ? t('eventDependencies').replace('{target}', action.target)
             : action.event;
-      const raw = action.label || control.label || action.target;
+      const raw = originalLabel(flow);
       return actionText(action, translations.get(raw) ?? raw, language);
     };
     function renderScope(resume?: FlowPosition) {
@@ -693,6 +696,30 @@ export function createBusinessFlow(
       zoomTools.hidden = false;
       const choose = make(chooser, 'select', 'business-actions');
       choose.setAttribute('aria-label', t('sectionActions'));
+      const original = make(body, 'div', 'business-original-text');
+      original.id = 'business-original-text';
+      original.lang = 'ja';
+      original.hidden = true;
+      const toggle = button(chooser, 'business-original', '原文', t('original'), () => {
+        original.hidden = !original.hidden;
+        toggle.setAttribute('aria-expanded', String(!original.hidden));
+      });
+      toggle.setAttribute('aria-controls', original.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      function showOriginalOption(flow: Flow) {
+        const raw = originalLabel(flow);
+        const translated = translations.get(raw);
+        toggle.hidden =
+          !translated ||
+          translated === raw ||
+          !/[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(raw);
+        const value = toggle.hidden ? '' : raw;
+        if (original.textContent !== value || toggle.hidden) {
+          original.hidden = true;
+          original.textContent = value;
+          toggle.setAttribute('aria-expanded', 'false');
+        }
+      }
       const index = make(chooser, 'details', 'business-index');
       index.hidden = flows.length < 2;
       const searchLabel = text('Tìm hành động', 'Find an action', '操作を検索');
@@ -796,13 +823,13 @@ export function createBusinessFlow(
         const title = action?.querySelector('.business-name');
         const active = flows[Number(choose.value)];
         if (action && title && active) {
+          showOriginalOption(active);
           title.textContent = caption(active);
-          action.setAttribute(
-            'aria-label',
-            [t('sectionActions'), active.action.when, title.textContent]
-              .filter(Boolean)
-              .join(' · '),
-          );
+          const label = [t('sectionActions'), active.action.when, title.textContent]
+            .filter(Boolean)
+            .join(' · ');
+          action.setAttribute('aria-label', label);
+          action.setAttribute('title', label);
         }
       };
       refreshLabels(translations);
@@ -1012,6 +1039,7 @@ export function createBusinessFlow(
         choose.title = choose.selectedOptions[0]?.textContent ?? '';
         const flow = flows[Number(choose.value)];
         if (!flow) return;
+        showOriginalOption(flow);
         clearProof();
         steps.clear();
         graph.replaceChildren();

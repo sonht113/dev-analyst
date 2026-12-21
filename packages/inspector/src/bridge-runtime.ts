@@ -824,6 +824,7 @@ export function startBridgeRuntime(options: {
     inspection = createInspectionClient({
       route: () => snapshot.route,
       pageId: () => preanalysis?.requestId ?? inspectionPageId,
+      rememberSelection: (language, entry) => components?.rememberSelection(language, entry),
       language: () => components?.getTranslations().language ?? 'vi',
       changed: () => window.dispatchEvent(new Event('devanalyst:inspection')),
       send: sendFrame,

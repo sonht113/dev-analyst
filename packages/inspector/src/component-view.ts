@@ -15,6 +15,7 @@ import type {
 } from '@devanalyst/core';
 import {
   componentChain,
+  resolveTranslation,
   componentTarget,
   type ComponentSnapshot,
   type ComponentTarget,
@@ -204,7 +205,7 @@ export function numericTranslation(
     if (!original.startsWith(prefix) || !original.endsWith(suffix)) continue;
     const value = original.slice(prefix.length, original.length - suffix.length).trim();
     if (!/^[0-9０-９]{1,16}$/.test(value)) continue;
-    const translated = screen.texts.get(item.id);
+    const translated = resolveTranslation(screen, item.id);
     if (match || !translated || !translated.text.includes(slot)) return null;
     match = {
       text: translated.text.replace(slot, value),
@@ -327,7 +328,7 @@ export function createComponentView(
     item.dataset['testid'] = 'translation-row';
     if (text.text === selected) item.setAttribute('aria-current', 'true');
     make('span', item, 'ja', text.text).lang = 'ja';
-    const translated = translations?.texts.get(text.id);
+    const translated = resolveTranslation(translations, text.id, text.text);
     const value = make(
       'span',
       item,
@@ -366,7 +367,9 @@ export function createComponentView(
         make('span', summary, 'section-count', String(unique.length));
       }
     }
-    const missing = unique.filter((text) => !translations?.texts.has(text.id)).length;
+    const missing = unique.filter(
+      (text) => !resolveTranslation(translations, text.id, text.text),
+    ).length;
     const note = translationNote(missing);
     if (note) make('p', node, 'section-note', note).dataset['testid'] = 'translation-note';
     // Order is a local reading aid; which texts exist is decided by source only.
@@ -515,8 +518,9 @@ export function createComponentView(
   };
   /** Adds the prepared translation to a source label such as `<button> 保存`. */
   function withTranslation(value: string, known: ReadonlyMap<string, string>): string {
-    const id = known.get(value.replace(/^<[^>]+>\s*/, ''));
-    const translated = id ? translations?.texts.get(id)?.text : undefined;
+    const raw = value.replace(/^<[^>]+>\s*/, '');
+    const id = known.get(raw);
+    const translated = id ? resolveTranslation(translations, id, raw)?.text : undefined;
     return translated ? `${value} (${translated})` : value;
   }
   const subject = (condition: ComponentCondition, known: ReadonlyMap<string, string>): string =>
@@ -616,7 +620,9 @@ export function createComponentView(
         : fill('eventDependencies', { target: action.target });
     const event = eventLabels[action.event];
     const id = action.label ? known.get(action.label) : undefined;
-    const translated = id ? translations?.texts.get(id)?.text : undefined;
+    const translated = id
+      ? resolveTranslation(translations, id, action.label ?? undefined)?.text
+      : undefined;
     const name = action.label
       ? `「${action.label}」${translated ? ` (${translated})` : ''}`
       : `<${action.target}>`;

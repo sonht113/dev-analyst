@@ -5,13 +5,19 @@ import type {
   RoutePayload,
   TranslationLanguage,
 } from '@devanalyst/core';
-import type { ComponentTarget, TranslationSnapshot } from './component-client.js';
+import {
+  resolveTranslation,
+  type ComponentTarget,
+  type TranslationEntry,
+  type TranslationSnapshot,
+} from './component-client.js';
 import type { ElementMetadata } from './metadata.js';
 export interface PreparedTranslation {
   readonly destination?: InspectorUpdate['destination'];
   readonly text: string;
   readonly origin: 'glossary' | 'ai';
   readonly partial: boolean;
+  readonly fromSelection?: boolean;
 }
 export interface InspectionLane {
   readonly destination?: InspectorUpdate['destination'];
@@ -221,6 +227,7 @@ export function createInspectionClient(options: {
   pageId: () => string;
   /** Target language of translations; a change asks for the current selection again. */
   language: () => TranslationLanguage;
+  rememberSelection?: (language: TranslationLanguage, entry: TranslationEntry) => void;
   changed: () => void;
 }) {
   let current: InspectionSnapshot | null = null,
@@ -397,6 +404,31 @@ export function createInspectionClient(options: {
         current = { ...current, canEdit: !!editKey };
       }
       current = { ...current, [input.lane]: merge(current[input.lane], input), version: ++version };
+      // Only the static translation lane proves an exact source match.
+      // Never promote fragments, runtime text, stale items or privacy placeholders.
+      if (input.lane === 'translation' && selectedDigests?.whole) {
+        const lane = current.translation;
+        const item = lane.items[0];
+        if (
+          lane.state === 'READY' &&
+          !lane.error &&
+          lane.cache !== 'stale' &&
+          lane.completion === 'complete' &&
+          !lane.limited &&
+          lane.items.length === 1 &&
+          item?.group === 'translation' &&
+          item.confidence !== 'UNKNOWN' &&
+          item.cacheStatus !== 'stale' &&
+          item.description.trim()
+        ) {
+          options.rememberSelection?.(selectedDigests.language, {
+            id: selectedDigests.whole,
+            text: item.description,
+            origin: lane.destination ? 'ai' : 'glossary',
+            destination: lane.destination,
+          });
+        }
+      }
       if (cache.size >= 16 && !cache.has(signature)) cache.delete(cache.keys().next().value ?? '');
       cache.set(signature, current);
       options.changed();
@@ -409,20 +441,31 @@ export function createInspectionClient(options: {
         !accepting ||
         !lane ||
         screen.language !== selectedDigests.language ||
-        !['QUEUED', 'ANALYZING', 'READY', 'FAILED'].includes(lane.state) ||
+        (!['QUEUED', 'ANALYZING', 'READY', 'FAILED'].includes(lane.state) &&
+          !(lane.state === 'NOT_ANALYZED' && lane.error === 'AI_DISABLED')) ||
+        (lane.state === 'READY' && lane.cache === 'stale') ||
         (lane.error !== null && lane.error !== 'NO_STATIC_TEXT' && !lane.error.startsWith('AI_'))
       )
         return null;
       const { whole, fragments } = selectedDigests;
-      const exact = whole && screen.texts.get(whole);
+      const exact = whole && resolveTranslation(screen, whole);
+      // Let the panel report the selected lane's actual cache and confidence.
+      if (
+        exact &&
+        exact === screen.selected?.get(exact.id) &&
+        lane.state === 'READY' &&
+        lane.items[0]?.description === exact.text
+      )
+        return null;
       if (exact)
         return {
+          ...(exact === screen.selected?.get(exact.id) ? { fromSelection: true } : {}),
           text: exact.text,
           origin: exact.origin,
           destination: exact.destination,
           partial: false,
         };
-      const matches = fragments.flatMap((id) => screen.texts.get(id) ?? []);
+      const matches = fragments.flatMap((id) => resolveTranslation(screen, id) ?? []);
       if (!matches.length || (lane.state === 'READY' && lane.items.length)) return null;
       return {
         destination: matches.every(

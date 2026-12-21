@@ -222,6 +222,9 @@ export const ideStyles = `
 .business-owner {max-width:34%;font-size:12px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #panel.ide .business-tools select {min-width:0;height:30px;text-overflow:ellipsis;font-size:12px;padding:0 4px;max-width:100%}
 #panel.ide .business-actions {width:0;flex:1}
+#panel.ide .business-original {height:30px;padding:0 6px;font-size:12px;color:var(--active);white-space:nowrap}
+#panel.ide .business-original[aria-expanded=true] {background:var(--tint);border-color:var(--active)}
+.business-original-text {margin:0 0 6px;padding:5px 8px;border-left:2px solid var(--active);background:var(--tint);overflow-wrap:anywhere;user-select:text}
 #panel.ide .business-scope {max-width:39%}
 #panel.ide .business-index {font-size:12px;margin:0}
 .business-index>summary {display:flex;align-items:center;gap:4px;cursor:pointer;padding:0 6px;height:28px;color:var(--active);border-radius:5px;border:1px solid var(--line);list-style:none}

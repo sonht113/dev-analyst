@@ -1,3 +1,4 @@
+import { glossaryTranslation } from './glossary.js';
 import { validDestination } from './model-settings.js';
 import type {
   ComponentItem,
@@ -35,6 +36,7 @@ export interface ComponentSnapshot {
   readonly items: readonly ComponentItem[];
   readonly version: number;
 }
+export type TranslationEntry = ScreenTranslation['items'][number];
 export interface TranslationSnapshot {
   readonly language: TranslationLanguage;
   readonly state: ScreenTranslation['state'] | 'WAITING';
@@ -42,14 +44,32 @@ export interface TranslationSnapshot {
   readonly completed: number;
   readonly total: number;
   readonly version: number;
-  readonly texts: ReadonlyMap<string, ScreenTranslation['items'][number]>;
+  readonly texts: ReadonlyMap<string, TranslationEntry>;
+  readonly selected?: ReadonlyMap<string, TranslationEntry>;
+}
+
+// Only exact source digests enter either map. The server resolves the project
+// glossary first. A full screen result wins over an independent AI selection.
+export function resolveTranslation(
+  screen: TranslationSnapshot | null | undefined,
+  id: string,
+  original?: string,
+): TranslationEntry | undefined {
+  if (!screen) return;
+  const prepared = screen.texts.get(id);
+  const selected = screen.selected?.get(id);
+  if (prepared?.origin === 'glossary') return prepared;
+  if (selected?.origin === 'glossary') return selected;
+  if (prepared || selected) return prepared ?? selected;
+  const text = original && glossaryTranslation(original, screen.language);
+  return text ? { id, text, origin: 'glossary' } : undefined;
 }
 
 export function translatedLabels(items: readonly ComponentItem[], screen: TranslationSnapshot) {
   const translations = new Map<string, string>();
   for (const item of items) {
     if (item.kind !== 'text') continue;
-    const translated = screen.texts.get(item.id);
+    const translated = resolveTranslation(screen, item.id, item.text);
     if (translated) translations.set(item.text, translated.text);
   }
   return translations;
@@ -395,7 +415,9 @@ export function createComponentClient(options: {
     vi: new Map(),
     en: new Map(),
   };
-  let translation: Omit<TranslationSnapshot, 'texts'> = {
+  // Selection results are short-lived and never affect screen progress.
+  const selected = new Map<string, TranslationEntry>();
+  let translation: Omit<TranslationSnapshot, 'texts' | 'selected'> = {
     language: 'vi',
     state: 'WAITING',
     error: null,
@@ -594,7 +616,16 @@ export function createComponentClient(options: {
       options.changed();
       return true;
     },
+    rememberSelection(language: TranslationLanguage, entry: TranslationEntry): void {
+      if (stopped || language !== translation.language) return;
+      if (selected.size >= 64 && !selected.has(entry.id))
+        selected.delete(selected.keys().next().value ?? '');
+      selected.set(entry.id, entry);
+      translation = { ...translation, version: translation.version + 1 };
+      // The caller emits the inspection change after updating both snapshots.
+    },
     resetTranslations(): void {
+      selected.clear();
       texts.vi.clear();
       texts.en.clear();
       translation = {
@@ -610,6 +641,7 @@ export function createComponentClient(options: {
     /** Shows another target language. The caller tells Node, which prepares the missing texts. */
     setLanguage(language: TranslationLanguage): void {
       if (stopped || language === translation.language) return;
+      selected.clear();
       translation = {
         language,
         state: 'WAITING',
@@ -622,6 +654,8 @@ export function createComponentClient(options: {
     },
     /** Source or route changed: prepared facts are requested again, translations stay valid. */
     invalidate(): void {
+      selected.clear();
+      translation = { ...translation, version: translation.version + 1 };
       cache.clear();
       clearRequest();
       options.changed();
@@ -631,6 +665,7 @@ export function createComponentClient(options: {
     getTranslations: (): TranslationSnapshot => ({
       ...translation,
       texts: texts[translation.language],
+      selected,
     }),
     stop(): void {
       stopped = true;
