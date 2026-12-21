@@ -1,3 +1,4 @@
+import { validDestination } from './model-settings.js';
 import type { RuntimeTranslation, TranslationLanguage } from '@devanalyst/core';
 import type { ElementMetadata } from './metadata.js';
 
@@ -16,6 +17,7 @@ export interface RuntimeTextSnapshot {
   readonly text: string;
   readonly state: RuntimeTranslation['state'] | 'AVAILABLE' | 'BUSY';
   readonly translation: string | null;
+  readonly destination?: RuntimeTranslation['destination'];
   readonly error: string | null;
 }
 
@@ -73,8 +75,9 @@ export function createRuntimeTextClient(options: {
     accept(input: unknown): boolean {
       if (typeof input !== 'object' || input === null || stopped) return false;
       const value = input as Record<string, unknown>;
-      const { requestId, language, state, error, translation } = value;
+      const { requestId, language, state, error, translation, destination } = value;
       if (
+        !validDestination(destination) ||
         typeof requestId !== 'string' ||
         (language !== 'vi' && language !== 'en') ||
         !['TRANSLATING', 'READY', 'FAILED', 'DISABLED', 'SKIPPED'].includes(String(state)) ||
@@ -90,6 +93,7 @@ export function createRuntimeTextClient(options: {
       if (state !== 'TRANSLATING') pending = null;
       answers.set(entry, {
         text: current.text,
+        destination,
         state: state as RuntimeTranslation['state'],
         translation: translation as string | null,
         error: error as string | null,

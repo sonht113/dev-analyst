@@ -1,3 +1,4 @@
+import { validDestination } from './model-settings.js';
 import type {
   ComponentItem,
   ComponentRequest,
@@ -182,6 +183,16 @@ function item(value: unknown): value is ComponentItem {
         reference(value['owner']) &&
         text(value['label'], 160) &&
         source(value['source']) &&
+        (value['bindings'] === undefined ||
+          list(
+            value['bindings'],
+            12,
+            (entry) =>
+              record(entry) &&
+              text(entry['name'], 160) &&
+              text(entry['expression'], 320) &&
+              source(entry['source']),
+          )) &&
         list(value['visible'], 12, gate) &&
         list(value['disabled'], 8, gate) &&
         (value['related'] === undefined || typeof value['related'] === 'boolean') &&
@@ -283,6 +294,7 @@ export function isScreenTranslation(value: unknown): value is ScreenTranslation 
         digest(entry['id']) &&
         text(entry['text'], 1500) &&
         entry['text'].length > 0 &&
+        validDestination(entry['destination']) &&
         ['glossary', 'ai'].includes(String(entry['origin'])),
     )
   );

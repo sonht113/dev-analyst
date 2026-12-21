@@ -1,6 +1,14 @@
+import {
+  taskRoute,
+  chooseTask,
+  providerName,
+  describeDestination,
+  providerChoices,
+  type ModelControls,
+} from './model-settings.js';
 import type {
   EditOption,
-  ModelSettings,
+  AiStatus,
   ComponentReference,
   InspectorItem,
   SourceReference,
@@ -161,6 +169,7 @@ export function createInspectionPanel(
     ask?: (question: string) => AskResult;
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
+    models?: ModelControls;
     coding?: EditControlsOptions;
     editLocation?: () => EditLocation;
   },
@@ -364,6 +373,38 @@ export function createInspectionPanel(
   const followupLog = make('ol', followup);
   followupLog.className = 'followup-log';
   followupLog.setAttribute('aria-live', 'polite');
+  let ai: AiStatus | undefined;
+  const route = (task: 'translate' | 'explain' | 'chat' | 'coding') =>
+    taskRoute(options.models?.menu, ai, task, language);
+  const chatControl = make('label', followup);
+  chatControl.className = 'chat-provider';
+  const chatLabel = make('span', chatControl);
+  const chatProvider = make('select', chatControl);
+  let pendingProvider: { revision: number; value: string; timer: number } | undefined;
+  function clearProviderTimer() {
+    clearTimeout(pendingProvider?.timer);
+    pendingProvider = undefined;
+  }
+  chatProvider.dataset['quickProvider'] = 'chat';
+  chatControl.hidden = true;
+  chatProvider.onchange = () => {
+    const next = chooseTask(ai?.models ?? { revision: 0 }, 'chat', chatProvider.value);
+    const value = chatProvider.value;
+    chatProvider.value = ai?.models?.providers?.chat ?? '';
+    if (!options.models?.apply(next))
+      return set(followupStatus, label(language, 'followupDisconnected'));
+    pendingProvider = {
+      revision: next.revision,
+      value,
+      timer: window.setTimeout(() => {
+        clearProviderTimer();
+        followupMessage = 'failedProvider';
+        renderFollowups();
+      }, 3500),
+    };
+    followupMessage = 'savingProvider';
+    renderFollowups();
+  };
   const followupForm = make('div', followup);
   followupForm.className = 'followup-form';
   const followupInput = make('textarea', followupForm);
@@ -792,18 +833,27 @@ export function createInspectionPanel(
     set(followupHeading, label(language, 'followup'));
     followupInput.placeholder = label(language, 'followupPlaceholder');
     followupInput.setAttribute('aria-label', label(language, 'followupLabel'));
-    set(followupSend, label(language, 'followupSend'));
-    const routing = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing;
-    const recipient =
-      routing?.selection === 'auto'
-        ? 'Claude Code / Codex'
-        : routing?.active === 'codex'
-          ? 'Codex'
-          : 'Claude Code';
-    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', recipient));
+    const chat = route('chat');
+    const multiple = ai?.routing?.switchable;
+    chatControl.hidden = !multiple;
+    if (multiple && options.models) {
+      set(chatLabel, label(language, 'chatProvider'));
+      providerChoices(chatProvider, language, options.models.menu, ai?.models?.providers?.chat);
+      chatProvider.disabled = !!pendingProvider || followupState() === 'followupBusy';
+    }
+    set(
+      followupSend,
+      [
+        label(language, 'followupSend'),
+        multiple ? (chat.automatic ? label(language, 'aiAuto') : providerName(chat.current)) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
+    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', chat.text));
     const blocked = followupState();
     followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
-    followupSend.disabled = blocked !== null;
+    followupSend.disabled = !!pendingProvider || blocked !== null;
     followupSend.setAttribute('aria-busy', String(blocked === 'followupBusy'));
     set(
       followupStatus,
@@ -847,6 +897,8 @@ export function createInspectionPanel(
         error.textContent = followupError(turn.lane);
         continue;
       }
+      if (turn.lane.destination)
+        make('small', entry).textContent = describeDestination(turn.lane.destination);
       for (const item of turn.lane.items) {
         const answer = make('div', entry);
         answer.className = 'followup-answer';
@@ -866,7 +918,16 @@ export function createInspectionPanel(
   }
   function renderBusinessExplanation(items: readonly InspectorItem[]): void {
     const pending = snapshot && businessLoading(snapshot.analysis, snapshot.ai);
-    set(businessHeading, label(language, 'businessExplanation'));
+    set(
+      businessHeading,
+      [
+        label(language, 'businessExplanation'),
+        describeDestination(snapshot?.ai.destination) ||
+          (pending && options.models ? route('explain').text : ''),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
     if (items.length) businessSection.dataset['origin'] = 'ai';
     else delete businessSection.dataset['origin'];
     businessMessage.hidden = !pending && items.length > 0;
@@ -1006,7 +1067,7 @@ export function createInspectionPanel(
       set(editElement, label(language, 'editSource') + ' · JSX');
       instruction.placeholder = label(language, 'editPlaceholder');
       instruction.setAttribute('aria-label', instruction.placeholder);
-      set(review, label(language, 'reviewEdit'));
+      if (!coding) set(review, label(language, 'reviewEdit'));
       if (editTarget === 'element') editAt(editElement, editTarget, metadata.mapping.source);
       else if (scopeChoice) editAt(editElement, scopeChoice.id, scopeChoice.source);
     }
@@ -1200,7 +1261,13 @@ export function createInspectionPanel(
     set(
       translationStatus,
       state === 'READY' && translated
-        ? `INFERRED · ${label(language, 'runtimeText')}`
+        ? [
+            label(language, 'inferred'),
+            label(language, 'runtimeText'),
+            describeDestination(runtime?.destination),
+          ]
+            .filter(Boolean)
+            .join(' · ')
         : state === 'TRANSLATING'
           ? label(language, 'runtimeTranslating')
           : state === 'BUSY'
@@ -1208,7 +1275,7 @@ export function createInspectionPanel(
             : state === 'FAILED' || state === 'SKIPPED'
               ? `${label(language, 'runtimeFailed')}${runtime?.error ? ` (${runtime.error})` : ''}`
               : canRequest
-                ? label(language, 'runtimeConsent')
+                ? label(language, 'runtimeConsent') + ' · ' + route('translate').text
                 : translationNote(translated),
     );
     for (const [key, button] of buttons) {
@@ -1293,6 +1360,11 @@ export function createInspectionPanel(
         selectedElement,
         prepared?.text,
         prepared?.origin,
+        ai?.routing?.revision,
+        ai?.models?.revision,
+        ai?.routing?.active,
+        ai?.routing?.cooling?.join(),
+        describeDestination(prepared?.destination),
         prepared?.partial,
         runtime?.state,
         runtime?.translation,
@@ -1326,7 +1398,16 @@ export function createInspectionPanel(
     /** Secondary controls; hidden behind one disclosure in the details view. */
     more,
     moreHeading,
-    updateCodingModels: (models: ModelSettings | undefined) => coding?.updateModels(models),
+    clearProviderTimer,
+    updateAI(next: AiStatus | undefined) {
+      if (pendingProvider && (!next || pendingProvider.revision !== (next.models?.revision ?? 0))) {
+        followupMessage =
+          (next?.models?.providers?.chat ?? '') === pendingProvider.value ? null : 'failedProvider';
+        clearProviderTimer();
+      }
+      ai = next;
+      if (next) coding?.updateModels(next.models, route('coding').first);
+    },
     business,
     businessSection,
     openEvidence: options.openSource ? open : undefined,

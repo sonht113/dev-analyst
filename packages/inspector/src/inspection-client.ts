@@ -1,3 +1,4 @@
+import { validDestination } from './model-settings.js';
 import type {
   InspectorItem,
   InspectorUpdate,
@@ -7,11 +8,13 @@ import type {
 import type { ComponentTarget, TranslationSnapshot } from './component-client.js';
 import type { ElementMetadata } from './metadata.js';
 export interface PreparedTranslation {
+  readonly destination?: InspectorUpdate['destination'];
   readonly text: string;
   readonly origin: 'glossary' | 'ai';
   readonly partial: boolean;
 }
 export interface InspectionLane {
+  readonly destination?: InspectorUpdate['destination'];
   readonly state: InspectorUpdate['state'];
   readonly cache: InspectorUpdate['cache'];
   readonly completion: InspectorUpdate['completion'];
@@ -88,6 +91,7 @@ function source(value: unknown): boolean {
 export function isInspectorUpdate(value: unknown): value is InspectorUpdate {
   if (
     !record(value) ||
+    !validDestination(value['destination']) ||
     typeof value['requestId'] !== 'string' ||
     !/^[a-f0-9-]{36}$/.test(value['requestId']) ||
     typeof value['elementId'] !== 'string' ||
@@ -196,6 +200,7 @@ function merge(previous: InspectionLane, input: InspectorUpdate): InspectionLane
       : {
           state: input.state,
           cache: input.cache,
+          destination: input.destination,
           completion: input.completion,
           error: input.error,
           limited: input.limited || combined.size >= 80,
@@ -268,10 +273,11 @@ export function createInspectionClient(options: {
       const match = identity(metadata, true, target);
       const lane = match && cache.get(match.key)?.ai;
       if (lane?.state !== 'READY' || lane.cache === 'stale') return undefined;
-      return lane.items.find(
+      const item = lane.items.find(
         (item) =>
           item.group === 'purpose' && item.confidence !== 'UNKNOWN' && item.cacheStatus !== 'stale',
       );
+      return item ? { ...item, destination: lane.destination } : undefined;
     },
     inspect(metadata: ElementMetadata, expanded: boolean, target?: ComponentTarget | null): void {
       const match = identity(metadata, expanded, target);
@@ -409,10 +415,23 @@ export function createInspectionClient(options: {
         return null;
       const { whole, fragments } = selectedDigests;
       const exact = whole && screen.texts.get(whole);
-      if (exact) return { text: exact.text, origin: exact.origin, partial: false };
+      if (exact)
+        return {
+          text: exact.text,
+          origin: exact.origin,
+          destination: exact.destination,
+          partial: false,
+        };
       const matches = fragments.flatMap((id) => screen.texts.get(id) ?? []);
       if (!matches.length || (lane.state === 'READY' && lane.items.length)) return null;
       return {
+        destination: matches.every(
+          (i) =>
+            i.destination?.provider === matches[0]?.destination?.provider &&
+            i.destination?.model === matches[0]?.destination?.model,
+        )
+          ? matches[0]?.destination
+          : undefined,
         text: matches.map((item) => item.text).join('\n'),
         origin: matches.some((item) => item.origin === 'ai') ? 'ai' : 'glossary',
         partial: true,

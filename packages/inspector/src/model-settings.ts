@@ -1,4 +1,6 @@
 import type {
+  AiDestination,
+  AiStatus,
   ModelSettings,
   ModelTask,
   ProviderName,
@@ -9,6 +11,7 @@ import type { DisplayLanguage } from './inspection-strings.js';
 
 export interface ModelMenu {
   providers: readonly TaskModelMenu[];
+  defaults?: ModelSettings['providers'];
   background: boolean;
   coding: boolean;
 }
@@ -26,6 +29,58 @@ const defaults: TaskChoices = {
   coding: 0,
 };
 
+type Task = keyof NonNullable<ModelSettings['providers']>;
+export const providerName = (name: ProviderName) => (name === 'claude' ? 'Claude Code' : 'Codex');
+export function describeDestination(value?: AiDestination) {
+  return value ? providerName(value.provider) + ' · ' + value.model : '';
+}
+export function validDestination(value: unknown): value is AiDestination | undefined {
+  return (
+    value === undefined ||
+    (!!value &&
+      typeof value === 'object' &&
+      'provider' in value &&
+      (value.provider === 'claude' || value.provider === 'codex') &&
+      'model' in value &&
+      typeof value.model === 'string' &&
+      /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value.model))
+  );
+}
+export function taskRoute(
+  menu: ModelMenu | undefined,
+  ai: Pick<AiStatus, 'routing' | 'models'> | undefined,
+  task: Task,
+  language: DisplayLanguage = 'en',
+) {
+  const route = ai?.routing;
+  const automatic = task !== 'coding' && route?.selection === 'auto';
+  const first =
+    ai?.models?.providers?.[task] ??
+    (route?.selection === 'auto' ? undefined : route?.active) ??
+    menu?.providers[0]?.provider ??
+    'claude';
+  const order: ProviderName[] = [first];
+  if (automatic) order.push(first === 'claude' ? 'codex' : 'claude');
+  const current = order.find((name) => !route?.cooling?.includes(name)) ?? first;
+  const text = order
+    .map((provider) => {
+      const model = menu?.providers.find((item) => item.provider === provider)?.choices[task][
+        ai?.models?.[provider]?.[task] ?? 0
+      ];
+      const name = model ? describeDestination({ provider, model }) : providerName(provider);
+      return automatic && route?.cooling?.includes(provider)
+        ? name + ' (' + strings[language].paused + ')'
+        : name;
+    })
+    .join(' → ');
+  return { first, current, text, automatic };
+}
+export function chooseTask(settings: ModelSettings, task: Task, value: string): ModelSettings {
+  const providers = { ...settings.providers };
+  if (value === 'claude' || value === 'codex') providers[task] = value;
+  else delete providers[task];
+  return { ...settings, providers };
+}
 export function validModelSettings(value: unknown, menu?: ModelMenu): value is ModelSettings {
   if (
     !menu ||
@@ -39,6 +94,20 @@ export function validModelSettings(value: unknown, menu?: ModelMenu): value is M
     return false;
   for (const [key, choices] of Object.entries(value)) {
     if (key === 'revision') continue;
+    if (key === 'providers') {
+      if (
+        !choices ||
+        typeof choices !== 'object' ||
+        Array.isArray(choices) ||
+        Object.entries(choices).some(
+          ([task, name]) =>
+            !tasks.some((t) => t === task && t !== 'qa') ||
+            !menu.providers.some((item) => item.provider === name),
+        )
+      )
+        return false;
+      continue;
+    }
     const entry = menu.providers.find((item) => item.provider === key);
     if (
       !entry ||
@@ -59,11 +128,19 @@ export function validModelSettings(value: unknown, menu?: ModelMenu): value is M
 const strings = {
   vi: {
     title: 'Model theo tác vụ',
+    providers: 'Nhà cung cấp theo tác vụ',
+    inherit: 'Theo mặc định',
+    auto: 'Tự chuyển khi được phép, trừ sửa mã.',
+    quota: 'Hết hạn mức',
+    paused: 'tạm dừng',
+    rate: 'Giới hạn tốc độ',
+    offline: 'Không khả dụng',
+    check: 'Kiểm tra AI',
+    switched: 'Đã tự chuyển',
     translate: 'Dịch văn bản',
     background: 'Phân tích nền',
     explain: 'Phân tích chuyên sâu',
     chat: 'Chat',
-    qa: 'Tạo test case',
     coding: 'Sửa mã nguồn',
     hint: 'Áp dụng cho mọi tab trên dev server này đến khi khởi động lại.',
     reset: 'Mặc định dự án',
@@ -75,11 +152,19 @@ const strings = {
   },
   en: {
     title: 'Models by task',
+    providers: 'Providers by task',
+    inherit: 'Use default',
+    auto: 'Automatic fallback when allowed, except for edits.',
+    quota: 'Quota exhausted',
+    paused: 'paused',
+    rate: 'Rate limited',
+    offline: 'Unavailable',
+    check: 'AI check',
+    switched: 'Switched automatically',
     translate: 'Translation',
     background: 'Background analysis',
     explain: 'Deep analysis',
     chat: 'Chat',
-    qa: 'Draft test cases',
     coding: 'Source edits',
     hint: 'Applies to all tabs on this dev server until it restarts.',
     reset: 'Project defaults',
@@ -91,11 +176,19 @@ const strings = {
   },
   ja: {
     title: 'タスク別モデル',
+    providers: 'タスク別プロバイダー',
+    inherit: '既定を使用',
+    auto: '許可された場合は自動切替。ソース編集は対象外です。',
+    quota: '利用枠を消費',
+    paused: '一時停止',
+    rate: 'レート制限',
+    offline: '利用不可',
+    check: 'AI 確認',
+    switched: '自動切替',
     translate: '翻訳',
     background: 'バックグラウンド分析',
     explain: '詳細分析',
     chat: 'チャット',
-    qa: 'テストケース作成',
     coding: 'ソース編集',
     hint: '開発サーバーの再起動まで、すべてのタブに適用されます。',
     reset: 'プロジェクトの初期値',
@@ -107,6 +200,40 @@ const strings = {
   },
 };
 
+export function routeMessage(
+  language: DisplayLanguage,
+  notice: NonNullable<AiStatus['routing']>['notice'],
+) {
+  if (!notice) return '';
+  const t = strings[language];
+  const reason =
+    notice.reason === 'AI_QUOTA_EXHAUSTED'
+      ? t.quota
+      : notice.reason === 'AI_RATE_LIMITED'
+        ? t.rate
+        : t.offline;
+  return [
+    t.switched,
+    notice.task === 'qa' ? 'AI' : t[notice.task],
+    providerName(notice.from) + ' → ' + providerName(notice.to),
+    reason,
+  ].join(' · ');
+}
+export function providerChoices(
+  select: HTMLSelectElement,
+  language: DisplayLanguage,
+  menu: ModelMenu,
+  value?: ProviderName,
+) {
+  if (select.lang !== language) {
+    select.lang = language;
+    select.replaceChildren(
+      new Option(strings[language].inherit, ''),
+      ...menu.providers.map(({ provider }) => new Option(providerName(provider), provider)),
+    );
+  }
+  select.value = value ?? '';
+}
 export function createModelSettings(parent: HTMLElement, controls: ModelControls) {
   const { menu } = controls;
   function add<K extends keyof HTMLElementTagNameMap>(owner: HTMLElement, tag: K) {
@@ -117,7 +244,30 @@ export function createModelSettings(parent: HTMLElement, controls: ModelControls
   const root = add(parent, 'section');
   parent.querySelector('summary')?.after(root);
   root.className = 'task-models';
+  const visibleTasks = tasks
+    .filter((task) => task !== 'qa')
+    .filter((task) =>
+      task === 'background' ? menu.background : task === 'coding' ? menu.coding : true,
+    );
+  const providerGroup = add(root, 'section');
+  providerGroup.hidden = menu.providers.length < 2;
+  const groupTitle = add(providerGroup, 'strong');
+  const preferences = visibleTasks.map((task) => {
+    const label = add(providerGroup, 'label');
+    const caption = add(label, 'span');
+    const select = add(label, 'select');
+    select.dataset['providerTask'] = task;
+    const description = add(providerGroup, 'small');
+    select.onchange = () => {
+      draft = chooseTask(draft, task, select.value);
+      status.textContent = '';
+      paint();
+    };
+    return { task, select, caption, description };
+  });
+  const hintAuto = add(providerGroup, 'p');
   const header = add(root, 'div');
+  header.className = 'model-header';
   const title = add(header, 'strong');
   const tabs = add(header, 'div');
   const rows = add(root, 'div');
@@ -129,16 +279,24 @@ export function createModelSettings(parent: HTMLElement, controls: ModelControls
     apply = add(footer, 'button');
   reset.type = apply.type = 'button';
   let selected: ProviderName | undefined;
-  let current: ModelSettings = { revision: 0 };
-  let draft: ModelSettings = { revision: 0 };
+  const project: ModelSettings = {
+    revision: 0,
+    ...(menu.defaults ? { providers: menu.defaults } : {}),
+  };
+  let current = project;
+  let draft = { ...project };
+  let routing: AiStatus['routing'];
   let pending = false,
     connected = false;
   let timer: number | undefined;
   let t: (typeof strings)[DisplayLanguage] = strings.en;
   let language: DisplayLanguage | undefined;
   function different(a: ModelSettings, b: ModelSettings) {
-    return menu.providers.some(({ provider }) =>
-      tasks.some((task) => (a[provider]?.[task] ?? 0) !== (b[provider]?.[task] ?? 0)),
+    return (
+      visibleTasks.some((task) => a.providers?.[task] !== b.providers?.[task]) ||
+      menu.providers.some(({ provider }) =>
+        tasks.some((task) => (a[provider]?.[task] ?? 0) !== (b[provider]?.[task] ?? 0)),
+      )
     );
   }
   const panels = menu.providers.map(({ provider, choices }) => {
@@ -151,33 +309,39 @@ export function createModelSettings(parent: HTMLElement, controls: ModelControls
       paint();
     };
     const panel = add(rows, 'div');
-    const fields = tasks
-      .filter((task) =>
-        task === 'background' ? menu.background : task === 'coding' ? menu.coding : true,
-      )
-      .map((task) => {
-        const label = add(panel, 'label');
-        const caption = add(label, 'span');
-        const select = add(label, 'select');
-        select.dataset['task'] = task;
-        for (const model of choices[task]) select.add(new Option(model, model));
-        select.onchange = () => {
-          draft[provider] = { ...defaults, ...draft[provider], [task]: select.selectedIndex };
-          status.textContent = '';
-          paint();
-        };
-        return { task, select, caption };
-      });
+    const fields = visibleTasks.map((task) => {
+      const label = add(panel, 'label');
+      const caption = add(label, 'span');
+      const select = add(label, 'select');
+      select.dataset['task'] = task;
+      for (const model of choices[task]) select.add(new Option(model, model));
+      select.onchange = () => {
+        draft[provider] = { ...defaults, ...draft[provider], [task]: select.selectedIndex };
+        status.textContent = '';
+        paint();
+      };
+      return { task, select, caption };
+    });
     return { provider, tab, panel, fields };
   });
   function paint() {
+    groupTitle.textContent = t.providers;
+    hintAuto.textContent = routing?.selection === 'auto' ? t.auto : '';
+    for (const { task, select, caption, description } of preferences) {
+      caption.textContent = t[task];
+      select.disabled = pending;
+      select.setAttribute('aria-label', t.providers + ' · ' + t[task]);
+      providerChoices(select, language ?? 'en', menu, draft.providers?.[task]);
+      const route = taskRoute(menu, { routing, models: draft }, task, language);
+      description.textContent = route.text;
+    }
     title.textContent = t.title;
     root.setAttribute('aria-label', t.title);
     hint.textContent = t.hint;
     reset.textContent = t.reset;
     apply.textContent = t.save;
     apply.disabled = !connected || pending || !different(current, draft);
-    reset.disabled = pending || !different(draft, { revision: 0 });
+    reset.disabled = pending || !different(draft, project);
     for (const { provider, tab, panel, fields } of panels) {
       tab.setAttribute('aria-pressed', String(provider === selected));
       panel.hidden = provider !== selected;
@@ -190,7 +354,7 @@ export function createModelSettings(parent: HTMLElement, controls: ModelControls
     }
   }
   reset.onclick = () => {
-    draft = { revision: current.revision };
+    draft = { ...project, revision: current.revision };
     status.textContent = '';
     paint();
   };
@@ -210,14 +374,22 @@ export function createModelSettings(parent: HTMLElement, controls: ModelControls
     locale: DisplayLanguage,
     settings: ModelSettings | undefined,
     online: boolean,
-    active?: ProviderName,
+    nextRouting?: AiStatus['routing'],
   ) => {
-    const next = settings ?? { revision: 0 };
-    if (language === locale && connected === online && current.revision === next.revision) return;
+    const next = settings ?? project;
+    if (
+      language === locale &&
+      connected === online &&
+      current.revision === next.revision &&
+      routing?.revision === nextRouting?.revision &&
+      routing?.cooling?.join() === nextRouting?.cooling?.join()
+    )
+      return;
+    routing = nextRouting;
     t = strings[locale];
     language = locale;
     connected = online;
-    selected ??= active ?? menu.providers[0]?.provider;
+    selected ??= routing?.active ?? menu.providers[0]?.provider;
     if (online && current.revision !== next.revision) {
       clearTimeout(timer);
       status.textContent =

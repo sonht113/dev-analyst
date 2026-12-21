@@ -1,12 +1,14 @@
 import { reviewStyles } from './edit-review.js';
 import type {
+  AiStatus,
+  AiDestination,
   InspectorItem,
   DevAnalystConfig,
   SourceReference,
   TranslationLanguage,
 } from '@devanalyst/core';
 import type { EditControlsOptions } from './edit-controls.js';
-import { createModelSettings, type ModelControls } from './model-settings.js';
+import { routeMessage, createModelSettings, type ModelControls } from './model-settings.js';
 import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
@@ -56,7 +58,8 @@ export interface ElementInspectorOptions {
   readonly cachedPurpose?: (
     metadata: ElementMetadata,
     target: ComponentTarget | null,
-  ) => InspectorItem | undefined;
+  ) => (InspectorItem & { destination?: AiDestination | undefined }) | undefined;
+  readonly getSwitchNotice?: () => NonNullable<AiStatus['routing']>['notice'];
   readonly getInspection?: () => InspectionSnapshot | null;
   /** Translation of selected visible text requested by the user (opt-in). */
   readonly onTranslateRuntimeText?: (metadata: ElementMetadata) => void;
@@ -375,12 +378,16 @@ export function startElementInspector(
     @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
     .task-models{border:1px solid var(--edge);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:12px;color:var(--fg);background:var(--bg)}
-    .task-models>div:first-child,.task-models>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
-    .task-models>div:first-child>div{display:flex;gap:3px;padding:3px;border-radius:7px;background:var(--surface)}
+    #ai-switch{position:fixed;top:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(90vw,560px);pointer-events:none;z-index:2147483647;border-radius:10px;background:#182844;color:#fff;padding:11px 16px;box-shadow:0 4px 24px #0003;font:500 13px/1.5 system-ui}
+    .chat-provider{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px;color:var(--muted);font-size:12px}
+    .chat-provider select{min-width:0;max-width:58%}
+    .task-models small{display:block;overflow-wrap:anywhere;color:var(--muted);margin-bottom:4px}
+    .task-models .model-header,.task-models>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+    .task-models .model-header>div{display:flex;gap:3px;padding:3px;border-radius:7px;background:var(--surface)}
     #panel .task-models button{padding:5px 9px;font-size:12px;border-radius:5px}
     #panel .task-models button:disabled{opacity:.55;cursor:default}
     #panel .task-models button[aria-pressed=true],#panel .task-models>div:last-child button:last-child{color:white;background:#235fc9;border-color:#235fc9}
-    .task-models>div:nth-child(2){margin-top:6px}
+    .task-models>section:not([hidden])+.model-header{border-top:1px solid var(--edge);padding-top:10px}
     .task-models label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:3px 0}
     #panel .task-models select{min-width:0;width:100%;padding:4px 6px;font-size:12px}
     .task-models p{margin:6px 0 10px;color:var(--muted);line-height:1.45}
@@ -607,6 +614,7 @@ export function startElementInspector(
     }
   }
   const content = createInspectionPanel(body, details, actions, {
+    ...(options.models ? { models: options.models } : {}),
     ide: options.layout === 'ide',
     surface,
     ...(options.openSource ? { openSource: options.openSource } : {}),
@@ -1304,10 +1312,8 @@ export function startElementInspector(
             .replaceAll('Claude', 'Codex')
             .replaceAll('`claude`', '`codex login`')
         : aiSummary(bridge);
-    const fallback = routing?.reason
-      ? label(displayLanguage, 'aiFallback')
-          .replace('{code}', routing.reason)
-          .replace('{provider}', routing.active === 'codex' ? 'Codex' : 'Claude')
+    const fallback = routing?.notice
+      ? routeMessage(displayLanguage, routing.notice) + ' (' + routing.notice.reason + ')'
       : '';
     text(aiLine, fallback ? summary + ' · ' + fallback : summary);
     renderProviders(bridge?.ai);
@@ -1315,9 +1321,9 @@ export function startElementInspector(
       displayLanguage,
       bridge?.ai?.models,
       bridge?.status === 'connected' && !!bridge.ai,
-      routing?.active,
+      routing,
     );
-    content.updateCodingModels(bridge?.ai?.models);
+    content.updateAI(bridge?.ai ?? undefined);
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
@@ -2108,7 +2114,31 @@ export function startElementInspector(
     ),
   );
   cleanups.push(listen(window, 'devanalyst:mapping-invalidated', tree.reset));
-  cleanups.push(listen(window, 'devanalyst:bridge', schedule));
+  const switchNotice = make('div', 'ai-switch');
+  switchNotice.hidden = true;
+  switchNotice.setAttribute('role', 'status');
+  switchNotice.setAttribute('aria-live', 'polite');
+  let seenSwitch: number | undefined;
+  let hideSwitch: number | undefined;
+  cleanups.push(() => clearTimeout(hideSwitch), content.clearProviderTimer);
+  cleanups.push(
+    listen(window, 'devanalyst:bridge', () => {
+      schedule();
+      const next = options.getSwitchNotice?.();
+      if (!next) {
+        switchNotice.hidden = true;
+        seenSwitch = undefined;
+      } else if (seenSwitch !== next.id) {
+        seenSwitch = next.id;
+        switchNotice.hidden = false;
+        text(switchNotice, routeMessage(displayLanguage, next));
+        clearTimeout(hideSwitch);
+        hideSwitch = window.setTimeout(() => {
+          switchNotice.hidden = true;
+        }, 6500);
+      }
+    }),
+  );
   cleanups.push(listen(window, 'blur', movement.stop, false));
   cleanups.push(listen(window, 'devanalyst:inspection', schedule));
   cleanups.push(

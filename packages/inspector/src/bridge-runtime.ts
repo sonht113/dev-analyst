@@ -1,5 +1,5 @@
 import type { EditLocation } from './edit-controls.js';
-import { validModelSettings, type ModelMenu } from './model-settings.js';
+import { taskRoute, validModelSettings, type ModelMenu } from './model-settings.js';
 import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
 import { createRuntimeTextClient } from './runtime-text.js';
@@ -26,6 +26,8 @@ export interface BrowserBridgeSnapshot {
   readonly serverRoute: RoutePayload | null;
   readonly lastSource: { readonly file: string; readonly kind: string } | null;
   readonly lastError: string | null;
+  /** Local UI hint only. Never expose the server's diagnostic prose. */
+  readonly lastErrorScope?: 'cache' | null;
   /** Null until the server reports it. */
   readonly ai: AiStatus | null;
   readonly pageAnalysis: BrowserPageAnalysis | null;
@@ -167,11 +169,15 @@ export function startBridgeRuntime(options: {
   function publish(change: Partial<BrowserBridgeSnapshot>): void {
     if (change.status && change.status !== 'connected' && change.status !== 'connecting')
       finishEditorRequests();
-    snapshot = { ...snapshot, ...change };
+    snapshot = {
+      ...snapshot,
+      ...('lastError' in change ? { lastErrorScope: null } : {}),
+      ...change,
+    };
     try {
       window.dispatchEvent(new CustomEvent('devanalyst:bridge', { detail: handle.getSnapshot() }));
     } catch {
-      snapshot = { ...snapshot, lastError: 'INTERNAL_ERROR' };
+      snapshot = { ...snapshot, lastError: 'INTERNAL_ERROR', lastErrorScope: null };
     }
   }
 
@@ -472,7 +478,44 @@ export function startBridgeRuntime(options: {
                 revision < 0
               )
                 throw new Error('Invalid AI routing');
-              routing = { active, selection, automatic, switchable, reason, revision };
+              const { cooling, notice } = route;
+              const provider = (name: unknown) => name === 'claude' || name === 'codex';
+              if (
+                cooling !== undefined &&
+                (!Array.isArray(cooling) || cooling.length > 2 || !cooling.every(provider))
+              )
+                throw new Error('Invalid provider cooldown');
+              routing = {
+                active,
+                selection,
+                automatic,
+                switchable,
+                reason,
+                revision,
+                ...(cooling ? { cooling } : {}),
+              };
+              if (notice !== undefined) {
+                if (!record(notice)) throw new Error('Invalid AI notice');
+                const { id, task, from, to, reason } = notice;
+                if (
+                  typeof id !== 'number' ||
+                  !Number.isSafeInteger(id) ||
+                  id <= 0 ||
+                  !provider(from) ||
+                  !provider(to) ||
+                  from === to ||
+                  typeof reason !== 'string' ||
+                  !/^[A-Z_]{1,64}$/.test(reason) ||
+                  (task !== 'translate' &&
+                    task !== 'explain' &&
+                    task !== 'chat' &&
+                    task !== 'background' &&
+                    task !== 'check' &&
+                    task !== 'qa')
+                )
+                  throw new Error('Invalid provider switch');
+                routing.notice = { id, task, from, to, reason };
+              }
             }
             const models = payload['models'];
             if (models !== undefined && !validModelSettings(models, options.modelMenu))
@@ -481,6 +524,7 @@ export function startBridgeRuntime(options: {
             if (snapshot.ai && models) {
               const before = snapshot.ai.models;
               const changed = (task: 'translate' | 'explain') =>
+                before?.providers?.[task] !== models.providers?.[task] ||
                 options.modelMenu?.providers.some(
                   ({ provider }) =>
                     (before?.[provider]?.[task] ?? 0) !== (models[provider]?.[task] ?? 0),
@@ -494,11 +538,17 @@ export function startBridgeRuntime(options: {
             if (
               routing &&
               previous &&
-              (routing.active !== previous.active || routing.revision !== previous.revision)
+              (routing.cooling?.join() !== previous.cooling?.join() ||
+                routing.active !== previous.active ||
+                routing.revision !== previous.revision)
             ) {
-              components?.resetTranslations();
               const manual = routing.revision !== previous.revision;
-              inspection?.providerChanged(manual);
+              const changed = (task: 'translate' | 'explain') =>
+                taskRoute(options.modelMenu, snapshot.ai ?? undefined, task).current !==
+                taskRoute(options.modelMenu, { routing, models }, task).current;
+              if (manual || changed('translate')) components?.resetTranslations();
+              if (manual || changed('translate') || changed('explain'))
+                inspection?.providerChanged(manual);
               if (manual) runtimeText?.setEnabled(false);
             }
             // Only an explicit server opt-in lets this tab send a selected element's text.
@@ -561,7 +611,16 @@ export function startBridgeRuntime(options: {
             )
               throw new Error('Invalid error');
             if (['SOURCE_CHANGED', 'WORKSPACE_ACCESS_DENIED'].includes(error['code'])) refresh();
-            publish({ lastError: error['code'] });
+            // INVALID_MESSAGE is also used for malformed frames. Only this fixed
+            // cache diagnostic is a recoverable persistence warning.
+            publish({
+              lastError: error['code'],
+              lastErrorScope:
+                error['message'] ===
+                'Persistent cache could not reuse or store this context. Inspect cache diagnostics; fresh analysis remains available.'
+                  ? 'cache'
+                  : null,
+            });
           } else throw new Error('Unsupported frame');
         } catch {
           publish({ lastError: 'INVALID_MESSAGE' });
@@ -782,6 +841,10 @@ export function startBridgeRuntime(options: {
     for (const font of fonts) document.fonts.add(font);
     inspector = startElementInspector({
       onAnalysisEnabled: setAnalysisEnabled,
+      getSwitchNotice: () =>
+        analysisEnabled && snapshot.status === 'connected'
+          ? snapshot.ai?.routing?.notice
+          : undefined,
       onProvider: (selection) => sendFrame('ai.select', { selection }),
       ...(options.modelMenu
         ? {

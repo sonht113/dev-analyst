@@ -37,6 +37,7 @@ async function start(
   layout: 'classic' | 'ide' = 'classic',
   translateRuntimeText = false,
   editSource = false,
+  projectChat?: 'claude' | 'codex',
 ) {
   plugin = devanalyst({
     config: {
@@ -51,6 +52,7 @@ async function start(
         ...(codex
           ? {
               mode: 'auto-fallback',
+              ...(projectChat ? { taskProviders: { chat: projectChat } } : {}),
               autoTranslate: false,
               providers: { claude: { enabled: true }, codex: { enabled: true, executable: codex } },
             }
@@ -649,6 +651,11 @@ test('translation and selected analysis survive a dev server restart without mor
   await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
   expect((await state(page))?.translation.cache).toBe('fresh');
   expect((await state(page))?.ai.cache).toBe('fresh');
+  expect((await state(page))?.ai.destination).toEqual({ provider: 'claude', model: 'sonnet' });
+  expect((await state(page))?.translation.destination).toEqual({
+    provider: 'claude',
+    model: 'haiku',
+  });
   expect(await inferenceCount()).toBe(before);
 });
 
@@ -696,18 +703,30 @@ test('recovers from quota and switches providers in the same tab without resetti
     const line = panel(page).locator('#ai-status');
     await expect(menu).toHaveValue('auto');
     await expect(line).toContainText('AI_QUOTA_EXHAUSTED', { timeout: 15000 });
+    await expect(page.locator('#ai-switch')).toContainText('Claude Code → Codex');
+    await expect(page.locator('#ai-switch')).toContainText('Quota exhausted');
     await expect(line).toContainText('Codex inference verified');
     await expect
       .poll(async () => (await state(page))?.ai.items.map((item) => item.description).join(' '), {
         timeout: 15000,
       })
       .toContain('Codex response');
+    expect((await state(page))?.ai.destination?.provider).toBe('codex');
+    await page.keyboard.press('Escape');
+    await open(page);
+    await expect.poll(async () => (await state(page))?.ai.cache).toBe('fresh');
+    expect((await state(page))?.ai.destination?.provider).toBe('codex');
     await menu.selectOption('claude');
     await expect(menu).toHaveValue('claude');
     await expect(line).toContainText('no remaining Claude quota', { timeout: 12000 });
     await expect.poll(async () => (await state(page))?.analysis.state).toBe('READY');
     await menu.selectOption('codex');
     await expect(menu).toHaveValue('codex');
+    // Restoring the matching cached answer does not prove a new inference.
+    await expect(line).toContainText('Codex login detected', { timeout: 12000 });
+    await expect.poll(async () => (await state(page))?.ai.cache).toBe('fresh');
+    await page.keyboard.press('Escape');
+    await open(page, '#rare');
     await expect(line).toContainText('Codex inference verified', { timeout: 12000 });
     await expect.poll(async () => (await state(page))?.ai.state, { timeout: 12000 }).toBe('READY');
     await expect(page.locator('#counter')).toHaveText('Count 1');
@@ -1737,12 +1756,17 @@ test('form definitions support reviewed edits and missing related code falls bac
 test('task models apply across tabs, reach the chat CLI and reset to project defaults', async ({
   page,
   context,
-}) => {
+}, testInfo) => {
   test.setTimeout(60000);
   await server.close();
   const other = await context.newPage();
   try {
-    await start('standard', await codexFixture(cli.root), 'ide', false, true);
+    // Keep this routing fixture independent of the private password cache rejection.
+    await writeFile(
+      join(root, 'src/App.tsx'),
+      app.replace("import Private from './Private';", '').replace('<Private/>', ''),
+    );
+    await start('standard', await codexFixture(cli.root), 'ide', false, true, 'codex');
     for (const tab of [page, other]) {
       await tab.goto(url);
       await expect
@@ -1754,9 +1778,17 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
     const card = panel(page);
     const controls = card.locator('.task-models');
     const field = (task: string) => controls.locator('select[data-task=' + task + ']:visible');
+    expect(
+      await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
+    ).toBeNull();
+    await card.screenshot({ path: testInfo.outputPath('task-settings.png') });
     await expect(field('background')).toHaveCount(0);
+    await expect(controls.locator('select[data-task=qa]')).toHaveCount(0);
     await expect(field('translate')).toHaveValue('haiku');
     await expect(field('coding')).toHaveValue('opus');
+    await expect(controls.locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await controls.locator('[data-provider-task=chat]').selectOption('claude');
+    await controls.locator('[data-provider-task=coding]').selectOption('codex');
     await field('coding').selectOption('haiku');
     await field('chat').selectOption('opus');
     await controls.getByRole('button', { name: 'Codex' }).click();
@@ -1777,11 +1809,18 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
     await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('opus');
     await card.locator('.ide-tabs [data-icon=source]').click();
     const edit = card.locator('.edit-source');
+    await expect(edit.getByLabel('Provider', { exact: true })).toHaveValue('codex');
+    await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
+    await expect(
+      edit.locator('summary').filter({ hasText: 'No automatic fallback' }),
+    ).toContainText('Codex');
+    await edit.getByLabel('Provider', { exact: true }).selectOption('claude');
     await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('haiku');
     await edit.getByLabel('Provider', { exact: true }).selectOption('codex');
     await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
     await card.locator('.ide-tabs [data-icon=chat]').click();
     const chat = card.locator('.followup textarea');
+    await card.screenshot({ path: testInfo.outputPath('task-chat.png') });
     await chat.fill('Explain this action with my chosen model');
     await chat.press('Enter');
     await expect(card.locator('.followup-answer').first()).toBeVisible({ timeout: 15000 });
@@ -1789,13 +1828,48 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
       entry.input?.includes('Explain this action with my chosen model'),
     );
     expect(call?.args[call.args.indexOf('--model') + 1]).toBe('opus');
+    await expect(card.locator('.followup-turn small').first()).toHaveText('Claude Code · opus');
+    const quick = card.locator('[data-quick-provider=chat]');
+    await expect(quick).toHaveValue('claude');
+    await quick.selectOption('codex');
+    await expect(panel(other).locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await expect(quick).toHaveValue('codex');
+    await expect(card.locator('.followup-turn small').first()).toHaveText('Claude Code · opus');
+    await expect(card.locator('.followup .source-notice').first()).toContainText(
+      'Codex · gpt-6.2-sol → Claude Code · opus',
+    );
     await card.locator('.ide-prefs').click();
     await controls.getByRole('button', { name: 'Project defaults' }).click();
     await controls.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('sonnet');
+    await expect(panel(other).locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await expect(panel(other).locator('[data-provider-task=coding]')).toHaveValue('');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(edit.getByLabel('Provider', { exact: true })).toHaveValue('claude');
+    await expect(edit.getByRole('button', { name: 'Review diff · Claude Code' })).toBeEnabled();
+    const script = await readFile(cli.script, 'utf8');
+    try {
+      await writeFile(
+        cli.script,
+        script.replace('const scenario = {};', 'const scenario = {mode:"quota"};'),
+      );
+      await edit.locator('textarea').fill('Update this label');
+      await edit.locator('textarea').press('Enter');
+      const frame = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
+      await expect(frame.locator('h1')).toContainText('Edits never switch automatically', {
+        timeout: 15000,
+      });
+      await expect(page.locator('#ai-switch')).toBeHidden();
+      expect(
+        await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing?.active),
+      ).toBe('claude');
+    } finally {
+      await writeFile(cli.script, script);
+    }
   } finally {
     await other.close();
     await server.close();
+    await writeFile(join(root, 'src/App.tsx'), app);
     await start();
   }
 });

@@ -1,4 +1,6 @@
+import { describeDestination } from './model-settings.js';
 import type {
+  AiDestination,
   ComponentAction,
   ComponentControl,
   ComponentItem,
@@ -6,7 +8,7 @@ import type {
   SourceReference,
 } from '@devanalyst/core';
 import { translatedLabels, type TranslationSnapshot } from './component-client.js';
-import { label, type DisplayLanguage } from './inspection-strings.js';
+import { label, confidenceText, type DisplayLanguage } from './inspection-strings.js';
 import { actionText, describeGuard, effectText, outcomes, words } from './qa-cases.js';
 import type { ElementMetadata } from './metadata.js';
 import { within } from './business-flow.js';
@@ -56,7 +58,7 @@ export interface Preview {
   metadata: ElementMetadata;
   source: SourceReference;
   root: boolean;
-  purpose?: InspectorItem | undefined;
+  purpose?: (InspectorItem & { destination?: AiDestination | undefined }) | undefined;
 }
 
 function add<K extends keyof HTMLElementTagNameMap>(
@@ -124,7 +126,10 @@ export function renderCompact(
       card,
       'small',
       'quick-note',
-      t('AI · đã lưu', 'AI · cached', 'AI · キャッシュ') + ' · ' + purpose.confidence,
+      t('AI · đã lưu đệm', 'AI · cached', 'AI · キャッシュ') +
+        ' · ' +
+        confidenceText(language, purpose.confidence) +
+        (purpose.destination ? ' · ' + describeDestination(purpose.destination) : ''),
     ).title = purpose.analyzedAt;
   }
   let guardGroup = 0;
@@ -228,7 +233,8 @@ export function renderCompact(
       for (const effect of phase.effects)
         add(row, 'p', '', (effect.when ? effect.when + ' → ' : '') + effectText(effect, language));
     }
-    if (!a.effects.length) add(node, 'p', 'quick-note', 'UNKNOWN · ' + a.handler);
+    if (!a.effects.length)
+      add(node, 'p', 'quick-note', label(language, 'unknown') + ' · ' + a.handler);
     if (a.limited) add(node, 'p', 'quick-note', label(language, 'partialAnalysis'));
   }
   function evidence(node: HTMLElement, control: ComponentControl) {
@@ -372,6 +378,11 @@ export function renderCompact(
       t('Suy luận từ mã nguồn', 'Inferred from source', 'ソースから推定'),
     );
     if (scope)
-      note.title = 'INFERRED · ' + scope.observedAt + ' · ' + (scope.reused ? 'cache' : 'fresh');
+      note.title =
+        label(language, 'inferred') +
+        ' · ' +
+        scope.observedAt +
+        ' · ' +
+        label(language, scope.reused ? 'fresh' : 'miss');
   }
 }
