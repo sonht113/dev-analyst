@@ -41,7 +41,7 @@ Với `AI_PERMISSION_DENIED`, kiểm tra thư mục dự án, thư mục tạm v
 
 Kiểm tra CLI và plugin đang dùng cùng phiên bản từ `0.1.0-beta.8`. Xem [cách bật quyền sửa trên playground](playgrounds.md#review-a-source-edit).
 
-- **Không thấy ô Sửa với AI.** Chọn phần tử JSX bằng Alt+Click, mở **Developer → Mã nguồn** và kiểm tra vị trí nguồn đã được xác minh. Trong playground cần cả `DEVANALYST_AI` và `DEVANALYST_EDIT_SOURCE=1`. Với dự án riêng, kiểm tra [cấu hình](configuration.md#reviewed-source-edits) rồi khởi động lại server.
+- **Không thấy ô Sửa với AI.** Chọn phần tử JSX bằng Alt+Click, mở **Mã nguồn** và kiểm tra vị trí nguồn đã được xác minh. Trong playground cần cả `DEVANALYST_AI` và `DEVANALYST_EDIT_SOURCE=1`. Với dự án riêng, kiểm tra [cấu hình](configuration.md#reviewed-source-edits) rồi khởi động lại server.
 - **Xem diff bị khóa.** Chờ bản xem trước tải xong. Khi chỉ có vùng đích hợp lệ, Inspector tự chuyển về **Đoạn đang chọn**. Nếu bạn tự bỏ chọn tất cả đoạn tham khảo, hãy chọn lại một đoạn hoặc chuyển về **Đoạn đang chọn**. Khi chính đoạn đích bị từ chối, kiểm tra quyền đọc, phạm vi AI và nội dung nhạy cảm. Với biểu mẫu, chọn nhãn hoặc khung bao quanh ô nhập và tránh vùng có trường mật khẩu.
 - **CLI sẵn sàng nhưng báo hết hạn mức.** Chọn nhà cung cấp hoặc model khác trong ô sửa rồi gửi lại. Chế độ tự chuyển ở **AI · mọi tab** không đổi nhà cung cấp của yêu cầu sửa.
 - **Không mở được popup duyệt.** Kiểm tra kết nối bridge và lỗi CSP trong trình duyệt. Nếu dự án giới hạn `frame-src` hoặc `form-action`, cấu hình phát triển cần cho phép đúng origin HTTP của bridge loopback. Giữ các giới hạn của môi trường production.

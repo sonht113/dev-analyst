@@ -51,7 +51,7 @@ Mặc định `doctor` chỉ kiểm tra CLI và đăng nhập. Riêng [`doctor -
 - Text không nằm trong source (ví dụ lấy từ API) chỉ được dịch khi bạn bật `ai.translateRuntimeText: true` và nhấn **Dịch đoạn này** trên phần tử đã chọn ở chế độ mở rộng. Khi đó, chỉ text hiển thị của phần tử đã chọn (tối đa 200 ký tự) được gửi, không bao giờ khi hover, kết quả chỉ nằm trong bộ nhớ ([ADR 0038](adr/0038-hover-coverage-api-first-actions-and-layout-translation.md)).
 - Popup của action đặt API lên đầu, hiển thị payload và nêu điều xảy ra khi API thành công, lỗi hoặc kết thúc (chuyển đến màn hình nào, cập nhật gì), dựa trên phân tích tĩnh nên không chứng minh code đã chạy.
 - Explicit expanded inspection có thể gọi provider khi AI/path consent hợp lệ.
-- Trong bản workspace, mặc định dịch và phân tích nền bằng `haiku`, giải thích, chat và QA bằng `sonnet`, sửa mã bằng `opus`. Chọn lại trong [Cài đặt → Model theo tác vụ](configuration.md#models-by-task).
+- Trong bản workspace, mặc định dịch và phân tích nền bằng `haiku`, giải thích và chat bằng `sonnet`, sửa mã bằng `opus`. Chọn lại trong [Cài đặt → Model theo tác vụ](configuration.md#models-by-task).
 - Giải thích tự động bằng AI (background AI) mặc định tắt và cần **thêm** `preanalysis.backgroundAI: true` ở integration options.
 
 Ví dụ tùy chọn Vite, khi file config đã bật AI và giới hạn paths:
@@ -70,9 +70,11 @@ CLI chạy với quyền chỉ đọc và trả về đoạn thay thế. DevAnal
 
 ### Viết lại ca kiểm thử
 
+Phần này dành cho bản npm beta.10. [Bản workspace](adr/0065-developer-inspector.md) đã gỡ công cụ này khỏi Inspector.
+
 Mở **Ca kiểm thử** để tạo danh sách cục bộ theo mã nguồn. Khi AI sẵn sàng, chọn **Viết lại ca này bằng AI** trong một ca cụ thể. Claude nhận nhãn, sự kiện, tình huống và điều kiện hoặc tác động của ca đó. Ngôn ngữ đầu ra theo giao diện inspector. Trạng thái, ghi chú của tester, nội dung DOM và đường dẫn file không được gửi cho Claude.
 
-Do điều kiện có thể lấy từ module import, các file mã nguồn trong lượt phân tích phải nằm trong phạm vi nguồn và AI cho phép. DevAnalyst kiểm tra phiên bản các file tham chiếu trước và sau khi gọi CLI. Mỗi tab có tối đa một yêu cầu viết lại đang chạy và mười yêu cầu mỗi phút. Nếu bị từ chối hoặc hết thời gian, tiếp tục dùng bản cục bộ. Đối chiếu bản gợi ý `INFERRED` với yêu cầu nghiệp vụ trước khi sử dụng. Xem [hướng dẫn kiểm thử](inspector-ui.md#thử-một-ca-trên-react-playground).
+Do điều kiện có thể lấy từ module import, các file mã nguồn trong lượt phân tích phải nằm trong phạm vi nguồn và AI cho phép. DevAnalyst kiểm tra phiên bản các file tham chiếu trước và sau khi gọi CLI. Mỗi tab có tối đa một yêu cầu viết lại đang chạy và mười yêu cầu mỗi phút. Nếu bị từ chối hoặc hết thời gian, tiếp tục dùng bản cục bộ. Đối chiếu bản gợi ý `INFERRED` với yêu cầu nghiệp vụ trước khi sử dụng. Xem [ADR 0042](adr/0042-manual-qa.md).
 
 ## Provider API
 

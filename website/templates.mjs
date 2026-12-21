@@ -256,7 +256,7 @@ export function renderHome() {
       <div class="explore-grid">
         ${[
           ['lab', 'Truy vết nút duyệt đơn', 'Thử bật, khóa nút và xem dòng mã quyết định.'],
-          ['qa', 'Kiểm thử thủ công', 'Ghi kết quả và tìm nơi chịu ảnh hưởng khi API đổi.'],
+          ['qa', 'Điều kiện và API', 'Kiểm tra điều kiện và tìm nơi chịu ảnh hưởng khi API đổi.'],
           ['claude', 'Claude Code và Codex', 'Chọn model và kiểm soát dữ liệu gửi đi.'],
           ['configuration', 'Cấu hình và editor', 'Mở đúng dòng trong VS Code, Cursor hoặc Zed.'],
         ]

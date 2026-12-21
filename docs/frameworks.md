@@ -220,7 +220,7 @@ Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đ�
 
 ### Kiểm tra sau khi cài
 
-1. Góc dưới bên phải trang có nút **DevAnalyst · Analysis on**.
+1. Góc dưới bên phải trang có nút **DA** (workspace) hoặc **DevAnalyst · Analysis on** (npm beta.10).
 2. **Alt+Click** một nút hoặc dòng chữ: bảng phân tích hiện tên component, file, dòng và `VERIFIED`.
 3. Không thấy nút hoặc chỉ hiện `UNKNOWN`: xem [xử lý lỗi](troubleshooting.md#xử-lý-lỗi-thường-gặp).
 

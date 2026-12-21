@@ -1,5 +1,54 @@
 # DevAnalyst progress
 
+## Deferred AI work — 2026-12-21
+
+The owner paused further AI work. **P1.2 — Ask AI about the selected Business step** remains a proposal. [Chat currently uses the selected element](adr/0022-conversational-follow-ups.md). The following design still needs a decision before implementation.
+
+- **P1.2.1** Add **Ask AI about this step** to the code pane. Open Chat with a removable step label and preserve the draft. Browsing other steps would leave the chosen chat context unchanged. Only sending a question would start a chat request.
+- **P1.2.2** Have the server validate the selection, step and source revision. Use only bounded, permitted source evidence and the developer's question. Keep runtime values and API responses private. Require reselection when the source is stale or ambiguous.
+- **P1.2.3** Offer two or three local question suggestions for the step type. Choosing a suggestion would fill the draft.
+- **P1.2.4** Label turns with their step and let the developer return to it while preserving zoom and the source pane. Prevent history from leaking across steps or providers.
+
+## Shared source translations — 2026-12-21
+
+The [Inspector](inspector-ui.md#nghiệp-vụ) now reuses matching Japanese label translations across the compact preview, Overview, Business and component details. A valid prepared translation remains visible when AI is off. **原文** reveals the selected action's Japanese label without resetting the diagram or requesting inference. Runtime translations stay with their selected element.
+
+Local checks passed lint, typecheck, 634 unit and integration tests (11 skipped), builds for both apps, all nine package checks, 102 Chromium tests and 10 React example tests. Provider tests used controlled CLI fixtures. A separate React playground check with AI disabled confirmed the same cached label in Overview and Business with one selection request.
+
+## Inspector reading position — 2026-12-21
+
+The workspace [Business tab](inspector-ui.md#nghiệp-vụ) keeps the active step in view while zooming and tracks the primary source line across resizing. Language changes restore the matching action and step. Short windows fit the split view into the Inspector body. Per-tab scroll positions belong to the current selection. A refreshed controls snapshot must match the original action and step before its source pane can reopen.
+
+Local verification passed lint, typecheck, 632 unit and integration tests (11 skipped), both builds and nine package checks. The full run passed 101 Chromium tests and 10 React example tests. After the final compact layout adjustment, the three relevant React journeys and both Next.js bundler journeys passed again. AI behavior was tested with a controlled CLI.
+
+## Business diagram and source pane — 2026-12-21
+
+The [Business tab](inspector-ui.md#nghiệp-vụ) displays the selected step beside the diagram at Inspector widths of 820 px and above. Narrower windows stack the panes. Diagram and source scroll independently. The divider supports pointer and keyboard input and keeps separate proportions for each layout in the tab session. Closing the pane returns focus to the selected step.
+
+Local verification passed lint, typecheck, both playground builds and packaging checks for all nine packages. The unit and integration run passed 630 tests with 11 skipped. All 101 Chromium tests and 10 React example tests passed. Checks included the 819/820 px transition and the source pane on Next.js with webpack and Turbopack. The AI tests used a controlled CLI.
+
+## Business diagram and AI disclosure — 2026-12-21
+
+The workspace [Business tab](inspector-ui.md#nghiệp-vụ) opens on a diagram that fits the inspector width at 100% zoom. Larger sets of conditions and consecutive setup steps expand in place with individual source previews. The AI explanation starts collapsed below the diagram. Its summary displays request status and remembers the disclosure preference for the browser tab. Provider dispatch and source permissions are unchanged.
+
+Local verification passed lint, typecheck, both playground builds and packaging checks for all nine packages. The unit and integration run passed 629 tests with 11 skipped. All 101 Chromium tests and 10 React example tests passed. The AI disclosure tests used a controlled CLI.
+
+## Inspector display language and technical information — 2026-12-21
+
+The [workspace IDE](inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) shortens verified JSX locations and groups technical metadata in a disclosure. Vietnamese and Japanese display labels retain the same underlying confidence codes and evidence. The business diagram layout and AI routing are unchanged.
+
+## Contextual Overview — 2026-12-21
+
+[ADR 0067](adr/0067-contextual-overview.md) puts the selected control’s state, source conditions and action path before secondary content. Fields show static bindings, selects include option sources, and tables show component data, filters and available row boundaries. Overview reuses existing analysis and translations. The workspace change is unpublished.
+
+## Provider preferences — 2026-12-21
+
+The workspace adds [per-task provider choices](adr/0066-task-provider-routing.md), a shared chat selector, automatic switch notifications and provider attribution on translations, explanations and chat replies. Chromium with CLI fixtures checked quota fallback, React state preservation and updates across two tabs. Source proposals remain pinned through review. No npm release or live model entitlement is implied.
+
+## Developer inspector — 2026-12-21
+
+[ADR 0065](adr/0065-developer-inspector.md) removes the role picker and manual QA tools from the workspace inspector. The pinned disabled notice follows attribute changes. The DA button can move between corners or be hidden without disabling analysis. The published beta.10 remains unchanged.
+
 ## Switching hover previews — 2026-12-20
 
 The workspace supports [plain clicks between mounted components](adr/0064-hover-preview-click.md) in hover previews and pinned panels. Chromium checked the compact IDE and classic views, including two rows of one component, native click handling, same-component selection and positioning after dragging a pinned panel.

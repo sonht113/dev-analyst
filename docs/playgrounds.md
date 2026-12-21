@@ -6,7 +6,7 @@ Both playground applications display Japanese UI (`lang="ja"`), including naviga
 
 Each dashboard is split into small components (`Sidebar`, `PageHeading`, `InspectorLab`, `StatsCards`, `OrderFilters`, `BulkActions`, `OrderTable`, `OrderRow`, `Pagination`, `DemoOptions`, `StatusBreakdown`, `ActivityPanel` and `OrderDrawer`), so hovering an area describes the component that owns it. State stays in `Home`. Only the Next page declares `'use client'`; its children need no directive. A handler received as a prop is shown as UNKNOWN in the child, since its body belongs to the parent.
 
-Both playgrounds enable the [IDE preview](inspector-ui.md#ide-preview). Alt+Click **保存** in Inspector Lab, compare Developer and Tester, then dock the window on either side. The IDE settings are local to each playground origin.
+Both playgrounds enable the [IDE preview](inspector-ui.md#ide-preview). Alt+Click **保存** in Inspector Lab, switch between Overview, Business and Source, then dock the window on either side. The IDE settings are local to each playground origin.
 
 ## A realistic source-analysis journey
 
@@ -90,7 +90,7 @@ DEVANALYST_AI=auto DEVANALYST_EDIT_SOURCE=1 pnpm dev:next
 
 Both playgrounds accept all three provider settings. The edit flag alone leaves AI disabled. Set `DEVANALYST_EDIT_SOURCE=0` and restart to keep AI available without source edits, including when a local file enables edits.
 
-1. Alt+Click **保存** in Inspector Lab. In **Developer → Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
+1. Alt+Click **保存** in Inspector Lab. In **Source**, choose the provider and model. For a label change, keep **Medium** and **Selection**. Use **View context** to check the code before sending.
 2. Ask to replace `保存` with `確認` and preserve `onClick`. Press **Review diff** or Enter. Use **Stop** to cancel. Each edit stays with the chosen provider even when the shared setting uses automatic fallback.
 3. Choose **Side by side** in a wide dialog. Ask for a second change in **Request further changes**, for example “Keep 確認 and add a title”. Press Enter. Check that v2 contains both changes and the page still shows 保存.
 4. Check the highlighted lines in the in-page dialog. **Reject** discards the proposal. **Apply** changes the actual playground file. After HMR, choose **Undo** in the notification to restore the original file. Undo requires matching file contents and expires after five minutes. A full page reload removes the notification.
@@ -101,7 +101,7 @@ See [the inspector guide](inspector-ui.md#sửa-với-ai) for other contexts and
 
 In either playground, Alt+Click a label or container around a control. Try the filters in `OrderFilters`, a checkbox label in `DemoOptions`, the table header in `OrderTable`, a cell in `OrderRow` or the quantity and note labels in `OrderDrawer`.
 
-1. Open **Developer → Source**. Choose the selected JSX to change just that range. Choose **Component definition** to edit the shared function. The shared-code warning describes potential impact.
+1. Open **Source**. Choose the selected JSX to change just that range. Choose **Component definition** to edit the shared function. The shared-code warning describes potential impact.
 2. Choose **Component** under **Context** to include the enclosing definition as a read-only reference. If the target is already the whole component or no eligible references remain, the inspector announces the switch to **Selection** and remembers it. Manually unchecking every reference requires selecting one again or choosing **Selection** yourself.
 3. Check **View context**. A binding such as `checked={selected}` or `value={note}` is source code. The inspector never reads the current field value for an edit. Direct control targets, password fields, private regions, unsupported input types and unsafe defaults remain restricted. See [the form checks](adr/0060-edit-filter-jsx.md).
 4. Ask for a label change and press **Review diff**. Choose **Reject** to finish the exercise without changing the file.

@@ -12,7 +12,7 @@ export const nextInstall = installCommands(
 const ignoreCache =
   '<p>Thêm <code>.cache/</code> vào <code>.gitignore</code> để giữ cache ngoài Git.</p>';
 const verifyInspector = `<ol>
-  <li>Mở URL loopback mà dev server in ra. Tìm nút <strong>DevAnalyst · Analysis on</strong> ở góc dưới bên phải.</li>
+  <li>Mở URL loopback mà dev server in ra. Tìm nút <strong>DevAnalyst · Analysis on</strong> (npm beta.10) hoặc <strong>DA</strong> (workspace) ở góc dưới bên phải.</li>
   <li>Dùng <kbd>Alt</kbd> + click (<kbd>Option</kbd> + click trên macOS) vào một phần tử JSX phía client. Kiểm tra tên component, file và dòng trong panel.</li>
   <li>Nếu thiếu nút hoặc mapping trả về <code>UNKNOWN</code>, xem <a href="{{base}}guide/troubleshooting/">Xử lý lỗi</a>.</li>
 </ol>`;
@@ -248,7 +248,7 @@ npm view @devanalyst/next-plugin dist-tags`,
           <tr><th scope="row"><kbd>Esc</kbd></th><td>Đóng selection hoặc menu đang mở.</td></tr>
           <tr><th scope="row">Analysis on/off</th><td>Bật/tắt phân tích, hover và chọn phần tử cho tab hiện tại.</td></tr>
         </tbody></table>
-        <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Xem <a href="{{base}}guide/qa/">Ẩn / khóa, Ca kiểm thử, Luồng nghiệp vụ và Ảnh hưởng API</a>. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
+        <p>Di chuyển chuột vào panel để cuộn hoặc chọn chữ. Dùng <strong>Ghim</strong> để giữ selection khi rời panel. Xem <a href="{{base}}guide/qa/">Ẩn / khóa, Luồng nghiệp vụ và Ảnh hưởng API</a>. Menu <strong>More options</strong> có thao tác sao chép, theme, ngôn ngữ và chẩn đoán kết nối.</p>`,
       },
       {
         id: 'di-chuyen-popup',
@@ -298,7 +298,7 @@ npm view @devanalyst/next-plugin dist-tags`,
 ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react')}
         <ol>
           <li>Trong chế độ Developer, rê chuột lên tiêu đề <span lang="ja">注文総数</span> và bấm <strong>Sửa với AI</strong> ở popup gọn. Chọn <strong>Phạm vi sửa → Giá trị prop · title</strong> để sửa riêng tiêu đề card. Kiểm tra nơi gọi, nhất là khi có nhãn <code>INFERRED</code>. JSX dùng chung có thể ảnh hưởng nhiều card.</li>
-          <li>Nếu không thấy phạm vi mong muốn, kiểm tra quyền và xem tiêu đề có phải chuỗi tĩnh hay không. Bạn cũng có thể dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>, mở <strong>Developer → Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
+          <li>Nếu không thấy phạm vi mong muốn, kiểm tra quyền và xem tiêu đề có phải chuỗi tĩnh hay không. Bạn cũng có thể dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>, mở <strong>Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
           <li>Chọn nhà cung cấp, model, effort và ngữ cảnh. Để thay nhãn, dùng <strong>Đoạn đang chọn</strong>. Mở <strong>Xem ngữ cảnh</strong> để kiểm tra các đoạn mã trước khi gửi.</li>
           <li>Nhấn <strong>Xem diff</strong> hoặc <kbd>Enter</kbd>. Ô nhập hiển thị tiến trình, thời gian và nút <strong>Dừng</strong>. Khi có kết quả, popup duyệt mở ngay trên trang.</li>
           <li>Chọn <strong>Song song</strong> khi khung đủ rộng. Dùng <strong>Yêu cầu chỉnh sửa thêm</strong> để tiếp tục. Từ v2, chọn <strong>So sánh với → v1</strong> hoặc <strong>Dùng lại v1</strong> để đối chiếu hoặc khôi phục tại máy. Kiểm tra lại với <strong>Mã gốc</strong> trước khi áp dụng. Giới hạn 8 lượt mỗi phiên chọn và 5 phút kể từ bản đầu.</li>
@@ -311,7 +311,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         title: 'Sửa biểu mẫu trong beta.9',
         body: `<p>Thử trên playground React + Vite hoặc Next.js của repository. Trong bảng đơn hàng, mở chi tiết một đơn rồi dùng <kbd>Alt</kbd> + click vào nhãn số lượng hoặc ghi chú trong <code>OrderDrawer</code>. Chọn nhãn hoặc khung bao quanh ô nhập.</p>
         <ol>
-          <li>Mở <strong>Developer → Mã nguồn</strong>. Trong <strong>Phạm vi sửa</strong>, chọn <strong>JSX đang chọn</strong> để sửa nhãn hoặc <strong>Định nghĩa component</strong> để sửa cả hàm dùng chung.</li>
+          <li>Mở <strong>Mã nguồn</strong>. Trong <strong>Phạm vi sửa</strong>, chọn <strong>JSX đang chọn</strong> để sửa nhãn hoặc <strong>Định nghĩa component</strong> để sửa cả hàm dùng chung.</li>
           <li>Trong <strong>Ngữ cảnh</strong>, chọn <strong>Component</strong> để AI đọc thêm định nghĩa mà vẫn chỉ sửa vùng đích. Nếu không có mã tham khảo phù hợp, Inspector thông báo và ghi nhớ lựa chọn <strong>Đoạn đang chọn</strong>.</li>
           <li>Mở <strong>Xem ngữ cảnh</strong>. Bạn có thể thấy mã như <code>value={note}</code>. Inspector không đọc nội dung bạn vừa gõ. Yêu cầu đổi nhãn, nhấn <strong>Xem diff</strong> rồi chọn <strong>Từ chối</strong> để thử mà vẫn giữ nguyên file.</li>
         </ol>
@@ -359,15 +359,14 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
   {
     slug: 'qa',
     group: 'Sử dụng',
-    title: 'Ca kiểm thử và ảnh hưởng API',
-    description:
-      'Kiểm tra quyền duyệt đơn, ghi kết quả và tìm các màn hình cần kiểm thử lại khi API thay đổi.',
+    title: 'Điều kiện và ảnh hưởng API',
+    description: 'Kiểm tra quyền duyệt đơn và tìm các màn hình cần kiểm thử lại khi API thay đổi.',
     source: 'docs/inspector-ui.md',
     sections: [
       {
         id: 'an-khoa',
         title: 'Vì sao nút bị ẩn hoặc khóa?',
-        body: `<p>Từ bản <code>0.1.0-beta.7</code>, bốn công cụ trong popup giúp bạn đi từ điều kiện trong mã nguồn đến các bước kiểm thử. Chúng hoạt động khi AI tắt.</p>
+        body: `<p>Trong workspace, Inspector mở trực tiếp các công cụ lập trình viên. Các mục Ẩn / khóa, Luồng nghiệp vụ và Ảnh hưởng API hoạt động khi AI tắt. Kéo nút DA hoặc dùng phím mũi tên để chuyển góc. Nhấp phải để ẩn, dùng Tab đến nút để hiện lại.</p>
         <ol>
           <li>Trong <a href="${upstream('docs/playgrounds.md')}">React playground</a>, tìm khu vực duyệt hàng loạt có nút <span lang="ja">選択した注文を承認</span>.</li>
           <li>Giữ <kbd>Alt</kbd> và rê chuột lên khu vực đó. Di chuột vào popup, chọn <strong>Ghim</strong>.</li>
@@ -377,8 +376,8 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       },
       {
         id: 'ca-kiem-thu',
-        title: 'Ghi kết quả kiểm thử thủ công',
-        body: `<p>Chọn <strong>Ca kiểm thử</strong> rồi mở một tình huống. Ví dụ sau kiểm tra quyền duyệt khi chưa chọn đơn.</p>
+        title: 'Ghi kết quả kiểm thử thủ công (npm beta.10)',
+        body: `<p>Mục này chỉ áp dụng cho bản npm beta.10. Bản workspace đã gỡ chế độ Tester.</p><p>Chọn <strong>Ca kiểm thử</strong> rồi mở một tình huống. Ví dụ sau kiểm tra quyền duyệt khi chưa chọn đơn.</p>
         <dl class="definition-grid">
           <div><dt>Điều kiện tiên quyết</dt><dd>Dùng tài khoản có vai trò <code>reviewer</code>. Chờ thao tác trước kết thúc.</dd></div>
           <div><dt>Các bước thực hiện</dt><dd>Vào danh sách đơn hàng, bỏ chọn tất cả các đơn rồi kiểm tra nút duyệt.</dd></div>
@@ -540,7 +539,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
           <li><strong>Hover.</strong> Tự nó không khởi chạy inference mới.</li>
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
           <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
-          <li><strong>Viết lại ca kiểm thử.</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
+          <li><strong>Viết lại ca kiểm thử (npm beta.10).</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
           <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (từ beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. Khi chỉnh tiếp, CLI nhận chỉ dẫn mới, bản nháp gần nhất, vùng gốc và các tham khảo đã chọn. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
           <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị khi bạn nhấn <strong>Dịch đoạn này</strong> trên phần tử đã chọn. Tùy chọn này mặc định tắt.</li>
           <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>

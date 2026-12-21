@@ -93,7 +93,7 @@ Bridge WebSocket chọn port loopback riêng, tự quản lý credential và lif
 ### Xác nhận cài đặt thành công
 
 1. Mở đúng URL ứng dụng; counter hoặc navigation của app vẫn hoạt động bình thường.
-2. Thấy nút nổi **DevAnalyst · Analysis on/off** ở góc dưới bên phải màn hình.
+2. Thấy nút nổi **DA** (workspace) hoặc **DevAnalyst · Analysis on** (npm beta.10) ở góc dưới bên phải màn hình.
 3. Alt+Click phần tử có mapping: inspector hiển thị file, dòng/cột và `VERIFIED`.
 4. Phân tích nguồn chuyển sang `AST READY`; page pre-analysis cập nhật tiến độ khi phát hiện phần tử và sau navigation.
 
