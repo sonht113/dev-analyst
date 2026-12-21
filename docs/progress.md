@@ -440,24 +440,30 @@ Historical delivery record. The Vue/Nuxt parts below were removed on 2026-12-01 
 
 ## Owner follow-up — Interactive hover and commerce playgrounds
 
-- All four active apps now offer realistic synthetic commerce workflows with real process-local APIs, filters/pagination, guarded edits/approval, error/retry, CSV and responsive layout. Existing mapping/HMR/route lab controls remain.
+- Both active playgrounds (`playground-react` and `playground-next`) provide synthetic commerce workflows with process-local APIs, filters, pagination, guarded edits and approvals, error recovery, CSV export and responsive layouts. The [original validation](hover-playground-validation.md) covered four apps before Vue and Nuxt were removed.
 - Hover panels can be entered, scrolled and used without retargeting while pointer/focus stays inside. Short dwell/transfer protection, viewport-constrained height and corrected descendant `pointerleave` handling preserve native actions; AI remains explicitly opt-in and is not dispatched by panel entry.
-- See [usage](playgrounds.md), [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) and [executed validation](hover-playground-validation.md). This follow-up does not authorize another phase or release.
+- The [playground guide](playgrounds.md) covers the mapping, HMR and route controls. See [ADR 0014](adr/0014-interactive-hover-and-commerce-playgrounds.md) for the interaction design. This follow-up does not authorize another phase or release.
 
 ## Current product status
 
-| Area                             | Status                                                                                                                                                                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Shared contracts/errors/logging  | Implemented, including local bridge settings/bootstrap/events                                                                                                                                                                              |
-| Vite integration/local transport | Implemented for standalone HTTP loopback Vite 8.3.5+; HTTPS/middleware mode explicitly unsupported                                                                                                                                         |
-| Browser inspector                | Compact/expanded Shadow DOM UI, original/translation, progressive source/AI evidence, copies/search/filter, locales/themes, route/keyboard interactions and accessibility tests                                                            |
-| React source analysis            | Safe JSX mapping plus bounded source analysis for components/props/conditions/handlers/hooks/state/API/navigation; runtime outcomes remain unverified                                                                                      |
-| Claude, translation, follow-ups  | Node provider plus progressive source-backed translation/analysis UI implemented; explicit opt-in, digest-only browser requests and separate translation cache; bounded follow-up questions (ADR 0022); live authenticated quality pending |
-| Pre-analysis/persistent cache    | Phase 07 scheduling, AST workers, progressive status and hash-validated memory reuse implemented; worker-owned SQLite layers, watcher invalidation and inspection/clearing added by Phase 08; whole-project latency benchmarking pending   |
-| CLI/configuration/editor         | Typed file/mode/inline configuration, setup/doctor/status/cache/analyze/open, Claude/bridge diagnostics, shortcuts/depth/exclusions/debug and guarded VS Code/Cursor source navigation implemented                                         |
-| Complete testing/release         | Phase 02–11 infrastructure/browser/mapping/static/provider/pre-analysis/cache/inspector/config/editor gates implemented; live authenticated AI, later feature journeys and release preparation pending                                     |
+As of 2026-12-21, the workspace contains nine `@devanalyst/*` packages and two playgrounds. The Inspector changes since [beta.10](releasing.md#010-beta10) are unpublished.
 
-Runtime guards and passing infrastructure tests do not establish complete source mapping, provider security, source-backed inspector explanations, or product readiness.
+| Area                                                          | Workspace behavior and evidence                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared services                                               | Both integrations use the same local bridge, message contracts, error handling and structured logging.                                                                                                                                                                                      |
+| [React + Vite](adr/0037-vite-7-support.md)                    | Vite `^7.1.0` or `^8.3.5` on a standalone local HTTP loopback server. HTTPS and middleware mode remain unsupported.                                                                                                                                                                         |
+| [Next.js + React](frameworks.md)                              | The custom development server supports webpack and Turbopack. Mapping covers client code. The Inspector cannot observe server component or server action execution.                                                                                                                         |
+| [Browser inspector](inspector-ui.md)                          | Compact previews and the developer workspace share source translations. Overview shows the selected control’s state and conditions. Business keeps the selected step in view beside or above its source preview.                                                                            |
+| [React source analysis](adr/0055-selected-action-evidence.md) | JSX locations distinguish uses of the same component. Static evidence traces supported conditions, callbacks, state changes, API calls and navigation. Runtime outcomes remain unverified.                                                                                                  |
+| [AI providers and Chat](adr/0066-task-provider-routing.md)    | AI is opt-in. Developers can choose Claude Code or Codex and a model per task. Automatic fallback uses only enabled providers. Chat uses the selected element. [Step-specific Chat](#deferred-ai-work--2026-12-21) remains deferred.                                                        |
+| [Translation privacy](adr/0044-runtime-translation-button.md) | With AI enabled, permitted Japanese source texts are translated automatically by default. DOM matching uses digests. Sending visible Japanese text requires `ai.translateRuntimeText` and a click on **Translate this text** (200 characters maximum). Runtime translations stay in memory. |
+| [Pre-analysis and cache](persistent-cache.md)                 | Route-aware scheduling, AST workers, hash checks and file watchers support memory and SQLite reuse. [Windows benchmarks](beta9-performance.md) cover React + Vite inspection latency, multiple tabs and HMR.                                                                                |
+| [CLI, configuration and editor](configuration.md)             | Typed settings cover shortcuts, depth, exclusions and diagnostics. The CLI supports setup, doctor, status, cache, analyze and open. Workspace and revision checks guard navigation to VS Code, Cursor and Zed.                                                                              |
+
+### Verification to date
+
+- [Live Claude Code](#owner-requested-live-claude-connection--2026-12-05) returned a cited explanation and follow-up on a synthetic Vite app. [Live Codex](beta9-codex-validation.md) covered eight React + Vite scenarios and four Next.js App Router scenarios per bundler using workspace plugins and demo APIs.
+- The [December 21 regression run](#shared-source-translations--2026-12-21) passed lint, typecheck, builds for both apps and checks for all nine packages. It recorded 634 passing unit and integration tests, 11 skipped, 102 passing Chromium tests and 10 passing React example tests. Provider tests used controlled CLI fixtures.
 
 ## Retained historical work and usage
 
@@ -467,7 +473,12 @@ Historical `tests/unit/boundaries.test.ts` and `tests/e2e/playgrounds.spec.ts` r
 
 ## Remaining delivery gates
 
-Deliver authenticated model quality verification, whole-project cache/performance hardening, wider accessibility/failure coverage and release preparation. Phase 10 delivers configuration/diagnostics and source editor navigation within its documented native local envelope. The MIT beta uses the [organization scope](adr/0061-npm-organization-scope.md). Keep all F01–F18 acceptance criteria. Publication and later phases require separate owner decisions.
+These checks cover specific applications and scenarios. Full source mapping, provider security and release readiness still require evidence against the [F01–F18 acceptance criteria](implementation-plan.md#required-feature-coverage) and [Definition of Done](implementation-plan.md#definition-of-done).
+
+- **AI quality.** Business reviewers still need to validate the answers. Live Codex quality on the npm packages remains unverified. Further AI work is paused by owner decision.
+- **Performance.** Measure whole-project cache behavior, latency and resource use. The [multi-tab results](beta9-performance.md#vòng-hai--nhiều-tab) cover specific fixtures. The cached response target remains below 100 ms.
+- **End-to-end coverage.** Extend accessibility and failure recovery checks, including disconnects and source changes during analysis. Verify opening an installed Cursor editor. The [macOS checks](#owner-requested-hover-delay-code-colors-and-editor-lookup--2026-12-15) opened VS Code and Zed directly and used a fixture for Cursor.
+- **Release.** Recheck production exclusion, executable documentation, package contents and npm access for all nine MIT packages under [`@devanalyst/*`](adr/0061-npm-organization-scope.md) before the next release. Each publication and any later phase require separate owner authorization.
 
 ## Future Roadmap
 
