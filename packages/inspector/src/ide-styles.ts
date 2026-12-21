@@ -238,7 +238,13 @@ export const ideStyles = `
 .business-viewport {max-height:clamp(215px,calc(var(--ide-height) - 355px),530px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:9px;border:1px solid var(--line);background:radial-gradient(circle,var(--line) .8px,transparent 1px) 0 0/14px 14px,var(--surface);cursor:grab;user-select:none}
 #panel.ide[data-window=max] .business-viewport {max-height:65vh}
 .business-viewport:active {cursor:grabbing}
-.business-workspace:has(.business-proof:not([hidden])) {display:flex;flex-direction:column;height:max(320px,calc(var(--ide-height) - 308px));min-width:0}
+.business-workspace:has(.business-proof:not([hidden])) {display:flex;flex-direction:column;height:min(max(320px,calc(var(--ide-height) - 308px)),max(164px,calc(var(--ide-height) - 202px)));min-width:0}
+#panel.ide[data-short][data-tab=business] .ide-top {height:30px}
+#panel.ide[data-short][data-tab=business] #panel-header {padding-block:0}
+#panel.ide[data-short][data-tab=business] .ide-tabs button {height:30px}
+#panel.ide[data-short] .business-location {padding-block:1px}
+#panel.ide[data-short] .business-more {position:static}
+#panel.ide[data-short] .business-proof .business-more+.business-block .code-copy {top:4px}
 .business-workspace:has(.business-divider[aria-orientation=vertical]:not([hidden])) {flex-direction:row}
 #panel.ide .business-workspace:has(.business-proof:not([hidden])) .business-viewport {min-width:0;min-height:0;max-height:none;flex:var(--diagram-share) 1 0;overflow-anchor:none}
 .business-divider {display:grid;place-items:center;flex:0 0 14px;cursor:row-resize;touch-action:none;user-select:none;border-radius:5px}

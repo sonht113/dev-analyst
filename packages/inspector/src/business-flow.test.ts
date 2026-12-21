@@ -5,7 +5,7 @@ import type {
   ComponentEffect,
   SourceReference,
 } from '@devanalyst/core';
-import { businessFlows, diagramShare, effectGroups } from './business-flow.js';
+import { businessFlows, diagramShare, effectGroups, stepScrollOffset } from './business-flow.js';
 
 const source = (line: number, file = 'src/Page.tsx'): SourceReference => ({
   file,
@@ -115,4 +115,16 @@ it('bounds diagram resizing, including extreme drag coordinates', () => {
   expect([-50, 35, 42.7, 60, 100, NaN, Infinity].map(diagramShare)).toEqual([
     35, 35, 43, 60, 60, 45, 45,
   ]);
+});
+
+describe('keeping a selected diagram step visible', () => {
+  it('leaves visible steps in place and brings a clipped edge just inside the viewport', () => {
+    expect(stepScrollOffset(25, 75, 100)).toBe(0);
+    expect(stepScrollOffset(-12, 30, 100)).toBe(-16);
+    expect(stepScrollOffset(90, 142, 100)).toBe(46);
+  });
+  it('centers an oversized step without drifting on subsequent resizes', () => {
+    expect(stepScrollOffset(30, 180, 100)).toBe(55);
+    expect(stepScrollOffset(-25, 125, 100)).toBe(0);
+  });
 });

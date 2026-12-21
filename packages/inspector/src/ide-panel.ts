@@ -62,13 +62,15 @@ export function createIdePanel(
   let last: Tab = current;
   let language: DisplayLanguage = 'en';
   const t = (key: Label) => label(language, key);
+  const scrollByTab = new Map<Tab, number>();
   function show(tab: Tab) {
+    scrollByTab.set(current, body.scrollTop);
     if (tab !== 'settings') last = tab;
     current = tab;
-    body.scrollTop = 0;
     if (tab === 'source') content.technical.open = true;
     if (tab === 'settings') content.more.open = true;
     render();
+    body.scrollTop = scrollByTab.get(current) ?? 0;
   }
   const compactSettings = make(body, 'div', 'quick-settings');
   compactSettings.hidden = true;
@@ -203,6 +205,8 @@ export function createIdePanel(
     frame.handles(t('ideResize'));
     if (selected !== previous) {
       previous = selected;
+      scrollByTab.clear();
+      flow.reset();
       flow.section.open = true;
       body.scrollTop = 0;
     }
@@ -302,6 +306,7 @@ export function createIdePanel(
     close() {
       compactSettings.hidden = true;
       flow.reset();
+      scrollByTab.clear();
       if (active) tools.append(toggle);
       current = last = 'overview';
       frame.stop();

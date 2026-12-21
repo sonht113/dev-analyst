@@ -24,6 +24,41 @@ interface Flow {
   readonly action: ComponentAction;
 }
 
+// Only the current pinned element owns this in-memory view state. A fresh
+// controls request can reorder actions and steps, so indexes are never identities.
+interface FlowPosition {
+  source: string;
+  requestId: string;
+  scope: string;
+  action: string;
+  step: string | undefined;
+  scale: number;
+  left: number;
+  top: number;
+  groups: boolean[];
+  expanded: boolean;
+  related: boolean[];
+  line: number | undefined;
+}
+
+function actionKey({ control, action }: Flow) {
+  return JSON.stringify([
+    control?.owner,
+    control?.source,
+    action.event,
+    action.handler,
+    action.when,
+    action.source,
+    action.target,
+  ]);
+}
+
+function matchingFlow(flows: readonly Flow[], previous: string) {
+  const keys = flows.map(actionKey);
+  const index = keys.indexOf(previous);
+  return keys.lastIndexOf(previous) === index ? index : -1;
+}
+
 export function within(range: SourceReference, source: SourceReference): boolean {
   const { start, end } = range;
   const point = source.start;
@@ -198,12 +233,44 @@ function showStepCode(
   revealStepLine(pre);
 }
 
-function revealStepLine(block: HTMLElement) {
+function toolbarHeight(block: HTMLElement) {
+  const toolbar = block.closest('.business-code')?.querySelector('.business-more');
+  return toolbar && getComputedStyle(toolbar).position === 'sticky' ? toolbar.clientHeight : 0;
+}
+
+function revealStepLine(block: HTMLElement, line?: number) {
   const sources = block.closest('.business-sources');
-  const focus = block.querySelector('[data-selected]');
+  const focus =
+    (line && block.querySelector('[data-line="' + line + '"]')) ||
+    block.querySelector('[data-selected]');
   if (!sources || !focus) return;
   const dy = focus.getBoundingClientRect().top - sources.getBoundingClientRect().top;
-  sources.scrollTop += dy - Math.max(36, sources.clientHeight / 3);
+  const toolbar = toolbarHeight(block);
+  sources.scrollTop += dy - Math.max(toolbar + 2, (sources.clientHeight - toolbar) / 3 + toolbar);
+}
+
+// Anchor a manually scrolled primary preview to its line rather than to a
+// pixel offset, which breaks when code wraps at a different width.
+function readingLine(block: HTMLElement) {
+  const sources = block.closest('.business-sources');
+  if (!sources?.clientHeight) return;
+  const rect = sources.getBoundingClientRect();
+  const current = block.querySelector('[data-selected]')?.getBoundingClientRect();
+  const toolbar = toolbarHeight(block);
+  if (current && current.bottom > rect.top + toolbar && current.top < rect.bottom) return;
+  const center = rect.top + toolbar + (sources.clientHeight - toolbar) / 3;
+  const rows = block.querySelector('pre')?.children;
+  if (!rows?.length) return;
+  let low = 0,
+    high = rows.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const row = rows[mid];
+    if (row && row.getBoundingClientRect().bottom <= center) low = mid + 1;
+    else high = mid;
+  }
+  const line = Number(rows[low]?.getAttribute('data-line'));
+  return Number.isInteger(line) && line > 0 ? line : undefined;
 }
 
 function stepPreview(
@@ -212,12 +279,16 @@ function stepPreview(
   ref: SourceReference | undefined,
   snippet: Snippet,
   load: () => Promise<Snippet | undefined>,
+  resume?: Pick<FlowPosition, 'expanded' | 'line'>,
 ) {
   parent.replaceChildren();
   const block = make(parent, 'div', 'business-block');
   showStepCode(block, language, ref, snippet);
   const lines = snippet.totalLines;
-  if (!lines) return;
+  if (!lines) {
+    if (resume?.line) revealStepLine(block, resume.line);
+    return;
+  }
   const { t } = words(language);
   const more = t(
     'Xem toàn bộ mã (' + lines + ' dòng)',
@@ -232,8 +303,8 @@ function stepPreview(
   toggle.setAttribute('aria-expanded', 'false');
   const status = make(controls, 'span', 'section-note');
   status.setAttribute('role', 'status');
-  revealStepLine(block);
-  toggle.addEventListener('click', async () => {
+  revealStepLine(block, resume?.line);
+  async function toggleCode(line?: number) {
     if (toggle.hasAttribute('aria-busy')) return;
     const expand = toggle.getAttribute('aria-expanded') !== 'true';
     let next = snippet;
@@ -261,7 +332,10 @@ function stepPreview(
     toggle.textContent = expand ? less : more;
     toggle.setAttribute('aria-expanded', String(expand));
     showStepCode(block, language, ref, next);
-  });
+    if (line) revealStepLine(block, line);
+  }
+  toggle.addEventListener('click', () => void toggleCode());
+  if (resume?.expanded) void toggleCode(resume.line);
 }
 
 /** Scroll the native viewport so keyboard and touch scrolling keep working at every scale. */
@@ -393,6 +467,29 @@ function createDivider(section: HTMLElement, notice?: () => void) {
   };
 }
 
+// Center oversized nodes. For smaller nodes scroll only the clipped axis.
+export function stepScrollOffset(start: number, end: number, size: number) {
+  if (end - start > size - 8) return (start + end - size) / 2;
+  if (start < 4) return start - 4;
+  return Math.max(0, end + 4 - size);
+}
+
+function revealStep(viewport: HTMLElement, node: HTMLElement) {
+  const frame = viewport.getBoundingClientRect(),
+    step = node.getBoundingClientRect();
+  if (!frame.height || !step.height) return;
+  viewport.scrollTop += stepScrollOffset(
+    step.top - frame.top,
+    step.bottom - frame.top,
+    frame.height,
+  );
+  viewport.scrollLeft += stepScrollOffset(
+    step.left - frame.left,
+    step.right - frame.left,
+    frame.width,
+  );
+}
+
 export function createBusinessFlow(
   parent: HTMLElement,
   open: ((source: SourceReference) => Promise<void>) | undefined,
@@ -420,6 +517,8 @@ export function createBusinessFlow(
     dismissProof();
     return true;
   }
+  let capture: (() => FlowPosition | undefined) | undefined;
+  let pending: FlowPosition | undefined;
   let stamp = '';
   let translationVersion = -1;
   let refreshLabels: ((translations: Map<string, string>) => void) | undefined;
@@ -427,6 +526,8 @@ export function createBusinessFlow(
     releaseProof();
     root.replaceChildren();
     stamp = '';
+    capture = undefined;
+    pending = undefined;
     refreshLabels = undefined;
   }
   function update(
@@ -441,6 +542,9 @@ export function createBusinessFlow(
     const source = mapping?.status === 'VERIFIED' && !metadata?.redacted ? mapping.source : null;
     const component =
       isRoot && !['button', 'a', 'input', 'textarea', 'select'].includes(metadata?.tag ?? '');
+    const originKey = source
+      ? JSON.stringify([source.file, source.start, metadata?.tag, component])
+      : null;
     const key = [
       language,
       inspection?.requestId,
@@ -462,6 +566,15 @@ export function createBusinessFlow(
     translationVersion = screen?.version ?? -1;
     refreshLabels = undefined;
     stamp = key;
+    if (capture) pending = capture();
+    capture = undefined;
+    if (
+      metadata?.redacted ||
+      inspection?.analysis.error === 'PRIVATE_CONTEXT' ||
+      inspection?.analysis.error === 'ROUTE_EXCLUDED' ||
+      (originKey && pending?.source !== originKey)
+    )
+      pending = undefined;
     releaseProof();
     root.replaceChildren();
     const t = (key: Label) => label(language, key);
@@ -474,20 +587,29 @@ export function createBusinessFlow(
     confidence.title = t('sourceOnly');
     confidence.hidden = true;
     const note = (message: string) => make(root, 'p', 'section-note', message);
-    if (!source || !snapshot || inspection?.analysis.state === 'STALE') {
+    if (!source || !originKey || !snapshot || inspection?.analysis.state === 'STALE') {
       note(
-        inspection?.analysis.state === 'STALE' ? t('unknown') + ' · ' + t('stale') : t('noSource'),
+        inspection?.analysis.state === 'STALE' || pending
+          ? t('unknown') + ' · ' + t('stale')
+          : t('noSource'),
       );
       return;
     }
     if (snapshot.state !== 'READY') {
       note(
         snapshot.state === 'ANALYZING'
-          ? t('loading')
+          ? pending
+            ? t('stale')
+            : t('loading')
           : t('unavailable') + ' · ' + (snapshot.error ?? t('unknown')),
       );
       return;
     }
+    const selectionSource = originKey;
+    const unambiguous =
+      snapshot.candidates <= 1 && !snapshot.limited && snapshot.completion !== 'partial';
+    const saved = pending;
+    pending = undefined;
     const all = businessFlows(snapshot.items, source, true);
     const { requestId, items } = snapshot;
     const scoped = component ? all : businessFlows(snapshot.items, source, false);
@@ -509,6 +631,7 @@ export function createBusinessFlow(
       ) &&
       metadata.childCount > 0;
     if (!component && container && !scoped.length && all.length) scope.value = 'component';
+    if (saved) scope.value = saved.scope;
     scope.hidden = component;
     if (component)
       make(controls, 'strong', 'business-owner', snapshot.component.name).title =
@@ -532,7 +655,8 @@ export function createBusinessFlow(
       const raw = action.label || control.label || action.target;
       return actionText(action, translations.get(raw) ?? raw, language);
     };
-    function renderScope() {
+    function renderScope(resume?: FlowPosition) {
+      capture = undefined;
       releaseProof();
       body.replaceChildren();
       chooser.replaceChildren();
@@ -686,7 +810,9 @@ export function createBusinessFlow(
       const primary = flows.findIndex(({ action }) =>
         action.effects.some((e) => e.type === 'api' || e.moment === 'error'),
       );
-      if (primary >= 0) choose.value = String(primary);
+      const restored = resume ? matchingFlow(flows, resume.action) : -1;
+      if (restored >= 0) choose.value = String(restored);
+      else if (primary >= 0) choose.value = String(primary);
       const workspace = make(body, 'div', 'business-workspace');
       const viewport = make(workspace, 'div', 'business-viewport');
       viewport.id = 'business-viewport';
@@ -698,7 +824,13 @@ export function createBusinessFlow(
       workspace.append(handle);
       const proof = make(workspace, 'section', 'business-proof');
       proof.setAttribute('aria-label', text('Mã nguồn của bước', 'Step source', '手順のソース'));
+      let selectedKey: string | undefined;
+      const steps = new Map<
+        string,
+        { node: HTMLButtonElement; select: (previous?: FlowPosition) => void } | null
+      >();
       function clearProof() {
+        selectedKey = undefined;
         releaseProof();
         const selected = graph.querySelector<HTMLButtonElement>('[aria-pressed=true]');
         selected?.setAttribute('aria-pressed', 'false');
@@ -727,6 +859,8 @@ export function createBusinessFlow(
         smaller.disabled = scale === 60;
         larger.disabled = scale === 200;
         resetScale.textContent = scale + '%';
+        const active = graph.querySelector<HTMLElement>('[aria-pressed=true]');
+        if (active) revealStep(viewport, active);
       }
       const smaller = button(row, '', '−', text('Thu nhỏ', 'Zoom out', '縮小'), () =>
         zoom(scale - 20),
@@ -757,96 +891,117 @@ export function createBusinessFlow(
         code: string,
         selection: Pick<NonNullable<ComponentRequest['step']>, 'item' | 'group' | 'index'>,
         guard?: string | null,
+        identity?: readonly string[],
       ) {
+        const stepKey = JSON.stringify([selection.group, kind, ref, code, guard, identity]);
         const node = button(
           parent,
           'business-step',
           '',
           [heading, guard, name].filter(Boolean).join(' · '),
-          () => {
-            releaseProof();
-            dismissProof = dismiss;
-            graph.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
-            node.setAttribute('aria-pressed', 'true');
-            proof.replaceChildren();
-            handle.hidden = proof.hidden = false;
-            const location =
-              ref.file + (ref.start ? ':' + ref.start.line + ':' + ref.start.column : '');
-            const line = make(proof, 'div', 'business-location');
-            const file = make(line, 'strong', '', location);
-            file.title = location;
-            file.setAttribute('role', 'status');
-            if (open && ref.start) {
-              const editor = button(
-                line,
-                'business-editor',
-                '',
-                t('openEditor'),
-                () => void open(ref),
-              );
-              icon(editor, 'editor');
-            }
-            button(
+          () => selectStep(),
+        );
+        function selectStep(previous?: FlowPosition) {
+          releaseProof();
+          selectedKey = stepKey;
+          dismissProof = dismiss;
+          graph.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+          node.setAttribute('aria-pressed', 'true');
+          proof.replaceChildren();
+          handle.hidden = proof.hidden = false;
+          const location =
+            ref.file + (ref.start ? ':' + ref.start.line + ':' + ref.start.column : '');
+          const line = make(proof, 'div', 'business-location');
+          const file = make(line, 'strong', '', location);
+          file.title = location;
+          file.setAttribute('role', 'status');
+          if (open && ref.start) {
+            const editor = button(
               line,
-              'business-close',
-              '×',
-              text('Đóng khung mã', 'Close code pane', 'コードを閉じる'),
-              dismiss,
+              'business-editor',
+              '',
+              t('openEditor'),
+              () => void open(ref),
             );
-            const sources = make(proof, 'div', 'business-sources');
-            sources.tabIndex = 0;
-            if (guard) make(sources, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
-            const content = make(sources, 'div', 'business-code');
-            showStepCode(content, language, ref, { code, source: ref });
-            // Changing the split can wrap source lines and clip the selected step.
-            // Never scroll the outer Inspector or reset either pane on a tab switch.
-            let width = -1,
-              height = -1;
-            observer = new ResizeObserver(() => {
-              if (
-                !sources.clientWidth ||
-                !sources.clientHeight ||
-                (width === sources.clientWidth && height === sources.clientHeight)
-              )
-                return;
+            icon(editor, 'editor');
+          }
+          button(
+            line,
+            'business-close',
+            '×',
+            text('Đóng khung mã', 'Close code pane', 'コードを閉じる'),
+            dismiss,
+          );
+          const sources = make(proof, 'div', 'business-sources');
+          sources.tabIndex = 0;
+          if (guard) make(sources, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
+          const content = make(sources, 'div', 'business-code');
+          showStepCode(content, language, ref, { code, source: ref });
+          let reading: number | undefined;
+          let alignedTop = -1;
+          sources.addEventListener('scroll', () => {
+            // A resize-induced scroll must not become the next reading position.
+            if (
+              width === sources.clientWidth &&
+              height === sources.clientHeight &&
+              sources.scrollTop !== alignedTop
+            ) {
+              reading = readingLine(content);
+              alignedTop = -1;
+            }
+          });
+          // Changing the split can wrap source lines and clip the selected step.
+          // Limit any extra scrolling to the Inspector body on short screens.
+          const outer = workspace.closest('#panel-body');
+          let width = -1,
+            height = -1,
+            outerHeight = -1;
+          observer = new ResizeObserver(() => {
+            if (!sources.clientWidth || !sources.clientHeight) return;
+            const resized = width !== sources.clientWidth || height !== sources.clientHeight;
+            if (resized) {
               width = sources.clientWidth;
               height = sources.clientHeight;
-              const bounds = viewport.getBoundingClientRect();
-              const stepBox = node.getBoundingClientRect();
-              if (stepBox.height && stepBox.top < bounds.top)
-                viewport.scrollTop += stepBox.top - bounds.top - 4;
-              else if (stepBox.bottom > bounds.bottom)
-                viewport.scrollTop += stepBox.bottom - bounds.bottom + 4;
-              revealStepLine(content);
-            });
-            observer.observe(sources);
-            if (!previewStep) return;
-            const request = { snapshot: requestId, ...selection };
-            const expandBlock = async (expand: number) =>
-              (await previewStep({ ...request, expand }))[0];
-            void previewStep(request).then(([primary, ...related]) => {
-              if (!primary || !content.isConnected) return;
-              stepPreview(content, language, ref, primary, () => expandBlock(0));
-              for (const [index, snippet] of related.entries()) {
-                const details = make(sources, 'details', 'business-related');
-                details.open = selection.group === 'action';
-                const { source } = snippet;
-                make(
-                  details,
-                  'summary',
-                  '',
-                  text('Code liên quan', 'Related code', '関連コード') +
-                    ' · ' +
-                    source.file +
-                    (source.start ? ':' + source.start.line : ''),
-                );
-                stepPreview(make(details, 'div', ''), language, undefined, snippet, () =>
-                  expandBlock(index + 1),
-                );
-              }
-            });
-          },
-        );
+              revealStep(viewport, node);
+              revealStepLine(content, reading);
+              alignedTop = sources.scrollTop;
+            }
+            if (!outer || (!resized && outerHeight === outer.clientHeight)) return;
+            outerHeight = outer.clientHeight;
+            const panelBox = outer.getBoundingClientRect(),
+              box = workspace.getBoundingClientRect();
+            if (box.bottom > panelBox.bottom && box.top > panelBox.top)
+              outer.scrollTop += Math.min(box.bottom - panelBox.bottom + 3, box.top - panelBox.top);
+          });
+          observer.observe(sources);
+          if (outer) observer.observe(outer);
+          if (!previewStep) return;
+          const request = { snapshot: requestId, ...selection };
+          const expandBlock = async (expand: number) =>
+            (await previewStep({ ...request, expand }))[0];
+          void previewStep(request).then(([primary, ...related]) => {
+            if (!primary || !content.isConnected) return;
+            stepPreview(content, language, ref, primary, () => expandBlock(0), previous);
+            for (const [index, snippet] of related.entries()) {
+              const details = make(sources, 'details', 'business-related');
+              details.open = previous?.related[index] ?? selection.group === 'action';
+              const { source } = snippet;
+              make(
+                details,
+                'summary',
+                '',
+                text('Code liên quan', 'Related code', '関連コード') +
+                  ' · ' +
+                  source.file +
+                  (source.start ? ':' + source.start.line : ''),
+              );
+              stepPreview(make(details, 'div', ''), language, undefined, snippet, () =>
+                expandBlock(index + 1),
+              );
+            }
+          });
+        }
+        steps.set(stepKey, steps.has(stepKey) ? null : { node, select: selectStep });
         node.dataset['kind'] = kind;
         node.setAttribute('aria-pressed', 'false');
         icon(make(node, 'small', '', heading), kind);
@@ -858,6 +1013,7 @@ export function createBusinessFlow(
         const flow = flows[Number(choose.value)];
         if (!flow) return;
         clearProof();
+        steps.clear();
         graph.replaceChildren();
 
         const { action, control } = flow;
@@ -929,6 +1085,7 @@ export function createBusinessFlow(
                 effect.code ?? effect.text,
                 { item, group: 'effect', index },
                 effect.when,
+                [effect.text, effect.moment],
               );
           }
         }
@@ -946,9 +1103,50 @@ export function createBusinessFlow(
       }
       choose.addEventListener('change', draw);
       draw();
+      const groupsInDiagram = () => [
+        ...graph.querySelectorAll<HTMLDetailsElement>('details.business-group'),
+      ];
+      capture = () => {
+        const active = flows[Number(choose.value)];
+        if (!active) return;
+        const block = proof.querySelector<HTMLElement>('.business-code');
+        return {
+          source: selectionSource,
+          requestId,
+          scope: scope.value,
+          action: actionKey(active),
+          step: selectedKey,
+          scale,
+          left: viewport.scrollLeft,
+          top: viewport.scrollTop,
+          groups: groupsInDiagram().map((group) => group.open),
+          expanded: !!block?.querySelector('[aria-expanded=true]'),
+          line: block ? readingLine(block) : undefined,
+          related: [...proof.querySelectorAll<HTMLDetailsElement>('.business-related')].map(
+            (group) => group.open,
+          ),
+        };
+      };
+      if (resume && restored >= 0) {
+        const sameRequest = resume.requestId === requestId;
+        const target = resume.step ? steps.get(resume.step) : undefined;
+        if (sameRequest)
+          groupsInDiagram().forEach((group, i) => {
+            group.open = resume.groups[i] ?? false;
+          });
+        zoom(resume.scale);
+        if (target && (sameRequest || unambiguous)) {
+          const group = target.node.closest('details.business-group');
+          if (group instanceof HTMLDetailsElement) group.open = true;
+          target.select(sameRequest ? resume : undefined);
+        }
+        viewport.scrollLeft = resume.left;
+        viewport.scrollTop = resume.top;
+        if (target && !proof.hidden) revealStep(viewport, target.node);
+      }
     }
-    scope.addEventListener('change', renderScope);
-    renderScope();
+    scope.addEventListener('change', () => renderScope());
+    renderScope(saved);
     const batch = snapshot.items.find((item) => item.kind === 'scope');
     const observed = batch
       ? [

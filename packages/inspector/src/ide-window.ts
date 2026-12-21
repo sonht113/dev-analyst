@@ -93,6 +93,7 @@ export function createIdeWindow(
     }
     panel.dataset['dock'] = dock;
     panel.dataset['window'] = state;
+    panel.toggleAttribute('data-short', box.height < 370);
     title.disabled = state === 'max' || (state === 'normal' && dock !== 'float');
     for (const [name, value] of Object.entries(box))
       panel.style.setProperty('--ide-' + name, value + 'px');

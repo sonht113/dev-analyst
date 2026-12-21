@@ -262,6 +262,37 @@ test('React IDE keeps order details accessible and the pinned approval notice cu
       .poll(() => proof.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
       .toBe(true);
     await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('split-mobile.png') });
+    const zoomIn = inspector.locator('.business-scale button').nth(2);
+    for (let i = 0; i < 3; i++) await zoomIn.click();
+    await expect(apiStep).toBeInViewport({ ratio: 0.65 });
+    await expect(targetLine).toBeInViewport();
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('context-zoom.png') });
+    await inspector.locator('.ide-prefs').click();
+    await inspector.locator('.inspection-controls select').first().selectOption('en');
+    await inspector.locator('.ide-tabs [data-icon=business]').click();
+    await expect(inspector.locator('.business-reset')).toHaveText('160%');
+    await expect(targetLine).toContainText('/api/react-orders');
+    await expect(apiStep).toHaveAttribute('aria-pressed', 'true');
+    await expect(apiStep).toBeInViewport({ ratio: 0.65 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-language.png') });
+    await inspector.locator('.ide-prefs').click();
+    await inspector.locator('.inspection-controls select').first().selectOption('vi');
+    await inspector.locator('.ide-tabs [data-icon=business]').click();
+    await inspector.locator('.business-reset').click();
+    await page.setViewportSize({ width: 790, height: 460 });
+    await expect(targetLine).toBeInViewport({ ratio: 0.9 });
+    await expect(apiStep).toBeInViewport({ ratio: 0.9 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-short.png') });
+    await page.setViewportSize({ width: 790, height: 320 });
+    await expect(targetLine).toBeInViewport({ ratio: 0.9 });
+    await expect(apiStep).toBeInViewport({ ratio: 0.9 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-minimum.png') });
     await proof.locator('.business-close').click();
     await page.setViewportSize({ width: 1366, height: 768 });
     await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('flow-desktop.png') });
@@ -934,6 +965,31 @@ test('react Vite: selected call sites agree across Source and Business after par
   await setup(app.root, app.url, '/right');
   await verify('first', '/left', '/right');
   await verify('second', '/right', '/left');
+  await select(page, '#second');
+  const business = page.locator('devanalyst-inspector .business-pane');
+  await page.locator('devanalyst-inspector .ide-tabs [data-icon=business]').click();
+  const api = business.locator('.business-step[data-kind=api]');
+  const proof = business.locator('.business-proof');
+  await api.click();
+  await expect(proof).toContainText('/right');
+  await business.locator('.business-scale button').nth(2).click();
+  const request = () =>
+    page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.requestId);
+  const before = await request();
+  await writeFile(
+    join(app.root, 'src/App.tsx'),
+    parent('/right').replace("fetch('/right')}", "fetch('/right'); /* refreshed handler */}"),
+  );
+  await expect.poll(request, { timeout: 15000 }).not.toBe(before);
+  await expect(proof.locator('pre').first()).toContainText('refreshed handler', { timeout: 15000 });
+  await expect(proof.locator('pre').first()).toContainText('/right');
+  await expect(business.locator('.business-reset')).toHaveText('120%');
+  await expect(api).toHaveAttribute('aria-pressed', 'true');
+  await writeFile(join(app.root, 'src/App.tsx'), parent('/other'));
+  await expect(api).toContainText('/other', { timeout: 15000 });
+  await expect(proof).toBeHidden();
+  await expect(business).not.toContainText('/right');
+  await page.keyboard.press('Escape');
   await writeFile(
     join(app.root, 'src/App.tsx'),
     parent('/updated').replace('id="second"', 'id="updated"'),

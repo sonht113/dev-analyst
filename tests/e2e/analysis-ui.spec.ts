@@ -1174,6 +1174,16 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(divider).toHaveAttribute('aria-valuenow', '50');
     await expect(diagram.locator('[data-kind=api]')).toHaveAttribute('aria-pressed', 'true');
     await card.screenshot({ path: testInfo.outputPath('split-long.png') });
+    const outer = card.locator('#panel-body');
+    const bodyY = await outer.evaluate((el) => {
+      el.scrollTop = 45;
+      return el.scrollTop;
+    });
+    expect(bodyY).toBeGreaterThan(0);
+    await card.locator('.ide-tabs [data-icon=chat]').click();
+    await business.click();
+    await expect.poll(() => outer.evaluate((el) => el.scrollTop)).toBe(bodyY);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const maximize = pane.locator('.business-expand');
     await maximize.click();
     await expect(selected).toBeInViewport();
@@ -1189,6 +1199,14 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(selected).toBeInViewport();
     await expect(selected).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(selected).toContainText("fetch('/api/submit'");
+    const reading = primary.locator('[data-line="12"]');
+    await reading.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(reading).toBeInViewport();
+    await expect(selected).not.toBeInViewport();
+    await maximize.click();
+    await expect(reading).toBeInViewport();
+    await maximize.click();
+    await expect(reading).toBeInViewport();
     await expect(proof).not.toContainText(/Cancel|PRIVATE_ON_CLICK/);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -1330,6 +1348,18 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await page.keyboard.press('Escape');
     await expect(index).not.toHaveAttribute('open');
     await expect(diagram).toBeVisible();
+    await actions.selectOption({ index: 1 });
+    await diagram.locator('[data-kind=navigation]').click();
+    await expect(primary).toContainText('/cancel');
+    await pane.locator('.business-scale button').nth(2).click();
+    await card.locator('.ide-prefs').click();
+    await card.locator('.inspection-controls select').first().selectOption('ja');
+    await business.click();
+    await expect(pane.locator('.business-scope')).toHaveValue('component');
+    await expect(actions).toHaveValue('1');
+    await expect(primary).toContainText('/cancel');
+    await expect(pane.locator('.business-reset')).toHaveText('120%');
+    await expect(diagram.locator('[aria-pressed=true]')).toHaveAttribute('data-kind', 'navigation');
     expect(
       await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
     ).toBeNull();
