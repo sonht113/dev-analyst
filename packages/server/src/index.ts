@@ -742,7 +742,9 @@ export function createDevelopmentIntegration(
     ]);
     if (disposed) return;
     const local = await startLocalBridge({
-      ...(inspection && configuration.data.ai.enabled && configuration.data.ai.editSource
+      ...(inspection &&
+      (configuration.data.source.editLiterals ||
+        (configuration.data.ai.enabled && configuration.data.ai.editSource))
         ? {
             editContext: inspection.editContext,
             review: createSourceReview(
@@ -866,13 +868,15 @@ export function createDevelopmentIntegration(
       fonts.set(namespace + name, `@fontsource-variable/${family}/files/${name}`);
     }
   }
+  const aiEditing = configuration.data.ai.editSource && configuration.data.ai.enabled;
   const coding =
-    configuration.data.ai.editSource && configuration.data.ai.enabled
+    aiEditing || configuration.data.source.editLiterals
       ? {
           project: createHash('sha256')
             .update(resolve(server.root, configuration.data.workspaceRoot))
             .digest('hex'),
-          models: router.editModels,
+          local: configuration.data.source.editLiterals === true,
+          models: aiEditing ? router.editModels : [],
           effort: configuration.data.ai.effort?.coding ?? 'medium',
         }
       : undefined;
@@ -882,7 +886,7 @@ export function createDevelopmentIntegration(
         defaults: configuration.data.ai.taskProviders,
         background:
           options.preanalysis?.enabled !== false && options.preanalysis?.backgroundAI === true,
-        coding: !!coding,
+        coding: aiEditing,
       }
     : undefined;
   const assets: Readonly<Record<string, string>> = {
@@ -894,6 +898,7 @@ export function createDevelopmentIntegration(
     'component-view.js': '@devanalyst/inspector/component-view',
     'code-view.js': '@devanalyst/inspector/code-view',
     'metadata.js': '@devanalyst/inspector/metadata',
+    'edit-intent.js': '@devanalyst/inspector/edit-intent',
     'edit-controls.js': '@devanalyst/inspector/edit-controls',
     'model-settings.js': '@devanalyst/inspector/model-settings',
     'tokenize.js': '@devanalyst/inspector/tokenize',

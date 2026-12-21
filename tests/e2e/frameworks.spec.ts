@@ -854,6 +854,41 @@ for (const bundler of ['webpack', 'turbopack']) {
     },
   );
   test(
+    'next ' + bundler + ': local source edit with AI disabled preserves JSX indentation',
+    async ({ page }) => {
+      test.setTimeout(90000);
+      const app = await fixture(
+        'next',
+        bundler,
+        "export default {source:{include:['app/**'],editLiterals:true},ai:{enabled:false}}",
+      );
+      try {
+        await page.goto(app.url);
+        await connected(page);
+        await select(page, '#save');
+        const panel = page.locator('devanalyst-inspector #panel');
+        await panel.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+        const composer = panel.locator('.edit-source');
+        const picker = composer.locator('.edit-picker select');
+        await expect(picker).toBeVisible({ timeout: 15000 });
+        await picker.selectOption({
+          label: await picker.locator('option').filter({ hasText: 'Text content' }).innerText(),
+        });
+        await composer.locator('.literal-value').fill('確認');
+        await composer.getByRole('button', { name: 'Review local diff' }).click();
+        const tab = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
+        await expect(tab.locator('.inline .new')).toContainText('確認');
+        await expect(page.locator('#save')).toHaveText('保存');
+        await tab.getByRole('button', { name: 'Apply' }).click();
+        await expect(page.locator('#save')).toHaveText('確認', { timeout: 20000 });
+        await tab.getByRole('button', { name: 'Undo' }).click();
+        await expect(page.locator('#save')).toHaveText('保存', { timeout: 20000 });
+      } finally {
+        await app.close();
+      }
+    },
+  );
+  test(
     'next ' + bundler + ': approved source edit updates the selected client element',
     async ({ page, context }) => {
       test.setTimeout(120000);

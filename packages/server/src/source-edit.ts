@@ -1,10 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { validSourceSyntax, type WorkspaceAccess } from '@devanalyst/analyzer';
+import { validSourceSyntax, type DraftCheck, type WorkspaceAccess } from '@devanalyst/analyzer';
 import { DevAnalystError, type SourceReference } from '@devanalyst/core';
 
+/** Internal distinction between exhausted selection counters and prompt size. */
+export class EditLimitError extends DevAnalystError {
+  constructor(readonly limit: 'local' | 'provider') {
+    super('AI_BUDGET_EXCEEDED', 'Selection limit reached.');
+  }
+}
+
+type Checked = Extract<DraftCheck, { state: 'checked' }>['report'];
+export type CheckReport = Omit<Checked, 'issues'> & {
+  issues: (Checked['issues'][number] & { hint?: { code: number; line: number; column: number } })[];
+};
+type Span = { start: number; end: number; replacement: string };
 export interface SourceEdit {
+  parts?: { start: number; line: number; column: number; before: string; after: string }[];
+  report?: CheckReport;
+  validateSnapshot?: () => Promise<boolean>;
   source: SourceReference;
   original: string;
   updated: string;
@@ -12,6 +27,8 @@ export interface SourceEdit {
   after: string;
   signal: AbortSignal;
   references: ReadonlyMap<string, string>;
+  impact?: 'caller' | 'shared';
+  instructionBytes?: number;
 }
 
 function changed() {
@@ -22,16 +39,50 @@ export async function previewEdit(
   access: WorkspaceAccess,
   source: SourceReference,
   revision: string,
-  span: { start: number; end: number; replacement: string },
+  span: Span & { additional?: readonly Span[] },
   signal: AbortSignal,
   references: ReadonlyMap<string, string> = new Map(),
 ): Promise<SourceEdit> {
   const original = await access.readSource(source.file);
   if (signal.aborted || createHash('sha256').update(original).digest('hex') !== revision)
     throw changed();
-  const before = original.slice(span.start, span.end);
-  const after = span.replacement.replace(/\r?\n/g, original.includes('\r\n') ? '\r\n' : '\n');
-  const updated = original.slice(0, span.start) + after + original.slice(span.end);
+  const ordered = [span, ...(span.additional ?? [])].sort((a, b) => a.start - b.start);
+  if (ordered.length > 4) throw changed();
+  let cursor = 0,
+    updated = '';
+  const parts = ordered.map(({ start, end, replacement }) => {
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < cursor ||
+      end <= start ||
+      end > original.length
+    )
+      throw changed();
+    const before = original.slice(start, end);
+    const after = replacement.replace(/\r?\n/g, original.includes('\r\n') ? '\r\n' : '\n');
+    if (
+      !after.trim() ||
+      before === after ||
+      after.length > 8192 ||
+      /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((before + after).replace(/\r?\n|\t/g, ''))
+    )
+      throw new DevAnalystError('AI_INVALID_OUTPUT', 'Invalid replacement.');
+    updated += original.slice(cursor, start) + after;
+    cursor = end;
+    const prefix = original.slice(0, start);
+    return {
+      start,
+      line: prefix.split('\n').length,
+      column: start - prefix.lastIndexOf('\n'),
+      before,
+      after,
+    };
+  });
+  updated += original.slice(cursor);
+  const primary = parts[ordered.indexOf(span)];
+  if (!primary) throw changed();
+  const { before, after } = primary;
   // Keep every displayed change unambiguous, including direction and line breaks.
   if (
     !before ||
@@ -42,10 +93,20 @@ export async function previewEdit(
     !validSourceSyntax(source.file, updated)
   )
     throw new DevAnalystError('AI_INVALID_OUTPUT', 'The replacement is invalid or identical.');
-  return { source, original, updated, before, after, signal, references };
+  return {
+    source,
+    original,
+    updated,
+    before,
+    after,
+    signal,
+    references,
+    ...(parts.length > 1 ? { parts } : {}),
+  };
 }
 
 async function checkReferences(access: WorkspaceAccess, edit: SourceEdit) {
+  if (edit.validateSnapshot && !(await edit.validateSnapshot())) throw changed();
   for (const [reference, revision] of edit.references) {
     const text = await access.readSource(reference);
     if (createHash('sha256').update(text).digest('hex') !== revision) throw changed();

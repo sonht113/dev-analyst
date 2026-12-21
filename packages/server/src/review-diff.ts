@@ -88,7 +88,7 @@ function highlight(source: string) {
     .join('');
 }
 
-export function reviewDiff(before: string, after: string, start: number) {
+function diffSection(before: string, after: string, start: number, prefix: string) {
   const { lines, added, removed } = diffLines(before, after, start);
   const code = new Map(
     lines.map((line) => {
@@ -96,7 +96,8 @@ export function reviewDiff(before: string, after: string, start: number) {
       return [line, `<code><span class="sign">${sign} </span>${highlight(line.source)}</code>`];
     }),
   );
-  const anchor = (line: DiffLine) => (line.left === null ? 'r' + line.right : 'l' + line.left);
+  const anchor = (line: DiffLine) =>
+    prefix + (line.left === null ? 'r' + line.right : 'l' + line.left);
   const inline = lines
     .map(
       (line) =>
@@ -113,8 +114,27 @@ export function reviewDiff(before: string, after: string, start: number) {
       ({ left, right }) => `<div class="pair">${cell('left', left)}${cell('right', right)}</div>`,
     )
     .join('');
+  return { inline, split, added, removed };
+}
+export function reviewDiff(
+  before: string,
+  after: string,
+  start: number,
+  parts?: readonly { before: string; after: string; line: number; column: number }[],
+) {
+  const sections = parts
+    ? parts.map((part, index) => {
+        const id = 'part' + index;
+        const title =
+          '<div class="part" data-line="' + id + '">' + part.line + ':' + part.column + '</div>';
+        const item = diffSection(part.before, part.after, part.line, id);
+        return { ...item, inline: title + item.inline, split: title + item.split };
+      })
+    : [diffSection(before, after, start, '')];
+  const added = sections.reduce((n, s) => n + s.added, 0);
+  const removed = sections.reduce((n, s) => n + s.removed, 0);
   return {
-    html: `<div class="inline">${inline}</div><div class="split" hidden>${split}</div>`,
+    html: `<div class="inline">${sections.map((s) => s.inline).join('')}</div><div class="split" hidden>${sections.map((s) => s.split).join('')}</div>`,
     added,
     removed,
   };

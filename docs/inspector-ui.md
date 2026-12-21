@@ -58,7 +58,21 @@ Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JS
 
 Tab **Mã nguồn** hiển thị thông tin kỹ thuật từ AST như component, props, quan hệ JSX, điều kiện, hàm xử lý và lời gọi API. Dùng bộ lọc độ tin cậy và bấm liên kết file để xem bằng chứng. Trong giao diện classic, phần giải thích AI và thông tin AST vẫn nằm ở hai mục riêng bên trong **Bằng chứng và chi tiết mã nguồn**.
 
+## Sửa cục bộ
+
+Trong workspace, bật [`source.editLiterals`](configuration.md#local-literal-edits) và khởi động lại dev server. Quyền này mặc định tắt. Khi tắt AI, chọn **Sửa cục bộ**. Nếu đã bật cả hai quyền, mở **Sửa với AI**, chọn vùng tĩnh rồi chọn **Sửa cục bộ** ở **Cách sửa**.
+
+Chọn chữ JSX hoặc thuộc tính có sẵn như `title`, `placeholder`, `aria-label`, `alt`, `className` hay prop hiển thị xác định được. Nhập giá trị mới trên một dòng, tối đa 500 ký tự. Chọn **Duyệt diff cục bộ**, kiểm tra file rồi áp dụng hoặc từ chối. Có thể hoàn tác từ thông báo sau khi ghi. Giá trị này không được gửi tới model. Với biểu thức động, mục trong vòng lặp hoặc vùng không rõ ràng, hãy chọn phần tử khác.
+
 ## Sửa với AI
+
+**Quick Edit trong workspace.** Nhập yêu cầu, chẳng hạn “Đổi chữ 保存 thành 登録”. Chọn **Dùng gợi ý** nếu vùng đề xuất khớp ý định. Nếu sửa điều kiện hoặc xử lý click, kiểm tra thêm các tham khảo trong **Xem ngữ cảnh**. Khi vào thẳng từ popup gọn, mở phần này để đổi model và effort. Bỏ chọn các đoạn không cần thiết rồi mở **Dữ liệu gửi AI** để xem JSON của yêu cầu đầu tiên. Lệnh hệ thống và schema do provider cung cấp riêng. Các vị trí gọi trong cảnh báo ảnh hưởng chỉ là bằng chứng tĩnh tìm được trong phạm vi cha.
+
+Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh dấu thêm tối đa ba thuộc tính đủ điều kiện trong cùng file. Xem từng vùng trong diff. **Áp dụng** ghi cả nhóm và **Hoàn tác** khôi phục cả nhóm. Chỉ cần một vùng chồng lấn, sai ID hoặc sai phiên bản là cả đề xuất bị từ chối. Sửa cục bộ và Structured Edit chỉ duyệt một lần. Muốn chỉnh tiếp, tạo đề xuất mới.
+
+**Kiểm tra TypeScript trong workspace.** Mở dòng **TypeScript** trong hộp duyệt để xem số lỗi mới, lỗi đã hết và thay đổi symbol. Kết quả chỉ bao phủ file đang sửa với các import đã tải, thiếu thư viện chuẩn và kiểu từ package. Hãy kiểm tra thêm bằng lệnh của dự án. Nếu phát hiện lỗi mới hoặc chưa kiểm tra đầy đủ, bạn vẫn có thể duyệt thủ công.
+
+Khi có ô **Yêu cầu chỉnh sửa thêm**, bạn có thể chọn tối đa bốn lỗi trong vùng nháp từ danh sách 12 lỗi mới đầu tiên. Chỉ khi gửi yêu cầu thì mã lỗi và vị trí trong nháp của các mục đã chọn mới được đính kèm. Thông báo gốc của TypeScript được giữ trong worker. Mỗi lần chuyển sang bản nháp mới hoặc khôi phục bản cũ, bạn cần chọn lại.
 
 Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
 
@@ -74,14 +88,18 @@ Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc
 4. Chọn **Ngữ cảnh**. **Đoạn đang chọn** dùng đúng vùng cần sửa. **Component** thêm khai báo component chứa phần tử. **Mã liên quan** tìm handler, khai báo dữ liệu và lời gọi hàm theo bằng chứng có sẵn. Mở **Xem ngữ cảnh** để kiểm tra từng đoạn và bỏ dấu chọn ở phần tham khảo không cần thiết. Bản xem trước được tạo cục bộ. Màu cú pháp thay đổi theo giao diện sáng hoặc tối. Bấm **Sao chép mã** ở góc trên bên phải mỗi khối để lấy riêng mã gốc, giữ nguyên thụt dòng và bỏ qua tên file, số dòng. Dấu ✓ xác nhận đã sao chép.
    - Nếu không có mã tham khảo phù hợp, Inspector tự chuyển về **Đoạn đang chọn**, thông báo và ghi nhớ lựa chọn này. Nếu bạn tự bỏ chọn tất cả các đoạn tham khảo, hãy chọn lại ít nhất một đoạn hoặc chuyển về **Đoạn đang chọn** để tiếp tục.
 5. Nhập yêu cầu như “Đổi nhãn 保存 thành 確認 và giữ nguyên onClick”. Nhấn **Xem diff** hoặc Enter. Dùng Shift + Enter để xuống dòng. Chỉ dẫn, vùng đích và các đoạn được đánh dấu sẽ gửi đến nhà cung cấp đang chọn. Khi hết quota, có thể chọn model hoặc nhà cung cấp khác rồi gửi lại.
-6. Theo dõi trạng thái chuẩn bị, xử lý và kiểm tra thay đổi ngay dưới ô nhập. **Dừng** hủy tác vụ đang chờ và giữ nội dung đã nhập. Các đoạn đã gửi đến nhà cung cấp không thể thu hồi.
+6. Theo dõi hàng đợi, chuẩn bị ngữ cảnh, khởi động CLI, chờ nhà cung cấp và kiểm tra kết quả ngay dưới ô nhập. **Dừng** hủy tác vụ đang chờ và giữ nội dung đã nhập. Các đoạn đã gửi đến nhà cung cấp không thể thu hồi.
 7. Khi có kết quả, popup **Duyệt thay đổi** mở ngay trên trang. Đối chiếu file, số dòng, phần xóa màu đỏ và phần thêm màu xanh. Chọn **Toàn màn hình** để đọc đoạn dài. **Nội tuyến** là mặc định. **Song song** đặt bản dùng để so sánh bên trái và bản đang duyệt bên phải. Khi khung hẹp hơn 760 px, chế độ này tạm ẩn. Nới rộng khung để khôi phục.
 8. Nhập thêm yêu cầu, chẳng hạn “Giữ nhãn 確認 và khóa nút khi đang gửi”. Enter gửi, Shift + Enter xuống dòng. Mỗi lượt gửi chỉ dẫn mới, vùng gốc, bản nháp đang duyệt và các tham khảo đã chọn. Các chỉ dẫn trước chỉ hiển thị trong khung. **Dừng** hoặc lỗi có thể thử lại giữ bản trước nếu nguồn còn khớp.
 9. Từ v2, chọn **So sánh với → v1** để xem thay đổi giữa hai bản nháp. Chọn **Mã gốc** để trở về toàn bộ thay đổi, hoặc bấm **Dùng lại v1** để khôi phục bản này trong khung duyệt. Bạn có thể chuyển lại v2. So sánh và khôi phục diễn ra tại máy, không tốn lượt AI.
 10. Đọc lại toàn bộ thay đổi từ mã gốc đến bản đang duyệt. **Từ chối** hoặc Esc bỏ đề xuất. **Áp dụng** ghi bản đang duyệt một lần sau khi kiểm tra lại nguồn.
 11. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
 
-Khung duyệt hiển thị số lượt AI còn lại và đồng hồ đếm ngược. Giữ phần tử đang chọn đến khi duyệt. Tối đa 8 lượt cho mỗi lần chọn, gồm cả yêu cầu đầu, mỗi chỉ dẫn tối đa 500 ký tự. Đề xuất hết hạn sau 5 phút kể từ v1. Chọn lại phần tử để bắt đầu phiên mới. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0051-diff-refinement.md) và [xử lý lỗi khi sửa mã](troubleshooting.md#sửa-với-ai).
+Trong workspace, ô sửa ước lượng số byte đầu vào của lần đầu và lần chỉnh tiếp với giả định bản nháp dài bằng đoạn gốc và giữ nguyên chỉ dẫn. Khi có diff, khung duyệt tính lại theo bản nháp thực tế. Số byte bao gồm ký tự escape và dấu nháy JSON. Nếu vượt giới hạn, bạn vẫn có thể duyệt bản nháp hiện tại. Để thay đổi vùng sửa hoặc bớt tham khảo, từ chối đề xuất rồi tạo bản mới.
+
+Mở **Lần tạo gần nhất (ms)** để xem thời gian từng bước của lần tạo diff thành công gần nhất. Thời gian hiển thị là ước lượng qua hai khung hình trình duyệt. Các số đo này không cho biết thời gian suy luận riêng của model.
+
+Giữ phần tử đang chọn đến khi duyệt. Mỗi lần chọn có tối đa 16 lượt xử lý cục bộ và 8 lượt khởi chạy AI để sửa, gồm cả lần đầu và lần CLI thử lại. Mỗi chỉ dẫn tối đa 500 ký tự. Bị chặn ngay trong trình duyệt không mất lượt. Nếu server từ chối trước khi khởi chạy suy luận thì chỉ mất lượt cục bộ. Đề xuất hết hạn sau 5 phút kể từ v1. Chọn lại phần tử để bắt đầu phiên mới. Nếu đổi phần tử hoặc sửa file trong editor, hãy chọn lại để tạo diff mới. Trình duyệt cần cho phép nhúng iframe và gửi form tới cổng loopback của bridge. Nút ghi chờ vùng xác nhận hiển thị ổn định. Nếu trình duyệt không hỗ trợ kiểm tra hiển thị, nhập mã theo hướng dẫn trong khung. Mỗi lần sửa giới hạn ở một đoạn trong một file. Xem [cơ chế duyệt trong trang](adr/0051-diff-refinement.md) và [xử lý lỗi khi sửa mã](troubleshooting.md#sửa-với-ai).
 
 ## Thao tác với inspector
 

@@ -2,8 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sourceValidator } from './validate-sources.js';
 import {
   eligibleEditSources,
+  eligibleLocalLiterals,
+  previewLocalLiteral,
+  prepareLocalEdit,
   selectedSourceEvidence,
   previewEditSources,
+  type EditStage,
   type EditSource,
   type AIRouter,
 } from '@devanalyst/ai';
@@ -22,7 +26,7 @@ import {
 import {
   DevAnalystError,
   type ClientEvent,
-  type CodingSelection,
+  type EditSelection,
   type EditContext,
   type EditOption,
   type DevAnalystConfig,
@@ -36,7 +40,7 @@ import {
 import type { createScreenService } from './screen.js';
 import type { createSourceMapping } from './mapping.js';
 import type { createViteAnalysisCache } from './cache.js';
-import { previewEdit } from './source-edit.js';
+import { EditLimitError, previewEdit } from './source-edit.js';
 import { containerEvidence, selectComponentSummary, selectInspection } from './inspection-view.js';
 import { glossaryTranslation } from '@devanalyst/inspector/glossary';
 import type { Lookup } from './glossary.js';
@@ -58,12 +62,14 @@ interface Session {
   edit?: {
     key: string;
     targets: Map<string, SourceReference>;
+    impact?: { callers: SourceReference[]; observedAt: string; hashes: Map<string, string> };
     menu?: Promise<EditOption[] | null>;
     component: SourceReference | null;
     related: SourceReference[];
     hashes: Readonly<Record<string, string>>;
     busy: boolean;
     count: number;
+    attempts: number;
   };
 }
 function containsRange(outer: SourceReference, inner: SourceReference) {
@@ -115,6 +121,8 @@ function editSources(
 /** Bounded conversational follow-ups per selected element. */
 const FOLLOWUP_LIMIT = 8;
 const EDIT_LIMIT = 8;
+// Bound local checks independently, including rejected input and cancelled queue entries.
+const EDIT_ATTEMPTS = 16;
 const FOLLOWUP_HISTORY = 2;
 const FOLLOWUP_INSTRUCTION =
   'Answer the developer follow-up question about the selected element in concise Vietnamese. Use only the supplied deterministic evidence and cite it. If the evidence does not answer the question, say so and mark it UNKNOWN. Never claim runtime execution or invent endpoints, destinations or behavior.';
@@ -161,8 +169,10 @@ export function createInspectionService(options: {
   let stopped = false;
   const jobs = new Set<Promise<void>>();
   const own = !options.orchestrator;
+  const aiEditing = options.config.ai.enabled && options.config.ai.editSource;
+  const localEditing = options.config.source.editLiterals === true;
   const workers =
-    own || (options.config.ai.enabled && options.config.ai.editSource)
+    own || aiEditing || localEditing
       ? createWorkerAnalyzer({
           ...options.analyzer,
           workspaceRoot: options.workspaceRoot,
@@ -186,7 +196,8 @@ export function createInspectionService(options: {
     source: options.config.source,
     ai: options.config.ai,
   };
-  let lookups = 0;
+  let lookups = 0,
+    checking = 0;
   async function editOptions(
     session: Session,
     grant: NonNullable<Session['edit']>,
@@ -225,17 +236,41 @@ export function createInspectionService(options: {
         source,
         revision: result.hashes[source.file] ?? '',
       }));
-      const eligible = await eligibleEditSources(policyForEdits, sources, signal);
+      const eligible = aiEditing
+        ? await eligibleEditSources(policyForEdits, sources, signal)
+        : new Set<EditSource>();
+      const local = localEditing
+        ? await eligibleLocalLiterals(
+            policyForEdits,
+            sources.filter((_, i) => candidates[i]?.literal),
+            signal,
+          )
+        : new Set<EditSource>();
+      // Impact locations are neither edit grants nor AI context.
+      const callers = (result.callers ?? []).map((source) => ({
+        source,
+        revision: result.hashes[source.file] ?? '',
+      }));
+      const visible = aiEditing
+        ? await eligibleEditSources(policyForEdits, callers, signal)
+        : new Set<EditSource>();
+      const checked = callers.filter((item) => visible.has(item));
+      grant.impact = {
+        callers: checked.map((item) => item.source),
+        observedAt: new Date().toISOString(),
+        hashes: new Map(checked.map((item) => [item.source.file, item.revision])),
+      };
       const targets: EditOption[] = [];
       const hashes = { ...grant.hashes };
       for (const [index, option] of candidates.entries()) {
         const item = sources[index];
-        if (!item || !eligible.has(item) || !item.revision || signal.aborted) continue;
+        if (!item || (!eligible.has(item) && !local.has(item)) || !item.revision || signal.aborted)
+          continue;
         const file = item.source.file;
         if (hashes[file] && hashes[file] !== item.revision) continue;
         hashes[file] = item.revision;
         const id = 'scope-' + index;
-        targets.push({ ...option, id });
+        targets.push({ ...option, id, ...(!eligible.has(item) ? { localOnly: true } : {}) });
         grant.targets.set(id, item.source);
       }
       grant.hashes = hashes;
@@ -722,7 +757,7 @@ export function createInspectionService(options: {
         alreadyCached || result.findings.some((finding) => finding.cacheStatus === 'fresh')
           ? 'fresh'
           : 'miss';
-    if (request.mode === 'expanded' && provider && options.config.ai.editSource) {
+    if (request.mode === 'expanded' && (localEditing || aiEditing)) {
       const targets = new Map<string, SourceReference>([['element', site.source]]);
       for (const item of selected.items) {
         if (item.evidence) targets.set(item.id, item.evidence.source);
@@ -751,6 +786,7 @@ export function createInspectionService(options: {
         hashes: result.sourceHashes,
         busy: false,
         count: 0,
+        attempts: 0,
       };
     }
     send(
@@ -1042,45 +1078,110 @@ export function createInspectionService(options: {
       )
         throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
       const grant = session.edit;
+      const signal = session.controller.signal;
+      const option = input.target.startsWith('scope-')
+        ? (await grant.menu)?.find((item) => item.id === input.target)
+        : undefined;
+      if (!aiEditing || option?.localOnly) {
+        if (!localEditing || input.context !== 'selection')
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Local scope required.');
+        if (input.target === 'element') {
+          grant.menu ??= editOptions(session, grant, input).catch(() => null);
+          return { snippets: [], limited: false, targets: (await grant.menu) ?? [] };
+        }
+        const [item] = editSources(grant, input.target, 'selection');
+        if (!item || !option?.literal)
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Literal required.');
+        return previewLocalLiteral(policyForEdits, item, signal);
+      }
       const preview = await previewEditSources(
         policyForEdits,
         editSources(grant, input.target, input.context),
-        session.controller.signal,
-      );
+        signal,
+      ).catch((error: unknown) => {
+        // A local grant can be narrower than the enclosing JSX, or outside AI paths.
+        if (
+          localEditing &&
+          input.target === 'element' &&
+          error instanceof DevAnalystError &&
+          [
+            'AI_CONTEXT_REJECTED',
+            'WORKSPACE_ACCESS_DENIED',
+            'SOURCE_TOO_LARGE',
+            'AI_BUDGET_EXCEEDED',
+          ].includes(error.code)
+        )
+          return { snippets: [], limited: true };
+        throw error;
+      });
       // Evidence previews need no new lookup. Switching away during worker startup
       // must not block those requests behind discovery of the JSX menu.
-      if (input.target !== 'element') return preview;
+      if (input.target !== 'element') {
+        if (option?.literal !== 'attribute') return preview;
+        const others =
+          (await grant.menu)
+            ?.filter(
+              (item) =>
+                item.id !== option.id &&
+                item.literal === 'attribute' &&
+                !item.localOnly &&
+                item.source.file === option.source.file,
+            )
+            .slice(0, 3) ?? [];
+        if (!others.length) return preview;
+        const targets = others.map((item) => ({
+          source: item.source,
+          revision: grant.hashes[item.source.file] ?? '',
+        }));
+        const more = await previewEditSources(policyForEdits, targets, signal);
+        const attributes = more.snippets.flatMap((item) => {
+          const choice = others[item.index];
+          return choice ? [{ targetId: choice.id, fragment: item.code }] : [];
+        });
+        return { ...preview, attributes, limited: preview.limited || more.limited };
+      }
       grant.menu ??= editOptions(session, grant, input).catch(() => null);
       const targets = await grant.menu;
-      return targets ? { ...preview, targets } : { ...preview, limited: true };
+      return targets
+        ? {
+            ...preview,
+            targets: [...targets],
+            ...(grant.impact
+              ? { callers: [...grant.impact.callers], observedAt: grant.impact.observedAt }
+              : {}),
+          }
+        : { ...preview, limited: true };
     },
     async proposeEdit(
       key: string,
       target: string,
       instruction: string,
       signal: AbortSignal,
-      coding: CodingSelection,
-      progress: (phase: 'thinking' | 'validating') => void,
+      coding: EditSelection,
+      progress: (phase: EditStage) => void,
       draft?: string,
+      diagnostics?: readonly { code: number; line: number; column: number }[],
     ) {
       const session = [...active.values()].find((entry) => entry.edit?.key === key);
       const grant = session?.edit;
       const source = grant?.targets.get(target);
       const revision = source && grant?.hashes[source.file];
       if (
-        !provider ||
+        (coding.method === 'local' ? !localEditing : !aiEditing || !provider) ||
         stopped ||
         !session ||
         !grant ||
         !source ||
         !revision ||
         grant.busy ||
-        grant.count >= EDIT_LIMIT ||
         !options.mapping.resolve(session.request.element)
       )
         throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
+      if (coding.method !== 'local' && grant.count >= EDIT_LIMIT)
+        throw new EditLimitError('provider');
+      if (grant.attempts >= EDIT_ATTEMPTS) throw new EditLimitError('local');
       grant.busy = true;
-      grant.count++;
+      grant.attempts++;
       try {
         const selection = session.controller.signal;
         const sources = editSources(grant, target, coding.context);
@@ -1089,12 +1190,13 @@ export function createInspectionService(options: {
             ? coding.include.length > 0
             : coding.include.length === 0) ||
           new Set(coding.include).size !== coding.include.length ||
-          !options.router.editModels.some(
-            (model) =>
-              model.provider === coding.provider &&
-              model.model === coding.model &&
-              model.efforts.includes(coding.effort),
-          )
+          (coding.method !== 'local' &&
+            !options.router.editModels.some(
+              (model) =>
+                model.provider === coding.provider &&
+                model.model === coding.model &&
+                model.efforts.includes(coding.effort),
+            ))
         )
           throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid coding options.');
         const context = coding.include.map((index) => {
@@ -1102,16 +1204,70 @@ export function createInspectionService(options: {
           if (!item) throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid context range.');
           return item;
         });
-        const span = await provider.proposeEdit({
-          progress,
-          ...(draft !== undefined ? { draft } : {}),
-          coding,
-          context,
-          source,
-          revision,
-          instruction,
-          signal: AbortSignal.any([selection, signal]),
+        const choice = target.startsWith('scope-')
+          ? (await grant.menu)?.find((item) => item.id === target)
+          : undefined;
+        if (choice?.localOnly && coding.method !== 'local')
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Local scope required.');
+        const literal = choice?.literal;
+        if (
+          coding.method &&
+          (!literal ||
+            draft !== undefined ||
+            (coding.method === 'attribute' && literal !== 'attribute') ||
+            (coding.method === 'local' && coding.context !== 'selection'))
+        )
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Choose a static literal.');
+        const extras = coding.method === 'local' ? [] : (coding.additional ?? []);
+        const menu = extras.length ? await grant.menu : null;
+        const additional = extras.map((targetId) => {
+          const item = menu?.find((entry) => entry.id === targetId);
+          if (
+            coding.method !== 'attribute' ||
+            !item ||
+            item.localOnly ||
+            item.literal !== 'attribute' ||
+            item.source.file !== source.file ||
+            targetId === target
+          )
+            throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid attribute selection.');
+          return { source: item.source, revision, targetId };
         });
+        let budget = 0;
+        const combined = AbortSignal.any([selection, signal]);
+        let span;
+        if (coding.method === 'local') {
+          if (!literal) throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Literal required.');
+          span = await prepareLocalEdit(
+            policyForEdits,
+            { source, revision },
+            literal,
+            instruction,
+            combined,
+          );
+        } else {
+          if (!provider) throw new DevAnalystError('AI_DISABLED', 'AI unavailable.');
+          span = await provider.proposeEdit({
+            ...(coding.method === 'attribute' ? { attributeId: target } : {}),
+            ...(additional.length ? { additional } : {}),
+            ...(diagnostics?.length ? { diagnostics } : {}),
+            maxAttempts: EDIT_LIMIT - grant.count,
+            onStage(stage) {
+              if (stage === 'provider') grant.count++;
+              progress(stage);
+            },
+            onRefinementBudget(bytes) {
+              budget = bytes;
+            },
+            ...(draft !== undefined ? { draft } : {}),
+            coding,
+            context,
+            source,
+            revision,
+            instruction,
+            signal: combined,
+          });
+        }
         const references = new Map(
           context
             .filter((item) => item.source.file !== source.file)
@@ -1119,6 +1275,14 @@ export function createInspectionService(options: {
         );
         if (target.startsWith('scope-') && source.file !== session.request.element.file)
           references.set(session.request.element.file, session.request.element.revision);
+        const caller = choice?.kind === 'usage' || choice?.kind === 'prop';
+        if (!caller && (target === 'element' || choice)) {
+          for (const [file, hash] of grant.impact?.hashes ?? []) {
+            if ((references.get(file) ?? grant.hashes[file] ?? hash) !== hash)
+              throw new DevAnalystError('SOURCE_CHANGED', 'Select the element again.');
+            if (file !== source.file) references.set(file, hash);
+          }
+        }
         const edit = await previewEdit(
           await options.access,
           source,
@@ -1127,9 +1291,69 @@ export function createInspectionService(options: {
           selection,
           references,
         );
+        // Semantic checks are advisory. A stale snapshot, unlike a warning, invalidates review.
+        if (workers && checking < 2) {
+          checking++;
+          try {
+            const check = await workers
+              .checkDraft(
+                source,
+                {
+                  revision,
+                  updated: edit.updated,
+                  ...(edit.parts
+                    ? {
+                        ranges: edit.parts.map(({ start, before, after }) => ({
+                          start,
+                          end: start + before.length,
+                          length: after.length,
+                        })),
+                      }
+                    : {}),
+                },
+                combined,
+              )
+              .catch(() => null);
+            if (check?.state === 'stale')
+              throw new DevAnalystError('SOURCE_CHANGED', 'Select the current source.');
+            if (check) {
+              const verify = () => validate(check.hashes, check.missing, check.aliases);
+              if (!(await verify()))
+                throw new DevAnalystError('SOURCE_CHANGED', 'Dependencies changed.');
+              edit.validateSnapshot = verify;
+              const start = source.start;
+              const lines = edit.after.split(/\r?\n/);
+              edit.report = {
+                ...check.report,
+                issues: check.report.issues.map((issue) => {
+                  if (coding.method || !start) return issue;
+                  const line = issue.line - start.line + 1;
+                  const column = issue.column - (line === 1 ? start.column - 1 : 0);
+                  const text = lines[line - 1];
+                  return text && column > 0 && column <= text.length
+                    ? { ...issue, hint: { code: issue.code, line, column } }
+                    : issue;
+                }),
+              };
+            }
+          } finally {
+            checking--;
+          }
+        }
+        if (combined.aborted) throw new DevAnalystError('CANCELLED', 'Review cancelled.');
         if (draft === edit.after)
           throw new DevAnalystError('AI_INVALID_OUTPUT', 'Unchanged draft.');
-        return { edit, remaining: () => EDIT_LIMIT - grant.count };
+        return {
+          edit: {
+            ...edit,
+            impact: caller ? ('caller' as const) : ('shared' as const),
+            instructionBytes: coding.method
+              ? 0
+              : budget - Buffer.byteLength(JSON.stringify(edit.after)),
+          },
+          remaining: () => EDIT_LIMIT - grant.count,
+          localRemaining: () => EDIT_ATTEMPTS - grant.attempts,
+        };
       } finally {
         grant.busy = false;
       }

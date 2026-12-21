@@ -139,7 +139,19 @@ export async function startLocalBridge(options: {
   readonly editContext?: (
     client: string,
     input: Extract<ClientEvent, { type: 'edit.context' }>['payload'],
-  ) => Promise<Pick<EditPreview, 'snippets' | 'limited' | 'targets'>>;
+  ) => Promise<
+    Pick<
+      EditPreview,
+      | 'snippets'
+      | 'limited'
+      | 'targets'
+      | 'callers'
+      | 'observedAt'
+      | 'attributes'
+      | 'attributeBytes'
+      | 'promptBytes'
+    >
+  >;
   readonly review?: ReturnType<typeof createSourceReview>;
   readonly settings: BridgeOptions;
   readonly origins: () => readonly string[];
@@ -339,6 +351,16 @@ export async function startLocalBridge(options: {
             (result) => {
               const payload: EditPreview = { id: input.id, ...result, error: null };
               while (Buffer.byteLength(JSON.stringify(payload)) + 180 > settings.maxMessageBytes) {
+                if (payload.attributes?.length) {
+                  payload.attributes.pop();
+                  payload.limited = true;
+                  continue;
+                }
+                if (payload.callers?.length) {
+                  payload.callers.pop();
+                  payload.limited = true;
+                  continue;
+                }
                 if (payload.targets?.length) {
                   payload.targets.pop();
                   payload.limited = true;

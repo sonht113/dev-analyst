@@ -322,8 +322,9 @@ export function createAIRouter(settings: Settings) {
           undefined,
           (result) => (result.translations.length ? 'inference-verified' : undefined),
         ),
-      proposeEdit: (request) =>
-        dispatch(
+      proposeEdit: (request) => {
+        request.onStage?.('queued');
+        return dispatch(
           'coding',
           request.signal,
           (name, signal) =>
@@ -337,7 +338,8 @@ export function createAIRouter(settings: Settings) {
               },
             }),
           request.coding?.provider ?? preferred('coding'),
-        ),
+        );
+      },
       draftCase: (request) =>
         dispatch('qa', request.signal, (name, signal) =>
           get(name, 'qa').draftCase({ ...request, signal }),

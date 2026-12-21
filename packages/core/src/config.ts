@@ -144,6 +144,7 @@ export const configSchema = z
       .optional(),
     source: z
       .strictObject({
+        editLiterals: z.boolean().default(false).optional(),
         include: z.array(workspacePathSchema).min(1).max(100).default(['src/**']),
         exclude: z
           .array(workspacePathSchema)

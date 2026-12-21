@@ -158,6 +158,7 @@ export async function runProcess(
   input = '',
   observe?: (chunk: string, final: boolean) => void,
   sandbox?: { env: NodeJS.ProcessEnv; launcher?: { command: string; prefix: string[] } },
+  started?: () => void,
 ): Promise<ProcessResult> {
   if (signal.aborted) throw cancellation(signal);
   try {
@@ -275,6 +276,14 @@ export async function runProcess(
       if (failure) kill('SIGKILL');
       finish(code);
     });
+    if (started)
+      child.once('spawn', () => {
+        try {
+          started();
+        } catch {
+          stop(aiError('AI_PROVIDER_UNAVAILABLE'));
+        }
+      });
     if (signal.aborted) abort();
     if (!failure) child.stdin.end(input);
     else child.stdin.end();

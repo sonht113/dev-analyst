@@ -1,11 +1,15 @@
-import type { CodingSelection } from '@devanalyst/core';
+import type { EditSelection } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 
 const messages = {
   en: {
     title: 'Review change',
     preparing: 'Preparing context…',
-    thinking: 'Thinking…',
+    queued: 'Waiting in queue…',
+    context: 'Checking context…',
+    startup: 'Starting CLI and checking login…',
+    provider: 'Waiting for provider…',
+    retry: 'Waiting to retry…',
     validating: 'Validating changes…',
     stop: 'Stop',
     stopped: 'Stopped. No changes made.',
@@ -14,7 +18,11 @@ const messages = {
   vi: {
     title: 'Duyệt thay đổi',
     preparing: 'Đang chuẩn bị ngữ cảnh…',
-    thinking: 'AI đang xử lý…',
+    queued: 'Đang xếp hàng…',
+    context: 'Đang kiểm tra ngữ cảnh…',
+    startup: 'Đang khởi động CLI và kiểm tra đăng nhập…',
+    provider: 'Đang chờ nhà cung cấp…',
+    retry: 'Đang chờ thử lại…',
     validating: 'Đang kiểm tra thay đổi…',
     stop: 'Dừng',
     stopped: 'Đã dừng. Chưa ghi thay đổi.',
@@ -23,7 +31,11 @@ const messages = {
   ja: {
     title: '変更を確認',
     preparing: 'コンテキストを準備中…',
-    thinking: 'AI が処理中…',
+    queued: '順番待ち…',
+    context: 'コンテキストを確認中…',
+    startup: 'CLI の起動とログインの確認中…',
+    provider: '応答待ち…',
+    retry: '再試行待ち…',
     validating: '変更を確認中…',
     stop: '停止',
     stopped: '停止しました。変更はありません。',
@@ -78,7 +90,7 @@ export function createEditReview(
     target: string,
     text: string,
     language: DisplayLanguage,
-    coding: CodingSelection,
+    coding: EditSelection,
   ) {
     if (active) return;
     const t = messages[language];
@@ -102,11 +114,13 @@ export function createEditReview(
       language,
       theme: surface.dataset['theme'] ?? 'system',
       ...coding,
+      additional: coding.method === 'attribute' ? coding.additional?.join(',') : undefined,
       include: coding.include.join(','),
     })) {
       const input = document.createElement('input');
       input.type = 'hidden';
       input.name = name;
+      if (value === undefined) continue;
       input.value = value;
       form.append(input);
     }
@@ -163,16 +177,23 @@ export function createEditReview(
     function receive(event: MessageEvent<unknown>) {
       if (!event.isTrusted || event.origin !== grant.origin || event.source !== frame.contentWindow)
         return;
+      for (const stage of [
+        'queued',
+        'context',
+        'startup',
+        'provider',
+        'validating',
+        'retry',
+      ] as const) {
+        if (event.data === 'devanalyst.edit.' + stage) {
+          if (job.pending) status.textContent = t[stage];
+          return;
+        }
+      }
       switch (event.data) {
         case 'devanalyst.edit.preparing':
           clearTimeout(timeout);
           timeout = window.setTimeout(failed, 310000);
-          break;
-        case 'devanalyst.edit.thinking':
-        case 'devanalyst.edit.validating':
-          if (job.pending)
-            status.textContent =
-              event.data === 'devanalyst.edit.thinking' ? t.thinking : t.validating;
           break;
         case 'devanalyst.edit.compact':
         case 'devanalyst.edit.ready':

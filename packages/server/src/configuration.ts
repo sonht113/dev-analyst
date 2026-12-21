@@ -66,6 +66,7 @@ export function validateConfiguration(input: unknown): DevAnalystConfig {
                   'autoTranslate',
                   'translateRuntimeText',
                   'editSource',
+                  'editLiterals',
                   'coding',
                   'codingModel',
                   'effort',

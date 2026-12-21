@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import { createStaticAnalyzer } from './engine.js';
 import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options.js';
+import { checkDraftSource, draftSchema } from './draft-check.js';
 import { editRanges, lookupSchema } from './edit-ranges.js';
 import { analyzeScreen } from './component-flow.js';
 
@@ -25,14 +26,16 @@ parentPort?.on('message', async (input: unknown) => {
     const options = analyzerOptionsSchema.parse(input.options),
       sources = analysisSourcesSchema.parse(input.sources);
     const result =
-      'edits' in input
-        ? await editRanges(options, sources, lookupSchema.parse(input.edits))
-        : 'screen' in input && input.screen === true
-          ? await analyzeScreen(options, sources)
-          : await createStaticAnalyzer(options).analyzeDetailed({
-              requestId: 'page-worker',
-              sources,
-            });
+      'draft' in input && sources[0]
+        ? await checkDraftSource(options, sources[0], draftSchema.parse(input.draft))
+        : 'edits' in input
+          ? await editRanges(options, sources, lookupSchema.parse(input.edits))
+          : 'screen' in input && input.screen === true
+            ? await analyzeScreen(options, sources)
+            : await createStaticAnalyzer(options).analyzeDetailed({
+                requestId: 'page-worker',
+                sources,
+              });
     const limit = 'components' in result ? 8 : 2;
     if (Buffer.byteLength(JSON.stringify(result)) > limit * 1024 * 1024)
       throw new Error('Result limit');

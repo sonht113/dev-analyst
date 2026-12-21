@@ -185,6 +185,43 @@ export function startBridgeRuntime(options: {
     return (
       record(value) &&
       typeof value['id'] === 'string' &&
+      (value['promptBytes'] === undefined ||
+        (typeof value['promptBytes'] === 'number' &&
+          Number.isInteger(value['promptBytes']) &&
+          value['promptBytes'] > 0 &&
+          value['promptBytes'] <= 64000)) &&
+      (value['attributes'] === undefined ||
+        (Array.isArray(value['attributes']) &&
+          value['attributes'].length <= 3 &&
+          value['attributes'].every(
+            (item: unknown) =>
+              record(item) &&
+              typeof item['targetId'] === 'string' &&
+              /^scope-\d{1,2}$/.test(item['targetId']) &&
+              typeof item['fragment'] === 'string' &&
+              item['fragment'].length <= 8192,
+          ))) &&
+      (value['attributeBytes'] === undefined ||
+        (typeof value['attributeBytes'] === 'number' &&
+          Number.isInteger(value['attributeBytes']) &&
+          value['attributeBytes'] > 0 &&
+          value['attributeBytes'] <= 64000)) &&
+      (value['observedAt'] === undefined ||
+        (typeof value['observedAt'] === 'string' &&
+          value['observedAt'].length <= 32 &&
+          Number.isFinite(Date.parse(value['observedAt'])))) &&
+      (value['callers'] === undefined ||
+        (Array.isArray(value['callers']) &&
+          value['callers'].length <= 4 &&
+          value['callers'].every(
+            (ref: unknown) =>
+              record(ref) &&
+              typeof ref['file'] === 'string' &&
+              ref['file'].length <= 1024 &&
+              record(ref['start']) &&
+              Number.isSafeInteger(ref['start']['line']) &&
+              Number.isSafeInteger(ref['start']['column']),
+          ))) &&
       typeof value['limited'] === 'boolean' &&
       (value['error'] === null ||
         value['error'] === 'unavailable' ||
@@ -199,7 +236,14 @@ export function startBridgeRuntime(options: {
               typeof item['id'] === 'string' &&
               /^scope-\d{1,2}$/.test(item['id']) &&
               typeof item['kind'] === 'string' &&
-              ['prop', 'text', 'usage', 'component', 'handler'].includes(item['kind']) &&
+              (item['literal'] === undefined ||
+                item['literal'] === 'text' ||
+                item['literal'] === 'attribute') &&
+              (item['localOnly'] === undefined || typeof item['localOnly'] === 'boolean') &&
+              (item['repeated'] === undefined || typeof item['repeated'] === 'boolean') &&
+              ['prop', 'attribute', 'text', 'usage', 'component', 'handler'].includes(
+                item['kind'],
+              ) &&
               typeof item['name'] === 'string' &&
               item['name'].length <= 160 &&
               typeof item['inferred'] === 'boolean' &&

@@ -57,10 +57,17 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='translation-missing')translations.pop();
  if(scenario.mode==='translation-invented')translations[0].id='t99';
  if(scenario.mode==='translation-placeholder')translations[0].text='VI mất biến';
- const replacement = context.draft
+ const replacement = context.instruction==='Introduce two errors'?context.fragment.replace('<button','<button disabled={typeof unknownOne === typeof unknownTwo}'):context.instruction==='Fix selected error'?context.draft.replace('unknownOne','false').replace('unknownTwo','false'):context.draft
   ? context.instruction === 'Invalid syntax' ? '<button' : context.draft.replace('<button','<button title="確定"')
   : context.fragment?.replace('保存','確認').replace('disabled={busy}','disabled={busy || !visible}');
- const response=context.fragment?{replacement}:context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
+ const change={targetId:context.targetId,expected:context.fragment,replacement:'確認'};
+ if(scenario.mode==='unknown-target')change.targetId='scope-99';
+ if(scenario.mode==='stale-attribute')change.expected='title="other"';
+ if(scenario.mode==='path')change.path='src/App.tsx';
+ const additional=(context.additional??[]).map(({targetId,fragment})=>({targetId,expected:fragment,replacement:'Updated'}));
+ if(scenario.mode==='bad-extra'&&additional.length)additional[0].expected='different';
+ if(scenario.mode==='missing-extra')additional.length=0;
+ const response=context.targetId?{changes:scenario.mode==='duplicate'?[change,change]:[...additional,change]}:context.fragment?{replacement}:context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
  if(scenario.mode==='schema')response.extra='invalid';
  if(scenario.mode==='language')response.language='ja';
  const finish=()=>emit({type:'result',subtype:'success',is_error:false,structured_output:scenario.mode==='missing'?undefined:response,permission_denials:[],usage:{input_tokens:scenario.inputTokens??100,cache_read_input_tokens:10,cache_creation_input_tokens:0,output_tokens:scenario.outputTokens??40}});

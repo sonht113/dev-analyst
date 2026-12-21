@@ -55,7 +55,14 @@ static class Fixture {
             System.Threading.Thread.Sleep(15000);
             return 10;
         }
-        if (input.Contains("\"fragment\"") && !flags.Contains("model_reasoning_effort=\"high\" --model gpt-6.3-astra")) return 9;
+        if (input.Contains("\"fragment\"")) {
+            string effort = "high";
+            if (input.Contains("P2 benchmark")) {
+                if (!input.Contains("function submit")) effort = "medium";
+                if (!input.Contains("const canSave") && flags.Contains("model_reasoning_effort=\"low\"")) effort = "low";
+            }
+            if (!flags.Contains("model_reasoning_effort=\"" + effort + "\" --model gpt-6.3-astra")) return 9;
+        }
         Console.WriteLine("{\"type\":\"thread.started\"}");
         Console.WriteLine("{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.\"}}");
         Console.WriteLine("{\"type\":\"turn.started\"}");

@@ -5,6 +5,7 @@ import {
   type SourceReference,
   type StaticAnalysisResult,
 } from '@devanalyst/core';
+import type { DraftCheck, DraftInput } from './draft-check.js';
 import type { EditLookup, EditRanges } from './edit-ranges.js';
 import type { AnalysisRequest } from './index.js';
 import {
@@ -117,6 +118,7 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
       readonly options: ResolvedAnalyzerOptions;
       readonly screen?: true;
       readonly edits?: EditLookup;
+      readonly draft?: DraftInput;
     },
     input: readonly SourceReference[],
     signal: AbortSignal | undefined,
@@ -188,6 +190,8 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
         sources,
         signal,
       )) satisfies ScreenAnalyzer as ScreenAnalyzer,
+    checkDraft: (source: SourceReference, draft: DraftInput, signal?: AbortSignal) =>
+      run<DraftCheck>({ options, draft }, [source], signal),
     editRanges: (sources: readonly SourceReference[], edits: EditLookup, signal?: AbortSignal) =>
       run<EditRanges>({ options, edits }, sources, signal),
     /** Load the first page and screen workers once, without reading project sources. */

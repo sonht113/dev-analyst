@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   createWorkspaceAccess,
   isEditableFormWrapper,
+  jsxLiteralRange,
   type WorkspaceAccess,
 } from '@devanalyst/analyzer';
 import {
@@ -26,9 +27,10 @@ import type {
   QaDraftRequest,
   TranslationRequest,
 } from './contracts.js';
-import { aiError, type Options } from './options.js';
+import { aiError, claudeOptionsSchema, type Options } from './options.js';
 import type { Deadline } from './process.js';
 import {
+  attributeContract,
   editContract,
   qaContract,
   responseJsonSchema,
@@ -513,14 +515,17 @@ interface SourcePolicy {
   source: DevAnalystConfig['source'];
   ai: DevAnalystConfig['ai'];
 }
-async function sourceReader(options: SourcePolicy) {
-  if (!options.ai.enabled) throw aiError('AI_CONTEXT_REJECTED');
+async function sourceReader(options: SourcePolicy, local = false) {
+  if (local ? !options.source.editLiterals : !options.ai.enabled)
+    throw aiError('AI_CONTEXT_REJECTED');
   const snapshots = new Map<string, string>();
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
-  const allowed = await createWorkspaceAccess(options.workspaceRoot, {
-    include: options.ai.permittedPaths,
-    exclude: options.source.exclude,
-  });
+  const allowed = local
+    ? access
+    : await createWorkspaceAccess(options.workspaceRoot, {
+        include: options.ai.permittedPaths,
+        exclude: options.source.exclude,
+      });
   async function read(request: EditSource, scope?: 'target' | 'component') {
     const source = sourceReferenceSchema.safeParse(request?.source);
     if (
@@ -630,6 +635,20 @@ export async function eligibleEditSources(
   signal: AbortSignal,
 ) {
   const reader = await editReader(options);
+  return eligibleRanges(reader, sources, signal);
+}
+export async function eligibleLocalLiterals(
+  options: SourcePolicy,
+  sources: readonly EditSource[],
+  signal: AbortSignal,
+) {
+  return eligibleRanges(await sourceReader(options, true), sources, signal);
+}
+async function eligibleRanges(
+  reader: Awaited<ReturnType<typeof sourceReader>>,
+  sources: readonly EditSource[],
+  signal: AbortSignal,
+) {
   const eligible = new Set<EditSource>();
   for (const item of sources.slice(0, 12)) {
     if (signal.aborted) throw aiError('CANCELLED');
@@ -647,6 +666,74 @@ export async function eligibleEditSources(
   }
   return eligible;
 }
+
+// The analyzer granted exactly one JSX text node or quoted attribute. A changed
+// revision invalidates that proof. Never interpret the submitted value as source.
+export function replaceLiteral(range: ReturnType<typeof jsxLiteralRange>, value: string) {
+  if (!range) throw aiError('AI_CONTEXT_REJECTED');
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 500 ||
+    /[\p{Cc}\p{Cf}\u2028\u2029\ud800-\udfff]/u.test(value) ||
+    sensitiveText(value) ||
+    !isSafeSourceContent(value)
+  )
+    throw aiError('AI_INVALID_OUTPUT');
+  const encoded = value.replace(/[&<>{}"']/g, (char) => '&#' + char.charCodeAt(0) + ';');
+  return range.prefix + encoded + range.suffix;
+}
+
+export async function previewLocalLiteral(
+  options: SourcePolicy,
+  item: EditSource,
+  signal: AbortSignal,
+) {
+  const { fragment } = await (await sourceReader(options, true)).read(item, 'target');
+  if (signal.aborted) throw aiError('CANCELLED');
+  return { snippets: [{ index: 0, source: item.source, code: fragment }], limited: false };
+}
+export async function prepareLocalEdit(
+  options: SourcePolicy,
+  item: EditSource,
+  kind: 'text' | 'attribute',
+  value: string,
+  signal: AbortSignal,
+) {
+  const reader = await sourceReader(options, true);
+  const { start, end } = await reader.read(item, 'target');
+  if (signal.aborted) throw aiError('CANCELLED');
+  const file = item.source.file;
+  const range = jsxLiteralRange(file, reader.snapshots.get(file) ?? '', start, end, kind);
+  return { start, end, replacement: replaceLiteral(range, value) };
+}
+const attributeOverhead = Buffer.byteLength(
+  attributeContract.systemPrompt + attributeContract.jsonSchema,
+);
+const editOverhead = Buffer.byteLength(editContract.systemPrompt + editContract.jsonSchema);
+function promptLimit(
+  options: Pick<
+    Options,
+    'maxContextBytes' | 'maxInputTokens' | 'maxOutputTokens' | 'maxTotalTokens'
+  >,
+  overhead = editOverhead,
+) {
+  return Math.min(
+    options.maxContextBytes,
+    options.maxInputTokens - overhead,
+    options.maxTotalTokens - options.maxOutputTokens - overhead,
+  );
+}
+// The inspector uses the default coding provider limits on both routes.
+const defaults = claudeOptionsSchema.shape;
+const defaultLimits = {
+  maxContextBytes: defaults.maxContextBytes.parse(undefined),
+  maxInputTokens: defaults.maxInputTokens.parse(undefined),
+  maxOutputTokens: defaults.maxOutputTokens.parse(undefined),
+  maxTotalTokens: defaults.maxTotalTokens.parse(undefined),
+};
+const editPromptBytes = promptLimit(defaultLimits);
+const attributeBytes = promptLimit(defaultLimits, attributeOverhead);
 
 /** Preview and inference run the same disclosure checks. Ignore only optional, ineligible ranges. */
 export async function previewEditSources(
@@ -681,9 +768,24 @@ export async function previewEditSources(
     }
   }
   if (signal.aborted) throw aiError('CANCELLED');
-  return { snippets, limited: limited || sources.length > 25 };
+  return {
+    snippets,
+    limited: limited || sources.length > 25,
+    attributeBytes,
+    promptBytes: editPromptBytes,
+  };
 }
 
+const selectedIssues = z
+  .array(
+    z.strictObject({
+      code: z.number().int().positive().max(999999),
+      line: z.number().int().positive().max(8193),
+      column: z.number().int().positive().max(8193),
+    }),
+  )
+  .min(1)
+  .max(4);
 /** Resolve all source ranges again for every submission, including the selected context. */
 export async function prepareEdit(options: Options, request: EditRequest, deadline: Deadline) {
   deadline.check();
@@ -704,6 +806,61 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
     throw aiError('AI_CONTEXT_REJECTED');
   const { read, access, snapshots } = await editReader(options);
   const { fragment, start, end } = await read(request, 'target');
+  const attribute = request.attributeId;
+  const diagnostics = selectedIssues.optional().safeParse(request.diagnostics);
+  if (
+    !diagnostics.success ||
+    (diagnostics.data && !request.draft) ||
+    (request.additional !== undefined &&
+      (!attribute ||
+        !Array.isArray(request.additional) ||
+        !request.additional.length ||
+        request.additional.length > 3))
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  const targets: {
+    targetId: string;
+    fragment: string;
+    start: number;
+    end: number;
+    range: NonNullable<ReturnType<typeof jsxLiteralRange>>;
+  }[] = [];
+  if (attribute !== undefined) {
+    if (
+      typeof attribute !== 'string' ||
+      !/^scope-\d{1,2}$/.test(attribute) ||
+      request.draft !== undefined
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+    const file = request.source.file;
+    for (const item of [{ ...request, targetId: attribute }, ...(request.additional ?? [])]) {
+      deadline.check();
+      if (
+        !item ||
+        typeof item.targetId !== 'string' ||
+        !/^scope-\d{1,2}$/.test(item.targetId) ||
+        item.source?.file !== file ||
+        item.revision !== request.revision
+      )
+        throw aiError('AI_CONTEXT_REJECTED');
+      const part = await read(item, 'target');
+      if (
+        targets.some(
+          (t) => t.targetId === item.targetId || (part.start < t.end && part.end > t.start),
+        )
+      )
+        throw aiError('AI_CONTEXT_REJECTED');
+      const range = jsxLiteralRange(
+        file,
+        snapshots.get(file) ?? '',
+        part.start,
+        part.end,
+        'attribute',
+      );
+      if (!range) throw aiError('AI_CONTEXT_REJECTED');
+      targets.push({ targetId: item.targetId, ...part, range });
+    }
+  }
   const context: string[] = [];
   for (const item of request.context ?? []) {
     deadline.check();
@@ -712,26 +869,50 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
   if (snapshots.size > options.maxFiles) throw aiError('AI_BUDGET_EXCEEDED');
   const prompt = JSON.stringify({
     instruction: instruction.data,
+    ...(attribute ? { targetId: attribute } : {}),
+    ...(targets.length > 1
+      ? { additional: targets.slice(1).map(({ targetId, fragment }) => ({ targetId, fragment })) }
+      : {}),
+    ...(diagnostics.data ? { diagnostics: diagnostics.data } : {}),
     ...(request.draft !== undefined ? { draft: request.draft } : {}),
     fragment,
     ...(context.length ? { context } : {}),
   });
-  const tokenUpperBound = Buffer.byteLength(
-    prompt + editContract.systemPrompt + editContract.jsonSchema,
-  );
+  const overhead = attribute ? attributeOverhead : editOverhead;
+  const tokenUpperBound = Buffer.byteLength(prompt) + overhead;
+  const limit = promptLimit(options, overhead);
   if (
-    Buffer.byteLength(fragment + (request.draft ?? '') + context.join('')) >
-      options.maxSourceBytes ||
-    Buffer.byteLength(prompt) > options.maxContextBytes ||
-    tokenUpperBound > options.maxInputTokens ||
-    tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
+    Buffer.byteLength(
+      fragment +
+        targets
+          .slice(1)
+          .map((item) => item.fragment)
+          .join('') +
+        (request.draft ?? '') +
+        context.join(''),
+    ) > options.maxSourceBytes ||
+    Buffer.byteLength(prompt) > limit
   )
     throw aiError('AI_BUDGET_EXCEEDED');
+  // Remaining bytes for escaped instruction and draft contents (quotes included).
+  request.onRefinementBudget?.(
+    limit -
+      Buffer.byteLength(
+        JSON.stringify({
+          instruction: '',
+          draft: '',
+          fragment,
+          ...(context.length ? { context } : {}),
+        }),
+      ) +
+      4,
+  );
   return {
     prompt,
     tokenUpperBound,
     snapshots,
     access,
+    targets,
     start,
     end,
   };

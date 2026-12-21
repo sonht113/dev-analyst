@@ -242,7 +242,7 @@ Configuration is **trusted executable project code**, loaded through Vite's publ
 
 These settings describe the workspace after beta.10. Alt+Click a control and open **Settings**. When both providers are enabled, **Default AI** chooses the server-wide default immediately. Under **Providers by task**, leave a task on **Use default** or choose the provider it should try first. In manual mode only the chosen provider receives that task. In **Auto fallback**, the arrow shows the order in which the two providers may receive the same permitted input. Edits stay with the provider shown in the editor.
 
-Under **Models by task**, configure the models that each CLI uses. Pick Claude Code or Codex, choose a model for each task and press **Apply**. You can configure both providers before applying. These tabs edit preferences without switching the active CLI. Only enabled providers appear. Background analysis requires existing background AI consent and source edits require `ai.editSource`.
+Under **Models by task**, configure the models that each CLI uses. Pick Claude Code or Codex, choose a model for each task and press **Apply**. You can configure both providers before applying. These tabs edit preferences without switching the active CLI. Only enabled providers appear. Background analysis requires existing background AI consent and AI source edits require `ai.editSource`.
 
 All tabs connected to this development server share the settings. They survive a page refresh. **Project defaults** followed by **Apply** restores task providers and models. The separate **Default AI** selector keeps its current mode. Restarting the server restores the project configuration. Use `devanalyst.config.ts` to keep project choices across restarts.
 
@@ -269,6 +269,19 @@ A provider's `models` overrides individual tasks. Claude also accepts `ai.models
 
 The source editor uses the coding default for the provider you select. You can override that model for a review. A review in progress stays pinned to its submitted model. Models come from project defaults and built-in presets. Account availability and costs depend on the CLI provider. See [ADR 0062](adr/0062-task-model-settings.md).
 
+## Local literal edits
+
+The unpublished workspace supports a separate `source.editLiterals` permission. It defaults to `false`. For a trusted development project, merge the following into your configuration and restart the dev server.
+
+```ts
+export default {
+  source: { include: ['src/**'], editLiterals: true },
+  ai: { enabled: false },
+};
+```
+
+For a Next project with client components under `app/`, use `app/**`. The source path policy and mandatory exclusions apply. Choose **Edit locally**, select a static value, enter the replacement and review the diff before applying. This works without a CLI or AI credentials. Enabling AI separately can start other requests such as translation. Only the AI editing permissions below enable AI proposals. See [ADR 0069](adr/0069-visual-coding.md).
+
 ## Reviewed source edits
 
 `ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.10](releasing.md#010-beta10). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@devanalyst/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
@@ -293,7 +306,7 @@ The workspace offers nine Codex presets for editing. The published beta.10 inclu
 
 The editing menu offers `low`, `medium`, `high`, plus `xhigh` and `max` for the `opus` and `gpt-6.3-astra` presets. Changing the model in the source editor leaves translation, explanation, chat and QA settings unchanged. See [ADR 0046](adr/0046-coding-model-effort-context.md).
 
-The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Each **Request further changes** submission sends the new instruction, original target, latest draft and the same checked references to that CLI. The review frame retains the instruction history in memory. Only **Apply** writes the reviewed proposal to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
+The example disables automatic screen translation. Expanded inspection may still send source evidence. **View context** previews the edit locally. **Review diff** sends the instruction, target and checked references to the selected CLI. Each **Request further changes** submission sends the new instruction, original target, latest draft and the same checked references to that CLI. In the workspace, Structured Edit can include up to three additional checked static attributes from the same file. During ordinary refinement, checking a new TypeScript error attaches its code and draft-relative line and column to the next submission. Up to four can be selected. Checks run locally and warnings allow manual approval. See [ADR 0070](adr/0070-draft-quality.md). The review frame retains the instruction history in memory. Only **Apply** writes the reviewed proposal to the workspace. See [the walkthrough](inspector-ui.md#sửa-với-ai) and [troubleshooting](troubleshooting.md#sửa-với-ai).
 
 In beta.9, [form edits](adr/0060-edit-filter-jsx.md) use the existing edit and path permissions. Select the enclosing JSX or a verified component definition. **Component** context adds the enclosing definition as a read-only reference after the same checks. When a valid preview has no extra references, the inspector announces the switch to **Selection** and saves it. A blocked target remains blocked.
 
@@ -308,6 +321,7 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `source.exclude`             | `[]` plus mandatory exclusions        | Up to 100 custom file globs; shared mapping, source reads, analysis, cache validation and editor access policy                                                                                                        |
 | `routes.exclude`             | `[]`                                  | Up to 100 pathname patterns, each up to 512 characters; `*` stays within a segment, `**` crosses segments; literal other characters. Matches pathname or hash-route pathname; no queries/fragments/control characters |
 | `analysis.depth`             | `'standard'`                          | `shallow`, `standard`, `deep`: deterministic maximum graph depth 4, 12, 24; other bounded analyzer budgets remain in force                                                                                            |
+| `source.editLiterals`        | `false`                               | Allow reviewed local JSX literal changes independently of AI in the workspace                                                                                                                                         |
 | `ai.enabled`                 | `false`                               | Explicit consent; enabling requires nonempty `ai.permittedPaths`                                                                                                                                                      |
 | `ai.provider`                | `'claude-code'`                       | Single provider, `'claude-code'` or `'codex'`. See [AI providers](#ai-providers).                                                                                                                                     |
 | `ai.providers`               | unset                                 | Explicit allowed CLIs, executable names or paths and model settings                                                                                                                                                   |

@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { access, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { defineConfig } from '@devanalyst/core';
@@ -7,11 +16,12 @@ import {
   createClaudeCodeProvider,
   eligibleEditSources,
   previewEditSources,
+  prepareLocalEdit,
   selectedSourceEvidence,
 } from './index.js';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
 import { RequestGate, resolveExecutable } from './process.js';
-import { sensitiveText } from './context.js';
+import { replaceLiteral, sensitiveText } from './context.js';
 const cleanup: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -30,6 +40,244 @@ async function until(work: () => Promise<boolean>) {
   throw new Error('Fixture did not start');
 }
 describe('Claude CLI provider', () => {
+  it('escapes literal values without adding JSX and checks independent consent and revision', async () => {
+    const f = await fixture();
+    const policy = { ...defineConfig({ source: { editLiterals: true } }), workspaceRoot: f.root };
+    const pos = f.code.indexOf('保存') + 1;
+    const item = {
+      source: { file: f.file, start: { line: 1, column: pos }, end: { line: 1, column: pos + 2 } },
+      revision: f.request.sourceHashes['src/App.tsx'],
+    };
+    const signal = new AbortController().signal;
+    const value = '  保存 <a> & {x} "  ';
+    const result = await prepareLocalEdit(policy, item, 'text', value, signal);
+    expect(result.replacement).toBe('  保存 &#60;a&#62; &#38; &#123;x&#125; &#34;  ');
+    expect(replaceLiteral({ prefix: "title = '", suffix: "'" }, "x'y")).toBe("title = 'x&#39;y'");
+    expect(() => replaceLiteral(undefined, 'value')).toThrow();
+    expect(() => replaceLiteral({ prefix: '', suffix: '' }, 'x\ny')).toThrow();
+    await expect(
+      prepareLocalEdit(
+        { ...policy, source: { ...policy.source, editLiterals: false } },
+        item,
+        'text',
+        value,
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    await expect(
+      prepareLocalEdit(
+        { ...policy, source: { ...policy.source, exclude: ['src/**'] } },
+        item,
+        'text',
+        value,
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    await expect(
+      prepareLocalEdit(policy, { ...item, revision: '0'.repeat(64) }, 'text', value, signal),
+    ).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(await f.calls()).toHaveLength(0);
+  });
+  it.each(['valid', 'bad-extra', 'missing-extra', 'duplicate'])(
+    'validates every selected JSX attribute together (%s)',
+    async (mode) => {
+      const f = await fixture({ mode });
+      const provider = createClaudeCodeProvider({
+        ...f.options,
+        ai: { ...f.options.ai, editSource: true },
+      });
+      const code = '<button title="Save" id="NOT_SENT" aria-label="Submit"/>';
+      await writeFile(join(f.root, f.file), code);
+      const revision = createHash('sha256').update(code).digest('hex');
+      function range(fragment: string) {
+        const column = code.indexOf(fragment) + 1;
+        return {
+          revision,
+          source: {
+            file: f.file,
+            start: { line: 1, column },
+            end: { line: 1, column: column + fragment.length },
+          },
+        };
+      }
+      const main = range('title="Save"');
+      const extra = { ...range('aria-label="Submit"'), targetId: 'scope-1' };
+      const request = { ...main, attributeId: 'scope-0', instruction: 'rename' };
+      for (const item of [
+        { ...main, targetId: 'scope-1' },
+        { ...extra, revision: '0'.repeat(64) },
+        { ...extra, targetId: 'scope-0' },
+        { ...extra, source: { ...extra.source, file: 'src/Other.tsx' } },
+      ])
+        await expect(
+          provider.proposeEdit({ ...request, additional: [item] }),
+        ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+      expect(await f.calls()).toHaveLength(0);
+      const task = provider.proposeEdit({ ...request, additional: [extra] });
+      if (mode === 'valid')
+        await expect(task).resolves.toMatchObject({
+          replacement: 'title="確認"',
+          additional: [{ replacement: 'aria-label="Updated"' }],
+        });
+      else await expect(task).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+      expect((await f.calls()).find((c) => c.input)?.input).not.toContain('NOT_SENT');
+    },
+  );
+  it.each(['unknown-target', 'stale-attribute', 'duplicate', 'path', 'valid'])(
+    'checks one structured attribute response (%s)',
+    async (mode) => {
+      const f = await fixture({ mode });
+      const provider = createClaudeCodeProvider({
+        ...f.options,
+        ai: { ...f.options.ai, editSource: true },
+      });
+      const fragment = 'title="保存"';
+      const code = '<button ' + fragment + '/>';
+      await writeFile(join(f.root, f.file), code);
+      const request = {
+        source: {
+          file: f.file,
+          start: { line: 1, column: 9 },
+          end: { line: 1, column: 9 + fragment.length },
+        },
+        revision: createHash('sha256').update(code).digest('hex'),
+        instruction: 'rename',
+        attributeId: 'scope-4',
+      };
+      const task = provider.proposeEdit(request);
+      if (mode === 'valid')
+        await expect(task).resolves.toEqual({
+          start: 8,
+          end: 8 + fragment.length,
+          replacement: 'title="確認"',
+        });
+      else await expect(task).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+      expect(JSON.parse((await f.calls()).find((c) => c.input)?.input ?? 'null')).toEqual({
+        targetId: 'scope-4',
+        fragment,
+        instruction: 'rename',
+      });
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    'reuses only compatible Windows Claude capabilities and authenticates each job',
+    async () => {
+      const f = await fixture();
+      const p = createClaudeCodeProvider(f.options);
+      await p.explain(f.request);
+      await p.explain(f.request);
+      const calls = await f.calls();
+      expect(calls.filter((call) => call.args.includes('--help'))).toHaveLength(1);
+      expect(calls.filter((call) => call.args.includes('auth'))).toHaveLength(2);
+      await utimes(f.executable, new Date(), new Date(Date.now() - 120000));
+      await p.explain(f.request);
+      expect((await f.calls()).filter((call) => call.args.includes('--help'))).toHaveLength(2);
+      await p.checkReadiness();
+      expect((await f.calls()).filter((call) => call.args.includes('--help'))).toHaveLength(3);
+    },
+  );
+  it.each([
+    [4712, 0, true],
+    [4712, 4712, true],
+    [5072, 5072, false],
+    [5432, 5216, false],
+    [7524, 0, false],
+    [7889, 0, false],
+  ] as const)(
+    'preflights %i target bytes with %i reference bytes before CLI startup',
+    async (size, extra, fits) => {
+      const f = await fixture();
+      const ai = { ...f.options.ai, editSource: true };
+      const provider = createClaudeCodeProvider({ ...f.options, ai });
+      const policy = { ...defineConfig({ ai }), workspaceRoot: f.root };
+      // Repeated quoted JSX attributes contribute JSON escapes in addition to source bytes.
+      function block(bytes: number) {
+        const button = '<button>保存</button>';
+        const row = '<span data-row="order">Item</span>'.padEnd(64);
+        const space = bytes - Buffer.byteLength(button);
+        const value =
+          button.replace('</button>', row.repeat(Math.floor(space / row.length)) + '</button>') +
+          ' '.repeat(space % row.length);
+        expect(Buffer.byteLength(value)).toBe(bytes);
+        return value;
+      }
+      const fragment = block(size);
+      const reference = extra ? block(extra) : '';
+      const text = fragment + '\n' + reference;
+      await writeFile(join(f.root, f.file), text);
+      function range(line: number, value: string) {
+        return {
+          source: {
+            file: f.file,
+            start: { line, column: 1 },
+            end: { line, column: value.length + 1 },
+          },
+          revision: createHash('sha256').update(text).digest('hex'),
+        };
+      }
+      const target = range(1, fragment);
+      const context = extra ? [range(2, reference)] : [];
+      const preview = await previewEditSources(
+        policy,
+        [target, ...context],
+        new AbortController().signal,
+      );
+      expect(preview.limited).toBe(false);
+      expect(preview.snippets).toHaveLength(context.length + 1);
+      const stages: string[] = [];
+      let budget = 0;
+      const request = {
+        ...target,
+        context,
+        instruction: 'Rename',
+        onStage: (phase: string) => stages.push(phase),
+        onRefinementBudget: (value: number) => {
+          budget = value;
+        },
+      };
+      const { replacement: draft } = await provider.proposeEdit(request);
+      expect(stages).toEqual(['context', 'startup', 'provider', 'validating']);
+      const firstCalls = await f.calls();
+      const instruction = 'Add title';
+      const needed = Buffer.byteLength(JSON.stringify(draft) + JSON.stringify(instruction));
+      expect(needed <= budget).toBe(fits);
+      stages.length = 0;
+      const next = provider.proposeEdit({ ...request, draft, instruction });
+      if (fits) {
+        await expect(next).resolves.toMatchObject({
+          replacement: expect.stringContaining('title='),
+        });
+        expect(stages).toEqual(['context', 'startup', 'provider', 'validating']);
+      } else {
+        await expect(next).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+        expect(await f.calls()).toHaveLength(firstCalls.length);
+        expect(stages).toEqual(['context']);
+      }
+    },
+  );
+  it('counts retry launches and stops when only one provider attempt remains', async () => {
+    const f = await fixture({ mode: 'rate', failures: 2 });
+    const provider = createClaudeCodeProvider({
+      ...f.options,
+      ai: { ...f.options.ai, editSource: true },
+    });
+    if (!f.evidence.evidence) throw new Error('Missing edit fixture');
+    const stages: string[] = [];
+    const request = {
+      source: f.evidence.evidence.source,
+      revision: f.request.sourceHashes['src/App.tsx'],
+      instruction: 'Rename',
+      onStage: (stage: string) => stages.push(stage),
+    };
+    await expect(provider.proposeEdit({ ...request, maxAttempts: 1 })).rejects.toMatchObject({
+      code: 'AI_RATE_LIMITED',
+    });
+    expect(stages).toEqual(['context', 'startup', 'provider']);
+    stages.length = 0;
+    await provider.proposeEdit({ ...request, maxAttempts: 2 });
+    expect(stages).toEqual(['context', 'startup', 'provider', 'retry', 'provider', 'validating']);
+    expect((await f.calls()).filter((item) => item.input)).toHaveLength(3);
+  });
   it('allows public filter JSX only as an explicit edit target and rechecks controls before inference', async () => {
     const f = await fixture();
     const ai = { ...f.options.ai, editSource: true };
