@@ -175,6 +175,7 @@ export function createInspectionPanel(
     translateRuntime?: (metadata: ElementMetadata) => void;
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
+    explain?: () => void;
     ask?: (question: string) => AskResult;
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
@@ -507,6 +508,11 @@ export function createInspectionPanel(
   const businessSection = make('details', businessAi);
   businessSection.className = 'business-section';
   const businessSummary = make('summary', businessSection);
+  businessSummary.addEventListener('click', (event) => {
+    // Restoring an open disclosure from storage must never dispatch AI.
+    if (event.isTrusted && !businessSection.open && snapshot?.ai.error === 'EXPLAIN_DEFERRED')
+      options.explain?.();
+  });
   const businessHeading = make('h3', businessSummary);
   const businessStatus = make('span', businessSummary);
   businessStatus.className = 'business-status';
@@ -934,7 +940,15 @@ export function createInspectionPanel(
       2,
     );
   }
+  function explainLabel() {
+    return language === 'vi'
+      ? 'Giải thích với AI'
+      : language === 'ja'
+        ? 'AI で説明'
+        : 'Explain with AI';
+  }
   function status(lane: InspectionLane | undefined): string {
+    if (lane?.error === 'EXPLAIN_DEFERRED') return explainLabel();
     if (lane?.error === 'ROUTE_EXCLUDED') return label(language, 'routeExcluded');
     if (!lane) return label(language, 'waiting');
     if (lane.error === 'NO_STATIC_TEXT') return label(language, 'noStaticText');
@@ -1343,6 +1357,17 @@ export function createInspectionPanel(
       ai.textContent = `${confidenceText(language, aiSummary.confidence)} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
     }
     renderFindingSection('ai', aiItems);
+    if (snapshot?.ai.error === 'EXPLAIN_DEFERRED' && options.explain) {
+      const trigger = make('button', options.ide ? businessResults : flow);
+      trigger.type = 'button';
+      trigger.className = 'request-explanation';
+      trigger.textContent = explainLabel();
+      trigger.addEventListener('click', options.explain);
+      if (options.ide) {
+        businessMessage.hidden = true;
+        businessStatus.textContent = trigger.textContent;
+      }
+    }
     renderFindingSection('ast', analysisItems);
     for (const link of deep.querySelectorAll<HTMLAnchorElement>('a[data-evidence-id]'))
       if (opened.has(link.dataset['evidenceId'] ?? '')) {

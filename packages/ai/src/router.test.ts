@@ -58,6 +58,25 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
   return { ...f, router, provider: router.provider(), codex: executable, profile };
 }
 describe('AI provider routing', () => {
+  it('starts coding ahead of queued Explain and leaves the running request alone', async () => {
+    const f = await setup('standard', { editSource: true, concurrency: 1 });
+    if (!f.evidence.evidence) throw new Error('Missing source');
+    const stages: string[] = [];
+    const calls: string[] = [];
+    const explain = f.provider.explain(f.request).then(() => calls.push('running'));
+    const queued = f.provider.explain(f.request).then(() => calls.push('queued'));
+    const edit = f.provider
+      .proposeEdit({
+        source: f.evidence.evidence.source,
+        revision: f.request.sourceHashes['src/App.tsx'],
+        instruction: 'Rename button',
+        onStage: (stage) => stages.push(stage),
+      })
+      .then(() => calls.push('coding'));
+    await Promise.all([explain, queued, edit]);
+    expect(calls).toEqual(['running', 'coding', 'queued']);
+    expect(stages).toEqual(['queued', 'context', 'startup', 'provider', 'validating']);
+  });
   it('accepts only enabled task providers, keeps manual overrides independent and rejects stale updates', async () => {
     expect(() => defineConfig({ ai: { taskProviders: { chat: 'codex' } } })).toThrow();
     const f = await setup('standard', { mode: 'manual', taskProviders: { chat: 'codex' } });

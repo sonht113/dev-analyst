@@ -42,7 +42,7 @@ function fixture() {
   const language: { current: 'vi' | 'en' } = { current: 'vi' };
   const send = vi.fn<
       (
-        type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
+        type: 'inspector.request' | 'inspector.explain' | 'inspector.ask' | 'inspector.cancel',
         payload: unknown,
       ) => boolean
     >(() => true),

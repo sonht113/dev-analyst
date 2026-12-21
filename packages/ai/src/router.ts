@@ -29,6 +29,15 @@ type Settings = {
   claude?: Pick<ClaudeCodeOptions, 'executable' | 'model'>;
   changed?: (status: AiStatus) => void;
 };
+const priority: Record<ModelTask | 'check', number> = {
+  coding: 0,
+  chat: 1,
+  qa: 1,
+  explain: 2,
+  check: 2,
+  translate: 3,
+  background: 4,
+};
 const availability = new Set([
   'AI_AUTH_UNAVAILABLE',
   'CLI_NOT_INSTALLED',
@@ -217,67 +226,74 @@ export function createAIRouter(settings: Settings) {
     if (taskSignal) signals.push(taskSignal);
     const deadline = new Deadline(ai.timeoutMs, AbortSignal.any(signals));
     try {
-      return await gate.run(deadline.signal, async () => {
-        if (pinned) {
-          deadline.check();
-          if (!order.includes(pinned)) throw aiError('AI_DISABLED');
-          const result = await work(pinned, deadline.signal);
-          deadline.check();
-          if (active === pinned && !cooling.has(pinned))
-            publish({ state: 'ready', error: null, verification: 'inference-verified' });
-          return result;
-        }
-        const first = preferred(task);
-        const candidates =
-          selection === 'auto' ? [first, ...order.filter((name) => name !== first)] : [first];
-        let failedProvider: ProviderName | undefined;
-        let failure: DevAnalystError | undefined;
-        for (const name of candidates) {
-          deadline.check();
-          failedProvider = name;
-          const hold = cooling.get(name);
-          if (hold && hold.until > Date.now()) {
-            failure = hold.error;
-            continue;
-          }
-          if (cooling.delete(name)) {
-            if (notice?.from === name) notice = undefined;
-            if (active !== name && (name === primary || cooling.has(active))) activate(name);
-            else publish(status, true);
-          }
-          try {
-            const result = await work(name, deadline.signal);
+      return await gate.run(
+        deadline.signal,
+        async () => {
+          if (pinned) {
             deadline.check();
-            if (cooling.has(name)) throw aiError('CANCELLED');
-            const evidence = verification(result);
-            // A late login check must not overwrite a completed inference in the same session.
-            if (
-              active === name &&
-              evidence &&
-              !(evidence === 'login-detected' && status.verification === 'inference-verified')
-            )
-              publish({ state: 'ready', error: null, verification: evidence });
+            if (!order.includes(pinned)) throw aiError('AI_DISABLED');
+            const result = await work(pinned, deadline.signal);
+            deadline.check();
+            if (active === pinned && !cooling.has(pinned))
+              publish({ state: 'ready', error: null, verification: 'inference-verified' });
             return result;
-          } catch (error) {
+          }
+          const first = preferred(task);
+          const candidates =
+            selection === 'auto' ? [first, ...order.filter((name) => name !== first)] : [first];
+          let failedProvider: ProviderName | undefined;
+          let failure: DevAnalystError | undefined;
+          for (const name of candidates) {
             deadline.check();
-            if (!(error instanceof DevAnalystError) || !unavailable(error.code)) throw error;
-            failure = error;
-            if (!allowed(error.code)) break;
-            if (!cooling.has(name)) {
-              cooling.set(name, { until: Date.now() + ai.fallback.cooldownMinutes * 60000, error });
-              const to = order.find((other) => !cooling.has(other));
-              if (to && task !== 'coding')
-                notice = { id: ++sequence, task, from: name, to, reason: error.code };
-              if (to && active === name) activate(to);
+            failedProvider = name;
+            const hold = cooling.get(name);
+            if (hold && hold.until > Date.now()) {
+              failure = hold.error;
+              continue;
+            }
+            if (cooling.delete(name)) {
+              if (notice?.from === name) notice = undefined;
+              if (active !== name && (name === primary || cooling.has(active))) activate(name);
               else publish(status, true);
             }
+            try {
+              const result = await work(name, deadline.signal);
+              deadline.check();
+              if (cooling.has(name)) throw aiError('CANCELLED');
+              const evidence = verification(result);
+              // A late login check must not overwrite a completed inference in the same session.
+              if (
+                active === name &&
+                evidence &&
+                !(evidence === 'login-detected' && status.verification === 'inference-verified')
+              )
+                publish({ state: 'ready', error: null, verification: evidence });
+              return result;
+            } catch (error) {
+              deadline.check();
+              if (!(error instanceof DevAnalystError) || !unavailable(error.code)) throw error;
+              failure = error;
+              if (!allowed(error.code)) break;
+              if (!cooling.has(name)) {
+                cooling.set(name, {
+                  until: Date.now() + ai.fallback.cooldownMinutes * 60000,
+                  error,
+                });
+                const to = order.find((other) => !cooling.has(other));
+                if (to && task !== 'coding')
+                  notice = { id: ++sequence, task, from: name, to, reason: error.code };
+                if (to && active === name) activate(to);
+                else publish(status, true);
+              }
+            }
           }
-        }
-        const error = failure ?? aiError('AI_PROVIDER_UNAVAILABLE');
-        if (failedProvider === active || cooling.has(active))
-          publish({ state: 'unavailable', error: error.code });
-        throw error;
-      });
+          const error = failure ?? aiError('AI_PROVIDER_UNAVAILABLE');
+          if (failedProvider === active || cooling.has(active))
+            publish({ state: 'unavailable', error: error.code });
+          throw error;
+        },
+        priority[task],
+      );
     } finally {
       deadline.dispose();
     }

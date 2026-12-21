@@ -62,7 +62,9 @@ export interface ElementInspectorOptions {
     metadata: ElementMetadata,
     expanded: boolean,
     target: ComponentTarget | null,
+    deferExplanation?: boolean,
   ) => void;
+  readonly onExplain?: () => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
   readonly cachedPurpose?: (
     metadata: ElementMetadata,
@@ -606,6 +608,7 @@ export function startElementInspector(
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   let detailed = false;
   let explicitlySelected = false;
+  let deferExplanation = false;
   let pointerSelection = false;
   let selected: Element | null = null;
   /** Component around the hovered element; hover describes and outlines this, not the element. */
@@ -699,6 +702,7 @@ export function startElementInspector(
     language: displayLanguage,
     theme: displayTheme,
     mode: () => {
+      deferExplanation = false;
       detailed = !detailed;
       pinned = true;
       explicitlySelected = detailed;
@@ -743,6 +747,14 @@ export function startElementInspector(
       };
     },
     ...(options.onReviewEdit ? { reviewEdit: options.onReviewEdit } : {}),
+    ...(options.onExplain
+      ? {
+          explain: () => {
+            deferExplanation = false;
+            options.onExplain?.();
+          },
+        }
+      : {}),
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
   const components = options.components;
@@ -816,6 +828,7 @@ export function startElementInspector(
       : null;
   const quickEdit = button('', body, () => {
     if (quickEdit.hidden || !selected || !selected.isConnected || privateElement(selected)) return;
+    deferExplanation = true;
     pinned = detailed = explicitlySelected = true;
     if (ide) ide.edit();
     else render();
@@ -1040,6 +1053,7 @@ export function startElementInspector(
     } catch {
       error = 'priorityUnavailable';
     }
+    if (priority === 'selected' || element !== selected) deferExplanation = false;
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
     const scopeChanged = scope?.element !== translationScope?.element;
@@ -1431,6 +1445,7 @@ export function startElementInspector(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
         detailed && selected ? componentTarget(componentChain(selected)) : null,
+        deferExplanation,
       );
     const inspection = options.getInspection?.() ?? null;
     let prepared: PreparedTranslation | null = null;

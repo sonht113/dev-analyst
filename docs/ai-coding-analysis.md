@@ -4,7 +4,7 @@ Ngày 21/12/2026 · Mốc khảo sát [`b6b05d6`](https://github.com/sonht113/de
 
 DevAnalyst có thể bắt đầu một yêu cầu sửa code ngay tại giao diện mà developer đang nhìn thấy. Từ một nút bấm, Inspector có thể xác định vị trí JSX, component, nơi gọi, handler, điều kiện hiển thị và luồng xử lý liên quan. Cơ hội lớn nhất là dùng chính các bằng chứng này để giúp developer chọn đúng chỗ sửa và giảm lượng code phải gửi cho AI.
 
-**Cập nhật workspace ngày 21/12/2026.** [P0](#p0--ổn-định-luồng-sửa-hiện-tại) bổ sung kiểm tra ngân sách, tách số lượt gọi AI, đo thời gian từng bước. [P1](#p1--visual-coding) thêm gợi ý phạm vi, sửa literal cục bộ và thử nghiệm một thuộc tính. [P2](#p2--chất-lượng-bản-sửa) thêm cảnh báo TypeScript, sửa nhiều thuộc tính và so sánh ba chế độ bằng CLI giả lập. Các mục 1, 2 và 11 bên dưới mô tả mốc khảo sát ban đầu. Xem [hướng dẫn đang dùng trong workspace](inspector-ui.md#sửa-với-ai).
+**Cập nhật workspace ngày 21/12/2026.** [P0](#p0--ổn-định-luồng-sửa-hiện-tại) bổ sung kiểm tra ngân sách, tách số lượt gọi AI, trì hoãn Explain khi mở Quick Edit và đo thời gian từng bước. [P1](#p1--visual-coding) thêm gợi ý phạm vi, sửa literal cục bộ và thử nghiệm một thuộc tính. [P2](#p2--chất-lượng-bản-sửa) thêm cảnh báo TypeScript, sửa nhiều thuộc tính và so sánh ba chế độ bằng CLI giả lập. Các mục 1, 2 và 11 bên dưới mô tả mốc khảo sát ban đầu. Xem [hướng dẫn đang dùng trong workspace](inspector-ui.md#sửa-với-ai).
 
 **Định hướng sản phẩm** là kết hợp Visual Coding với Business Coding. Developer nhập yêu cầu trong Quick Edit. Smart Context dùng bằng chứng tĩnh để gợi ý vùng sửa và các đoạn mã tham khảo. Với thay đổi đơn giản, Inspector có thể dùng AST để tạo diff cục bộ. Sau khi kiểm chứng độ chính xác của việc chọn vùng, có thể mở rộng trải nghiệm này sang từng bước trên Business Diagram. [Lộ trình P0–P5](#13-lộ-trình-đề-xuất) tách sửa nhiều file có kiểm soát khỏi nghiên cứu Coding Agent.
 
@@ -698,11 +698,21 @@ Chỉ hiển thị những bước runtime xác nhận được. Có thể cho p
 
 - [x] Đo riêng thời gian xếp hàng, chuẩn bị context, khởi động CLI, chờ provider, kiểm tra và hiển thị diff. Đồng bộ thông báo tiến trình với sự kiện thực tế.
 - [x] Ước lượng ngân sách cho lần đầu và lượt chỉnh tiếp, tách bộ đếm cục bộ khỏi lượt gọi provider và giữ bản nháp khi bị chặn.
-- [ ] Trì hoãn Explain khi vào thẳng Quick Edit, sau đó thử ưu tiên Coding trong hàng đợi. Kiểm tra hủy và thời hạn trước khi cân nhắc tăng concurrency.
+- [x] Trì hoãn Explain khi vào thẳng Quick Edit, sau đó thử ưu tiên Coding trong hàng đợi. Kiểm tra hủy và thời hạn trước khi cân nhắc tăng concurrency.
 
 **Cách kiểm chứng.** Chạy lại sáu trường hợp ở [mục 2.3](#23-chỉnh-tiếp-có-thể-thất-bại-dù-bản-đầu-thành-công). Với yêu cầu bị chặn, xác nhận CLI chưa chạy, số lượt gọi provider còn nguyên và developer có thể quay về bản nháp. So sánh thời gian chờ khi Explain chưa gửi, đang chờ và đã chạy.
 
 **Kết quả P0 trên Windows.** [ADR 0068](adr/0068-coding-priority-and-budget.md) mô tả cách tính lượt, tiến trình và giới hạn. Trong sáu ca JSX có thuộc tính lặp, cả sáu lần tạo bản đầu đều thành công. Hai lượt chỉnh tiếp thành công và bốn lượt bị chặn trước khi khởi chạy CLI. Chromium xác nhận bản nháp hợp lệ gần nhất và số lượt AI được giữ nguyên khi vượt ngân sách. Vẫn cần chọn lại phạm vi nếu bản nháp quá lớn. Xem [các ca kiểm thử](testing.md#reviewed-source-edits).
+
+Đo qua router với Node 24.22.1, pnpm 10.33.0, một lượt chạy đồng thời và CLI Claude giả lập trễ 300 ms. Mỗi trường hợp chạy ba lần, luân phiên thứ tự. Bảng ghi trung vị thời gian từ khi Coding vào router đến khi bắt đầu chuẩn bị context, cùng thứ tự hoàn tất quan sát được cả ba lần.
+
+| Khi gửi Coding                    | Thứ tự hoàn tất         | Chờ trung vị |
+| --------------------------------- | ----------------------- | -----------: |
+| Không gửi Explain, hàng đợi trống | Coding                  |       0,2 ms |
+| Dịch đang chạy, Explain đang chờ  | Dịch → Coding → Explain |     971,7 ms |
+| Explain đang chạy                 | Explain → Coding        |     967,4 ms |
+
+Coding vượt được Explain đang chờ. Trong hai trường hợp cuối, Coding vẫn phải chờ tác vụ giữ lượt chạy. Phép đo dùng ít mẫu và có tác vụ kiểm thử khác chạy đồng thời. Chưa đo độ trễ model thật hoặc thời gian từ click đến màn hình trong bảng này.
 
 ### P1 — Visual Coding
 

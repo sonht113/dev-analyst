@@ -486,6 +486,9 @@ export function createDevelopmentIntegration(
               items: [],
               observedAt: new Date().toISOString(),
             });
+      } else if (event.event.type === 'inspector.explain') {
+        if (!routeExcluded(configuration.data, event.event.payload.route))
+          inspection?.explain(event.clientId, event.event.payload);
       } else inspection?.cancel(event.clientId, event.event.payload.requestId);
     }
     if (event.type === 'disconnected') {

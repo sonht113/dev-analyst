@@ -935,8 +935,11 @@ export function startBridgeRuntime(options: {
       language: options.language ?? 'en',
       ...(options.hoverDelayMs === undefined ? {} : { hoverDelayMs: options.hoverDelayMs }),
       components,
-      onInspection: (metadata, expanded, target) => {
-        if (analysisEnabled) inspection?.inspect(metadata, expanded, target);
+      onExplain: () => {
+        if (analysisEnabled) inspection?.explain();
+      },
+      onInspection: (metadata, expanded, target, deferExplanation) => {
+        if (analysisEnabled) inspection?.inspect(metadata, expanded, target, deferExplanation);
       },
       onTranslateRuntimeText: (metadata) => {
         if (analysisEnabled) runtimeText?.translate(metadata);

@@ -220,7 +220,7 @@ async function digest(text: string): Promise<string> {
 
 export function createInspectionClient(options: {
   send: (
-    type: 'inspector.request' | 'inspector.ask' | 'inspector.cancel',
+    type: 'inspector.request' | 'inspector.explain' | 'inspector.ask' | 'inspector.cancel',
     payload: unknown,
   ) => boolean;
   route: () => RoutePayload;
@@ -286,7 +286,16 @@ export function createInspectionClient(options: {
       );
       return item ? { ...item, destination: lane.destination } : undefined;
     },
-    inspect(metadata: ElementMetadata, expanded: boolean, target?: ComponentTarget | null): void {
+    explain() {
+      if (accepting && expandedSelection && current?.ai.error === 'EXPLAIN_DEFERRED')
+        options.send('inspector.explain', { requestId: current.requestId, route: options.route() });
+    },
+    inspect(
+      metadata: ElementMetadata,
+      expanded: boolean,
+      target?: ComponentTarget | null,
+      deferExplanation = false,
+    ): void {
       const match = identity(metadata, expanded, target);
       if (stopped || !match) {
         if (current) cancel();
@@ -358,6 +367,7 @@ export function createInspectionClient(options: {
           route: options.route(),
           textDigest,
           mode: expanded ? 'expanded' : 'compact',
+          ...(expanded && deferExplanation ? { deferExplanation: true } : {}),
           language,
         });
         if (!sent && current === request) {

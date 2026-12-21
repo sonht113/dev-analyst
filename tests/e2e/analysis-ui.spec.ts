@@ -1871,6 +1871,65 @@ test('runtime text is sent only by the translate button and the answer stays wit
   }
 });
 
+test('Quick edit defers Explain and preserves an oversized refinement without spending another AI request', async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const source = app.replace('id="save"', 'id="save" data-note="' + 'order '.repeat(1290) + '"');
+  try {
+    await writeFile(file, source);
+    await start('standard', undefined, 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const card = panel(page);
+    const quick = card.locator('.quick-edit');
+    await page.locator('#save').hover();
+    await expect(quick).toBeVisible({ timeout: 10000 });
+    const bounds = await card.boundingBox();
+    if (!bounds) throw new Error('Missing panel');
+    await page.mouse.move(bounds.x + 12, bounds.y + 12);
+    const before = (await cli.calls()).length;
+    const explanations = async () =>
+      (await cli.calls())
+        .slice(before)
+        .filter((call) => call.input?.includes('Explain the selected UI'));
+    await quick.click();
+    const composer = card.locator('.edit-source');
+    await expect(composer.locator('.edit-budget')).toContainText('smaller target');
+    await composer.locator('textarea').fill('Rename');
+    await composer.locator('textarea').press('Enter');
+    const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+    await expect(frame.locator('#requests')).toHaveText('7', { timeout: 15000 });
+    await expect(frame.getByRole('status')).toContainText('Input budget exceeded');
+    const draft = await frame.locator('[name=key]').inputValue();
+    const calls = await inferenceCount();
+    await frame.locator('textarea').fill('Add a title');
+    await frame.locator('textarea').press('Enter');
+    await expect(frame.locator('#send')).toBeDisabled();
+    await expect(frame.locator('#requests')).toHaveText('7');
+    await expect(frame.locator('[name=key]')).toHaveValue(draft);
+    await expect(frame.locator('#version')).toHaveText('v1');
+    await expect(frame.getByRole('button', { name: 'Apply' })).toBeEnabled();
+    expect(await inferenceCount()).toBe(calls);
+    expect(await explanations()).toHaveLength(0);
+    await frame.getByRole('button', { name: 'Reject' }).click();
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await card.locator('.finding-sections .business-section > summary').click({ timeout: 5000 });
+    await expect.poll(async () => (await explanations()).length, { timeout: 15000 }).toBe(1);
+    await expect(card.locator('.business-status')).toHaveText('Ready', { timeout: 15000 });
+    expect(await readFile(file, 'utf8')).toBe(source);
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('Quick edit local permission with AI off reviews one quoted value and undoes without a CLI', async ({
   page,
 }) => {
@@ -2165,6 +2224,7 @@ test('Quick edit separates prop, caller, shared JSX, component and handler befor
     await expect(menu).toBeVisible({ timeout: 10000 });
     await expect(impact).toContainText('3 mapped instances');
     await expect(composer.locator('.edit-budget')).toContainText('Refine (same sizes)');
+    await expect(card.locator('.request-explanation')).toHaveCount(1);
     await composer.locator('.coding-preview > summary').click();
     await expect(code.locator('.tok-property')).toHaveText('onClick');
     await expect(code.locator('.code-line')).toHaveAttribute('data-line', '4');

@@ -14,9 +14,9 @@ Windows checks with Node 24.22.1 and pnpm 10.33.0 passed lint, typecheck, both b
 
 ## AI Coding P0 — 2026-12-21
 
-The owner authorized [P0 only](ai-coding-analysis.md#p0--ổn-định-luồng-sửa-hiện-tại) after the pause below. The review shows stage timings, input size and separate limits for local submissions and inference launches. [ADR 0068](adr/0068-coding-priority-and-budget.md) records the scope. The change is unpublished. Step-specific Chat and P1–P5 were deferred at that point.
+The owner authorized [P0 only](ai-coding-analysis.md#p0--ổn-định-luồng-sửa-hiện-tại) after the pause below. Direct Quick Edit defers Explain. Pending coding requests receive priority with aging. The review shows stage timings, input size and separate limits for local submissions and inference launches. [ADR 0068](adr/0068-coding-priority-and-budget.md) records the scope. The change is unpublished. Step-specific Chat and P1–P5 were deferred at that point.
 
-Windows checks with Node 24.22.1 and pnpm 10.33.0 passed lint, typecheck, both playground builds, all nine package checks and CLI smoke tests. The aggregate Vitest run passed 652 tests with two skips. A later targeted run including retry accounting passed 31 tests. Chromium passed 14 selected journeys, including both Next bundlers. No live model was tested.
+Windows checks with Node 24.22.1 and pnpm 10.33.0 passed lint, typecheck, both playground builds, all nine package checks and CLI smoke tests. The aggregate Vitest run passed 652 tests with two skips. A later targeted run including retry accounting passed 31 tests. Chromium passed 14 selected journeys, including both Next bundlers. [Queue measurements](ai-coding-analysis.md#p0--ổn-định-luồng-sửa-hiện-tại) used a controlled CLI. No live model was tested.
 
 ## Deferred AI work — 2026-12-21
 

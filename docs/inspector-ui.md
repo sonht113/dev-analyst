@@ -74,6 +74,8 @@ Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh 
 
 Khi có ô **Yêu cầu chỉnh sửa thêm**, bạn có thể chọn tối đa bốn lỗi trong vùng nháp từ danh sách 12 lỗi mới đầu tiên. Chỉ khi gửi yêu cầu thì mã lỗi và vị trí trong nháp của các mục đã chọn mới được đính kèm. Thông báo gốc của TypeScript được giữ trong worker. Mỗi lần chuyển sang bản nháp mới hoặc khôi phục bản cũ, bạn cần chọn lại.
 
+**Trong workspace sau beta.10**, mở trực tiếp **Sửa với AI** từ popup gọn sẽ chuẩn bị mã nguồn trước. Để yêu cầu giải thích, mở **Nghiệp vụ → Giải thích nghiệp vụ (AI)** hoặc bấm **Giải thích với AI** nếu mục đã mở. Trong giao diện classic, dùng nút **Giải thích với AI**. Dịch nhãn theo cấu hình vẫn hoạt động độc lập.
+
 Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
 
 **Chat AI** dùng để hỏi về phần tử. **Sửa với AI** trong **Mã nguồn** tạo đề xuất thay thế một vùng mã. Dùng **Yêu cầu chỉnh sửa thêm** ngay dưới diff để tiếp tục với cùng mục tiêu, nhà cung cấp, model, effort và ngữ cảnh. Để đổi một trong các lựa chọn này, từ chối đề xuất và quay về **Mã nguồn**.

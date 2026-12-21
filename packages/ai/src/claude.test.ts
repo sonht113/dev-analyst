@@ -20,7 +20,7 @@ import {
   selectedSourceEvidence,
 } from './index.js';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
-import { RequestGate, resolveExecutable } from './process.js';
+import { Deadline, RequestGate, resolveExecutable } from './process.js';
 import { replaceLiteral, sensitiveText } from './context.js';
 const cleanup: string[] = [];
 afterEach(async () => {
@@ -277,6 +277,61 @@ describe('Claude CLI provider', () => {
     await provider.proposeEdit({ ...request, maxAttempts: 2 });
     expect(stages).toEqual(['context', 'startup', 'provider', 'retry', 'provider', 'validating']);
     expect((await f.calls()).filter((item) => item.input)).toHaveLength(3);
+  });
+  it('prioritizes queued coding without preempting work or starving older jobs', async () => {
+    const gate = new RequestGate(1, 10);
+    const signal = new AbortController().signal;
+    const events: string[] = [];
+    const job = (id: string, priority: number) =>
+      gate.run(
+        signal,
+        async () => {
+          events.push(id);
+        },
+        priority,
+      );
+    await Promise.all([
+      job('running', 3),
+      job('background', 4),
+      job('explain', 2),
+      ...Array.from({ length: 6 }, (_, i) => job('edit' + i, 0)),
+    ]);
+    expect(events).toEqual([
+      'running',
+      'edit0',
+      'edit1',
+      'explain',
+      'edit2',
+      'background',
+      'edit3',
+      'edit4',
+      'edit5',
+    ]);
+  });
+  it('releases cancelled and expired priority entries while retaining the running job', async () => {
+    const gate = new RequestGate(1, 1);
+    let release = () => {};
+    const first = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = gate.run(new AbortController().signal, () => first);
+    const work = vi.fn(async () => true);
+    const controller = new AbortController();
+    const queued = gate.run(controller.signal, work, 0);
+    controller.abort();
+    await expect(queued).rejects.toMatchObject({ code: 'CANCELLED' });
+    const deadline = new Deadline(20);
+    try {
+      await expect(gate.run(deadline.signal, work, 0)).rejects.toMatchObject({
+        code: 'AI_TIMEOUT',
+      });
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      deadline.dispose();
+      release();
+      await running;
+    }
+    await expect(gate.run(new AbortController().signal, work, 0)).resolves.toBe(true);
   });
   it('allows public filter JSX only as an explicit edit target and rechecks controls before inference', async () => {
     const f = await fixture();

@@ -59,6 +59,7 @@ interface Session {
   /** In-memory only; never logged or persisted. Cleared with the selection. */
   history: { readonly question: string; readonly answer: string }[];
   asked: number;
+  explain?: () => Promise<void>;
   edit?: {
     key: string;
     targets: Map<string, SourceReference>;
@@ -810,124 +811,135 @@ export function createInspectionService(options: {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'AI_DISABLED' });
       return;
     }
-    const context = await explanationContext(
-      client,
-      request,
-      result,
-      site,
-      selected.findings,
-      session.controller.signal,
-    );
-    if (!context) {
-      send(client, session, 'ai', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
-      return;
-    }
-    if (session.controller.signal.aborted) return;
-    const { evidence, hashes, missing, aliases, instruction } = context;
-    if (!evidence.length) {
-      send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
-      return;
-    }
-    const destination = options.router.destination('explain');
-    const identity: CacheIdentityInput = {
-      scope: 'element',
-      kind: 'analysis',
-      subject: request.element.elementId,
-      revision: request.element.revision,
-      policy,
-      runtime: cacheFingerprint({
-        version: 2,
-        placement: request.placement ?? null,
-        ranges: evidence.map((f) => f.evidence?.source),
-        instruction,
-      }),
-      ...options.router.identity('explain'),
-      schemaVersion: 'inspector-analysis-5',
-      language: 'vi',
-    };
-    // The map belongs to this workspace. Use the persistent key's set semantics for
-    // unresolved imports, whose discovery order may change as the page index fills in.
-    const { key } = createCacheKey('inspector', identity, hashes, missing, aliases);
-    const memory = memories.get(key);
-    if (memory) {
-      send(
+    const explain = async () => {
+      const context = await explanationContext(
         client,
-        session,
-        'ai',
-        'READY',
-        memory.map((finding) => item({ ...finding, cacheStatus: 'fresh' }, 'purpose')),
-        { cache: 'fresh', destination },
+        request,
+        result,
+        site,
+        selected.findings,
+        session.controller.signal,
       );
-      return;
-    }
-    const store = await options.persistence.store();
-    let generation: number | undefined;
-    try {
-      if (store) {
-        const hit = await store.get(identity);
-        generation = hit.generation;
-        if (hit.status === 'fresh' && hit.payload.type === 'explanation') {
-          send(
-            client,
-            session,
-            'ai',
-            'READY',
-            hit.payload.findings.map((finding) => item(finding, 'purpose')),
-            { cache: 'fresh', destination },
-          );
-          return;
-        }
-      }
-    } catch (error: unknown) {
-      options.persistence.reportFailure(error);
-    }
-    send(client, session, 'ai', 'ANALYZING');
-    try {
-      const response = await provider.explainDetailed({
-        requestId: request.requestId,
-        evidence,
-        sourceHashes: hashes,
-        depth: options.config.ai.depth,
-        question:
-          instruction +
-          'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
-        signal: session.controller.signal,
-      });
-      const findings = response.findings.filter((finding) => finding.type !== 'translation');
-      if (!(await validate(hashes, missing, aliases))) {
+      if (!context) {
         send(client, session, 'ai', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
         return;
       }
       if (session.controller.signal.aborted) return;
-      const answered = answeredIdentity('explain', identity, response.destination);
-      if (answered)
-        remember(createCacheKey('inspector', answered, hashes, missing, aliases).key, findings);
-      send(
-        client,
-        session,
-        'ai',
-        findings.length ? 'READY' : 'FAILED',
-        findings.map((finding) => item(finding, 'purpose')),
-        { destination: response.destination, error: findings.length ? null : 'AI_INVALID_OUTPUT' },
-      );
+      const { evidence, hashes, missing, aliases, instruction } = context;
+      if (!evidence.length) {
+        send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
+        return;
+      }
+      const destination = options.router.destination('explain');
+      const identity: CacheIdentityInput = {
+        scope: 'element',
+        kind: 'analysis',
+        subject: request.element.elementId,
+        revision: request.element.revision,
+        policy,
+        runtime: cacheFingerprint({
+          version: 2,
+          placement: request.placement ?? null,
+          ranges: evidence.map((f) => f.evidence?.source),
+          instruction,
+        }),
+        ...options.router.identity('explain'),
+        schemaVersion: 'inspector-analysis-5',
+        language: 'vi',
+      };
+      // The map belongs to this workspace. Use the persistent key's set semantics for
+      // unresolved imports, whose discovery order may change as the page index fills in.
+      const { key } = createCacheKey('inspector', identity, hashes, missing, aliases);
+      const memory = memories.get(key);
+      if (memory) {
+        send(
+          client,
+          session,
+          'ai',
+          'READY',
+          memory.map((finding) => item({ ...finding, cacheStatus: 'fresh' }, 'purpose')),
+          { cache: 'fresh', destination },
+        );
+        return;
+      }
+      const store = await options.persistence.store();
+      let generation: number | undefined;
       try {
-        if (answered && store && generation !== undefined)
-          await store.put({
-            identity: answered,
-            payload: { type: 'explanation', findings: [...findings] },
-            hashes,
-            missing,
-            aliases,
-            generation,
-          });
+        if (store) {
+          const hit = await store.get(identity);
+          generation = hit.generation;
+          if (hit.status === 'fresh' && hit.payload.type === 'explanation') {
+            send(
+              client,
+              session,
+              'ai',
+              'READY',
+              hit.payload.findings.map((finding) => item(finding, 'purpose')),
+              { cache: 'fresh', destination },
+            );
+            return;
+          }
+        }
       } catch (error: unknown) {
         options.persistence.reportFailure(error);
       }
-    } catch (error: unknown) {
-      send(client, session, 'ai', 'FAILED', [], {
-        error: error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE',
-      });
+      send(client, session, 'ai', 'ANALYZING');
+      try {
+        const response = await provider.explainDetailed({
+          requestId: request.requestId,
+          evidence,
+          sourceHashes: hashes,
+          depth: options.config.ai.depth,
+          question:
+            instruction +
+            'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
+          signal: session.controller.signal,
+        });
+        const findings = response.findings.filter((finding) => finding.type !== 'translation');
+        if (!(await validate(hashes, missing, aliases))) {
+          send(client, session, 'ai', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
+          return;
+        }
+        if (session.controller.signal.aborted) return;
+        const answered = answeredIdentity('explain', identity, response.destination);
+        if (answered)
+          remember(createCacheKey('inspector', answered, hashes, missing, aliases).key, findings);
+        send(
+          client,
+          session,
+          'ai',
+          findings.length ? 'READY' : 'FAILED',
+          findings.map((finding) => item(finding, 'purpose')),
+          {
+            destination: response.destination,
+            error: findings.length ? null : 'AI_INVALID_OUTPUT',
+          },
+        );
+        try {
+          if (answered && store && generation !== undefined)
+            await store.put({
+              identity: answered,
+              payload: { type: 'explanation', findings: [...findings] },
+              hashes,
+              missing,
+              aliases,
+              generation,
+            });
+        } catch (error: unknown) {
+          options.persistence.reportFailure(error);
+        }
+      } catch (error: unknown) {
+        send(client, session, 'ai', 'FAILED', [], {
+          error: error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE',
+        });
+      }
+    };
+    if (request.deferExplanation && session.edit) {
+      session.explain = explain;
+      send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'EXPLAIN_DEFERRED' });
+      return;
     }
+    await explain();
   }
   async function followup(client: string, session: Session, ask: Ask, turn: FollowUp) {
     const reply = (
@@ -1065,6 +1077,31 @@ export function createInspectionService(options: {
           jobs.delete(run);
         });
       jobs.add(run);
+    },
+    explain(client: string, input: Extract<ClientEvent, { type: 'inspector.explain' }>['payload']) {
+      const session = active.get(client);
+      if (
+        !session?.explain ||
+        session.request.requestId !== input.requestId ||
+        session.routeKey !== routeKey(input.route) ||
+        !options.mapping.resolve(session.request.element)
+      )
+        return;
+      const run = session.explain;
+      delete session.explain;
+      send(client, session, 'ai', 'QUEUED');
+      const timeout = setTimeout(() => {
+        if (active.get(client) === session) cancel(client, true);
+      }, options.config.ai.timeoutMs + 10000);
+      const job = run()
+        .catch(() => {
+          send(client, session, 'ai', 'FAILED', [], { error: 'INSPECTOR_UNAVAILABLE' });
+        })
+        .finally(() => {
+          clearTimeout(timeout);
+          jobs.delete(job);
+        });
+      jobs.add(job);
     },
     async editContext(
       client: string,
