@@ -72,6 +72,44 @@ export default function App(){
 };
 
 describe('component flow analysis', () => {
+  it('extracts static input constraints, option origins and state without copying defaults', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import {useState} from 'react';
+    export default function App({kind,options,props}){
+      const [query]=useState('PRIVATE_INITIAL');
+      return <main>
+        <input value={query} required maxLength={80}/>
+        <textarea defaultValue="PRIVATE_DEFAULT" minLength={3} />
+        <select><option>PRIVATE_OPTION</option>{options.map(o=><option key={o}>{o}</option>)}</select>
+        <input type="password" value={query}/>
+        <input type={kind} value={query}/>
+        <input {...props} value={query}/>
+        <input type="file" required/>
+        <input type="hidden" value={query}/>
+      </main>
+    }`,
+    });
+    const controls = flow('App').controls ?? [];
+    // Password fields are excluded by the source walker before binding analysis.
+    expect(controls).toHaveLength(7);
+    expect(controls.some((c) => c.source.start?.line === 8)).toBe(false);
+    const bindings = controls.map((c) => c.bindings?.map((b) => [b.name, b.expression]));
+    expect(bindings.slice(0, 3)).toEqual([
+      [
+        ['value', 'query'],
+        ['state', 'query'],
+        ['required', 'true'],
+        ['maxLength', '80'],
+      ],
+      [['minLength', '3']],
+      [
+        ['options', 'options'],
+        ['staticOptions', '1'],
+      ],
+    ]);
+    expect(bindings.slice(3).every((b) => b === undefined)).toBe(true);
+    for (const c of controls) expect(componentItemSchema.safeParse(c).success).toBe(true);
+  });
   it('keeps setter evidence and guarded children separate across shared handler paths', async () => {
     const { flow, result } = await analyze({
       'src/App.tsx': `import {useState} from 'react';

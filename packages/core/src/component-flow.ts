@@ -184,6 +184,11 @@ const gateSchema = z.strictObject({
 });
 const controlSchema = z.strictObject({
   kind: z.literal('control'),
+  /** Static JSX bindings and constraints, never field contents. */
+  bindings: z
+    .array(z.strictObject({ name: label, expression: code, source: sourceReferenceSchema }))
+    .max(12)
+    .optional(),
   owner: componentReferenceSchema,
   source: sourceReferenceSchema,
   label,
