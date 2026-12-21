@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { translationLanguageSchema } from '@devanalyst/core';
 import type {
   DevAnalystConfig,
+  AiDestination,
   CodingSelection,
   QaDraft,
   SourceReference,
@@ -36,6 +37,7 @@ export interface ClaudeReadiness {
   readonly error: SerializedError | null;
 }
 export interface ExplanationResult {
+  readonly destination?: AiDestination;
   readonly requestId: string;
   readonly provider: 'claude-code' | 'codex';
   readonly language: 'vi';
@@ -79,6 +81,7 @@ export interface TranslationRequest {
   readonly signal?: AbortSignal;
 }
 export interface TranslationResult {
+  readonly destination?: AiDestination;
   readonly requestId: string;
   readonly translations: readonly { readonly id: string; readonly text: string }[];
   /** Texts that were never sent: their file is not permitted, changed, or the text looks secret. */

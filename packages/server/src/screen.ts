@@ -49,6 +49,7 @@ interface Page {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 interface Translation {
+  readonly destination?: RuntimeTranslation['destination'];
   readonly text: string;
   readonly origin: 'glossary' | 'ai';
 }
@@ -276,7 +277,7 @@ export function createScreenService(options: {
       ? router.provider({ maxOutputTokens: 2048, maxTotalTokens: 20_000 })
       : null;
   /** Held in memory only, per language, for the life of the dev server. */
-  const runtimeKnown: Record<TranslationLanguage, Map<string, string>> = {
+  const runtimeKnown: Record<TranslationLanguage, Map<string, Translation>> = {
     vi: new Map(),
     en: new Map(),
   };
@@ -483,7 +484,12 @@ export function createScreenService(options: {
           if (hit.status === 'miss' || hit.payload.type !== 'translation') break;
           for (const finding of hit.payload.findings) {
             const text = byText.get(finding.evidence?.code ?? '');
-            if (text) remember(language, text.id, { text: finding.explanation, origin: 'ai' });
+            if (text)
+              remember(language, text.id, {
+                text: finding.explanation,
+                origin: 'ai',
+                destination: router.destination('translate'),
+              });
           }
         }
       } catch (error: unknown) {
@@ -505,6 +511,8 @@ export function createScreenService(options: {
         const value = known.get(text.id);
         if (
           value?.origin !== 'ai' ||
+          value.destination?.model !== destination.model ||
+          value.destination?.provider !== (destination.provider === 'codex' ? 'codex' : 'claude') ||
           !isSafeCacheContent(value.text) ||
           !isSafeCacheContent(text.text)
         )
@@ -609,7 +617,11 @@ export function createScreenService(options: {
         for (const item of result.translations) {
           answered.add(item.id);
           failures.delete(item.id);
-          remember(language, item.id, { text: item.text, origin: 'ai' });
+          remember(language, item.id, {
+            text: item.text,
+            origin: 'ai',
+            destination: result.destination,
+          });
         }
         const rejected = new Set(result.rejected);
         fail(
@@ -830,9 +842,17 @@ export function createScreenService(options: {
       state: RuntimeTranslation['state'],
       translation: string | null = null,
       error: string | null = null,
+      destination?: RuntimeTranslation['destination'],
     ) => {
       if (!stopped)
-        options.sendRuntimeTranslation(client, { requestId, language, state, error, translation });
+        options.sendRuntimeTranslation(client, {
+          requestId,
+          language,
+          state,
+          error,
+          translation,
+          ...(destination ? { destination } : {}),
+        });
     };
     if (!runtimeProvider) return reply('DISABLED');
     const text = request.text.replace(/\s+/g, ' ').trim();
@@ -846,7 +866,7 @@ export function createScreenService(options: {
     const term = (options.glossary ?? glossaryTranslation)(text, language);
     if (term) return reply('READY', term);
     const known = runtimeKnown[language].get(text);
-    if (known) return reply('READY', known);
+    if (known) return reply('READY', known.text, null, known.destination);
     const now = Date.now(),
       recent = (runtimeCalls.get(client) ?? []).filter((at) => now - at < 60_000);
     if (runtimeBusy.has(client) || recent.length >= 20)
@@ -867,8 +887,8 @@ export function createScreenService(options: {
       if (answer) {
         const map = runtimeKnown[language];
         if (map.size >= 500) map.delete(map.keys().next().value ?? '');
-        map.set(text, answer);
-        reply('READY', answer);
+        map.set(text, { text: answer, origin: 'ai', destination: result.destination });
+        reply('READY', answer, null, result.destination);
       } else reply(result.rejected.length ? 'SKIPPED' : 'FAILED', null, null);
     } catch (error: unknown) {
       const code = error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE';

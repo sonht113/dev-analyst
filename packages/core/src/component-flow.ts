@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { workspacePathSchema } from './config.js';
+import { aiDestinationSchema, workspacePathSchema } from './config.js';
 import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
 /**
@@ -314,6 +314,7 @@ export const screenTranslationSchema = z
           id: digest,
           text: z.string().min(1).max(1500),
           origin: z.enum(['glossary', 'ai']),
+          destination: aiDestinationSchema.optional(),
         }),
       )
       .max(32),
@@ -325,6 +326,7 @@ export type ScreenTranslation = z.infer<typeof screenTranslationSchema>;
 export const runtimeTextLimit = 200;
 /** Answer to one selected text. It is kept in memory only and is never stored or cached. */
 export const runtimeTranslationSchema = z.strictObject({
+  destination: aiDestinationSchema.optional(),
   requestId: z.uuid(),
   language: translationLanguageSchema,
   state: z.enum(['TRANSLATING', 'READY', 'FAILED', 'DISABLED', 'SKIPPED']),

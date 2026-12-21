@@ -58,6 +58,18 @@ export const claudeModelSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0
 
 /** Validated defaults are local, bounded, and do not opt the developer into AI. */
 const providerName = z.enum(['claude', 'codex']);
+export const taskProvidersSchema = z.strictObject({
+  translate: providerName.optional(),
+  background: providerName.optional(),
+  explain: providerName.optional(),
+  chat: providerName.optional(),
+  coding: providerName.optional(),
+});
+export const aiDestinationSchema = z.strictObject({
+  provider: providerName,
+  model: claudeModelSchema,
+});
+export type AiDestination = z.infer<typeof aiDestinationSchema>;
 const models = z.strictObject({
   translate: claudeModelSchema.optional(),
   background: claudeModelSchema.optional(),
@@ -157,6 +169,7 @@ export const configSchema = z
               .optional(),
           })
           .optional(),
+        taskProviders: taskProvidersSchema.optional(),
         priority: z.array(providerName).min(1).max(2).optional(),
         fallback: z
           .strictObject({
@@ -233,6 +246,14 @@ export const configSchema = z
         message:
           'Enable each provider explicitly and list each once in priority. Auto fallback requires both.',
       });
+    }
+    for (const [task, provider] of Object.entries(ai.taskProviders ?? {})) {
+      if (provider && !allowed.includes(provider))
+        context.addIssue({
+          code: 'custom',
+          path: ['ai', 'taskProviders', task],
+          message: 'Choose an explicitly enabled provider.',
+        });
     }
     const shortcuts = Object.values(config.inspector.shortcuts);
     const normalized = shortcuts.map((shortcut) => shortcut.split('+').sort().join('+'));

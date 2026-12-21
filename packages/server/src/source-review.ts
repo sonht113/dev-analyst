@@ -38,6 +38,8 @@ const labels = {
     done: 'Đã cập nhật file',
     undone: 'Đã hoàn tác',
     rejected: 'Đã bỏ đề xuất',
+    quota:
+      'Đã hết hạn mức. Yêu cầu sửa không tự chuyển. Hãy thử lại sau hoặc chọn nhà cung cấp khác trong ô sửa.',
     failed: 'Không thể tạo hoặc áp dụng thay đổi. Kiểm tra quyền AI và chọn lại đoạn mã mới nhất.',
     invalid: 'AI chưa tạo được thay đổi hợp lệ trong đoạn mã này. Hãy thử yêu cầu cụ thể hơn.',
     changed: 'Phiên đã hết hạn hoặc mã nguồn đã thay đổi. Chọn lại phần tử để tiếp tục.',
@@ -74,6 +76,8 @@ const labels = {
     done: 'File updated',
     undone: 'Change undone',
     rejected: 'Proposal discarded',
+    quota:
+      'Quota exhausted. Edits never switch automatically. Retry later or choose another provider in the editor.',
     failed: 'Change unavailable. Check AI permissions and reselect the current source.',
     invalid: 'No valid replacement for this fragment. Try a more specific request.',
     changed: 'The session expired or the source changed. Select the element again.',
@@ -110,6 +114,8 @@ const labels = {
     done: 'ファイルを更新しました',
     undone: '変更を元に戻しました',
     rejected: '変更案を破棄しました',
+    quota:
+      '利用枠を使い切りました。編集時は自動切替を行いません。後で再試行するか、編集欄で別のプロバイダーを選んでください。',
     failed: '変更できません。AI の権限を確認し、最新のソースを選択してください。',
     invalid: '有効な変更案がありません。指示を具体的にしてください。',
     changed: '期限切れかソースが変更されました。要素を選び直してください。',
@@ -275,7 +281,7 @@ export function createSourceReview(
           <div class="file"><strong>${location}</strong><b class="added">+${diff.added}</b><b class="removed">−${diff.removed}</b></div>
           <div class="columns" hidden><span>${t.original}</span><span>${t.proposal}</span></div>
           <div class="diff" tabindex="0" role="region" aria-label="${t.title}">${diff.html}</div>
-          <section class="refine" data-compare="${t.compareNote}" data-use="${t.useDraft}" data-remaining="${remaining()}" data-working="${t.working}" data-retry="${t.retry}" data-stopped="${t.stopped}" data-stale="${t.changed}" data-limit="${t.limit}">
+          <section class="refine" data-compare="${t.compareNote}" data-use="${t.useDraft}" data-remaining="${remaining()}" data-working="${t.working}" data-quota="${t.quota}" data-retry="${t.retry}" data-stopped="${t.stopped}" data-stale="${t.changed}" data-limit="${t.limit}">
           <div class="composer"><textarea rows="2" maxlength="500" autocomplete="off" spellcheck="false" aria-label="${t.refine}" placeholder="${t.refine}"></textarea>
           <button id="send" disabled>${t.send}</button><button id="stop" hidden>${t.stop}</button></div>
           <time hidden></time><div role="status"></div></section>
@@ -305,7 +311,13 @@ export function createSourceReview(
       const code = error instanceof DevAnalystError ? error.code : null;
       return result(
         'failed',
-        code === 'SOURCE_CHANGED' ? t.changed : code === 'AI_INVALID_OUTPUT' ? t.invalid : t.failed,
+        code === 'AI_QUOTA_EXHAUSTED'
+          ? t.quota
+          : code === 'SOURCE_CHANGED'
+            ? t.changed
+            : code === 'AI_INVALID_OUTPUT'
+              ? t.invalid
+              : t.failed,
         code ? escapeHtml(code) : '',
       );
     }

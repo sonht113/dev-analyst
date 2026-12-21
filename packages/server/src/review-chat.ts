@@ -151,7 +151,7 @@ function setupRefinement(lock, render) {
       } else {
         remaining = response.remaining ?? remaining - 1;
         if (!stopping && response.state === 'retry')
-          message = labels.retry + (response.error ? ' ('+response.error+')' : '');
+          message = (response.error==='AI_QUOTA_EXHAUSTED' ? labels.quota : labels.retry) + (response.error ? ' ('+response.error+')' : '');
       }
       busy = false;
       update(message);

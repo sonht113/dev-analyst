@@ -266,7 +266,10 @@ export function createInspectionService(options: {
     state: InspectorUpdate['state'],
     items: InspectorItem[] = [],
     extra: Partial<
-      Pick<InspectorUpdate, 'cache' | 'completion' | 'error' | 'limited' | 'questionId'>
+      Pick<
+        InspectorUpdate,
+        'destination' | 'cache' | 'completion' | 'error' | 'limited' | 'questionId'
+      >
     > = {},
   ): void {
     if (stopped || session.controller.signal.aborted || active.get(client) !== session) return;
@@ -286,6 +289,7 @@ export function createInspectionService(options: {
         ? { editKey: session.edit.key }
         : {}),
       ...(extra.questionId ? { questionId: extra.questionId } : {}),
+      ...(extra.destination ? { destination: extra.destination } : {}),
       state: batchState,
       cache: extra.cache ?? 'miss',
       completion: extra.completion ?? 'complete',
@@ -384,6 +388,7 @@ export function createInspectionService(options: {
     }
     const { language } = request,
       glossary = (options.glossary ?? glossaryTranslation)(literal.text, language),
+      destination = glossary ? undefined : options.router.destination('translate'),
       identity: CacheIdentityInput = {
         scope: 'element',
         kind: 'translation',
@@ -406,7 +411,7 @@ export function createInspectionService(options: {
         'translation',
         'READY',
         memory.map((finding) => item({ ...finding, cacheStatus: 'fresh' }, 'translation')),
-        { cache: 'fresh' },
+        { cache: 'fresh', destination },
       );
       return;
     }
@@ -423,7 +428,7 @@ export function createInspectionService(options: {
             'translation',
             'READY',
             hit.payload.findings.map((finding) => item(finding, 'translation')),
-            { cache: 'fresh' },
+            { cache: 'fresh', destination },
           );
           return;
         }
@@ -489,9 +494,9 @@ export function createInspectionService(options: {
         return;
       }
       if (session.controller.signal.aborted) return;
-      const current = options.router.identity('translate');
-      const cacheable = identity.provider === current.provider && identity.model === current.model;
-      if (cacheable && findings.length) remember(key, findings);
+      const answered = answeredIdentity('translate', identity, result.destination);
+      if (answered && findings.length)
+        remember(cacheFingerprint({ identity: answered, hashes }), findings);
       send(
         client,
         session,
@@ -499,6 +504,7 @@ export function createInspectionService(options: {
         findings.length ? 'READY' : 'FAILED',
         findings.map((finding) => item(finding, 'translation')),
         {
+          destination: result.destination,
           error: findings.length
             ? null
             : result.rejected.length
@@ -506,11 +512,11 @@ export function createInspectionService(options: {
               : 'AI_INVALID_OUTPUT',
         },
       );
-      if (!findings.length || !cacheable) return;
+      if (!findings.length || !answered) return;
       try {
         if (cache && generation !== undefined)
           await cache.put({
-            identity,
+            identity: answered,
             payload: { type: 'translation', findings: [...findings] },
             hashes,
             generation,
@@ -523,6 +529,18 @@ export function createInspectionService(options: {
         error: error instanceof DevAnalystError ? error.code : 'AI_PROVIDER_UNAVAILABLE',
       });
     }
+  }
+  // A fallback may have answered after the initial cache lookup. Keep the
+  // original source hashes and generation, and key the write by the actual CLI.
+  function answeredIdentity(
+    task: 'translate' | 'explain',
+    identity: CacheIdentityInput,
+    answer: InspectorUpdate['destination'],
+  ) {
+    const current = options.router.destination(task);
+    if (!answer || answer.provider !== current.provider || answer.model !== current.model)
+      return null;
+    return { ...identity, ...options.router.identity(task) };
   }
   function remember(key: string, findings: readonly Finding[]): void {
     if (Buffer.byteLength(JSON.stringify(findings)) > 65536) return;
@@ -774,6 +792,7 @@ export function createInspectionService(options: {
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'NO_SOURCE_EVIDENCE' });
       return;
     }
+    const destination = options.router.destination('explain');
     const identity: CacheIdentityInput = {
       scope: 'element',
       kind: 'analysis',
@@ -801,7 +820,7 @@ export function createInspectionService(options: {
         'ai',
         'READY',
         memory.map((finding) => item({ ...finding, cacheStatus: 'fresh' }, 'purpose')),
-        { cache: 'fresh' },
+        { cache: 'fresh', destination },
       );
       return;
     }
@@ -818,7 +837,7 @@ export function createInspectionService(options: {
             'ai',
             'READY',
             hit.payload.findings.map((finding) => item(finding, 'purpose')),
-            { cache: 'fresh' },
+            { cache: 'fresh', destination },
           );
           return;
         }
@@ -828,38 +847,37 @@ export function createInspectionService(options: {
     }
     send(client, session, 'ai', 'ANALYZING');
     try {
-      const findings = (
-        await provider.explain({
-          requestId: request.requestId,
-          evidence,
-          sourceHashes: hashes,
-          depth: options.config.ai.depth,
-          question:
-            instruction +
-            'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
-          signal: session.controller.signal,
-        })
-      ).filter((finding) => finding.type !== 'translation');
+      const response = await provider.explainDetailed({
+        requestId: request.requestId,
+        evidence,
+        sourceHashes: hashes,
+        depth: options.config.ai.depth,
+        question:
+          instruction +
+          'Explain the selected UI in concise Vietnamese for business users. Start with its purpose, then explain user actions, prerequisites, outcomes and error cases supported by evidence. For a container summarize supported workflows. Mention value sources, state changes, requests and destinations when relevant. Keep guards inside handlers separate from conditions that render the element. State UNKNOWN for missing provenance or dynamic destinations. Avoid component/prop inventories and repeated technical caveats. Cite supplied evidence; never claim runtime execution or invent behavior.',
+        signal: session.controller.signal,
+      });
+      const findings = response.findings.filter((finding) => finding.type !== 'translation');
       if (!(await validate(hashes, missing, aliases))) {
         send(client, session, 'ai', 'STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
         return;
       }
       if (session.controller.signal.aborted) return;
-      const current = options.router.identity('explain');
-      const cacheable = identity.provider === current.provider && identity.model === current.model;
-      if (cacheable) remember(key, findings);
+      const answered = answeredIdentity('explain', identity, response.destination);
+      if (answered)
+        remember(createCacheKey('inspector', answered, hashes, missing, aliases).key, findings);
       send(
         client,
         session,
         'ai',
         findings.length ? 'READY' : 'FAILED',
         findings.map((finding) => item(finding, 'purpose')),
-        { error: findings.length ? null : 'AI_INVALID_OUTPUT' },
+        { destination: response.destination, error: findings.length ? null : 'AI_INVALID_OUTPUT' },
       );
       try {
-        if (cacheable && store && generation !== undefined)
+        if (answered && store && generation !== undefined)
           await store.put({
-            identity,
+            identity: answered,
             payload: { type: 'explanation', findings: [...findings] },
             hashes,
             missing,
@@ -879,7 +897,7 @@ export function createInspectionService(options: {
     const reply = (
       state: InspectorUpdate['state'],
       items: InspectorItem[] = [],
-      extra: Partial<Pick<InspectorUpdate, 'cache' | 'completion' | 'error'>> = {},
+      extra: Partial<Pick<InspectorUpdate, 'destination' | 'cache' | 'completion' | 'error'>> = {},
     ) => {
       if (!turn.controller.signal.aborted)
         send(client, session, 'followup', state, items, { ...extra, questionId: ask.questionId });
@@ -925,21 +943,20 @@ export function createInspectionService(options: {
       return;
     }
     reply('ANALYZING');
-    const findings = (
-      await chat.explain({
-        requestId: ask.questionId,
-        evidence,
-        sourceHashes: context.hashes,
-        depth: options.config.ai.depth,
-        // A fallback must never transfer another provider's conversation history.
-        question: followUpQuestion(
-          context.instruction,
-          ask.question,
-          options.router.snapshot().routing?.switchable ? [] : session.history,
-        ),
-        signal: turn.controller.signal,
-      })
-    ).filter((finding) => finding.type !== 'translation');
+    const response = await chat.explainDetailed({
+      requestId: ask.questionId,
+      evidence,
+      sourceHashes: context.hashes,
+      depth: options.config.ai.depth,
+      // A fallback must never transfer another provider's conversation history.
+      question: followUpQuestion(
+        context.instruction,
+        ask.question,
+        options.router.snapshot().routing?.switchable ? [] : session.history,
+      ),
+      signal: turn.controller.signal,
+    });
+    const findings = response.findings.filter((finding) => finding.type !== 'translation');
     if (!(await validate(context.hashes, context.missing, context.aliases))) {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
@@ -954,6 +971,7 @@ export function createInspectionService(options: {
       session.history.splice(0, Math.max(0, session.history.length - FOLLOWUP_HISTORY));
     }
     reply(items.length ? 'READY' : 'FAILED', items, {
+      destination: response.destination,
       error: items.length ? null : 'AI_INVALID_OUTPUT',
     });
   }
