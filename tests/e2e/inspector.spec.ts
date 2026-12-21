@@ -115,11 +115,9 @@ async function writeToolsFixture() {
   );
 }
 
-test('source tools expose unmounted actions, offline terms, QA, dialog flow and local API impact', async ({
+test('source tools expose unmounted actions, offline terms, dialog flow and local API impact', async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(url + '/tools.html');
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
@@ -143,26 +141,7 @@ test('source tools expose unmounted actions, offline terms, QA, dialog flow and 
   await expect(ship).toContainText('(pending) && (admin)');
   await expect(ship).toContainText('busy');
   await expect(ship).toContainText('src/tools.tsx:');
-  const qa = await tool('qa');
-  await expect(qa).toContainText('QA-001');
-  const firstCase = qa.locator('[data-case="QA-001"]');
-  await expect(firstCase).toContainText('Preconditions');
-  await expect(firstCase).toContainText('Expected result');
-  await expect(firstCase.locator('ol li').first()).toBeVisible();
-  await firstCase.locator('textarea').fill('Verified manually');
-  await firstCase.locator('select').selectOption('1');
-  await expect(firstCase.locator('summary').first()).toContainText('Passed');
-  await qa.getByRole('button', { name: /Markdown/ }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain('| QA-001 |');
-  await qa.getByRole('button', { name: /TSV/ }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain('QA-001\t');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-    'Verified manually\tPassed',
-  );
+  await expect(card.locator('[data-tool=qa]')).toHaveCount(0);
   const flow = await tool('flow');
   const start = flow.locator(':scope > details').first();
   await expect(start).toContainText('setOpen(true)');
@@ -284,6 +263,68 @@ test('passive hover and Alt hover detect the deepest element without blocking no
     );
   expect(prevented).toBe(false);
   await expect(page.locator('devanalyst-inspector #menu')).toBeHidden();
+});
+
+test('the floating switch leaves the order action clickable and can move or get out of the way', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const toggle = page.locator('devanalyst-inspector #analysis-toggle');
+  const counter = page.locator('#counter');
+  await counter.evaluate((el) => {
+    el.style.cssText = 'position:fixed;bottom:10px;right:79px;width:57px;height:31px';
+  });
+  await page.mouse.click(1258, 742);
+  await expect(counter).toHaveText('Count: 1');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const box = await toggle.boundingBox();
+  if (!box) throw Error('Missing switch');
+  expect(box.width).toBeLessThanOrEqual(36);
+  await page.mouse.move(box.x + 16, box.y + 16);
+  await page.mouse.down();
+  await page.mouse.move(20, 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(await toggle.boundingBox()).toMatchObject({ x: 6, y: 6 });
+  await toggle.press('ArrowRight');
+  await toggle.press('ArrowDown');
+  expect(await toggle.boundingBox()).toEqual(box);
+  await toggle.click({ button: 'right' });
+  await expect(toggle).toHaveCSS('pointer-events', 'none');
+  await counter.evaluate((el) => {
+    el.style.right = '4px';
+  });
+  await page.mouse.click(box.x + 16, box.y + 16);
+  await expect(counter).toHaveText('Count: 2');
+  await page.keyboard.press('Alt+Shift+KeyI');
+  await expect(toggle).toHaveCSS('pointer-events', 'auto');
+  await page.keyboard.press('Alt+Shift+KeyI');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.press('Escape');
+  await expect(toggle).toHaveCSS('pointer-events', 'none');
+  await toggle.focus();
+  await expect(toggle).toHaveCSS('pointer-events', 'auto');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('pinned disabled notice follows Boolean attribute changes without reselecting', async ({
+  page,
+}) => {
+  await select(page, '#counter');
+  const counter = page.locator('#counter');
+  const notice = panel(page).getByText(/DOM control is currently disabled/);
+  await expect(notice).toBeHidden();
+  for (const disabled of [true, false, true, false]) {
+    await counter.evaluate((node, value) => node.toggleAttribute('disabled', value), disabled);
+    await expect(notice).toBeVisible({ visible: disabled });
+    expect((await snapshot(page))?.pinned).toBe(true);
+  }
+  await counter.evaluate((node) => node.setAttribute('aria-disabled', 'true'));
+  await expect(notice).toBeVisible();
+  await counter.evaluate((node) => node.setAttribute('aria-disabled', 'false'));
+  await expect(notice).toBeHidden();
 });
 
 test('one floating switch disables every hover and selection, preserves native cursors, and restores passive hover', async ({

@@ -291,14 +291,16 @@ export function createBusinessFlow(
     heading.textContent = title;
     const note = (message: string) => make(root, 'p', 'section-note', message);
     if (!source || !snapshot || inspection?.analysis.state === 'STALE') {
-      note('UNKNOWN · ' + t(inspection?.analysis.state === 'STALE' ? 'stale' : 'noSource'));
+      note(
+        inspection?.analysis.state === 'STALE' ? t('unknown') + ' · ' + t('stale') : t('noSource'),
+      );
       return;
     }
     if (snapshot.state !== 'READY') {
       note(
         snapshot.state === 'ANALYZING'
           ? t('loading')
-          : t('unavailable') + ' · ' + (snapshot.error ?? 'UNKNOWN'),
+          : t('unavailable') + ' · ' + (snapshot.error ?? t('unknown')),
       );
       return;
     }
@@ -306,7 +308,7 @@ export function createBusinessFlow(
     const { requestId, items } = snapshot;
     const scoped = component ? all : businessFlows(snapshot.items, source, false);
     const controls = make(root, 'div', 'business-title');
-    const confidence = make(controls, 'span', 'confidence inferred', 'INFERRED');
+    const confidence = make(controls, 'span', 'confidence inferred', t('inferred'));
     const scopeName = text('Phạm vi sơ đồ', 'Diagram scope', '図の範囲');
     make(controls, 'span', 'section-note', scopeName);
     const scope = make(controls, 'select', 'business-scope');
@@ -650,7 +652,8 @@ export function createBusinessFlow(
         phase(branches, 'error');
         if (!branches.childElementCount) branches.remove();
         phase(graph, 'always');
-        if (!action.effects.length) make(graph, 'p', 'section-note', 'UNKNOWN · ' + t('none'));
+        if (!action.effects.length)
+          make(graph, 'p', 'section-note', label(language, 'unknown') + ' · ' + t('none'));
         if (action.limited) make(graph, 'p', 'section-note', t('partialAnalysis'));
         viewport.scrollTop = 0;
         viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
@@ -771,9 +774,9 @@ export function createActionEvidence(
         row(
           [
             effect.inferred
-              ? 'INFERRED'
+              ? label(language, 'inferred')
               : effect.type === 'unknown' || effect.type === 'call'
-                ? 'UNKNOWN'
+                ? label(language, 'unknown')
                 : label(language, phases[effect.moment]),
             effect.when,
             effect.text,
@@ -788,7 +791,12 @@ export function createActionEvidence(
           row(t('Phụ thuộc', 'Depends on state', '依存関係') + ' · ' + item.name, item.source);
       }
       if (!action.effects.length || action.limited)
-        make(root, 'p', 'section-note', 'UNKNOWN · ' + label(language, 'partialAnalysis'));
+        make(
+          root,
+          'p',
+          'section-note',
+          label(language, 'unknown') + ' · ' + label(language, 'partialAnalysis'),
+        );
     }
   };
 }

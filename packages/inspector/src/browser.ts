@@ -1,3 +1,4 @@
+import { overviewKind, type OverviewContext } from './overview.js';
 import { reviewStyles } from './edit-review.js';
 import type {
   AiStatus,
@@ -27,7 +28,14 @@ import {
 import { createOverviewTree } from './overview-tree.js';
 import { createComponentView } from './component-view.js';
 import type { RuntimeTextSnapshot } from './runtime-text.js';
-import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import {
+  label,
+  mappingReason,
+  analysisStateText,
+  cacheText,
+  type DisplayLanguage,
+  type Label,
+} from './inspection-strings.js';
 import {
   resolveComponentBoundary,
   resolveElementSource,
@@ -36,6 +44,7 @@ import {
 import {
   extractElementMetadata,
   hitsVisibleText,
+  sourceField,
   privateElement,
   type ElementMetadata,
 } from './metadata.js';
@@ -180,6 +189,70 @@ function enablePanelMovement(panel: HTMLElement, grip: HTMLButtonElement) {
   return { stop, fit, hold };
 }
 
+/** The same switch moves into the IDE footer. Only the floating button has corner controls. */
+function bindAnalysisSwitch(tools: HTMLElement, button: HTMLButtonElement, toggle: () => void) {
+  const floating = () => button.parentElement === tools;
+  let drag: { id: number; x: number; y: number } | null = null;
+  let moved = false;
+
+  button.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    moved = false;
+    if (!floating()) return;
+    button.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  button.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6 && !moved) return;
+    moved = true;
+    tools.classList.toggle('left', event.clientX < window.innerWidth / 2);
+    tools.classList.toggle('top', event.clientY < window.innerHeight / 2);
+  });
+  button.addEventListener('lostpointercapture', () => {
+    drag = null;
+  });
+  button.addEventListener('click', (event) => {
+    // Pointer capture also delivers a click after a drag. Keyboard clicks have detail 0.
+    if (!moved || !event.detail) toggle();
+    moved = false;
+  });
+
+  function hide(event: Event) {
+    event.preventDefault();
+    tools.classList.add('dismissed');
+    button.blur();
+  }
+  button.addEventListener('contextmenu', (event) => {
+    if (floating()) hide(event);
+  });
+  button.addEventListener('keydown', (event) => {
+    if (!floating() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'Escape') return hide(event);
+    const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+    if (!horizontal && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    tools.classList.toggle(
+      horizontal ? 'left' : 'top',
+      event.key === 'ArrowLeft' || event.key === 'ArrowUp',
+    );
+  });
+  const reveal = () => tools.classList.remove('dismissed');
+  button.addEventListener('focus', reveal);
+  return {
+    reveal,
+    update(language: DisplayLanguage, enabled: boolean) {
+      const action = label(language, enabled ? 'disableAnalysis' : 'enableAnalysis');
+      const status = label(language, enabled ? 'analysisOn' : 'analysisOff');
+      const text = floating() ? 'DA' : status;
+      if (button.textContent !== text) button.textContent = text;
+      button.setAttribute('aria-pressed', String(enabled));
+      button.setAttribute('aria-label', action);
+      button.title = floating() ? status + ' · ' + label(language, 'switchHint') : action;
+    },
+  };
+}
+
 /** Development-only DOM inspector; delegates source analysis through explicit callbacks. */
 export function startElementInspector(
   options: ElementInspectorOptions = {},
@@ -204,7 +277,10 @@ export function startElementInspector(
     button:focus-visible{outline:3px solid #db8a00;outline-offset:2px} button[aria-pressed=true]{background:#174ab5;color:white}
     #surface{--accent:#174ab5;--bg:#fff;--fg:#172033;--code-bg:#f6f8fa;--code-fg:#1f2328;--code-line:#d1d9e099;--code-muted:#59636e;--tok-string:#0a3069;--tok-tag:#116329;--tok-constant:#0550ae;--tok-keyword:#a40e26;--tok-function:#6639ba;--tok-type:#953800;--tok-variable:#0b6670;--tok-operator:#b0307c;font:13px/1.5 var(--ui);color:var(--fg)} #surface[data-theme=dark]{${darkColors}}
     @media(prefers-color-scheme:dark){#surface[data-theme=system]{${darkColors}}}
-    #tools{position:fixed;bottom:12px;right:12px;z-index:2;display:flex;gap:6px;align-items:center;max-width:calc(100vw - 24px)}
+    #tools{position:fixed;bottom:6px;right:6px;z-index:2}
+    #tools.left{left:6px;right:auto} #tools.top{top:6px;bottom:auto}
+    #tools #analysis-toggle{width:32px;height:32px;min-height:0;padding:0;touch-action:none;user-select:none;font-size:11px;font-weight:750}
+    #tools.dismissed #analysis-toggle{opacity:0;pointer-events:none}
     #tools button{pointer-events:auto;background:var(--bg);color:var(--fg);box-shadow:var(--shadow)} #tools button[aria-pressed=true]:hover{background:#123d99}
     #tools button[aria-pressed=true]{background:#174ab5;color:white}
     #analysis-toggle{min-height:40px;border-radius:20px;padding:8px 12px;font-weight:650}
@@ -329,13 +405,8 @@ export function startElementInspector(
     .analysis-tools button{padding:4px 7px} .analysis-tools button[aria-pressed=true]:hover{background:#123d99}
     .analysis-results{overflow-wrap:anywhere} .analysis-results details{border-top:1px solid var(--edge);padding:5px 0}
     .analysis-results summary{font-weight:600} .analysis-results .long{display:block;margin-top:4px}
-    .analysis-results .case-field{display:block;margin-top:8px;font-size:11.5px;font-weight:600;color:var(--accent)}
-    .analysis-results .case-status{display:flex;gap:10px;align-items:center;margin:8px 0}
     .analysis-results .case-summary{font-size:12px}
-    .analysis-results .case-actions{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
-    .analysis-results textarea{font:inherit;resize:vertical;min-height:48px}
-    .analysis-results select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:5px;padding:4px}
-    .analysis-results textarea,.analysis-results input{box-sizing:border-box;width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:6px;padding:7px;margin:6px 0}
+    .analysis-results input{box-sizing:border-box;width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:6px;padding:7px;margin:6px 0}
     .component-view{font-size:13px} .component-view p,.component-view ul,.component-view ol{margin:4px 0;padding:0} .component-view ul{list-style:none} .component-view ol{padding-left:20px}
     .component-section{border-top:1px solid #8190a555;padding:8px 0 4px;margin-top:8px} #panel .component-section h3{margin:0 0 4px;font-size:12.5px}
     .section-count{font-weight:500;opacity:.7;margin-left:6px;font-size:11px} .section-note{font-size:11.5px;opacity:.85}
@@ -421,7 +492,9 @@ export function startElementInspector(
   tools.setAttribute('aria-label', 'DevAnalyst');
   const analysisToggle = make('button', 'analysis-toggle', tools);
   analysisToggle.type = 'button';
-  analysisToggle.addEventListener('click', () => setAnalysisEnabled(!analysisEnabled));
+  const analysisSwitch = bindAnalysisSwitch(tools, analysisToggle, () =>
+    setAnalysisEnabled(!analysisEnabled),
+  );
   const shortcuts = options.shortcuts ?? {
     toggle: 'Alt+Shift+KeyI',
     pin: 'Alt+KeyP',
@@ -553,8 +626,8 @@ export function startElementInspector(
   /** Set while the card is placed at the pointer instead of beside an element. */
   let atPointer: { x: number; y: number; width: number; height: number } | null = null;
   let metadata: ElementMetadata | null = null;
-  let error: string | null = null;
-  let notice = '';
+  let error: Label | null = null;
+  let notice: Label | null = null;
   let previousFocus: Element | null = null;
   let frame = 0;
   let extractTimer: ReturnType<typeof setTimeout> | undefined;
@@ -595,7 +668,7 @@ export function startElementInspector(
     )
       translationLanguage = stored.translation;
   } catch {
-    notice = 'Display preferences use session memory.';
+    notice = 'preferencesMemory';
   }
   surface.dataset['theme'] = displayTheme;
   options.onTranslationLanguage?.(translationLanguage);
@@ -610,7 +683,7 @@ export function startElementInspector(
         }),
       );
     } catch {
-      notice = 'Display preferences use session memory.';
+      notice = 'preferencesMemory';
     }
   }
   const content = createInspectionPanel(body, details, actions, {
@@ -670,11 +743,8 @@ export function startElementInspector(
   const components = options.components;
   const view = components
     ? createComponentView(content.component, {
-        copy: (value) => void copyValue(value),
         openEvidence: content.openEvidence,
         ...(options.openSource ? { openSource: options.openSource } : {}),
-        draft: (index, language) => components.draft(index, language),
-        aiState: () => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.state ?? 'off',
         describe: (target) => components.describe(target),
         retry: () => {
           components.cancel();
@@ -707,7 +777,6 @@ export function startElementInspector(
   const copyAction = button('', extra, () => {
     void copy();
   });
-  copyAction.classList.add('developer-action');
   const launch = button('', extra, () => setInspecting(!inspecting));
   launch.id = 'launch';
   launch.setAttribute('aria-pressed', 'false');
@@ -735,7 +804,7 @@ export function startElementInspector(
           },
           render,
           () => {
-            notice = 'Display preferences use session memory.';
+            notice = 'preferencesMemory';
           },
           options.components?.previewStep,
         )
@@ -750,16 +819,7 @@ export function startElementInspector(
   quickEdit.className = 'quick-edit';
   hint.after(quickEdit);
   function chrome(): void {
-    text(analysisToggle, label(displayLanguage, analysisEnabled ? 'analysisOn' : 'analysisOff'));
-    analysisToggle.setAttribute('aria-pressed', String(analysisEnabled));
-    analysisToggle.setAttribute(
-      'aria-label',
-      label(displayLanguage, analysisEnabled ? 'disableAnalysis' : 'enableAnalysis'),
-    );
-    analysisToggle.title = label(
-      displayLanguage,
-      analysisEnabled ? 'disableAnalysis' : 'enableAnalysis',
-    );
+    analysisSwitch.update(displayLanguage, analysisEnabled);
     launch.hidden = !analysisEnabled;
     text(launch, label(displayLanguage, inspecting ? 'inspecting' : 'inspect'));
     setIcon(pin, 'pin', label(displayLanguage, pinned ? 'unpin' : 'pin'));
@@ -872,6 +932,7 @@ export function startElementInspector(
     tree.reset();
     content.resetEdits();
     ide?.close();
+    analysisSwitch.update(displayLanguage, analysisEnabled);
     movement.stop();
     hidePanel();
     options.onClose?.();
@@ -895,7 +956,7 @@ export function startElementInspector(
     pinned = false;
     detailed = false;
     error = null;
-    notice = '';
+    notice = null;
     clearTimeout(extractTimer);
     extractTimer = undefined;
     observer.disconnect();
@@ -904,6 +965,7 @@ export function startElementInspector(
   }
   function setInspecting(enabled: boolean): void {
     if (disposed || !analysisEnabled) return;
+    if (enabled) analysisSwitch.reveal();
     inspecting = enabled;
     launch.setAttribute('aria-pressed', String(enabled));
     chrome();
@@ -971,7 +1033,7 @@ export function startElementInspector(
     try {
       options.onPriority?.(element, priority);
     } catch {
-      error = 'Page analysis priority unavailable.';
+      error = 'priorityUnavailable';
     }
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
@@ -996,7 +1058,7 @@ export function startElementInspector(
     hoverDismissed = false;
     detailed = full;
     metadata = null;
-    notice = '';
+    notice = null;
     error = null;
     // An explicit selection needs its metadata immediately. Avoid laying out an empty
     // panel and waiting for a second task before starting both requests.
@@ -1020,16 +1082,12 @@ export function startElementInspector(
       error = null;
     } catch {
       metadata = null;
-      error = 'DOM metadata unavailable. Select the element again.';
+      error = 'metadataUnavailable';
     }
     render();
   }
   function bridgeStatus(snapshot: BrowserBridgeSnapshot | undefined): string {
-    if (snapshot?.lastError && snapshot.status === 'connected')
-      return 'Connected · Bridge error · Local runtime values remain private';
-    if (snapshot?.status === 'connecting') return 'Connecting · DOM inspection remains local';
-    if (snapshot?.status !== 'connected') return 'Disconnected · DOM inspection remains local';
-    return 'Connected · Source-backed inspection';
+    return problem(snapshot) || label(displayLanguage, 'connected');
   }
   function renderProviders(ai: BrowserBridgeSnapshot['ai'] | undefined) {
     const route = ai?.routing;
@@ -1060,7 +1118,7 @@ export function startElementInspector(
       AI_CLI_INCOMPATIBLE: 'aiStatusIncompatible',
       AI_QUOTA_EXHAUSTED: 'aiStatusQuota',
     };
-    const code = ai.error ?? 'UNKNOWN';
+    const code = ai.error ?? label(displayLanguage, 'unknown');
     const key = known[code];
     return key
       ? label(displayLanguage, key)
@@ -1070,7 +1128,11 @@ export function startElementInspector(
   function problem(snapshot: BrowserBridgeSnapshot | undefined): string {
     if (snapshot?.status === 'connecting') return label(displayLanguage, 'connecting');
     if (snapshot?.status !== 'connected') return label(displayLanguage, 'disconnected');
-    return snapshot.lastError ? label(displayLanguage, 'bridgeError') : '';
+    if (!snapshot.lastError) return '';
+    return label(
+      displayLanguage,
+      snapshot.lastErrorScope === 'cache' ? 'cacheWarning' : 'bridgeError',
+    );
   }
   /**
    * Component facts are source facts, so a private or unmapped element or an area without
@@ -1158,7 +1220,6 @@ export function startElementInspector(
   }
   function render(): void {
     if (!selected || !analysisEnabled) return;
-    chrome();
     if (!selected.isConnected) {
       close();
       return;
@@ -1179,7 +1240,6 @@ export function startElementInspector(
       detailed ||
       !options.coding ||
       !options.onReviewEdit ||
-      !!ide?.tester ||
       !metadata ||
       metadata.redacted ||
       metadata.mapping.status !== 'VERIFIED' ||
@@ -1200,6 +1260,7 @@ export function startElementInspector(
     }
     content.placeComponent(overview);
     ide?.update(pinned && detailed, displayLanguage, selected);
+    chrome();
     const preview =
       ide &&
       !detailed &&
@@ -1220,21 +1281,28 @@ export function startElementInspector(
             ),
           }
         : null;
+    const contextual =
+      !!ide?.active && overview && !!metadata && metadata.mapping.status === 'VERIFIED' && !error;
+    const field = contextual && !!metadata?.redacted && sourceField(selected);
+    const kind = overviewKind(
+      selected.localName,
+      metadata?.attributes['role'],
+      boundary?.element === selected,
+    );
+    const control = kind === 'button' || kind === 'link' || kind === 'select' || kind === 'field';
     if (view && components)
       view.update(
         (overview && translationScope) || boundary,
-        !detailed ? 'compact' : overview ? 'overview' : (ide?.qa ?? null),
+        !detailed ? 'compact' : overview ? 'overview' : null,
         displayLanguage,
         components.getSnapshot,
         components.getTranslations(),
         metadata,
         preview,
         (!!ide || clickedPreview === selected) && !metadata && !error,
-        !!ide?.active &&
-          overview &&
-          !translationScope &&
-          !!metadata &&
-          ['button', 'a', 'input', 'select', 'textarea'].includes(metadata.tag),
+        contextual && !translationScope && control,
+        contextual,
+        field,
       );
     if (overview && boundary && components && !content.component.hidden) {
       if (tree.section.nextSibling !== content.component) content.component.before(tree.section);
@@ -1244,6 +1312,7 @@ export function startElementInspector(
         selected,
         components.getSnapshot(),
         displayLanguage,
+        !contextual || kind === 'component',
       );
     } else if (!detailed) tree.reset();
     else if (!tree.section.hidden && (!overview || metadata || !boundary || error)) {
@@ -1264,21 +1333,26 @@ export function startElementInspector(
       described.name === owner?.name
         ? preview
         : null;
-    ide?.compactSource(exactPreview?.source ?? null);
-    if (!exactPreview)
+    const headerSource =
+      ide?.active && mapping.status === 'VERIFIED' ? mapping.source : exactPreview?.source;
+    ide?.showSource(headerSource ?? null);
+    if (!headerSource)
       text(
         hint,
         described
           ? `${described.file}:${described.start.line}`
           : !detailed
             ? owner
-              ? `${owner.source.file}:${owner.source.start?.line ?? 'UNKNOWN'}`
+              ? `${owner.source.file}:${owner.source.start?.line ?? label(displayLanguage, 'unknown')}`
               : mapping.status === 'VERIFIED'
-                ? `${mapping.source.file}:${mapping.source.start?.line ?? 'UNKNOWN'}`
+                ? `${mapping.source.file}:${mapping.source.start?.line ?? label(displayLanguage, 'unknown')}`
                 : label(displayLanguage, 'sourceUnknown')
             : mapping.status === 'VERIFIED'
-              ? `${ide?.active ? '' : (mapping.component?.name ?? 'Component unavailable') + ' · '}${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · VERIFIED JSX origin`
-              : `Source UNKNOWN · ${mapping.reason} · No cache`,
+              ? `${mapping.component?.name ?? label(displayLanguage, 'unknownComponent')} · ${mapping.source.file}:${mapping.source.start?.line}:${mapping.source.start?.column} · ${label(displayLanguage, 'verified')} ${label(displayLanguage, 'jsxOrigin')}`
+              : [
+                  label(displayLanguage, 'sourceUnknown'),
+                  mappingReason(displayLanguage, mapping.reason),
+                ].join(' · '),
       );
     if (
       metadata &&
@@ -1300,9 +1374,10 @@ export function startElementInspector(
           )
         : null;
     const progress = analysis
-      ? ` · Page ${analysis.completed}/${analysis.total}${analysis.limited ? ' · Limited' : ''}`
+      ? ` · ${label(displayLanguage, 'pageProgress')} ${analysis.completed}/${analysis.total}${analysis.limited ? ' · ' + label(displayLanguage, 'limited') : ''}`
       : '';
-    text(status, error ?? (notice || problem(bridge)));
+    const alert = error ?? notice;
+    text(status, alert ? label(displayLanguage, alert) : problem(bridge));
     status.hidden = !status.textContent;
     const routing = bridge?.ai?.routing;
     const summary =
@@ -1327,7 +1402,7 @@ export function startElementInspector(
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
-      `${bridgeStatus(bridge)}${item ? ` · AST ${item.state} · ${item.cache}` : ''}${progress}`,
+      `${bridgeStatus(bridge)}${item ? ` · AST · ${analysisStateText(displayLanguage, item.state)} · ${cacheText(displayLanguage, item.cache)}` : ''}${progress}`,
     );
     pin.setAttribute('aria-pressed', String(pinned));
     text(
@@ -1340,7 +1415,7 @@ export function startElementInspector(
     );
     details.lang = metadata?.japaneseText.length ? 'ja' : 'und';
     // The component view replaces element analysis while hovering, so hover asks for one thing.
-    if (metadata && !described && !(ide?.active && ide.tester))
+    if (metadata && !described)
       options.onInspection?.(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
@@ -1360,7 +1435,6 @@ export function startElementInspector(
         !prepared &&
         components &&
         view &&
-        !ide?.qa &&
         metadata.japaneseText.length &&
         inspection?.translation.error === 'NO_STATIC_TEXT' &&
         inspection.translation.state === 'READY'
@@ -1373,6 +1447,25 @@ export function startElementInspector(
       }
     }
     const runtime = overview && metadata ? options.getRuntimeText?.(metadata) : null;
+    const context: OverviewContext | null =
+      contextual && metadata && (!metadata.redacted || field)
+        ? {
+            kind,
+            state: selected.matches(':disabled')
+              ? 'disabled'
+              : selected.matches('[aria-disabled="true" i]')
+                ? 'aria'
+                : field && selected.hasAttribute('readonly')
+                  ? 'readonly'
+                  : selected.matches(':enabled')
+                    ? 'enabled'
+                    : null,
+            facts:
+              !translationScope && boundary && components && (field || !content.component.hidden)
+                ? components.getSnapshot()
+                : null,
+          }
+        : null;
     content.update(
       metadata,
       inspection,
@@ -1383,6 +1476,7 @@ export function startElementInspector(
       prepared,
       runtime,
       exactPreview?.source,
+      context,
     );
     if (ide?.business || ide?.sourceTab) {
       const allowed =
@@ -1510,9 +1604,9 @@ export function startElementInspector(
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
-      notice = label(displayLanguage, 'copied');
+      notice = 'copied';
     } catch {
-      error = label(displayLanguage, 'copyFailed');
+      error = 'copyFailed';
     }
     if (!disposed) render();
   }
@@ -1521,9 +1615,9 @@ export function startElementInspector(
     if (!metadata) return;
     try {
       await navigator.clipboard.writeText(JSON.stringify(metadata, null, 2));
-      notice = 'DOM metadata copied';
+      notice = 'metadataCopied';
     } catch {
-      error = 'Copy unavailable. Select and copy the metadata text manually.';
+      error = 'copyFailed';
     }
     if (!disposed) render();
   }
@@ -1538,8 +1632,8 @@ export function startElementInspector(
         }
         render();
       } catch {
-        error = 'Element geometry unavailable. Select the element again.';
-        if (!panel.hidden) status.textContent = error;
+        error = 'geometryUnavailable';
+        if (!panel.hidden) status.textContent = label(displayLanguage, error);
       }
     });
   }
@@ -1859,6 +1953,8 @@ export function startElementInspector(
     if (!analysisEnabled) return;
     const isOwned = owned(event);
     const element = target(event);
+    if (element === analysisToggle && tools.contains(analysisToggle) && event.key === 'Escape')
+      return;
     const editing = element?.matches(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
@@ -2185,7 +2281,7 @@ export function startElementInspector(
               components.getTranslations(),
             )
           : null,
-        error,
+        error: error ? label(displayLanguage, error) : null,
       };
     },
     stop: () => {

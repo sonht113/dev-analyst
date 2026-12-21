@@ -73,7 +73,7 @@ export const ideStyles = `
 #panel.ide button[aria-pressed=true] {background:var(--tint);color:var(--active)}
 #panel.ide button:enabled:hover {background:var(--line);color:var(--fg)}
 #panel.ide button:focus-visible,.ide-grip:focus-visible {outline:2px solid var(--active);outline-offset:-2px}
-.ide-top,.ide-tabs,.ide-footer,#panel.ide #panel-header,.ide-role,.ide-layout {
+.ide-top,.ide-tabs,.ide-footer,#panel.ide #panel-header,.ide-layout {
   display:flex;align-items:center;flex:none;gap:2px;
 }
 .ide-top,.ide-tabs,.ide-footer {
@@ -91,8 +91,6 @@ export const ideStyles = `
 #panel.ide .ide-title:disabled {cursor:default}
 #panel.ide .ide-title:enabled:active {cursor:grabbing}
 #panel.ide .ide-title svg {stroke-width:3.4;color:var(--active)}
-#panel.ide .ide-top .ide-role {background:var(--bg);border-radius:6px;border:1px solid var(--line);padding:2px;margin:0 8px}
-#panel.ide .ide-role button {height:22px;padding:0 8px;font-size:11.5px}
 #panel.ide .ide-top button[aria-pressed=true] {background:var(--tint);color:var(--active);font-weight:600}
 .ide-layout {border-right:1px solid var(--line);padding-right:6px;margin-right:4px}
 #panel.ide .ide-top button[data-icon=close]:hover {background:#bb3548;color:white}
@@ -116,7 +114,16 @@ export const ideStyles = `
 #panel.ide [data-testid=translation-text] {color:var(--active)}
 #panel.ide .translation-card .cache-chip {margin:3px 0 0;font-size:10.5px}
 #panel.ide :is(.source-notice,.cache-chip,.section-note,.empty-evidence) {color:var(--muted);opacity:1;line-height:1.6}
-#panel.ide [data-testid=analysis-status] {order:5;border-top:1px solid var(--line);padding-top:10px}
+#panel.ide #hint {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+#panel.ide #hint .quick-file {padding:0;min-height:0;min-width:0;overflow-wrap:anywhere;text-align:left}
+#panel.ide #hint .jsx-verified {margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--active);font:500 11.5px/1.5 var(--ui)}
+#panel.ide #hint .jsx-verified:before {content:"";width:8px;height:4px;border:solid currentColor;border-width:0 0 1.5px 1.5px;transform:translateY(-1px) rotate(-45deg)}
+#panel.ide .inspection-details>.technical-info {order:5;border-top:1px solid var(--line);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#panel.ide .technical-info>summary {padding:9px 0;cursor:pointer;color:var(--fg);font-weight:600;font-size:13px}
+#panel.ide .technical-info>code {font:12px/1.5 var(--mono);color:var(--fg)}
+#panel.ide .technical-info>p {white-space:pre-line;font-size:12px;line-height:1.55;margin:5px 0}
+#panel.ide .inspection-details>.analysis-warning {margin:4px 0 8px;font-size:12px;color:light-dark(#874605,#ffca7b)}
+#panel.ide[data-tab=settings] :is(.technical-info,.analysis-warning) {display:none}
 #panel.ide .analysis-content>h3 {display:none}
 #panel.ide .flow-summary section {border:0;padding:10px 0 4px}
 #panel.ide .flow-summary h4 {font-size:11px;letter-spacing:.065em;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
@@ -125,11 +132,35 @@ export const ideStyles = `
 #panel.ide .flow-step p {font-size:13px}
 #panel.ide .action-evidence {overflow-wrap:anywhere;margin:10px 0}
 #panel.ide .action-evidence .source-link {display:block;max-width:100%;text-align:left;white-space:normal}
-#panel.ide .overview-action {border-left:2px solid var(--active);background:var(--tint);padding:8px 10px;margin-bottom:8px;overflow-wrap:anywhere}
+#panel.ide .selection-overview{min-width:0;overflow-wrap:anywhere;padding:2px 0 12px;font-size:13px;line-height:1.5}
+#panel.ide .selection-overview h4{margin:12px 0 5px;font-size:13px;color:var(--fg)}
+#panel.ide .overview-state{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:6px;background:var(--tint);padding:7px 10px}
+#panel.ide .overview-state strong{display:flex;align-items:center;gap:6px;color:var(--active)}
+#panel.ide .overview-state strong:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#panel.ide .overview-state:not([data-state=enabled]){background:color-mix(in srgb,#e09432 12%,var(--bg))}
+#panel.ide .overview-state:not([data-state=enabled]) strong{color:light-dark(#874605,#ffca7b)}
+#panel.ide .overview-rules{margin:0;padding:0;list-style:none}
+#panel.ide :is(.overview-rules li,.overview-line){display:flex;align-items:baseline;gap:3px 8px;flex-wrap:wrap;padding:3px 0}
+#panel.ide .overview-rules li span{flex:1 1 170px}
+#panel.ide .overview-rules li span:before{content:"•";margin-right:7px;color:var(--muted)}
+#panel.ide .overview-line span{color:var(--muted)}
+#panel.ide .selection-overview code{font:12px/1.55 var(--mono);font-variant-ligatures:none;white-space:pre-wrap;overflow-wrap:anywhere}
+#panel.ide .overview-path{display:block;color:var(--active);margin:4px 0}
+#panel.ide .selection-overview .overview-ref{font:11px/1.5 var(--mono);color:var(--muted);padding:0;margin-left:auto;white-space:normal;overflow-wrap:anywhere;border:0;min-width:0;max-width:100%;background:none}
+#panel.ide .selection-overview button.overview-ref:hover{color:var(--active);text-decoration:underline}
+#panel.ide .overview-text{order:3}
+#panel.ide :is(.overview-text,.overview-code) summary{font-size:12px;font-weight:500;cursor:pointer;color:var(--muted);margin:8px 0 0}
+#panel.ide .overview-code code{display:block;background:var(--surface);padding:3px 8px}
+#panel.ide .overview-text .translation-card{margin:5px 0;border-radius:6px;border:1px solid var(--line)}
+#panel.ide .overview-note{display:block;font-size:11.5px;color:var(--muted);margin-top:4px}
+#panel.ide :is(.overview-tree,.overview-evidence,.component-view>details){border-top:1px solid var(--line);margin:0;padding:0}
+#panel.ide :is(.overview-tree,.overview-evidence,.component-view>details)>summary{font-size:13px;font-weight:600;cursor:pointer;padding:9px 0}
+#panel .overview-tree>summary h3{display:inline;font-size:13px}
+#panel.ide .component-view:empty{display:none}
+#panel.ide:not([data-tab=overview]) :is(.overview-evidence,.selection-overview){display:none}
 #panel.ide .flow-step summary {color:var(--muted);opacity:1;padding-top:3px}
 #panel.ide .confidence {border:0;background:color-mix(in srgb,currentColor 9%,transparent);padding:2px 5px;border-radius:4px;font:600 10px/1.35 var(--mono);margin:0 0 0 6px}
 #panel.ide .flow-explanation {border-color:var(--active);background:var(--tint);padding:10px 12px}
-#panel.ide[data-mode=tester] :is(#hint,.developer-action) {display:none}
 #panel.ide .analysis-results details {background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px}
 #panel.ide .analysis-results details[open] {border-left:2px solid var(--active)}
 #panel.ide .analysis-results details>:not(summary) {margin-left:0}
@@ -145,7 +176,7 @@ export const ideStyles = `
 #panel.ide:not([data-tab=source]) .technical-details,
 #panel.ide:not([data-tab=chat]) .followup,
 #panel.ide:not([data-tab=settings]) .more-options,
-#panel.ide:is([data-tab=settings],[data-tab=qa]) [data-testid=analysis-status] {display:none}
+#panel.ide[data-tab=settings] [data-testid=analysis-status] {display:none}
 #panel.ide .ide-footer {border-top:1px solid var(--line);border-bottom:0;justify-content:space-between;gap:8px;padding:2px 14px}
 #panel.ide .ide-footer button {font-size:11.5px;padding:0;gap:6px;box-shadow:none;min-height:0}
 #panel.ide .ide-footer button:before {content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
@@ -153,7 +184,7 @@ export const ideStyles = `
 #panel.ide .ide-footer button[data-state=unavailable]:before {background:#f59e0b}
 #panel.ide .ide-ai:after {content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin:-3px 0 0 2px}
 #panel.ide .ide-footer button:hover {color:var(--active)}
-#panel.ide[data-window=min]>:not(.ide-top),#panel.ide[data-window=min] :is(.ide-role,.ide-layout) {display:none}
+#panel.ide[data-window=min]>:not(.ide-top),#panel.ide[data-window=min] .ide-layout {display:none}
 .ide-grip {position:absolute;z-index:3;touch-action:none}
 .ide-grip:is([data-edge=n],[data-edge=s]) {left:12px;right:12px;height:6px}
 .ide-grip:is([data-edge=w],[data-edge=e]) {top:12px;bottom:12px;width:6px}
@@ -236,8 +267,6 @@ export const ideStyles = `
   #panel.ide:not([data-window=min]) .ide-title span {display:none}
   #panel.ide .ide-tabs button {flex:1;padding:0 4px}
   #panel.ide .ide-top {gap:0;padding:0 5px}
-  #panel.ide .ide-top .ide-role {margin:0 3px}
-  #panel.ide .ide-role button {padding:0 5px}
   .ide-layout {gap:0;margin-right:0;padding:0 2px}
 }
 @container (max-width:445px){

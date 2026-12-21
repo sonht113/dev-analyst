@@ -1,3 +1,4 @@
+import { renderOverview, type OverviewContext } from './overview.js';
 import {
   taskRoute,
   chooseTask,
@@ -35,7 +36,17 @@ import {
 } from './edit-controls.js';
 import { paintCopyableBlock } from './code-view.js';
 import { glossaryTranslation } from './glossary.js';
-import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import {
+  label,
+  confidenceText,
+  findingTitle,
+  sourceDescription,
+  cacheText,
+  editorMessage,
+  mappingReason,
+  type DisplayLanguage,
+  type Label,
+} from './inspection-strings.js';
 export function businessLoading(
   analysis: Pick<InspectionLane, 'state' | 'error'>,
   ai: Pick<InspectionLane, 'state' | 'error'>,
@@ -75,19 +86,7 @@ function flowSections(items: readonly InspectorItem[]): FlowSection[] {
 }
 
 function flowText(item: InspectorItem, language: DisplayLanguage): string {
-  const branches: Record<string, Label> = {
-    truthy: 'truthy',
-    falsy: 'falsy',
-    nullish: 'nullish',
-    'non-nullish': 'nonNullish',
-    iteration: 'iteration',
-  };
-  const colon = item.title.indexOf(': ');
-  const branch = branches[item.title.slice(0, colon)];
-  const title =
-    item.group === 'visibility' && branch
-      ? `${label(language, branch)}: ${item.title.slice(colon + 2)}`
-      : item.title;
+  const title = findingTitle(language, item);
   const guards = item.description.split('\nGuards: ')[1];
   return `${title}${guards ? `\n${label(language, 'guards')}: ${guards}` : ''}`;
 }
@@ -129,7 +128,6 @@ const ICONS = {
   settings: 'M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z',
   business: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
   overview: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z',
-  qa: 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6',
   chat: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
   close: 'M6 6l12 12M18 6L6 18',
 } as const;
@@ -195,25 +193,35 @@ export function createInspectionPanel(
     stamp = '';
   const editorNotice = make('div');
   editorNotice.setAttribute('role', 'status');
-  editorNotice.setAttribute('aria-label', 'Editor navigation');
+  let editorFeedback: string | null = null;
+  let editorRequest = 0;
+  function updateEditorNotice() {
+    editorNotice.textContent =
+      editorFeedback === null
+        ? ''
+        : editorFeedback === ''
+          ? label(language, 'openingEditor')
+          : editorMessage(language, editorFeedback);
+  }
   const openOrigin = make('button', actions);
-  openOrigin.className = 'developer-action';
   openOrigin.type = 'button';
   openOrigin.hidden = !options.openSource;
   const open = async (reference: SourceReference): Promise<void> => {
-    editorNotice.textContent = 'Opening editor…';
+    const request = ++editorRequest;
+    editorFeedback = '';
+    updateEditorNotice();
     try {
-      editorNotice.textContent =
-        (await options.openSource?.(
-          reference,
-          metadata?.mapping.status === 'VERIFIED' &&
-            metadata.mapping.source?.file === reference.file
-            ? metadata.mapping.revision
-            : undefined,
-        )) ?? 'Editor navigation unavailable.';
+      const result = await options.openSource?.(
+        reference,
+        metadata?.mapping.status === 'VERIFIED' && metadata.mapping.source?.file === reference.file
+          ? metadata.mapping.revision
+          : undefined,
+      );
+      if (request === editorRequest) editorFeedback = result ?? label('en', 'editorUnavailable');
     } catch {
-      editorNotice.textContent = 'Editor navigation failed. Reconnect and retry.';
+      if (request === editorRequest) editorFeedback = label('en', 'editorFailed');
     }
+    updateEditorNotice();
   };
   /** A component reached through the trail opens at its declaration. */
   function origin(): SourceReference | null {
@@ -233,7 +241,6 @@ export function createInspectionPanel(
   // Outside the component view, which is redrawn while results arrive and would close an open list.
   const targetRow = make('label');
   targetRow.className = 'translation-target';
-  targetRow.classList.add('developer-action');
   const targetLabel = make('span', targetRow),
     targetSelect = make('select', targetRow);
   for (const [value, text] of [
@@ -336,8 +343,16 @@ export function createInspectionPanel(
     if (metadata && !translateRuntime.hidden && !translateRuntime.disabled)
       options.translateRuntime?.(metadata);
   });
+  const fullText = make('details', details);
+  fullText.hidden = true;
+  fullText.className = 'overview-text';
+  const textHeading = make('summary', fullText);
+  const overview = make('section', details);
+  overview.className = 'selection-overview';
+  overview.hidden = true;
+  let context: OverviewContext | null = null;
   const copyRow = make('div', more);
-  copyRow.className = 'inspection-copy developer-action';
+  copyRow.className = 'inspection-copy';
   const buttons = new Map<Label, HTMLButtonElement>();
   for (const key of ['copyOriginal', 'copyTranslation', 'copyAnalysis'] as const) {
     const button = make('button', copyRow);
@@ -353,7 +368,31 @@ export function createInspectionPanel(
     );
     buttons.set(key, button);
   }
-  const analysisStatus = make('p', details);
+  // Keep diagnostics accessible without repeating routine cache updates on every tab.
+  const info = options.ide ? make('details', details) : null;
+  if (info) {
+    info.className = 'technical-info';
+    info.addEventListener('toggle', () => {
+      if (!info.open || info.hidden) return;
+      // Reveal the expanded content inside the inspector without scrolling the host.
+      const bounds = info.getBoundingClientRect();
+      const viewport = parent.getBoundingClientRect();
+      parent.scrollTop += Math.max(
+        0,
+        Math.min(bounds.top - viewport.top, bounds.bottom - viewport.bottom + 8),
+      );
+    });
+  }
+  const infoTitle = info && make('summary', info);
+  const sourceLocation = info && make('code', info);
+  const sourceTime = info && make('p', info);
+  const translationInfo = info && make('p', info);
+  const warning = info && make('p', details);
+  if (warning) {
+    warning.className = 'analysis-warning';
+    warning.setAttribute('role', 'status');
+  }
+  const analysisStatus = make('p', info ?? details);
   analysisStatus.className = 'cache-chip';
   analysisStatus.dataset['testid'] = 'analysis-status';
   const deep = make('div', details);
@@ -366,6 +405,12 @@ export function createInspectionPanel(
   const observed = make('p', deep);
   observed.className = 'source-notice';
   // Plain containers: no extra landmark or <form> is added to the host's accessibility tree.
+  const flowDetails = options.ide ? make('details', deep) : null;
+  const flowTitle = flowDetails ? make('summary', flowDetails) : null;
+  if (flowDetails) {
+    flowDetails.className = 'overview-evidence';
+    flowDetails.append(flow, explanation);
+  }
   const followup = make('div', deep);
   followup.className = 'followup';
   followup.hidden = !options.ask;
@@ -527,7 +572,7 @@ export function createInspectionPanel(
         ? t('editLogicImpact')
         : count + t('editSharedImpact');
     impact.dataset['shared'] = String(!singleSite);
-    set(impact, (choice?.inferred ? 'INFERRED · ' : '') + warning);
+    set(impact, (choice?.inferred ? label(language, 'inferred') + ' · ' : '') + warning);
     if (picker.hidden) return;
     const captions = {
       prop: t('editProp'),
@@ -706,15 +751,23 @@ export function createInspectionPanel(
   function translationNote(translated: string): string {
     if (prepared) {
       const origin = label(language, prepared.origin === 'ai' ? 'originAi' : 'originGlossary');
-      const parts = ['INFERRED', origin, label(language, 'screenCache')];
+      const parts = [label(language, 'inferred'), origin, label(language, 'screenCache')];
+      if (prepared.destination) parts.push(describeDestination(prepared.destination));
       if (prepared.partial) parts.push(label(language, 'partial'));
       return parts.join(' · ');
     }
     const lane = snapshot?.translation;
     if (!translated && (!lane || ['NOT_ANALYZED', 'ANALYZING', 'QUEUED'].includes(lane.state)))
       return status(lane);
-    if (translated && !lane?.items.length) return `UNKNOWN · ${label(language, 'originGlossary')}`;
-    return `${lane?.items[0]?.confidence ?? 'UNKNOWN'} · ${status(lane)}`;
+    if (translated && !lane?.items.length)
+      return `${label(language, 'unknown')} · ${label(language, 'originGlossary')}`;
+    return [
+      confidenceText(language, lane?.items[0]?.confidence ?? 'UNKNOWN'),
+      status(lane),
+      describeDestination(lane?.destination),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
   function analysisText(): string {
     return JSON.stringify(
@@ -742,12 +795,12 @@ export function createInspectionPanel(
         label(language, 'loading')
       );
     if (lane.state === 'FAILED')
-      return `${label(language, 'unavailable')} · ${lane.error ?? 'UNKNOWN'}`;
+      return `${label(language, 'unavailable')} · ${lane.error ?? label(language, 'unknown')}`;
     if (lane.state === 'NOT_ANALYZED')
       return lane.error === 'EXPAND_TO_TRANSLATE'
         ? label(language, 'noTranslation')
         : label(language, 'waiting');
-    return `${label(language, lane.cache === 'fresh' ? 'fresh' : lane.cache === 'stale' ? 'stale' : 'miss')}${lane.completion === 'partial' ? ' · ' + label(language, 'partial') : ''}${lane.limited ? ' · ' + label(language, 'more') : ''}`;
+    return `${cacheText(language, lane.cache)}${lane.completion === 'partial' ? ' · ' + label(language, 'partial') : ''}${lane.limited ? ' · ' + label(language, 'more') : ''}`;
   }
   /** Colors an excerpt when it is first shown; most of the collected evidence is never opened. */
   const unpainted = new WeakMap<Element, () => void>();
@@ -768,7 +821,7 @@ export function createInspectionPanel(
     link.dataset['evidenceId'] = id;
     const position = reference.start
       ? `${reference.start.line}:${reference.start.column}`
-      : 'UNKNOWN';
+      : label(language, 'unknown');
     link.textContent = `${reference.file}:${position}`;
     link.title = label(language, 'evidence');
     link.setAttribute('aria-expanded', 'false');
@@ -905,7 +958,7 @@ export function createInspectionPanel(
         answer.lang = 'vi';
         const badge = make('span', answer);
         badge.className = 'confidence ' + item.confidence.toLowerCase();
-        badge.textContent = item.confidence;
+        badge.textContent = confidenceText(language, item.confidence);
         const body = make('p', answer);
         body.textContent = item.description;
         if (item.evidence) {
@@ -1005,13 +1058,13 @@ export function createInspectionPanel(
     for (const item of selected) {
       const article = make('article', section);
       article.className = 'finding';
-      if (origin === 'ast') make('strong', article).textContent = item.title;
+      if (origin === 'ast') make('strong', article).textContent = findingTitle(language, item);
       const badge = make('span', article);
       badge.className = 'confidence ' + item.confidence.toLowerCase();
-      badge.textContent = item.confidence;
+      badge.textContent = confidenceText(language, item.confidence);
       const body = make('p', article);
       if (origin === 'ai') body.lang = 'vi';
-      body.textContent = item.description;
+      body.textContent = origin === 'ast' ? sourceDescription(language, item) : item.description;
       if (item.evidence)
         evidence(article, item.evidence.source, item.evidence.code, origin + '-' + item.id);
       if (origin === 'ast' && item.evidence) editButton(article, item.id, item.evidence.source);
@@ -1037,7 +1090,7 @@ export function createInspectionPanel(
       }
       const time = make('small', article);
       time.className = 'finding-time';
-      time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
+      time.textContent = `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
     }
   }
   function renderItems(): void {
@@ -1094,7 +1147,7 @@ export function createInspectionPanel(
         body.textContent = `${section.key === 'interaction' ? label(language, item.group) + ': ' : ''}${flowText(item, language)}`;
         const badge = make('span', entry);
         badge.className = 'confidence ' + item.confidence.toLowerCase();
-        badge.textContent = item.confidence;
+        badge.textContent = confidenceText(language, item.confidence);
         if (item.group === 'value' && item.description) {
           const binding = make('p', entry);
           binding.className = 'value-binding';
@@ -1110,7 +1163,7 @@ export function createInspectionPanel(
         if (item.evidence)
           evidence(provenance, item.evidence.source, item.evidence.code, 'flow-' + item.id);
         const time = make('small', provenance);
-        time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)}`;
+        time.textContent = `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)}`;
       }
       if (section.items.length > (section.key === 'interaction' ? 6 : 3)) {
         const more = make('p', container);
@@ -1123,14 +1176,14 @@ export function createInspectionPanel(
       const message = make('p', flow);
       message.className = 'empty-evidence';
       message.dataset['testid'] = 'flow-absent';
-      message.textContent = `UNKNOWN · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
+      message.textContent = `${label(language, 'unknown')} · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
     }
     const aiSummary = aiItems.find((item) => item.group === 'purpose');
     if (aiSummary && !options.ide) {
       const ai = make('p', flow);
       ai.className = 'flow-explanation';
       ai.lang = 'vi';
-      ai.textContent = `${aiSummary.confidence} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
+      ai.textContent = `${confidenceText(language, aiSummary.confidence)} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
     }
     renderFindingSection('ai', aiItems);
     renderFindingSection('ast', analysisItems);
@@ -1161,7 +1214,7 @@ export function createInspectionPanel(
     if (!cardTranslation.hidden) {
       const confidence = snapshot?.translation.items[0]?.confidence ?? 'UNKNOWN';
       set(cardTranslation, `${clip(original, 60)} → ${clip(translated, 80)}`);
-      cardTranslation.title = `${translationTitle()} · ${confidence}`;
+      cardTranslation.title = `${translationTitle()} · ${confidenceText(language, confidence)}`;
     }
     const lane = expanded ? undefined : snapshot?.analysis,
       key = boundary ? `${boundary.component.id}:${snapshot?.revision ?? ''}` : '';
@@ -1185,12 +1238,12 @@ export function createInspectionPanel(
         if (index) value.append(', ');
         const entry = make('span', value);
         entry.textContent = factText(item);
-        entry.title = `${item.title} · ${item.confidence}`;
+        entry.title = `${item.title} · ${confidenceText(language, item.confidence)}`;
         // VERIFIED is the norm here; only weaker evidence needs a visible mark.
         if (item.confidence !== 'VERIFIED') {
           const badge = make('span', value);
           badge.className = 'confidence ' + item.confidence.toLowerCase();
-          badge.textContent = item.confidence;
+          badge.textContent = confidenceText(language, item.confidence);
         }
       }
       if (items.length > FACT_LIMIT) value.append(', …');
@@ -1216,9 +1269,61 @@ export function createInspectionPanel(
     targetSelect.setAttribute('aria-label', label(language, 'translateTo'));
     set(moreHeading, label(language, 'moreOptions'));
     set(flowHeading, label(language, 'flow'));
+    if (flowTitle) set(flowTitle, label(language, 'flow') + ' · ' + label(language, 'evidence'));
+    renderOverview(
+      overview,
+      context,
+      metadata,
+      snapshot,
+      language,
+      options.openSource ? open : undefined,
+    );
+    if (flowDetails) flowDetails.hidden = !snapshot || !snapshot.analysis.items.length;
+    const hideTranslation =
+      !!context && (metadata?.redacted || (!metadata?.text && !metadata?.accessibleLabel));
+    originalSection.hidden = translationSection.hidden = !!hideTranslation;
+    const foldText =
+      !!context &&
+      !hideTranslation &&
+      (context.kind === 'table' || context.kind === 'component') &&
+      (metadata?.text.length ?? 0) > 80;
+    fullText.hidden = !foldText;
+    set(textHeading, label(language, 'original') + ' · ' + translationTitle());
+    if (foldText && originalSection.parentElement !== fullText)
+      fullText.append(originalSection, translationSection);
+    if (!foldText && originalSection.parentElement === fullText)
+      fullText.before(originalSection, translationSection);
+    analysisStatus.hidden = !!info && !snapshot;
+    if (info && infoTitle && sourceLocation && sourceTime) {
+      const mapping = metadata?.mapping;
+      info.hidden = !mapping;
+      set(infoTitle, label(language, 'technicalInfo'));
+      const ref = mapping?.source;
+      const position = ref?.start ? ':' + ref.start.line + ':' + ref.start.column : '';
+      set(
+        sourceLocation,
+        ref
+          ? ref.file + position
+          : mapping?.status === 'UNKNOWN'
+            ? mappingReason(language, mapping.reason)
+            : '',
+      );
+      set(
+        sourceTime,
+        mapping
+          ? [
+              label(language, 'jsxOrigin'),
+              confidenceText(language, mapping.status),
+              new Date(mapping.observedAt).toLocaleTimeString(language),
+              ...(mapping.status === 'UNKNOWN' ? [label(language, 'noCache')] : []),
+            ].join(' · ')
+          : '',
+      );
+    }
     set(technicalHeading, label(language, 'technical'));
     setIcon(openOrigin, 'source', label(language, 'openSource'));
     editorNotice.setAttribute('aria-label', label(language, 'editorNavigation'));
+    updateEditorNotice();
     openOrigin.disabled = !origin()?.start;
     parent.lang = language;
     setIcon(
@@ -1235,7 +1340,8 @@ export function createInspectionPanel(
         option.value === 'dark' ? 'dark' : option.value === 'light' ? 'light' : 'system',
       );
     for (const option of confidence.options)
-      option.textContent = option.value === 'all' ? label(language, 'all') : option.value;
+      option.textContent =
+        option.value === 'all' ? label(language, 'all') : confidenceText(language, option.value);
     confidence.setAttribute('aria-label', label(language, 'all'));
     search.placeholder = label(language, 'filter');
     search.setAttribute('aria-label', label(language, 'filter'));
@@ -1291,12 +1397,79 @@ export function createInspectionPanel(
     translationStatus.hidden = !state && !translated && lane?.error === 'AI_DISABLED';
     set(
       analysisStatus,
-      `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`,
+      (info
+        ? 'AST · ' +
+          status(snapshot?.analysis) +
+          '\n' +
+          label(language, 'ai') +
+          ' · ' +
+          status(snapshot?.ai)
+        : `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`) +
+        (snapshot?.ai.destination ? ' · ' + describeDestination(snapshot.ai.destination) : ''),
     );
+    if (translationInfo && warning) {
+      // Keep translation progress, stale evidence, failures and limits visible.
+      const note = translationStatus.textContent ?? '';
+      const routine =
+        translated &&
+        !prepared?.partial &&
+        (prepared ||
+          state === 'READY' ||
+          (lane?.state === 'READY' &&
+            lane.cache !== 'stale' &&
+            lane.completion !== 'partial' &&
+            !lane.limited &&
+            lane.items.length));
+      translationInfo.hidden = !routine;
+      if (routine) {
+        set(translationInfo, label(language, 'sectionTranslation') + ' · ' + note);
+        const destination =
+          prepared?.destination ?? (state === 'READY' ? runtime?.destination : lane?.destination);
+        const confidence =
+          prepared || state === 'READY' ? 'INFERRED' : (lane?.items[0]?.confidence ?? 'UNKNOWN');
+        const origin =
+          state === 'READY'
+            ? label(language, 'runtimeText')
+            : prepared?.origin === 'glossary'
+              ? label(language, 'originGlossary')
+              : '';
+        set(
+          translationStatus,
+          [confidenceText(language, confidence), origin, describeDestination(destination)]
+            .filter(Boolean)
+            .join(' · '),
+        );
+      } else set(translationInfo, '');
+      const warnings: string[] = [];
+      if (snapshot) {
+        for (const [title, entry] of [
+          ['AST', snapshot.analysis],
+          [label(language, 'ai'), snapshot.ai],
+        ] as const) {
+          if (
+            (entry === snapshot.analysis &&
+              (entry.state === 'ANALYZING' || entry.state === 'QUEUED')) ||
+            entry.state === 'FAILED' ||
+            entry.state === 'STALE' ||
+            entry.cache === 'stale' ||
+            entry.limited ||
+            entry.completion === 'partial' ||
+            entry.error === 'ROUTE_EXCLUDED' ||
+            entry.error === 'PRIVATE_CONTEXT'
+          ) {
+            const message = status(entry);
+            if (!warnings.some((w) => w.endsWith(message))) warnings.push(title + ' · ' + message);
+          }
+        }
+      }
+      set(warning, warnings.join(' · '));
+      warning.hidden = !warnings.length;
+    }
     set(explanation, label(language, 'sourceOnly'));
     set(observed, label(language, 'observedDisabled'));
     observed.hidden =
       !metadata ||
+      !!context?.state ||
       (!('disabled' in metadata.attributes) && metadata.attributes['aria-disabled'] !== 'true');
     set(metadataSummary, label(language, 'metadata'));
     set(metadataText, metadata ? JSON.stringify(metadata, null, 2) : '');
@@ -1328,7 +1501,9 @@ export function createInspectionPanel(
       nextPrepared: PreparedTranslation | null = null,
       nextRuntime: RuntimeTextSnapshot | null = null,
       nextSource: SourceReference | null = null,
+      nextContext: OverviewContext | null = null,
     ): void {
+      context = nextContext;
       prepared = nextPrepared;
       metadata = next;
       described = nextDescribed;
@@ -1336,6 +1511,11 @@ export function createInspectionPanel(
       boundary = nextBoundary;
       const element = next?.mapping.status === 'VERIFIED' ? next.mapping.elementId : '';
       if (element !== selectedElement) {
+        editorFeedback = null;
+        editorRequest++;
+        if (info) info.open = false;
+        fullText.open = false;
+        if (flowDetails) flowDetails.open = false;
         focusEdit = false;
         technical.open = false;
         search.value = '';
@@ -1358,6 +1538,10 @@ export function createInspectionPanel(
       expanded = isExpanded;
       const key = [
         selectedElement,
+        context?.kind,
+        context?.state,
+        context?.facts?.version,
+        metadata?.redacted,
         prepared?.text,
         prepared?.origin,
         ai?.routing?.revision,
@@ -1371,9 +1555,10 @@ export function createInspectionPanel(
         runtime?.error,
         snapshot?.requestId,
         metadata?.mapping.status,
+        metadata?.mapping.status === 'UNKNOWN' ? metadata.mapping.reason : '',
         metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.revision : '',
         metadata?.text,
-        metadata?.attributes['disabled'],
+        metadata && 'disabled' in metadata.attributes,
         metadata?.attributes['aria-disabled'],
         snapshot?.version,
         boundary?.component.id,
@@ -1415,9 +1600,9 @@ export function createInspectionPanel(
     targetRow,
     followup,
     component,
-    placeComponent(overview: boolean): void {
-      if (overview && component.parentElement !== details) translationSection.after(component);
-      if (!overview && component.parentElement === details) card.before(component);
+    placeComponent(showOverview: boolean): void {
+      if (showOverview && component.parentElement !== details) overview.after(component);
+      if (!showOverview && component.parentElement === details) card.before(component);
     },
     getLanguage: () => language,
   };

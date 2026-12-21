@@ -160,35 +160,19 @@ test('hover shows prepared translations and component flow without starting AI a
   expect(await inferenceCount()).toBe(before);
 });
 
-test('drafts only on explicit QA requests and keeps manual results out of Claude', async ({
+test('component tools expose developer actions only and do not request QA drafts', async ({
   page,
 }) => {
   const before = await inferenceCount();
   await page.locator('#save').hover();
   const card = panel(page);
-  await card.locator('[data-tool="qa"]').waitFor();
-  const rect = await card.boundingBox();
-  if (!rect) throw Error('Missing preview');
-  await page.mouse.move(rect.x + 12, rect.y + 12);
-  await expect(card).toHaveAttribute('role', 'region');
-  await card.getByRole('button', { name: 'Pin', exact: true }).click();
-  await card.locator('[data-tool="qa"]').click();
-  const first = card.locator('[data-case="QA-001"]');
-  await first.locator('textarea').fill('private-manual-comment');
-  await first.locator('select').selectOption('1');
+  await expect(card.locator('[data-tool]')).toHaveText([
+    'Visibility',
+    'Business flow',
+    'API impact',
+  ]);
+  await expect(card.locator('[data-case], [data-result=qa]')).toHaveCount(0);
   expect(await inferenceCount()).toBe(before);
-  const draft = first.locator('.case-actions button');
-  await draft.click();
-  await expect(first).toContainText('Review the selected action', { timeout: 12000 });
-  await expect(first).toContainText('INFERRED');
-  await expect(first.locator('textarea')).toHaveValue('private-manual-comment');
-  await draft.click();
-  await expect(first).not.toContainText('Review the selected action');
-  const calls = (await cli.calls()).filter((c) => c.input?.includes('"qaCase"'));
-  expect(calls).toHaveLength(1);
-  expect(calls[0]?.input).not.toMatch(
-    /private-manual-comment|PRIVATE_RUNTIME_TEXT|PRIVATE_PASSWORD|src\/|Passed/,
-  );
 });
 test('choosing English in the popup translates the screen, applies to details and survives a reload', async ({
   page,
@@ -741,6 +725,151 @@ test('recovers from quota and switches providers in the same tab without resetti
   }
 });
 
+test('IDE localizes source evidence and keeps full details without changing the inspection', async ({
+  page,
+}, testInfo) => {
+  await page.goto('about:blank');
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    await open(page);
+    await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
+    const card = panel(page),
+      hint = card.locator('#hint'),
+      info = card.locator('.technical-info');
+    const before = await inferenceCount();
+    const current = await state(page);
+    await expect(hint.locator('button')).toHaveText(/^App\.tsx:\d+:\d+$/);
+    await expect(hint.locator('button')).toHaveAttribute('title', /src\/App\.tsx:\d+:\d+/);
+    await expect(hint).not.toContainText('src/');
+    await expect(info).not.toHaveAttribute('open');
+    await expect(info.locator('[data-testid=analysis-status]')).toBeHidden();
+    await card.locator('.ide-prefs').click();
+    await card.getByLabel('Display language', { exact: true }).selectOption('vi');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(hint.locator('.jsx-verified')).toHaveText('Đã xác minh');
+    const bridge = await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot());
+    expect(bridge?.status).toBe('connected');
+    if (bridge?.lastErrorScope === 'cache') {
+      await expect(card.locator('#status')).toContainText('Vẫn có thể phân tích trực tiếp');
+    }
+    await expect(card.locator('#status')).not.toContainText('Lỗi bridge');
+    await expect(card.locator('.selection-overview')).toContainText('/api/orders');
+    await expect(info.locator('summary')).toHaveText('Thông tin kỹ thuật');
+    await info.locator('summary').press('Enter');
+    await expect(info.locator('code')).toHaveText(/^src\/App\.tsx:\d+:\d+$/);
+    await expect(info).toContainText('Vị trí JSX');
+    await expect(info.locator('[data-testid=analysis-status]')).toBeInViewport();
+    await expect(info).not.toContainText(/VERIFIED|INFERRED|UNKNOWN|Cached/);
+    await card.screenshot({ path: testInfo.outputPath('localized-info.png') });
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const filter = card.locator('.inspection-filters select');
+    await expect(filter.locator('option')).toHaveText([
+      'Tất cả phát hiện',
+      'Đã xác minh',
+      'Suy luận',
+      'Chưa xác định',
+    ]);
+    await filter.selectOption('VERIFIED');
+    await expect(
+      card.locator('.finding-sections [data-origin=ast] .confidence').first(),
+    ).toHaveText('Đã xác minh');
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(card.locator('.business-section .confidence').first()).toHaveText('Suy luận');
+    await card.locator('.ide-prefs').click();
+    await card.getByLabel('Ngôn ngữ giao diện', { exact: true }).selectOption('ja');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(filter).toHaveValue('VERIFIED');
+    await expect(
+      card.locator('.finding-sections [data-origin=ast] [data-group=handler]'),
+    ).toContainText('このハンドラー');
+    await card.screenshot({ path: testInfo.outputPath('localized-source.png') });
+    await expect(filter.locator('option')).toHaveText(['すべての結果', '確認済み', '推定', '不明']);
+    await expect(hint).toContainText('確認済み');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(info).toHaveAttribute('open');
+    await info.locator('summary').press('Space');
+    await expect(info).not.toHaveAttribute('open');
+    expect((await state(page))?.requestId).toBe(current?.requestId);
+    expect(await inferenceCount()).toBe(before);
+    await info.locator('summary').press('Enter');
+    await page.keyboard.press('Escape');
+    await open(page, '#metric');
+    await expect(info).not.toHaveAttribute('open');
+  } finally {
+    await server.close();
+    await start();
+  }
+});
+
+test('IDE static fields preserve redaction and links show their own destination', async ({
+  page,
+}) => {
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    await writeFile(
+      file,
+      `import {useState} from 'react';
+      export default function App(){
+        const [query,setQuery]=useState('');
+        return <main>
+          <h1>検索</h1>
+          <input id="search" value={query} required maxLength={80} onChange={e=>setQuery(e.target.value)} />
+          <input id="secret" type="password" />
+          <div data-private><textarea id="private" /></div>
+          <a id="nav" href="/orders">Orders</a>
+        </main>
+      }`,
+    );
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    const before = await inferenceCount();
+    const summary = panel(page).locator('.selection-overview');
+    for (const id of ['search', 'secret', 'private']) {
+      const input = page.locator('#' + id);
+      await input.fill('PRIVATE_TYPED_VALUE');
+      await input.click({ modifiers: ['Alt'] });
+      await expect(panel(page)).toBeVisible();
+      if (id === 'search') {
+        await expect(summary).toContainText('query');
+        await expect(summary).toContainText('state');
+        await expect(summary).toContainText('requiredtrue');
+        await expect(summary).toContainText('maxLength80');
+      } else await expect(summary).toBeHidden();
+      expect(await state(page)).toBeNull();
+      await expect(panel(page)).not.toContainText('PRIVATE_TYPED_VALUE');
+      await page.keyboard.press('Escape');
+    }
+    expect(await inferenceCount()).toBe(before);
+    await open(page, '#nav');
+    await expect(summary).toHaveAttribute('data-kind', 'link');
+    await expect(summary).toContainText('/orders');
+    await expect(summary).not.toContainText('setQuery');
+    expect(new URL(page.url()).pathname).toBe('/');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('IDE compact preview follows the exact control, shows state dependencies and opens the same chat', async ({
   page,
 }, testInfo) => {
@@ -854,6 +983,18 @@ test('IDE compact preview follows the exact control, shows state dependencies an
     await expect(card.locator('#hint')).toContainText(line);
     await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
     const calls = await inferenceCount();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    const overview = card.locator('.selection-overview');
+    await expect(overview.locator('.overview-rules li span')).toHaveText([
+      'Count is at most 3',
+      'No action in progress',
+    ]);
+    await expect(overview).toContainText('/api/save');
+    await expect(overview).not.toContainText('/child');
+    await expect(card.locator('.overview-tree')).not.toHaveAttribute('open');
+    await card.locator('.overview-tree summary').press('Enter');
+    await card.locator('.overview-evidence>summary').press('Enter');
+    expect(await inferenceCount()).toBe(calls);
     await card.locator('.ide-tabs [data-icon=business]').click();
     await expect(card.locator('.business-diagram [data-kind=action]')).toContainText('Lưu');
     await card.locator('.business-scope').selectOption('component');
@@ -1081,13 +1222,17 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
   }
 });
 
-test('IDE panel keeps work across roles, resizes, docks, restores preferences and releases the main switch', async ({
+test('IDE ignores a legacy Tester preference, resizes, docks, restores preferences and releases the main switch', async ({
   page,
 }) => {
   await server.close();
   try {
     await start('standard', undefined, 'ide');
     await page.goto(url);
+    await page.evaluate(() =>
+      localStorage.setItem('devanalyst.ide.v1', JSON.stringify({ tester: true, dock: 'right' })),
+    );
+    await page.reload();
     await expect
       .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
       .toBe('connected');
@@ -1101,7 +1246,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
         const { x, y, width, height } = node.getBoundingClientRect();
         return { x, y, width, height };
       });
-    await expect(card).toHaveAttribute('data-mode', 'developer');
+    await expect(card.locator('.ide-role,[data-icon=qa]')).toHaveCount(0);
+    await expect(role('Tester')).toHaveCount(0);
+    await expect(role('Developer')).toHaveCount(0);
+    await expect(icon('right')).toHaveAttribute('aria-pressed', 'true');
+    await icon('float').click();
     await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
     await expect(card.locator('[data-result=qa]')).toBeHidden();
     await expect(card.locator('.flow-summary')).toContainText('save');
@@ -1114,23 +1263,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     expect((await box()).width).toBeLessThan(before.width - 65);
     expect((await box()).height).toBeLessThan(before.height - 55);
     const resized = await box();
-    await role('Tester').click();
-    await expect(tabs).toHaveText(['Tests']);
-    await expect(card.locator('#details')).toBeHidden();
-    await expect(card.locator('.followup')).toBeHidden();
-    await expect(card.getByRole('button', { name: 'Open source in editor' })).toBeHidden();
-    const first = card.locator('[data-case]').first();
-    await expect(first.locator('summary').first()).toContainText('保存');
-    const note = first.locator('textarea').first();
-    await note.fill('Local tester note');
     await icon('settings').click();
     await expect(card.getByRole('button', { name: 'Reset window layout' })).toBeVisible();
-    await expect(card.getByLabel('Translate to', { exact: true })).toBeHidden();
+    await expect(card.getByLabel('Translate to', { exact: true })).toBeVisible();
     await icon('settings').click();
-    await expect(note).toHaveValue('Local tester note');
-    await role('Developer').click();
     await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
-    await expect(note).toBeHidden();
     await icon('chat').click();
     const question = card.locator('.followup textarea');
     await expect(question).toBeVisible();
@@ -1142,8 +1279,6 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     await expect(card.locator('.followup-turn .ai-message')).toHaveCount(0);
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(card.locator('.inspection-filters input')).toBeVisible();
-    await role('Tester').click();
-    await expect(note).toHaveValue('Local tester note');
     await icon('left').click();
     expect((await box()).x).toBe(8);
     await icon('right').click();
@@ -1184,9 +1319,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
       .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
       .toBe('connected');
     await page.locator('#save').click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
-    await expect(card).toHaveAttribute('data-mode', 'tester');
-    await expect(note).toHaveValue('');
-    expect(await state(page)).toBeNull();
+    await expect(card).toHaveAttribute('data-tab', 'overview');
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
+    expect(await page.evaluate(() => localStorage.getItem('devanalyst.ide.v1'))).not.toContain(
+      'tester',
+    );
     expect(await box()).toEqual(resized);
     await page.setViewportSize({ width: 375, height: 580 });
     await expect.poll(async () => (await box()).width).toBe(359);
@@ -1333,10 +1470,16 @@ test('IDE overview shows component structure and reuses translations for props, 
     const group = card.locator('.inspection-details [data-section=translation]');
     const structure = card.locator('.inspection-details [data-section=structure]');
     await expect(group).toBeVisible();
-    await expect(group.locator('[data-testid=translation-row]')).toHaveText(compact);
-    await expect(group.locator('[aria-current=true]')).toHaveText('注文総数VI 注文総数');
-    await expect(structure.getByRole('heading', { name: 'Structure' })).toBeVisible();
+    await expect(group).not.toHaveAttribute('open');
+    await expect(group.locator('[data-testid=translation-row]')).toHaveText(
+      compact.filter((row) => row !== '注文総数VI 注文総数'),
+    );
+    await expect(group.locator('[aria-current=true]')).toHaveCount(0);
+    await expect(structure.locator('summary')).toHaveText('Structure');
+    await expect(structure).not.toHaveAttribute('open');
+    await structure.locator('summary').click();
     await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
+    await group.locator(':scope > summary').click();
     const total = rows.filter({ hasText: '合計' });
     await expect(total).toBeVisible();
     await group.locator(':scope > summary').click();
@@ -1419,13 +1562,12 @@ test('IDE overview shows component structure and reuses translations for props, 
     await expect(text).toHaveText('EN 合計: 1');
     const english = await rows.allTextContents();
     expect(english.length).toBe(compact.length);
-    await card.getByRole('button', { name: 'Tester', exact: true }).click();
-    await expect(card.locator('[data-result=qa]')).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=source]').click();
     await page.locator('#metric').click();
-    await card.getByRole('button', { name: 'Developer', exact: true }).click();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
     await expect(text).toHaveText('EN 合計: 1');
     await expect(group.locator('[data-testid=translation-row]')).toHaveText(english);
-    await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
+    await expect(structure.locator('li')).toHaveText(['Metric']);
     await card.getByRole('button', { name: 'Compact view', exact: true }).click();
     await expect(rows).toHaveText(english);
     await card.locator('[data-icon=details]').click();
@@ -1440,6 +1582,7 @@ test('IDE overview shows component structure and reuses translations for props, 
     await page.keyboard.press('Escape');
     await open(page, 'h1');
     await expect(structure.locator('.tree-root')).toHaveText('App');
+    await structure.locator('summary').press('Enter');
     await expect(structure.locator('[data-depth="1"]').filter({ hasText: 'Metric' })).toBeVisible();
   } finally {
     await server.close();
@@ -1596,10 +1739,9 @@ test('Quick edit separates prop, caller, shared JSX, component and handler befor
     await expect(headings).toHaveText(['入力', '確認', '送信']);
     await page.keyboard.press('Escape');
     await open(page, 'article:nth-child(2) h2');
-    await card.getByRole('button', { name: 'Tester', exact: true }).click();
     await card.getByRole('button', { name: 'Compact view', exact: true }).click();
     await expect(card).toBeVisible();
-    await expect(quick).toBeHidden();
+    await expect(quick).toBeVisible();
   } finally {
     await server.close();
     await writeFile(file, original);

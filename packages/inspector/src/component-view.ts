@@ -1,5 +1,3 @@
-import { businessFlows } from './business-flow.js';
-import { effectText } from './qa-cases.js';
 import { treeNote } from './overview-tree.js';
 import { renderCompact, type Preview } from './compact-view.js';
 import type { PreparedTranslation } from './inspection-client.js';
@@ -12,7 +10,6 @@ import type {
   ComponentItem,
   ComponentNode,
   ComponentReference,
-  ComponentStep,
   ComponentText,
   SourceReference,
 } from '@devanalyst/core';
@@ -24,7 +21,13 @@ import {
   type TranslationSnapshot,
 } from './component-client.js';
 import { inlineCode, paintCopyableBlock, type CodeLine } from './code-view.js';
-import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import {
+  label,
+  stepLabels,
+  effectLabels,
+  type DisplayLanguage,
+  type Label,
+} from './inspection-strings.js';
 import { resolveElementSource, type ComponentBoundary } from './mapping-runtime.js';
 import { privateElement, type ElementMetadata } from './metadata.js';
 
@@ -117,28 +120,6 @@ const eventLabels: Readonly<Record<string, Label>> = {
   onFocus: 'eventFocus',
   onBlur: 'eventBlur',
 };
-const stepLabels: Readonly<Record<ComponentStep['type'], Label>> = {
-  prop: 'stepProp',
-  item: 'stepItem',
-  derived: 'stepDerived',
-  state: 'stepState',
-  initial: 'stepInitial',
-  hook: 'stepHook',
-  context: 'stepContext',
-  call: 'stepCall',
-  constant: 'stepConstant',
-  input: 'stepInput',
-  unknown: 'stepUnknown',
-};
-const effectLabels: Readonly<Record<ComponentEffect['type'], Label>> = {
-  api: 'effectApi',
-  state: 'effectState',
-  navigation: 'effectNavigation',
-  'side-effect': 'effectSide',
-  call: 'effectCall',
-  unknown: 'effectUnknown',
-};
-
 /** The same moments, worded around the request when the action calls one. */
 const apiMomentLabels: Readonly<Record<ComponentEffect['moment'], Label>> = {
   start: 'momentStart',
@@ -228,6 +209,7 @@ export function numericTranslation(
     match = {
       text: translated.text.replace(slot, value),
       origin: translated.origin,
+      destination: translated.destination,
       partial: false,
     };
   }
@@ -255,7 +237,6 @@ export function createComponentView(
     language: DisplayLanguage = 'en',
     translations: TranslationSnapshot | null = null;
   let tool: Tool | null = null;
-  let ideControls = false;
   let preview: Preview | null = null;
   let previewId = '';
   const filter: Parameters<typeof showTool>[5] = { query: '' };
@@ -279,7 +260,6 @@ export function createComponentView(
   const current = (): ComponentTarget | null => path.at(-1) ?? hovered;
   function go(target: ComponentTarget): void {
     tool = null;
-    delete filter.cases;
     path = [...path, target].slice(-16);
     opened.clear();
     options.navigated();
@@ -338,7 +318,7 @@ export function createComponentView(
     if (!missing || !translations) return '';
     const { state, error, completed, total } = translations;
     if (state === 'AI_DISABLED') return t('translationDisabled');
-    if (state === 'FAILED') return fill('translationFailed', { error: error ?? 'UNKNOWN' });
+    if (state === 'FAILED') return fill('translationFailed', { error: error ?? t('unknown') });
     if (state === 'TRANSLATING') return fill('translating', { completed, total });
     return t('waitingTranslation');
   }
@@ -364,8 +344,11 @@ export function createComponentView(
     name: string,
     selected?: string,
     compact = false,
+    contextual = false,
   ): void {
-    const unique = [...new Map(texts.map((text) => [text.id, text])).values()];
+    const unique = [...new Map(texts.map((text) => [text.id, text])).values()].filter(
+      (text) => !contextual || !selected || squash(text.text) !== squash(selected),
+    );
     if (!unique.length) return;
     const node =
       selected === undefined
@@ -373,7 +356,7 @@ export function createComponentView(
         : disclosure(
             container,
             compact ? 'quick:texts' : 'overview:texts',
-            !compact && unique.length <= GROUP_THRESHOLD,
+            !contextual && !compact && unique.length <= GROUP_THRESHOLD,
           );
     if (selected !== undefined) {
       node.dataset['section'] = 'translation';
@@ -653,7 +636,9 @@ export function createComponentView(
         effect.moment === 'error' ? 'on-error' : 'section-note',
         t(momentLabels[effect.moment]) + ': ',
       );
-    item.append((effect.inferred ? 'INFERRED · ' : '') + t(effectLabels[effect.type]) + ' ');
+    item.append(
+      (effect.inferred ? t('inferred') + ' · ' : '') + t(effectLabels[effect.type]) + ' ',
+    );
     inlineCode(item, effect.text);
     if (effect.payload) {
       item.append(` · ${t('apiSends')} `);
@@ -860,8 +845,7 @@ export function createComponentView(
   function render(
     snapshot: ComponentSnapshot | null,
     active: ReturnType<typeof activeLabel>,
-    qaPanel: boolean,
-    selectedControl: SourceReference | null,
+    contextual: boolean,
     overviewText: string | undefined,
   ): void {
     const root = container.getRootNode();
@@ -875,20 +859,16 @@ export function createComponentView(
     container.replaceChildren();
     if (overviewText !== undefined && hovered) {
       if (snapshot?.state === 'READY') {
-        if (selectedControl) {
-          const flows = businessFlows(snapshot.items, selectedControl, false);
-          for (const { action } of flows.slice(0, 3)) {
-            const primary =
-              action.effects.find((e) => e.type === 'api' || e.inferred) ?? action.effects[0];
-            const summary = make('div', container, 'overview-action');
-            inlineCode(summary, action.handler);
-            make('p', summary, '', primary ? effectText(primary, language) : 'UNKNOWN');
-          }
-          notes(snapshot);
-        }
-        renderTexts(only(snapshot.items, 'text'), hovered.component.name, overviewText);
+        if (contextual) notes(snapshot);
+        renderTexts(
+          only(snapshot.items, 'text'),
+          hovered.component.name,
+          overviewText,
+          false,
+          contextual,
+        );
       }
-    } else renderComponent(snapshot, active, qaPanel, selectedControl);
+    } else renderComponent(snapshot, active);
     if (scroller) scroller.scrollTop = scroll;
     if (focus)
       container
@@ -899,8 +879,6 @@ export function createComponentView(
   function renderComponent(
     snapshot: ComponentSnapshot | null,
     active: ReturnType<typeof activeLabel>,
-    qaPanel: boolean,
-    selectedControl: SourceReference | null,
   ): void {
     const target = current();
     if (!target) return;
@@ -933,7 +911,7 @@ export function createComponentView(
       );
       tools = fold;
     }
-    if (!qaPanel && (target.ancestors.length || path.length)) {
+    if (target.ancestors.length || path.length) {
       const trail = make('nav', tools, 'component-trail');
       trail.setAttribute('aria-label', t('trail'));
       if (path.length) {
@@ -942,7 +920,6 @@ export function createComponentView(
         back.dataset['focus'] = 'back';
         back.addEventListener('click', () => {
           tool = null;
-          delete filter.cases;
           path = path.slice(0, -1);
           opened.clear();
           options.navigated();
@@ -975,7 +952,7 @@ export function createComponentView(
       make('span', trail, 'tree-root', target.component.name);
     }
     const items = snapshot?.items ?? [];
-    if (!qaPanel && (tool || snapshot?.state === 'READY'))
+    if (tool || snapshot?.state === 'READY')
       toolBar(tools, language, tool, (next) => {
         tool = next;
         options.navigated();
@@ -990,7 +967,7 @@ export function createComponentView(
           ? t('loading')
           : snapshot.error === 'ROUTE_EXCLUDED'
             ? t('routeExcluded')
-            : `${t('unavailable')} · ${snapshot.error ?? 'UNKNOWN'}`,
+            : `${t('unavailable')} · ${snapshot.error ?? t('unknown')}`,
       );
       message.dataset['testid'] = 'component-state';
       if (preview && snapshot?.state === 'ANALYZING') {
@@ -1006,7 +983,7 @@ export function createComponentView(
     if (tool) {
       if (snapshot?.state === 'READY') {
         notes(snapshot);
-        showTool(container, language, tool, items, options, filter, selectedControl);
+        showTool(container, language, tool, items, options, filter);
       }
     } else {
       const matches = (item: ComponentCondition | ComponentAction) =>
@@ -1051,7 +1028,7 @@ export function createComponentView(
   return {
     update(
       next: ComponentBoundary | null,
-      mode: 'compact' | 'overview' | 'tester' | null,
+      mode: 'compact' | 'overview' | null,
       nextLanguage: DisplayLanguage,
       snapshot: () => ComponentSnapshot | null,
       prepared: TranslationSnapshot,
@@ -1059,8 +1036,9 @@ export function createComponentView(
       compact: Preview | null = null,
       waiting = false,
       overviewActions = false,
+      contextual = false,
+      field = false,
     ): void {
-      const qaPanel = mode === 'tester';
       const overview = mode === 'overview';
       const mapping = next ? resolveElementSource(next.element) : null;
       const key = next
@@ -1074,8 +1052,6 @@ export function createComponentView(
         hovered = componentTarget(chain);
         if (moved) {
           tool = null;
-          ideControls = false;
-          delete filter.cases;
           filter.query = '';
           path = [];
           opened.clear();
@@ -1083,27 +1059,16 @@ export function createComponentView(
           if (scroller) scroller.scrollTop = 0;
         }
       }
-      if (qaPanel) {
-        if (path.length) {
-          path = [];
-          delete filter.cases;
-        }
-        if (tool !== 'qa') ideControls = true;
-        tool = 'qa';
-      } else if (mode === 'compact' && ideControls) {
-        tool = null;
-        ideControls = false;
-      }
       const target = overview ? hovered : current();
       container.hidden =
         !mode ||
         !target ||
         (overview &&
           (!metadata ||
-            metadata.redacted ||
+            (metadata.redacted && !field) ||
             metadata.mapping.status !== 'VERIFIED' ||
             !boundary ||
-            privateElement(boundary.element)));
+            (!field && privateElement(boundary.element))));
       if (container.hidden || !target) return;
       if (mode === 'compact' && waiting) {
         if (stamp !== 'waiting') {
@@ -1118,7 +1083,6 @@ export function createComponentView(
         }
         return;
       }
-      // A controls snapshot also carries the Overview content. Keep live QA drafts intact.
       preview = mode === 'compact' && !path.length ? compact : null;
       const id =
         preview?.metadata.mapping.status === 'VERIFIED' ? preview.metadata.mapping.elementId : '';
@@ -1130,7 +1094,7 @@ export function createComponentView(
       }
       const explore = overviewActions
         ? 'controls'
-        : overview && tool !== 'qa'
+        : overview
           ? null
           : (tool ?? (preview ? 'controls' : null));
       options.describe(
@@ -1139,14 +1103,18 @@ export function createComponentView(
       language = nextLanguage;
       translations = prepared;
       const value = snapshot();
+      if (field) {
+        container.hidden = true;
+        stamp = '';
+        return;
+      }
       const matched = overview || path.length ? null : activeLabel(value?.items ?? [], metadata);
       const overviewText = overview ? metadata?.text : undefined;
       const selectedControl =
-        (qaPanel || overviewActions) && metadata?.mapping.status === 'VERIFIED'
-          ? metadata.mapping.source
-          : null;
+        overviewActions && metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.source : null;
       const nextStamp = [
         mode,
+        contextual,
         overviewText,
         id,
         preview?.root,
@@ -1166,12 +1134,11 @@ export function createComponentView(
         value?.requestId,
         value?.version,
         tool && !overview ? 0 : prepared.version,
-        tool === 'qa' ? options.aiState?.() : '',
         language,
       ].join('|');
       if (nextStamp === stamp && container.childElementCount) return;
       stamp = nextStamp;
-      render(value, matched, qaPanel, selectedControl, overviewText);
+      render(value, matched, contextual, overviewText);
     },
     requestControls(): boolean {
       if (!hovered || !boundary || privateElement(boundary.element)) return false;
@@ -1201,13 +1168,11 @@ export function createComponentView(
     },
     reset(): void {
       tool = null;
-      ideControls = false;
       filter.query = '';
       boundary = null;
       chainKey = '';
       chain = [];
       path = [];
-      delete filter.cases;
       hovered = null;
       stamp = '';
       previewId = '';

@@ -133,7 +133,7 @@ export function registerNextCodex(start: Start) {
   test.use({ screenshot: 'off', trace: 'off', video: 'off' });
   for (const bundler of ['webpack', 'turbopack'] as const)
     test.describe('Next Codex live ' + bundler, () => {
-      test('orders, drawer and QA', async ({ page }) => {
+      test('orders and drawer', async ({ page }) => {
         test.setTimeout(660000);
         const app = await start(bundler, config);
         let posts = 0;
@@ -170,20 +170,6 @@ export function registerNextCodex(start: Start) {
           /\/api\/next-orders/,
           /máy chủ|backend|server/i,
         );
-        const card = panel(page);
-        await card.getByRole('button', { name: 'Tester', exact: true }).click();
-        const rows = card.locator('[data-result=qa] [data-case]');
-        const id = await rows.filter({ hasText: 'POST' }).first().getAttribute('data-case');
-        const row = card.locator('[data-result=qa] [data-case=' + id + ']').first();
-        const draft = row.locator('.case-actions button');
-        if (!(await draft.isVisible())) await row.locator('summary').first().click();
-        await draft.click();
-        await expect(draft).toBeEnabled({ timeout: 100000 });
-        expect(
-          await row.locator('.section-note').filter({ hasText: 'INFERRED' }).count(),
-        ).toBeGreaterThan(0);
-        check(await row.locator('div').first().innerText(), /reviewer/i, /pending/i, /POST/i);
-        await card.getByRole('button', { name: 'Developer', exact: true }).click();
         await close(page);
         const selector = '[data-testid="order-row-42"] button.order-number';
         const detail = await inspect(

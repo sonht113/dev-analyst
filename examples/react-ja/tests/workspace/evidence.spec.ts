@@ -33,13 +33,7 @@ test('workspace evidence follows both cart layouts and separates coupon, open, c
       await expect(snippet).not.toContainText('function isCartItem');
       await toggle.click();
       await expect(snippet).not.toContainText(/case '(clear|remove)'/);
-      const table = await page.getByRole('table').isVisible();
-      await card.getByRole('button', { name: 'Tester', exact: true }).click();
-      const qa = card.locator('[data-result=qa]');
-      await expect(qa).toContainText('Không hiển thị tại vị trí JSX này');
-      await expect(qa).toContainText(table ? "view === 'table'" : "view !== 'table'");
-      await expect(qa).not.toContainText(table ? "view !== 'table'" : "view === 'table'");
-      await card.getByRole('button', { name: 'Developer', exact: true }).click();
+      await expect(card.locator('.ide-role,[data-icon=qa]')).toHaveCount(0);
     }
     await card.locator('.ide-tabs [data-icon=source]').click();
     for (const text of required) await expect(evidence).toContainText(text, { timeout: 12000 });
@@ -53,7 +47,7 @@ test('workspace evidence follows both cart layouts and separates coupon, open, c
     'useCart',
     'CartContext.Provider',
     "dispatch({ type: 'add'",
-    'INFERRED',
+    'Suy luận',
     "cartReducer · case 'add'",
   ];
   await inspect(add, path, /case '(clear|remove)'|POST/);
