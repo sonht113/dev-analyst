@@ -1,4 +1,4 @@
-# DevAnalyst
+# <img src="website/assets/favicon.png" width="32" height="32" alt=""> DevAnalyst
 
 [![npm version](https://img.shields.io/npm/v/@devanalyst/vite-plugin)](https://www.npmjs.com/package/@devanalyst/vite-plugin)
 [![npm downloads](https://img.shields.io/npm/dm/@devanalyst/vite-plugin)](https://www.npmjs.com/package/@devanalyst/vite-plugin)
