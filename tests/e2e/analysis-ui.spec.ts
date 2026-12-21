@@ -1117,6 +1117,10 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(diagram.locator('[data-moment=error]')).toContainText('Record the error');
     await expect(diagram.locator('[data-moment=always]')).toContainText('End the busy state');
     const proof = pane.locator('.business-proof');
+    const divider = pane.getByRole('separator', { name: 'Resize diagram' });
+    const sources = proof.locator('.business-sources');
+    await expect(proof).toBeHidden();
+    await expect(divider).toBeHidden();
     const primary = proof.locator('.business-code pre');
     const selected = primary.locator('.code-line[data-selected]');
     const setup = diagram.locator('.business-setup');
@@ -1126,6 +1130,16 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await setup.locator('button').nth(1).click();
     await expect(selected).toHaveAttribute('data-line', '30');
     await expect(selected).toContainText('setError(false)');
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(divider).toHaveAttribute('aria-valuenow', '45');
+    await divider.press('ArrowDown');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await expect(scroll).toBeInViewport();
+    await expect(selected).toBeInViewport();
+    await proof.getByRole('button', { name: 'Close code pane' }).click();
+    await expect(proof).toBeHidden();
+    await expect(setup.locator('button').nth(1)).toBeFocused();
+    await expect(diagram.locator('[aria-pressed=true]')).toHaveCount(0);
     await setup.locator('summary').click();
     await diagram.locator('[data-kind=visible]').click();
     await expect(primary).toContainText('!error && <button');
@@ -1157,6 +1171,21 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(primary).toContainText('setBusy(true)');
     await expect(primary).toContainText('finally {setBusy(false)}');
     await expect(selected).toHaveAttribute('data-line', '31');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await expect(diagram.locator('[data-kind=api]')).toHaveAttribute('aria-pressed', 'true');
+    await card.screenshot({ path: testInfo.outputPath('split-long.png') });
+    const maximize = pane.locator('.business-expand');
+    await maximize.click();
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 836, height: 780 });
+    await expect(card).toHaveCSS('width', '820px');
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 835, height: 780 });
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await maximize.click();
     await expect(selected).toBeInViewport();
     await expect(selected).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(selected).toContainText("fetch('/api/submit'");
@@ -1178,11 +1207,13 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(primary).toContainText("fetch('/api/submit'");
     await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
     const viewport = pane.locator('.business-viewport');
-    await viewport.scrollIntoViewIfNeeded();
+    const panAnchor = diagram.locator('[data-kind=action]');
+    await panAnchor.scrollIntoViewIfNeeded();
+    await expect(panAnchor).toBeInViewport();
     // At 120% the condition cards can extend beyond the viewport edges.
     // Drag the background beside the centered action, clear of both cards.
     const box = await viewport.boundingBox();
-    const actionBox = await diagram.locator('[data-kind=action]').boundingBox();
+    const actionBox = await panAnchor.boundingBox();
     if (!box || !actionBox) throw new Error('No diagram viewport or action');
     const left = await viewport.evaluate((node) => node.scrollLeft);
     const y = actionBox.y + actionBox.height / 2;
@@ -1194,8 +1225,52 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await pane.getByRole('button', { name: 'Reset zoom' }).click();
     await pane.locator('.business-expand').click();
     await expect(card).toHaveAttribute('data-window', 'max');
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(divider).toHaveAttribute('aria-valuenow', '45');
+    const handle = await divider.boundingBox();
+    if (!handle) throw new Error('Missing vertical divider');
+    const x = handle.x + handle.width / 2;
+    const mid = handle.y + handle.height / 2;
+    const width = await viewport.evaluate((el) => el.clientWidth);
+    await page.mouse.move(x, mid);
+    await page.mouse.down();
+    await page.mouse.move(x + 75, mid, { steps: 5 });
+    await page.mouse.up();
+    expect(await viewport.evaluate((el) => el.clientWidth)).toBeGreaterThan(width + 55);
+    await divider.press('Home');
+    await expect(divider).toHaveAttribute('aria-valuenow', '35');
+    await divider.press('ArrowRight');
+    await expect(divider).toHaveAttribute('aria-valuenow', '40');
+    await diagram.locator('[data-kind=api]').click();
+    await expect(selected).toHaveAttribute('data-line', '31');
+    await expect(primary.locator('.code-line')).toHaveCount(32);
+    await expect(selected).toBeInViewport();
+    const pos = await viewport.evaluate((el) => el.scrollTop);
+    await expect
+      .poll(() =>
+        sources.evaluate((el) => {
+          el.scrollTop = 120;
+          return el.scrollTop;
+        }),
+      )
+      .toBeGreaterThan(0);
+    await sources.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(pos);
+    await viewport.evaluate((el) => {
+      el.scrollTop = 32;
+    });
+    expect(await sources.evaluate((el) => el.scrollTop)).toBe(0);
     await pane.locator('.business-expand').click();
     await expect(card).toHaveAttribute('data-window', 'normal');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await divider.press('Escape');
+    await expect(proof).toBeHidden();
+    await expect(diagram.locator('[data-kind=api]')).toBeFocused();
+    await expect(card).toBeVisible();
+    await diagram.locator('[data-kind=api]').press('Enter');
+    await expect(selected).toHaveAttribute('data-line', '31');
     await actions.selectOption({ index: 1 });
     await expect(diagram).toContainText('/cancel');
     await flow.locator(':scope > summary').click();
@@ -1220,9 +1295,15 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(explanation).toHaveAttribute('open');
     await explanation.locator('summary').press('Space');
     await expect(pane.locator('.business-scope')).toHaveValue('component');
+    await diagram.locator('[data-kind=action]').click();
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await pane.locator('.business-expand').click();
+    await expect(divider).toHaveAttribute('aria-valuenow', '40');
+    await pane.locator('.business-expand').click();
     await expect(actions).toContainText('Profile');
     await pane.locator('.business-scope').selectOption('selected');
     await expect(pane).toContainText('No action flow found in this scope.');
+    await expect(proof).toBeHidden();
     await expect(diagram).toHaveCount(0);
     await page.keyboard.press('Escape');
     await open(page, 'main > section');

@@ -238,6 +238,19 @@ export const ideStyles = `
 .business-viewport {max-height:clamp(215px,calc(var(--ide-height) - 355px),530px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:9px;border:1px solid var(--line);background:radial-gradient(circle,var(--line) .8px,transparent 1px) 0 0/14px 14px,var(--surface);cursor:grab;user-select:none}
 #panel.ide[data-window=max] .business-viewport {max-height:65vh}
 .business-viewport:active {cursor:grabbing}
+.business-workspace:has(.business-proof:not([hidden])) {display:flex;flex-direction:column;height:max(320px,calc(var(--ide-height) - 308px));min-width:0}
+.business-workspace:has(.business-divider[aria-orientation=vertical]:not([hidden])) {flex-direction:row}
+#panel.ide .business-workspace:has(.business-proof:not([hidden])) .business-viewport {min-width:0;min-height:0;max-height:none;flex:var(--diagram-share) 1 0;overflow-anchor:none}
+.business-divider {display:grid;place-items:center;flex:0 0 14px;cursor:row-resize;touch-action:none;user-select:none;border-radius:5px}
+.business-divider::before {content:'';height:4px;width:38px;border-radius:3px;background:var(--muted);opacity:.65}
+.business-divider[aria-orientation=vertical] {cursor:col-resize}
+.business-divider[aria-orientation=vertical]::before {height:38px;width:4px}
+.business-divider:is(:hover,:active,:focus-visible)::before {background:var(--active);opacity:1}
+.business-divider:focus-visible,.business-sources:focus-visible {outline:2px solid var(--active);outline-offset:-2px}
+.business-proof {display:flex;flex-direction:column;flex:calc(100 - var(--diagram-share)) 1 0;min-width:0;min-height:0;background:var(--bg);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.business-sources {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-anchor:none}
+.business-sources>.business-guard {padding:0 9px}
+
 .business-diagram {--wire:color-mix(in srgb,var(--muted) 75%,var(--surface));width:100%;padding:12px 9px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;margin:auto}
 .business-diagram>* {position:relative}
 .business-diagram>:not(:last-child)::after {content:'';position:absolute;left:50%;top:100%;width:1px;height:16px;background:var(--wire)}
@@ -271,14 +284,19 @@ export const ideStyles = `
 #panel.ide .business-step[aria-pressed=true] {box-shadow:0 0 0 2px var(--active)}
 .business-guard {color:light-dark(#995200,#ffc682);font-size:11.5px}
 .business-step .business-guard {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.business-location {justify-content:space-between;margin-top:10px;font:11.5px var(--mono)}
-.business-location button {flex:none}
-#panel.ide .business-proof .source-code {max-height:min(42vh,360px)}
-#panel.ide .business-block.expanded .source-code {max-height:62vh}
-#panel.ide .business-full {margin:6px 6px 0 0;color:var(--active);font-size:11.5px}
+.business-location {flex:none;padding:4px 6px 4px 10px;background:var(--surface);border-bottom:1px solid var(--line);font:11.5px var(--mono)}
+.business-location strong {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left;unicode-bidi:plaintext}
+#panel.ide .business-location button {display:grid;place-items:center;flex:none;width:28px;height:27px;padding:0;font-size:18px}
+#panel.ide .business-proof .source-code {max-height:none;overflow:visible;border-radius:0;border:none}
+#panel.ide .business-proof .code-frame {display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+#panel.ide .business-proof .code-frame>.source-code {grid-area:1/1}
+#panel.ide .business-proof .code-frame>.code-copy {grid-area:1/1;position:sticky;align-self:start;justify-self:end;top:4px;margin:4px;z-index:1}
+#panel.ide .business-full {margin:3px 6px;color:var(--active);font-size:11.5px}
+.business-more {position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+#panel.ide .business-proof .business-more+.business-block .code-copy {top:40px}
 #panel.ide .business-full[aria-busy] {cursor:progress}
 #panel.ide .business-proof .code-line[data-selected] {background:color-mix(in srgb,var(--active) 15%,transparent);box-shadow:inset 3px 0 var(--active)}
-.business-related {margin-top:8px}
+.business-related {border-top:1px solid var(--line);padding:6px}
 .business-related summary {cursor:pointer;overflow-wrap:anywhere}
 .business-pane .section-note {font-size:11.5px}
 @container (max-width:340px) {

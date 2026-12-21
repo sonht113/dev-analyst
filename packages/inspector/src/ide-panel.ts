@@ -44,7 +44,7 @@ export function createIdePanel(
   const top = make(panel, 'div', 'ide-top');
   const title = make(top, 'button', 'ide-title');
   title.type = 'button';
-  const frame = createIdeWindow(panel, title, notice);
+  const frame = createIdeWindow(panel, title, notice, (width) => flow.resize(width));
   const layout = make(top, 'div', 'ide-layout');
   const nav = make(panel, 'div', 'ide-tabs');
   const footer = make(panel, 'div', 'ide-footer');
@@ -119,6 +119,7 @@ export function createIdePanel(
       render();
     },
     previewStep,
+    notice,
   );
   // Persist only the disclosure preference, never the selection or its evidence.
   const businessAiKey = 'devanalyst.business.ai.open';

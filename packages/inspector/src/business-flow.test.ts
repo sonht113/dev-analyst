@@ -5,7 +5,7 @@ import type {
   ComponentEffect,
   SourceReference,
 } from '@devanalyst/core';
-import { businessFlows, effectGroups } from './business-flow.js';
+import { businessFlows, diagramShare, effectGroups } from './business-flow.js';
 
 const source = (line: number, file = 'src/Page.tsx'): SourceReference => ({
   file,
@@ -109,4 +109,10 @@ describe('business flow preparation', () => {
       ),
     ).toHaveLength(2);
   });
+});
+
+it('bounds diagram resizing, including extreme drag coordinates', () => {
+  expect([-50, 35, 42.7, 60, 100, NaN, Infinity].map(diagramShare)).toEqual([
+    35, 35, 43, 60, 60, 45, 45,
+  ]);
 });

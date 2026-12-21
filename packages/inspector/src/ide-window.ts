@@ -5,7 +5,12 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const edges = ['n', 'e', 's', 'w', 'ne', 'nw', 'sw', 'se'] as const;
 type Handle = (typeof edges)[number] | 'move';
 
-export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, notice: () => void) {
+export function createIdeWindow(
+  panel: HTMLElement,
+  title: HTMLButtonElement,
+  notice: () => void,
+  onWidth?: (width: number) => void,
+) {
   let dock: Dock = 'float';
   let state: 'normal' | 'min' | 'max' = 'normal';
   let frame: Frame | null = null;
@@ -91,6 +96,7 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
     title.disabled = state === 'max' || (state === 'normal' && dock !== 'float');
     for (const [name, value] of Object.entries(box))
       panel.style.setProperty('--ide-' + name, value + 'px');
+    onWidth?.(box.width);
     return box;
   }
   function resize(start: Frame, handle: Handle, dx: number, dy: number) {

@@ -1962,6 +1962,17 @@ export function startElementInspector(
     // Let open inspector controls handle Escape before dismissing the whole inspector.
     if (event.key === 'Escape' && isOwned && element?.closest('.edit-source,.business-index[open]'))
       return;
+    if (
+      event.key === 'Escape' &&
+      ide?.business &&
+      menu.hidden &&
+      (isOwned || pinned) &&
+      ide.flow.closeProof()
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.key === 'Escape' && waiting) {
       // Dismissed before it opened: stay quiet until the pointer reaches something else.
       ignored = candidate;

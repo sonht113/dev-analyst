@@ -105,6 +105,7 @@ export function effectGroups(
 
 function icon(parent: HTMLElement, kind: string) {
   const paths: Record<string, string> = {
+    editor: 'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',
     search: 'M17 17l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
     action: 'M8 8l5 14 2-7 7-2z M4 4l1 1 M10 2v2 M2 10h2',
     api: 'M3 7h18l-4-4 M21 17H3l4 4',
@@ -194,10 +195,15 @@ function showStepCode(
     if (number >= ref.start.line && number <= Math.max(ref.start.line, end))
       row.dataset['selected'] = 'true';
   }
-  const focus = pre.querySelector<HTMLElement>('[data-selected]');
-  if (focus)
-    pre.scrollTop =
-      focus.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 3;
+  revealStepLine(pre);
+}
+
+function revealStepLine(block: HTMLElement) {
+  const sources = block.closest('.business-sources');
+  const focus = block.querySelector('[data-selected]');
+  if (!sources || !focus) return;
+  const dy = focus.getBoundingClientRect().top - sources.getBoundingClientRect().top;
+  sources.scrollTop += dy - Math.max(36, sources.clientHeight / 3);
 }
 
 function stepPreview(
@@ -219,13 +225,14 @@ function stepPreview(
     'コード全体を表示（' + lines + '行）',
   );
   const less = t('Thu gọn', 'Collapse', '折りたたむ');
-  const toggle = make(parent, 'button', 'business-full', more);
+  const controls = make(parent, 'div', 'business-more');
+  block.before(controls);
+  const toggle = make(controls, 'button', 'business-full', more);
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
-  block.before(toggle);
-  const status = make(parent, 'span', 'section-note');
+  const status = make(controls, 'span', 'section-note');
   status.setAttribute('role', 'status');
-  toggle.after(status);
+  revealStepLine(block);
   toggle.addEventListener('click', async () => {
     if (toggle.hasAttribute('aria-busy')) return;
     const expand = toggle.getAttribute('aria-expanded') !== 'true';
@@ -253,9 +260,7 @@ function stepPreview(
     }
     toggle.textContent = expand ? less : more;
     toggle.setAttribute('aria-expanded', String(expand));
-    block.classList.toggle('expanded', expand);
     showStepCode(block, language, ref, next);
-    toggle.scrollIntoView({ block: 'nearest' });
   });
 }
 
@@ -289,11 +294,111 @@ function pan(viewport: HTMLElement) {
   });
 }
 
+const minShare = 35;
+const maxShare = 60;
+export function diagramShare(value: number) {
+  return Number.isFinite(value) ? Math.min(maxShare, Math.max(minShare, Math.round(value))) : 45;
+}
+
+// The same handle follows the current action. Measure the Inspector, not the browser window.
+function createDivider(section: HTMLElement, notice?: () => void) {
+  const handle = document.createElement('div');
+  handle.className = 'business-divider';
+  handle.tabIndex = 0;
+  handle.setAttribute('role', 'separator');
+  handle.setAttribute('aria-controls', 'business-viewport');
+  handle.setAttribute('aria-valuemin', String(minShare));
+  handle.setAttribute('aria-valuemax', String(maxShare));
+  const storageKey = (wide: boolean) => 'devanalyst.business.split.' + (wide ? 'columns' : 'rows');
+  function read(wide: boolean) {
+    try {
+      const raw = sessionStorage.getItem(storageKey(wide));
+      const value = Number(raw);
+      if (raw && Number.isInteger(value) && value >= minShare && value <= maxShare) return value;
+    } catch {
+      notice?.();
+    }
+    return 45;
+  }
+  const shares = { columns: read(true), rows: read(false) };
+  let columns = false;
+  let drag: { id: number; start: number; size: number; share: number } | undefined;
+  const share = () => (columns ? shares.columns : shares.rows);
+  function paint() {
+    handle.setAttribute('aria-orientation', columns ? 'vertical' : 'horizontal');
+    handle.setAttribute('aria-valuenow', String(share()));
+    handle.setAttribute('aria-valuetext', share() + '%');
+    section.style.setProperty('--diagram-share', String(share()));
+  }
+  function save() {
+    try {
+      sessionStorage.setItem(storageKey(columns), String(share()));
+    } catch {
+      notice?.();
+    }
+  }
+  function set(value: number) {
+    shares[columns ? 'columns' : 'rows'] = diagramShare(value);
+    paint();
+  }
+  function stop() {
+    if (!drag) return;
+    const { id } = drag;
+    drag = undefined;
+    if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+    save();
+  }
+  const position = (event: PointerEvent) => (columns ? event.clientX : event.clientY);
+  handle.addEventListener('pointerdown', (event) => {
+    const parent = handle.parentElement;
+    if (!parent || !event.isPrimary || event.button !== 0 || drag) return;
+    const size = columns
+      ? parent.clientWidth - handle.offsetWidth
+      : parent.clientHeight - handle.offsetHeight;
+    if (size <= 0) return;
+    handle.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, start: position(event), size, share: share() };
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (drag?.id === event.pointerId)
+      set(drag.share + (100 * (position(event) - drag.start)) / drag.size);
+  });
+  for (const type of ['pointerup', 'lostpointercapture', 'pointercancel'] as const)
+    handle.addEventListener(type, (event) => {
+      if (event.pointerId === drag?.id) stop();
+    });
+  handle.addEventListener('keydown', (event) => {
+    if (drag) return;
+    const smaller = columns ? 'ArrowLeft' : 'ArrowUp';
+    const larger = columns ? 'ArrowRight' : 'ArrowDown';
+    if (event.key === smaller) set(share() - 5);
+    else if (event.key === larger) set(share() + 5);
+    else if (event.key === 'Home') set(minShare);
+    else if (event.key === 'End') set(maxShare);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+    save();
+  });
+  paint();
+  return {
+    handle,
+    resize(width: number) {
+      const wide = width >= 820;
+      if (columns === wide) return;
+      stop();
+      columns = wide;
+      paint();
+    },
+  };
+}
+
 export function createBusinessFlow(
   parent: HTMLElement,
   open: ((source: SourceReference) => Promise<void>) | undefined,
   expand: () => void,
   previewStep?: ReturnType<typeof createComponentClient>['previewStep'],
+  notice?: () => void,
 ) {
   const section = make(parent, 'details', 'business-section business-flow');
   parent.prepend(section);
@@ -302,10 +407,24 @@ export function createBusinessFlow(
   const heading = make(summary, 'h3', '');
   const confidence = make(summary, 'span', 'confidence inferred');
   const root = make(section, 'div', 'business-content');
+  const { handle, resize } = createDivider(section, notice);
+  let dismissProof: (() => void) | undefined;
+  let observer: ResizeObserver | undefined;
+  function releaseProof() {
+    observer?.disconnect();
+    observer = undefined;
+    dismissProof = undefined;
+  }
+  function closeProof() {
+    if (!section.open || !dismissProof || !handle.getClientRects().length) return false;
+    dismissProof();
+    return true;
+  }
   let stamp = '';
   let translationVersion = -1;
   let refreshLabels: ((translations: Map<string, string>) => void) | undefined;
   function reset() {
+    releaseProof();
     root.replaceChildren();
     stamp = '';
     refreshLabels = undefined;
@@ -343,11 +462,14 @@ export function createBusinessFlow(
     translationVersion = screen?.version ?? -1;
     refreshLabels = undefined;
     stamp = key;
+    releaseProof();
     root.replaceChildren();
     const t = (key: Label) => label(language, key);
     const { t: text } = words(language);
     const title = text('Luồng nghiệp vụ', 'Business flow', '業務フロー');
     heading.textContent = title;
+    handle.title = text('Điều chỉnh kích thước sơ đồ', 'Resize diagram', '図のサイズを変更');
+    handle.setAttribute('aria-label', handle.title);
     confidence.textContent = t('inferred');
     confidence.title = t('sourceOnly');
     confidence.hidden = true;
@@ -411,6 +533,7 @@ export function createBusinessFlow(
       return actionText(action, translations.get(raw) ?? raw, language);
     };
     function renderScope() {
+      releaseProof();
       body.replaceChildren();
       chooser.replaceChildren();
       zoomTools.replaceChildren();
@@ -564,14 +687,31 @@ export function createBusinessFlow(
         action.effects.some((e) => e.type === 'api' || e.moment === 'error'),
       );
       if (primary >= 0) choose.value = String(primary);
-      const viewport = make(body, 'div', 'business-viewport');
+      const workspace = make(body, 'div', 'business-workspace');
+      const viewport = make(workspace, 'div', 'business-viewport');
+      viewport.id = 'business-viewport';
       viewport.setAttribute('role', 'region');
       viewport.setAttribute('aria-label', title);
       viewport.tabIndex = 0;
       pan(viewport);
       const graph = make(viewport, 'div', 'business-diagram');
-      const proof = make(body, 'div', 'business-proof');
-      proof.setAttribute('aria-live', 'polite');
+      workspace.append(handle);
+      const proof = make(workspace, 'section', 'business-proof');
+      proof.setAttribute('aria-label', text('Mã nguồn của bước', 'Step source', '手順のソース'));
+      function clearProof() {
+        releaseProof();
+        const selected = graph.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+        selected?.setAttribute('aria-pressed', 'false');
+        handle.hidden = proof.hidden = true;
+        proof.replaceChildren();
+        return selected;
+      }
+      function dismiss() {
+        const selected = clearProof();
+        const collapsed = selected?.closest('details:not([open])');
+        const target = collapsed?.querySelector('summary') ?? selected;
+        target?.focus({ preventScroll: true });
+      }
       let scale = 100;
       const row = zoomTools;
       function zoom(value: number) {
@@ -624,20 +764,62 @@ export function createBusinessFlow(
           '',
           [heading, guard, name].filter(Boolean).join(' · '),
           () => {
-            for (const other of graph.querySelectorAll('[aria-pressed=true]'))
-              other.setAttribute('aria-pressed', 'false');
+            releaseProof();
+            dismissProof = dismiss;
+            graph.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
             node.setAttribute('aria-pressed', 'true');
             proof.replaceChildren();
+            handle.hidden = proof.hidden = false;
             const location =
               ref.file + (ref.start ? ':' + ref.start.line + ':' + ref.start.column : '');
             const line = make(proof, 'div', 'business-location');
-            make(line, 'strong', '', location);
-            if (open && ref.start)
-              button(line, '', t('openEditor'), t('openEditor'), () => void open(ref));
-            if (guard) make(proof, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
-            const content = make(proof, 'div', 'business-code');
+            const file = make(line, 'strong', '', location);
+            file.title = location;
+            file.setAttribute('role', 'status');
+            if (open && ref.start) {
+              const editor = button(
+                line,
+                'business-editor',
+                '',
+                t('openEditor'),
+                () => void open(ref),
+              );
+              icon(editor, 'editor');
+            }
+            button(
+              line,
+              'business-close',
+              '×',
+              text('Đóng khung mã', 'Close code pane', 'コードを閉じる'),
+              dismiss,
+            );
+            const sources = make(proof, 'div', 'business-sources');
+            sources.tabIndex = 0;
+            if (guard) make(sources, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
+            const content = make(sources, 'div', 'business-code');
             showStepCode(content, language, ref, { code, source: ref });
-            proof.scrollIntoView({ block: 'nearest' });
+            // Changing the split can wrap source lines and clip the selected step.
+            // Never scroll the outer Inspector or reset either pane on a tab switch.
+            let width = -1,
+              height = -1;
+            observer = new ResizeObserver(() => {
+              if (
+                !sources.clientWidth ||
+                !sources.clientHeight ||
+                (width === sources.clientWidth && height === sources.clientHeight)
+              )
+                return;
+              width = sources.clientWidth;
+              height = sources.clientHeight;
+              const bounds = viewport.getBoundingClientRect();
+              const stepBox = node.getBoundingClientRect();
+              if (stepBox.height && stepBox.top < bounds.top)
+                viewport.scrollTop += stepBox.top - bounds.top - 4;
+              else if (stepBox.bottom > bounds.bottom)
+                viewport.scrollTop += stepBox.bottom - bounds.bottom + 4;
+              revealStepLine(content);
+            });
+            observer.observe(sources);
             if (!previewStep) return;
             const request = { snapshot: requestId, ...selection };
             const expandBlock = async (expand: number) =>
@@ -645,9 +827,8 @@ export function createBusinessFlow(
             void previewStep(request).then(([primary, ...related]) => {
               if (!primary || !content.isConnected) return;
               stepPreview(content, language, ref, primary, () => expandBlock(0));
-              proof.scrollIntoView({ block: 'nearest' });
               for (const [index, snippet] of related.entries()) {
-                const details = make(proof, 'details', 'business-related');
+                const details = make(sources, 'details', 'business-related');
                 details.open = selection.group === 'action';
                 const { source } = snippet;
                 make(
@@ -676,8 +857,8 @@ export function createBusinessFlow(
         choose.title = choose.selectedOptions[0]?.textContent ?? '';
         const flow = flows[Number(choose.value)];
         if (!flow) return;
+        clearProof();
         graph.replaceChildren();
-        proof.replaceChildren();
 
         const { action, control } = flow;
         const item = items.indexOf(control ?? action);
@@ -792,7 +973,7 @@ export function createBusinessFlow(
       ].join(' · '),
     );
   }
-  return { update, reset, section };
+  return { update, reset, section, closeProof, resize };
 }
 
 /** Keep the file-local findings below the separate, call-site scoped action path. */
