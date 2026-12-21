@@ -59,7 +59,24 @@ export function createAIRouter(settings: Settings) {
     taskModelMenu(ai, name, name === 'claude' ? settings.claude?.model : undefined),
   );
   const sessions = new Map(modelTasks.map((task) => [task, new AbortController()]));
-  let preferences: ModelSettings = { revision: 0 };
+  let preferences: ModelSettings = {
+    revision: 0,
+    ...(ai.taskProviders ? { providers: structuredClone(ai.taskProviders) } : {}),
+  };
+  let notice: Routing['notice'];
+  let sequence = 0;
+  function preferred(task: ModelTask | 'check'): ProviderName {
+    const override = task === 'qa' || task === 'check' ? undefined : preferences.providers?.[task];
+    return override ?? (selection === 'auto' ? primary : selection);
+  }
+  function destination(task: ModelTask) {
+    const first = preferred(task);
+    const provider =
+      selection === 'auto' && task !== 'coding' && cooling.has(first)
+        ? (order.find((name) => !cooling.has(name)) ?? first)
+        : first;
+    return { provider, model: modelFor(provider, task) };
+  }
 
   function modelFor(name: ProviderName, task: ModelTask) {
     const model = menus.find((menu) => menu.provider === name)?.choices[task][
@@ -69,22 +86,43 @@ export function createAIRouter(settings: Settings) {
     return model;
   }
   function identity(task: ModelTask) {
-    return {
-      provider: active === 'codex' ? 'codex' : 'claude-code',
-      model: modelFor(active, task),
-    };
+    const { provider, model } = destination(task);
+    return { provider: provider === 'codex' ? 'codex' : 'claude-code', model };
   }
   function snapshot(): AiStatus {
-    const current = preferences.revision ? { ...status, models: preferences } : status;
-    if (!ai.enabled || (order.length === 1 && active === 'claude')) return current;
+    if (!ai.enabled) return status;
+    const current =
+      preferences.revision || preferences.providers ? { ...status, models: preferences } : status;
+    if (order.length === 1 && active === 'claude') return current;
     return {
       ...current,
-      routing: { active, selection, automatic, switchable: order.length > 1, reason, revision },
+      routing: {
+        active,
+        selection,
+        automatic,
+        switchable: order.length > 1,
+        reason,
+        revision,
+        ...(cooling.size ? { cooling: [...cooling.keys()] } : {}),
+        ...(notice ? { notice } : {}),
+      },
     };
   }
   function selectModels(next: ModelSettings) {
     if (!ai.enabled || epoch.signal.aborted || next.revision !== preferences.revision) return false;
     const changed = new Set<ModelTask>();
+    for (const [task, name] of Object.entries(next.providers ?? {})) {
+      if (
+        !modelTasks.some((t) => t === task && t !== 'qa') ||
+        !name ||
+        !order.includes(name) ||
+        (task === 'coding' && !ai.editSource && name !== preferences.providers?.coding)
+      )
+        return false;
+    }
+    for (const task of modelTasks)
+      if (task !== 'qa' && preferences.providers?.[task] !== next.providers?.[task])
+        changed.add(task);
     for (const name of ['claude', 'codex'] as const) {
       const requested = next[name];
       const menu = menus.find((item) => item.provider === name);
@@ -189,24 +227,32 @@ export function createAIRouter(settings: Settings) {
             publish({ state: 'ready', error: null, verification: 'inference-verified' });
           return result;
         }
-        const candidates = selection === 'auto' ? order : [selection];
+        const first = preferred(task);
+        const candidates =
+          selection === 'auto' ? [first, ...order.filter((name) => name !== first)] : [first];
+        let failedProvider: ProviderName | undefined;
         let failure: DevAnalystError | undefined;
         for (const name of candidates) {
           deadline.check();
+          failedProvider = name;
           const hold = cooling.get(name);
           if (hold && hold.until > Date.now()) {
             failure = hold.error;
             continue;
           }
-          cooling.delete(name);
-          activate(name);
+          if (cooling.delete(name)) {
+            if (notice?.from === name) notice = undefined;
+            if (active !== name && (name === primary || cooling.has(active))) activate(name);
+            else publish(status, true);
+          }
           try {
             const result = await work(name, deadline.signal);
             deadline.check();
-            if (active !== name || cooling.has(name)) throw aiError('CANCELLED');
+            if (cooling.has(name)) throw aiError('CANCELLED');
             const evidence = verification(result);
             // A late login check must not overwrite a completed inference in the same session.
             if (
+              active === name &&
               evidence &&
               !(evidence === 'login-detected' && status.verification === 'inference-verified')
             )
@@ -217,11 +263,19 @@ export function createAIRouter(settings: Settings) {
             if (!(error instanceof DevAnalystError) || !unavailable(error.code)) throw error;
             failure = error;
             if (!allowed(error.code)) break;
-            cooling.set(name, { until: Date.now() + ai.fallback.cooldownMinutes * 60000, error });
+            if (!cooling.has(name)) {
+              cooling.set(name, { until: Date.now() + ai.fallback.cooldownMinutes * 60000, error });
+              const to = order.find((other) => !cooling.has(other));
+              if (to && task !== 'coding')
+                notice = { id: ++sequence, task, from: name, to, reason: error.code };
+              if (to && active === name) activate(to);
+              else publish(status, true);
+            }
           }
         }
         const error = failure ?? aiError('AI_PROVIDER_UNAVAILABLE');
-        publish({ state: 'unavailable', error: error.code });
+        if (failedProvider === active || cooling.has(active))
+          publish({ state: 'unavailable', error: error.code });
         throw error;
       });
     } finally {
@@ -253,14 +307,18 @@ export function createAIRouter(settings: Settings) {
           get(name, purpose).explain({ ...request, signal }),
         ),
       explainDetailed: (request) =>
-        dispatch(purpose, request.signal, (name, signal) =>
-          get(name, purpose).explainDetailed({ ...request, signal }),
-        ),
+        dispatch(purpose, request.signal, async (name, signal) => ({
+          destination: { provider: name, model: modelFor(name, purpose) },
+          ...(await get(name, purpose).explainDetailed({ ...request, signal })),
+        })),
       translate: (request) =>
         dispatch(
           'translate',
           request.signal,
-          (name, signal) => get(name, 'translate').translate({ ...request, signal }),
+          async (name, signal) => ({
+            destination: { provider: name, model: modelFor(name, 'translate') },
+            ...(await get(name, 'translate').translate({ ...request, signal })),
+          }),
           undefined,
           (result) => (result.translations.length ? 'inference-verified' : undefined),
         ),
@@ -278,7 +336,7 @@ export function createAIRouter(settings: Settings) {
                 effort: ai.effort?.coding ?? 'medium',
               },
             }),
-          request.coding?.provider,
+          request.coding?.provider ?? preferred('coding'),
         ),
       draftCase: (request) =>
         dispatch('qa', request.signal, (name, signal) =>
@@ -323,6 +381,7 @@ export function createAIRouter(settings: Settings) {
     epoch = new AbortController();
     selection = choice;
     cooling.clear();
+    notice = undefined;
     active = selection === 'auto' ? primary : selection;
     reason = null;
     revision++;
@@ -366,6 +425,7 @@ export function createAIRouter(settings: Settings) {
     editModels,
     provider,
     identity,
+    destination,
     snapshot,
     check,
     select,

@@ -2,6 +2,7 @@ export {
   claudeModelSchema,
   providerOrder,
   type ProviderName,
+  type AiDestination,
   type ModelTask,
   type TaskModelMenu,
   configSchema,

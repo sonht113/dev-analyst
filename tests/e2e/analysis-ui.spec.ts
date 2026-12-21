@@ -37,13 +37,15 @@ async function start(
   layout: 'classic' | 'ide' = 'classic',
   translateRuntimeText = false,
   editSource = false,
+  projectChat?: 'claude' | 'codex',
+  enabled = true,
 ) {
   plugin = devanalyst({
     config: {
       analysis: { depth },
       inspector: { layout },
       ai: {
-        enabled: true,
+        enabled,
         translateRuntimeText,
         editSource,
         permittedPaths: ['src/**'],
@@ -51,6 +53,7 @@ async function start(
         ...(codex
           ? {
               mode: 'auto-fallback',
+              ...(projectChat ? { taskProviders: { chat: projectChat } } : {}),
               autoTranslate: false,
               providers: { claude: { enabled: true }, codex: { enabled: true, executable: codex } },
             }
@@ -128,6 +131,72 @@ test.beforeEach(async ({ page }) => {
     .toBe('READY');
 });
 
+test('IDE shares cached screen labels with AI off and reveals the original without changing the selected step', async ({
+  page,
+}) => {
+  // beforeEach prepared the screen only. No selected-element result exists.
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide', false, false, undefined, false);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const calls = await inferenceCount();
+    const card = panel(page);
+    const original = '申請内容を承認する';
+    const translated = 'VI ' + original;
+    await page.locator('#rare').hover({ modifiers: ['Alt'] });
+    await expect(card.locator('.quick-title')).toContainText(translated, { timeout: 15000 });
+    await open(page, '#rare');
+    await expect.poll(async () => (await state(page))?.translation.error).toBe('AI_DISABLED');
+    const value = card.locator('[data-testid=translation-text]');
+    await expect(value).toHaveText(translated);
+    await expect(card.locator('[data-testid=translation-status]')).toContainText(
+      'Cached screen translation',
+    );
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    const action = card.locator('.business-diagram [data-kind=action]');
+    await expect(action).toContainText(translated);
+    await action.click();
+    const proof = card.locator('.business-proof');
+    await expect(proof).toBeVisible();
+    const reveal = card.locator('.business-original');
+    const raw = card.locator('.business-original-text');
+    await expect(raw).toBeHidden();
+    await expect(reveal).toHaveAccessibleName('Original Japanese text');
+    await reveal.press('Enter');
+    await expect(raw).toBeVisible();
+    await expect(raw).toHaveText(original);
+    await expect(reveal).toHaveAttribute('aria-expanded', 'true');
+    await expect(action).toHaveAttribute('aria-pressed', 'true');
+    await expect(proof).toBeVisible();
+    await reveal.press('Space');
+    await expect(raw).toBeHidden();
+    await card.getByRole('button', { name: 'Zoom in' }).click();
+    const target = card.getByLabel('Translate to', { exact: true });
+    await card.locator('.ide-prefs').click();
+    await target.selectOption('en');
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(action.locator('.business-name')).toHaveText('Click “' + original + '”');
+    await expect(reveal).toBeHidden();
+    await expect(action).toHaveAttribute('aria-pressed', 'true');
+    await expect(card.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
+    await expect(proof).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(value).toHaveText('No translation yet.');
+    await expect(card.locator('[data-testid=translation-status]')).toHaveText('AI: off');
+    await card.locator('.ide-prefs').click();
+    await target.selectOption('vi');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(value).toHaveText(translated);
+    expect(await inferenceCount()).toBe(calls);
+  } finally {
+    await server.close();
+    await start();
+  }
+});
+
 test('hover shows prepared translations and component flow without starting AI and preserves ordinary host interaction', async ({
   page,
 }) => {
@@ -158,35 +227,19 @@ test('hover shows prepared translations and component flow without starting AI a
   expect(await inferenceCount()).toBe(before);
 });
 
-test('drafts only on explicit QA requests and keeps manual results out of Claude', async ({
+test('component tools expose developer actions only and do not request QA drafts', async ({
   page,
 }) => {
   const before = await inferenceCount();
   await page.locator('#save').hover();
   const card = panel(page);
-  await card.locator('[data-tool="qa"]').waitFor();
-  const rect = await card.boundingBox();
-  if (!rect) throw Error('Missing preview');
-  await page.mouse.move(rect.x + 12, rect.y + 12);
-  await expect(card).toHaveAttribute('role', 'region');
-  await card.getByRole('button', { name: 'Pin', exact: true }).click();
-  await card.locator('[data-tool="qa"]').click();
-  const first = card.locator('[data-case="QA-001"]');
-  await first.locator('textarea').fill('private-manual-comment');
-  await first.locator('select').selectOption('1');
+  await expect(card.locator('[data-tool]')).toHaveText([
+    'Visibility',
+    'Business flow',
+    'API impact',
+  ]);
+  await expect(card.locator('[data-case], [data-result=qa]')).toHaveCount(0);
   expect(await inferenceCount()).toBe(before);
-  const draft = first.locator('.case-actions button');
-  await draft.click();
-  await expect(first).toContainText('Review the selected action', { timeout: 12000 });
-  await expect(first).toContainText('INFERRED');
-  await expect(first.locator('textarea')).toHaveValue('private-manual-comment');
-  await draft.click();
-  await expect(first).not.toContainText('Review the selected action');
-  const calls = (await cli.calls()).filter((c) => c.input?.includes('"qaCase"'));
-  expect(calls).toHaveLength(1);
-  expect(calls[0]?.input).not.toMatch(
-    /private-manual-comment|PRIVATE_RUNTIME_TEXT|PRIVATE_PASSWORD|src\/|Passed/,
-  );
 });
 test('choosing English in the popup translates the screen, applies to details and survives a reload', async ({
   page,
@@ -649,6 +702,11 @@ test('translation and selected analysis survive a dev server restart without mor
   await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
   expect((await state(page))?.translation.cache).toBe('fresh');
   expect((await state(page))?.ai.cache).toBe('fresh');
+  expect((await state(page))?.ai.destination).toEqual({ provider: 'claude', model: 'sonnet' });
+  expect((await state(page))?.translation.destination).toEqual({
+    provider: 'claude',
+    model: 'haiku',
+  });
   expect(await inferenceCount()).toBe(before);
 });
 
@@ -696,18 +754,30 @@ test('recovers from quota and switches providers in the same tab without resetti
     const line = panel(page).locator('#ai-status');
     await expect(menu).toHaveValue('auto');
     await expect(line).toContainText('AI_QUOTA_EXHAUSTED', { timeout: 15000 });
+    await expect(page.locator('#ai-switch')).toContainText('Claude Code → Codex');
+    await expect(page.locator('#ai-switch')).toContainText('Quota exhausted');
     await expect(line).toContainText('Codex inference verified');
     await expect
       .poll(async () => (await state(page))?.ai.items.map((item) => item.description).join(' '), {
         timeout: 15000,
       })
       .toContain('Codex response');
+    expect((await state(page))?.ai.destination?.provider).toBe('codex');
+    await page.keyboard.press('Escape');
+    await open(page);
+    await expect.poll(async () => (await state(page))?.ai.cache).toBe('fresh');
+    expect((await state(page))?.ai.destination?.provider).toBe('codex');
     await menu.selectOption('claude');
     await expect(menu).toHaveValue('claude');
     await expect(line).toContainText('no remaining Claude quota', { timeout: 12000 });
     await expect.poll(async () => (await state(page))?.analysis.state).toBe('READY');
     await menu.selectOption('codex');
     await expect(menu).toHaveValue('codex');
+    // Restoring the matching cached answer does not prove a new inference.
+    await expect(line).toContainText('Codex login detected', { timeout: 12000 });
+    await expect.poll(async () => (await state(page))?.ai.cache).toBe('fresh');
+    await page.keyboard.press('Escape');
+    await open(page, '#rare');
     await expect(line).toContainText('Codex inference verified', { timeout: 12000 });
     await expect.poll(async () => (await state(page))?.ai.state, { timeout: 12000 }).toBe('READY');
     await expect(page.locator('#counter')).toHaveText('Count 1');
@@ -718,6 +788,151 @@ test('recovers from quota and switches providers in the same tab without resetti
     else process.env['USERPROFILE'] = profile;
     if (codexHome === undefined) delete process.env['CODEX_HOME'];
     else process.env['CODEX_HOME'] = codexHome;
+    await start();
+  }
+});
+
+test('IDE localizes source evidence and keeps full details without changing the inspection', async ({
+  page,
+}, testInfo) => {
+  await page.goto('about:blank');
+  await server.close();
+  try {
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    await open(page);
+    await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
+    const card = panel(page),
+      hint = card.locator('#hint'),
+      info = card.locator('.technical-info');
+    const before = await inferenceCount();
+    const current = await state(page);
+    await expect(hint.locator('button')).toHaveText(/^App\.tsx:\d+:\d+$/);
+    await expect(hint.locator('button')).toHaveAttribute('title', /src\/App\.tsx:\d+:\d+/);
+    await expect(hint).not.toContainText('src/');
+    await expect(info).not.toHaveAttribute('open');
+    await expect(info.locator('[data-testid=analysis-status]')).toBeHidden();
+    await card.locator('.ide-prefs').click();
+    await card.getByLabel('Display language', { exact: true }).selectOption('vi');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(hint.locator('.jsx-verified')).toHaveText('Đã xác minh');
+    const bridge = await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot());
+    expect(bridge?.status).toBe('connected');
+    if (bridge?.lastErrorScope === 'cache') {
+      await expect(card.locator('#status')).toContainText('Vẫn có thể phân tích trực tiếp');
+    }
+    await expect(card.locator('#status')).not.toContainText('Lỗi bridge');
+    await expect(card.locator('.selection-overview')).toContainText('/api/orders');
+    await expect(info.locator('summary')).toHaveText('Thông tin kỹ thuật');
+    await info.locator('summary').press('Enter');
+    await expect(info.locator('code')).toHaveText(/^src\/App\.tsx:\d+:\d+$/);
+    await expect(info).toContainText('Vị trí JSX');
+    await expect(info.locator('[data-testid=analysis-status]')).toBeInViewport();
+    await expect(info).not.toContainText(/VERIFIED|INFERRED|UNKNOWN|Cached/);
+    await card.screenshot({ path: testInfo.outputPath('localized-info.png') });
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    const filter = card.locator('.inspection-filters select');
+    await expect(filter.locator('option')).toHaveText([
+      'Tất cả phát hiện',
+      'Đã xác minh',
+      'Suy luận',
+      'Chưa xác định',
+    ]);
+    await filter.selectOption('VERIFIED');
+    await expect(
+      card.locator('.finding-sections [data-origin=ast] .confidence').first(),
+    ).toHaveText('Đã xác minh');
+    await card.locator('.ide-tabs [data-icon=business]').click();
+    await expect(card.locator('.business-flow .confidence')).toHaveText('Suy luận');
+    await card.locator('.ide-prefs').click();
+    await card.getByLabel('Ngôn ngữ giao diện', { exact: true }).selectOption('ja');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(filter).toHaveValue('VERIFIED');
+    await expect(
+      card.locator('.finding-sections [data-origin=ast] [data-group=handler]'),
+    ).toContainText('このハンドラー');
+    await card.screenshot({ path: testInfo.outputPath('localized-source.png') });
+    await expect(filter.locator('option')).toHaveText(['すべての結果', '確認済み', '推定', '不明']);
+    await expect(hint).toContainText('確認済み');
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    await expect(info).toHaveAttribute('open');
+    await info.locator('summary').press('Space');
+    await expect(info).not.toHaveAttribute('open');
+    expect((await state(page))?.requestId).toBe(current?.requestId);
+    expect(await inferenceCount()).toBe(before);
+    await info.locator('summary').press('Enter');
+    await page.keyboard.press('Escape');
+    await open(page, '#metric');
+    await expect(info).not.toHaveAttribute('open');
+  } finally {
+    await server.close();
+    await start();
+  }
+});
+
+test('IDE static fields preserve redaction and links show their own destination', async ({
+  page,
+}) => {
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    await writeFile(
+      file,
+      `import {useState} from 'react';
+      export default function App(){
+        const [query,setQuery]=useState('');
+        return <main>
+          <h1>検索</h1>
+          <input id="search" value={query} required maxLength={80} onChange={e=>setQuery(e.target.value)} />
+          <input id="secret" type="password" />
+          <div data-private><textarea id="private" /></div>
+          <a id="nav" href="/orders">Orders</a>
+        </main>
+      }`,
+    );
+    await start('standard', undefined, 'ide');
+    await page.goto(url);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().translations?.state),
+        { timeout: 15000 },
+      )
+      .toBe('READY');
+    const before = await inferenceCount();
+    const summary = panel(page).locator('.selection-overview');
+    for (const id of ['search', 'secret', 'private']) {
+      const input = page.locator('#' + id);
+      await input.fill('PRIVATE_TYPED_VALUE');
+      await input.click({ modifiers: ['Alt'] });
+      await expect(panel(page)).toBeVisible();
+      if (id === 'search') {
+        await expect(summary).toContainText('query');
+        await expect(summary).toContainText('state');
+        await expect(summary).toContainText('requiredtrue');
+        await expect(summary).toContainText('maxLength80');
+      } else await expect(summary).toBeHidden();
+      expect(await state(page)).toBeNull();
+      await expect(panel(page)).not.toContainText('PRIVATE_TYPED_VALUE');
+      await page.keyboard.press('Escape');
+    }
+    expect(await inferenceCount()).toBe(before);
+    await open(page, '#nav');
+    await expect(summary).toHaveAttribute('data-kind', 'link');
+    await expect(summary).toContainText('/orders');
+    await expect(summary).not.toContainText('setQuery');
+    expect(new URL(page.url()).pathname).toBe('/');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
     await start();
   }
 });
@@ -835,6 +1050,18 @@ test('IDE compact preview follows the exact control, shows state dependencies an
     await expect(card.locator('#hint')).toContainText(line);
     await expect.poll(async () => (await state(page))?.ai.state, { timeout: 15000 }).toBe('READY');
     const calls = await inferenceCount();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
+    const overview = card.locator('.selection-overview');
+    await expect(overview.locator('.overview-rules li span')).toHaveText([
+      'Count is at most 3',
+      'No action in progress',
+    ]);
+    await expect(overview).toContainText('/api/save');
+    await expect(overview).not.toContainText('/child');
+    await expect(card.locator('.overview-tree')).not.toHaveAttribute('open');
+    await card.locator('.overview-tree summary').press('Enter');
+    await card.locator('.overview-evidence>summary').press('Enter');
+    expect(await inferenceCount()).toBe(calls);
     await card.locator('.ide-tabs [data-icon=business]').click();
     await expect(card.locator('.business-diagram [data-kind=action]')).toContainText('Lưu');
     await card.locator('.business-scope').selectOption('component');
@@ -886,9 +1113,9 @@ test('Business tab separates selected AI, scopes a page diagram and opens guarde
       `import {useState} from 'react';
 function Child(){return <button onClick={()=>window.location.assign('/profile')}>Profile</button>}
 export default function App(){
- const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(false),[notice,setNotice]=useState('');
  async function send(){
-${('  // ' + 'prepare request '.repeat(6) + '\n').repeat(24)}  setBusy(true);
+${('  // ' + 'prepare request '.repeat(6) + '\n').repeat(24)}  setBusy(true);setError(false);setNotice('');
   try {await fetch('/api/submit',{method:'POST'});window.location.assign('/done')}
   catch {setError(true)}
   finally {setBusy(false)}
@@ -913,12 +1140,21 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await business.click();
     const loading = pane.locator('.business-message[role=status]');
     await expect(loading).toHaveText('AI is analyzing the business logic…', { timeout: 15000 });
-    await expect(loading).toBeVisible();
+    const status = pane.locator('.business-status');
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText('Analyzing…');
     await expect(pane.locator('.business-results')).toHaveAttribute('aria-busy', 'true');
     const explanation = pane.locator('.finding-sections .business-section');
     const flow = pane.locator('.business-flow');
-    await explanation.locator('summary').press('Enter');
+    await expect(explanation).not.toHaveAttribute('open');
     await expect(loading).toBeHidden();
+    await expect(pane.locator('.business-flow + .finding-sections')).toHaveCount(1);
+    await expect(diagram).toBeVisible();
+    const scroll = pane.locator('.business-viewport');
+    const startY = await scroll.evaluate((el) => {
+      el.scrollTop = 42;
+      return el.scrollTop;
+    });
     await expect(pane.locator('[data-origin=ai]')).toContainText('nút đăng ký một callback', {
       timeout: 15000,
     });
@@ -927,7 +1163,9 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(explanation).not.toHaveAttribute('open');
     await expect(explanation.locator('.finding').first()).toBeHidden();
     await expect(diagram).toBeVisible();
-    await explanation.locator('summary').click();
+    await expect(status).toHaveText('Ready');
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(startY);
+    await explanation.locator('summary').press('Enter');
     await expect(explanation.locator('.finding').first()).toBeVisible();
     await expect(pane.locator('[data-origin=ast]')).toHaveCount(0);
     await expect(actions.locator('option')).toHaveCount(3);
@@ -946,8 +1184,30 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(diagram.locator('[data-moment=error]')).toContainText('Record the error');
     await expect(diagram.locator('[data-moment=always]')).toContainText('End the busy state');
     const proof = pane.locator('.business-proof');
+    const divider = pane.getByRole('separator', { name: 'Resize diagram' });
+    const sources = proof.locator('.business-sources');
+    await expect(proof).toBeHidden();
+    await expect(divider).toBeHidden();
     const primary = proof.locator('.business-code pre');
     const selected = primary.locator('.code-line[data-selected]');
+    const setup = diagram.locator('.business-setup');
+    await expect(setup).not.toHaveAttribute('open');
+    await expect(setup.locator('summary')).toHaveText('Preparation · 3 steps');
+    await setup.locator('summary').press('Enter');
+    await setup.locator('button').nth(1).click();
+    await expect(selected).toHaveAttribute('data-line', '30');
+    await expect(selected).toContainText('setError(false)');
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(divider).toHaveAttribute('aria-valuenow', '45');
+    await divider.press('ArrowDown');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await expect(scroll).toBeInViewport();
+    await expect(selected).toBeInViewport();
+    await proof.getByRole('button', { name: 'Close code pane' }).click();
+    await expect(proof).toBeHidden();
+    await expect(setup.locator('button').nth(1)).toBeFocused();
+    await expect(diagram.locator('[aria-pressed=true]')).toHaveCount(0);
+    await setup.locator('summary').click();
     await diagram.locator('[data-kind=visible]').click();
     await expect(primary).toContainText('!error && <button');
     await diagram.locator('[data-kind=disabled]').click();
@@ -978,9 +1238,42 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(primary).toContainText('setBusy(true)');
     await expect(primary).toContainText('finally {setBusy(false)}');
     await expect(selected).toHaveAttribute('data-line', '31');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await expect(diagram.locator('[data-kind=api]')).toHaveAttribute('aria-pressed', 'true');
+    await card.screenshot({ path: testInfo.outputPath('split-long.png') });
+    const outer = card.locator('#panel-body');
+    const bodyY = await outer.evaluate((el) => {
+      el.scrollTop = 45;
+      return el.scrollTop;
+    });
+    expect(bodyY).toBeGreaterThan(0);
+    await card.locator('.ide-tabs [data-icon=chat]').click();
+    await business.click();
+    await expect.poll(() => outer.evaluate((el) => el.scrollTop)).toBe(bodyY);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const maximize = pane.locator('.business-expand');
+    await maximize.click();
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 836, height: 780 });
+    await expect(card).toHaveCSS('width', '820px');
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 835, height: 780 });
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(selected).toBeInViewport();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await maximize.click();
     await expect(selected).toBeInViewport();
     await expect(selected).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(selected).toContainText("fetch('/api/submit'");
+    const reading = primary.locator('[data-line="12"]');
+    await reading.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(reading).toBeInViewport();
+    await expect(selected).not.toBeInViewport();
+    await maximize.click();
+    await expect(reading).toBeInViewport();
+    await maximize.click();
+    await expect(reading).toBeInViewport();
     await expect(proof).not.toContainText(/Cancel|PRIVATE_ON_CLICK/);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -999,20 +1292,70 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(primary).toContainText("fetch('/api/submit'");
     await expect(pane.getByRole('button', { name: 'Reset zoom' })).toHaveText('120%');
     const viewport = pane.locator('.business-viewport');
-    await viewport.scrollIntoViewIfNeeded();
+    const panAnchor = diagram.locator('[data-kind=action]');
+    await panAnchor.scrollIntoViewIfNeeded();
+    await expect(panAnchor).toBeInViewport();
+    // At 120% the condition cards can extend beyond the viewport edges.
+    // Drag the background beside the centered action, clear of both cards.
     const box = await viewport.boundingBox();
-    if (!box) throw new Error('No diagram viewport');
+    const actionBox = await panAnchor.boundingBox();
+    if (!box || !actionBox) throw new Error('No diagram viewport or action');
     const left = await viewport.evaluate((node) => node.scrollLeft);
-    await page.mouse.move(box.x + 6, box.y + 10);
+    const y = actionBox.y + actionBox.height / 2;
+    await page.mouse.move(box.x + 6, y);
     await page.mouse.down();
-    await page.mouse.move(box.x + 70, box.y + 10, { steps: 5 });
+    await page.mouse.move(box.x + 70, y, { steps: 5 });
     await page.mouse.up();
     expect(await viewport.evaluate((node) => node.scrollLeft)).toBeLessThan(left);
     await pane.getByRole('button', { name: 'Reset zoom' }).click();
     await pane.locator('.business-expand').click();
     await expect(card).toHaveAttribute('data-window', 'max');
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(divider).toHaveAttribute('aria-valuenow', '45');
+    const handle = await divider.boundingBox();
+    if (!handle) throw new Error('Missing vertical divider');
+    const x = handle.x + handle.width / 2;
+    const mid = handle.y + handle.height / 2;
+    const width = await viewport.evaluate((el) => el.clientWidth);
+    await page.mouse.move(x, mid);
+    await page.mouse.down();
+    await page.mouse.move(x + 75, mid, { steps: 5 });
+    await page.mouse.up();
+    expect(await viewport.evaluate((el) => el.clientWidth)).toBeGreaterThan(width + 55);
+    await divider.press('Home');
+    await expect(divider).toHaveAttribute('aria-valuenow', '35');
+    await divider.press('ArrowRight');
+    await expect(divider).toHaveAttribute('aria-valuenow', '40');
+    await diagram.locator('[data-kind=api]').click();
+    await expect(selected).toHaveAttribute('data-line', '31');
+    await expect(primary.locator('.code-line')).toHaveCount(32);
+    await expect(selected).toBeInViewport();
+    const pos = await viewport.evaluate((el) => el.scrollTop);
+    await expect
+      .poll(() =>
+        sources.evaluate((el) => {
+          el.scrollTop = 120;
+          return el.scrollTop;
+        }),
+      )
+      .toBeGreaterThan(0);
+    await sources.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(pos);
+    await viewport.evaluate((el) => {
+      el.scrollTop = 32;
+    });
+    expect(await sources.evaluate((el) => el.scrollTop)).toBe(0);
     await pane.locator('.business-expand').click();
     await expect(card).toHaveAttribute('data-window', 'normal');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await divider.press('Escape');
+    await expect(proof).toBeHidden();
+    await expect(diagram.locator('[data-kind=api]')).toBeFocused();
+    await expect(card).toBeVisible();
+    await diagram.locator('[data-kind=api]').press('Enter');
+    await expect(selected).toHaveAttribute('data-line', '31');
     await actions.selectOption({ index: 1 });
     await expect(diagram).toContainText('/cancel');
     await flow.locator(':scope > summary').click();
@@ -1021,26 +1364,37 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(diagram.locator('[data-moment=error]')).toHaveCount(0);
     await expect(pane.locator('.business-proof pre')).toHaveCount(0);
     await flow.locator(':scope > summary').click();
-    await explanation.locator('summary').click();
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(pane).toBeHidden();
     await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
     await expect(card.locator('.technical-details [data-origin=ast]')).toBeVisible();
     expect(await inferenceCount()).toBe(before);
     await page.keyboard.press('Escape');
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
     await open(page, '#shell');
     await business.click();
     await expect(flow).toHaveAttribute('open');
     await expect(explanation).toHaveAttribute('open');
+    await explanation.locator('summary').press('Space');
     await expect(pane.locator('.business-scope')).toHaveValue('component');
+    await diagram.locator('[data-kind=action]').click();
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await pane.locator('.business-expand').click();
+    await expect(divider).toHaveAttribute('aria-valuenow', '40');
+    await pane.locator('.business-expand').click();
     await expect(actions).toContainText('Profile');
     await pane.locator('.business-scope').selectOption('selected');
     await expect(pane).toContainText('No action flow found in this scope.');
+    await expect(proof).toBeHidden();
     await expect(diagram).toHaveCount(0);
     await page.keyboard.press('Escape');
     await open(page, 'main > section');
     await business.click();
     await expect(actions.locator('option')).toHaveCount(1);
+    await expect(explanation).not.toHaveAttribute('open');
     await expect(actions).toContainText('Submit');
     await page.keyboard.press('Escape');
     await open(page, '#send');
@@ -1051,7 +1405,28 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await expect(actions.locator('option')).toHaveCount(3);
     await page.setViewportSize({ width: 390, height: 780 });
     await expect.poll(() => card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect
+      .poll(() => viewport.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      .toBe(true);
     await card.screenshot({ path: testInfo.outputPath('business-mobile.png') });
+    const index = pane.locator('.business-index');
+    await index.locator(':scope > summary').press('Enter');
+    await expect(index.getByRole('searchbox')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(index).not.toHaveAttribute('open');
+    await expect(diagram).toBeVisible();
+    await actions.selectOption({ index: 1 });
+    await diagram.locator('[data-kind=navigation]').click();
+    await expect(primary).toContainText('/cancel');
+    await pane.locator('.business-scale button').nth(2).click();
+    await card.locator('.ide-prefs').click();
+    await card.locator('.inspection-controls select').first().selectOption('ja');
+    await business.click();
+    await expect(pane.locator('.business-scope')).toHaveValue('component');
+    await expect(actions).toHaveValue('1');
+    await expect(primary).toContainText('/cancel');
+    await expect(pane.locator('.business-reset')).toHaveText('120%');
+    await expect(diagram.locator('[aria-pressed=true]')).toHaveAttribute('data-kind', 'navigation');
     expect(
       await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
     ).toBeNull();
@@ -1062,13 +1437,17 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
   }
 });
 
-test('IDE panel keeps work across roles, resizes, docks, restores preferences and releases the main switch', async ({
+test('IDE ignores a legacy Tester preference, resizes, docks, restores preferences and releases the main switch', async ({
   page,
 }) => {
   await server.close();
   try {
     await start('standard', undefined, 'ide');
     await page.goto(url);
+    await page.evaluate(() =>
+      localStorage.setItem('devanalyst.ide.v1', JSON.stringify({ tester: true, dock: 'right' })),
+    );
+    await page.reload();
     await expect
       .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
       .toBe('connected');
@@ -1082,7 +1461,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
         const { x, y, width, height } = node.getBoundingClientRect();
         return { x, y, width, height };
       });
-    await expect(card).toHaveAttribute('data-mode', 'developer');
+    await expect(card.locator('.ide-role,[data-icon=qa]')).toHaveCount(0);
+    await expect(role('Tester')).toHaveCount(0);
+    await expect(role('Developer')).toHaveCount(0);
+    await expect(icon('right')).toHaveAttribute('aria-pressed', 'true');
+    await icon('float').click();
     await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
     await expect(card.locator('[data-result=qa]')).toBeHidden();
     await expect(card.locator('.flow-summary')).toContainText('save');
@@ -1095,23 +1478,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     expect((await box()).width).toBeLessThan(before.width - 65);
     expect((await box()).height).toBeLessThan(before.height - 55);
     const resized = await box();
-    await role('Tester').click();
-    await expect(tabs).toHaveText(['Tests']);
-    await expect(card.locator('#details')).toBeHidden();
-    await expect(card.locator('.followup')).toBeHidden();
-    await expect(card.getByRole('button', { name: 'Open source in editor' })).toBeHidden();
-    const first = card.locator('[data-case]').first();
-    await expect(first.locator('summary').first()).toContainText('保存');
-    const note = first.locator('textarea').first();
-    await note.fill('Local tester note');
     await icon('settings').click();
     await expect(card.getByRole('button', { name: 'Reset window layout' })).toBeVisible();
-    await expect(card.getByLabel('Translate to', { exact: true })).toBeHidden();
+    await expect(card.getByLabel('Translate to', { exact: true })).toBeVisible();
     await icon('settings').click();
-    await expect(note).toHaveValue('Local tester note');
-    await role('Developer').click();
     await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
-    await expect(note).toBeHidden();
     await icon('chat').click();
     const question = card.locator('.followup textarea');
     await expect(question).toBeVisible();
@@ -1123,8 +1494,6 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
     await expect(card.locator('.followup-turn .ai-message')).toHaveCount(0);
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(card.locator('.inspection-filters input')).toBeVisible();
-    await role('Tester').click();
-    await expect(note).toHaveValue('Local tester note');
     await icon('left').click();
     expect((await box()).x).toBe(8);
     await icon('right').click();
@@ -1165,9 +1534,11 @@ test('IDE panel keeps work across roles, resizes, docks, restores preferences an
       .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
       .toBe('connected');
     await page.locator('#save').click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
-    await expect(card).toHaveAttribute('data-mode', 'tester');
-    await expect(note).toHaveValue('');
-    expect(await state(page)).toBeNull();
+    await expect(card).toHaveAttribute('data-tab', 'overview');
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
+    expect(await page.evaluate(() => localStorage.getItem('devanalyst.ide.v1'))).not.toContain(
+      'tester',
+    );
     expect(await box()).toEqual(resized);
     await page.setViewportSize({ width: 375, height: 580 });
     await expect.poll(async () => (await box()).width).toBe(359);
@@ -1314,10 +1685,16 @@ test('IDE overview shows component structure and reuses translations for props, 
     const group = card.locator('.inspection-details [data-section=translation]');
     const structure = card.locator('.inspection-details [data-section=structure]');
     await expect(group).toBeVisible();
-    await expect(group.locator('[data-testid=translation-row]')).toHaveText(compact);
-    await expect(group.locator('[aria-current=true]')).toHaveText('注文総数VI 注文総数');
-    await expect(structure.getByRole('heading', { name: 'Structure' })).toBeVisible();
+    await expect(group).not.toHaveAttribute('open');
+    await expect(group.locator('[data-testid=translation-row]')).toHaveText(
+      compact.filter((row) => row !== '注文総数VI 注文総数'),
+    );
+    await expect(group.locator('[aria-current=true]')).toHaveCount(0);
+    await expect(structure.locator('summary')).toHaveText('Structure');
+    await expect(structure).not.toHaveAttribute('open');
+    await structure.locator('summary').click();
     await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
+    await group.locator(':scope > summary').click();
     const total = rows.filter({ hasText: '合計' });
     await expect(total).toBeVisible();
     await group.locator(':scope > summary').click();
@@ -1400,13 +1777,12 @@ test('IDE overview shows component structure and reuses translations for props, 
     await expect(text).toHaveText('EN 合計: 1');
     const english = await rows.allTextContents();
     expect(english.length).toBe(compact.length);
-    await card.getByRole('button', { name: 'Tester', exact: true }).click();
-    await expect(card.locator('[data-result=qa]')).toBeVisible();
+    await card.locator('.ide-tabs [data-icon=source]').click();
     await page.locator('#metric').click();
-    await card.getByRole('button', { name: 'Developer', exact: true }).click();
+    await card.locator('.ide-tabs [data-icon=overview]').click();
     await expect(text).toHaveText('EN 合計: 1');
     await expect(group.locator('[data-testid=translation-row]')).toHaveText(english);
-    await expect(structure.getByRole('listitem')).toHaveText(['Metric']);
+    await expect(structure.locator('li')).toHaveText(['Metric']);
     await card.getByRole('button', { name: 'Compact view', exact: true }).click();
     await expect(rows).toHaveText(english);
     await card.locator('[data-icon=details]').click();
@@ -1421,6 +1797,7 @@ test('IDE overview shows component structure and reuses translations for props, 
     await page.keyboard.press('Escape');
     await open(page, 'h1');
     await expect(structure.locator('.tree-root')).toHaveText('App');
+    await structure.locator('summary').press('Enter');
     await expect(structure.locator('[data-depth="1"]').filter({ hasText: 'Metric' })).toBeVisible();
   } finally {
     await server.close();
@@ -1577,10 +1954,9 @@ test('Quick edit separates prop, caller, shared JSX, component and handler befor
     await expect(headings).toHaveText(['入力', '確認', '送信']);
     await page.keyboard.press('Escape');
     await open(page, 'article:nth-child(2) h2');
-    await card.getByRole('button', { name: 'Tester', exact: true }).click();
     await card.getByRole('button', { name: 'Compact view', exact: true }).click();
     await expect(card).toBeVisible();
-    await expect(quick).toBeHidden();
+    await expect(quick).toBeVisible();
   } finally {
     await server.close();
     await writeFile(file, original);
@@ -1737,12 +2113,17 @@ test('form definitions support reviewed edits and missing related code falls bac
 test('task models apply across tabs, reach the chat CLI and reset to project defaults', async ({
   page,
   context,
-}) => {
+}, testInfo) => {
   test.setTimeout(60000);
   await server.close();
   const other = await context.newPage();
   try {
-    await start('standard', await codexFixture(cli.root), 'ide', false, true);
+    // Keep this routing fixture independent of the private password cache rejection.
+    await writeFile(
+      join(root, 'src/App.tsx'),
+      app.replace("import Private from './Private';", '').replace('<Private/>', ''),
+    );
+    await start('standard', await codexFixture(cli.root), 'ide', false, true, 'codex');
     for (const tab of [page, other]) {
       await tab.goto(url);
       await expect
@@ -1754,9 +2135,17 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
     const card = panel(page);
     const controls = card.locator('.task-models');
     const field = (task: string) => controls.locator('select[data-task=' + task + ']:visible');
+    expect(
+      await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().lastError),
+    ).toBeNull();
+    await card.screenshot({ path: testInfo.outputPath('task-settings.png') });
     await expect(field('background')).toHaveCount(0);
+    await expect(controls.locator('select[data-task=qa]')).toHaveCount(0);
     await expect(field('translate')).toHaveValue('haiku');
     await expect(field('coding')).toHaveValue('opus');
+    await expect(controls.locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await controls.locator('[data-provider-task=chat]').selectOption('claude');
+    await controls.locator('[data-provider-task=coding]').selectOption('codex');
     await field('coding').selectOption('haiku');
     await field('chat').selectOption('opus');
     await controls.getByRole('button', { name: 'Codex' }).click();
@@ -1777,11 +2166,18 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
     await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('opus');
     await card.locator('.ide-tabs [data-icon=source]').click();
     const edit = card.locator('.edit-source');
+    await expect(edit.getByLabel('Provider', { exact: true })).toHaveValue('codex');
+    await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
+    await expect(
+      edit.locator('summary').filter({ hasText: 'No automatic fallback' }),
+    ).toContainText('Codex');
+    await edit.getByLabel('Provider', { exact: true }).selectOption('claude');
     await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('haiku');
     await edit.getByLabel('Provider', { exact: true }).selectOption('codex');
     await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
     await card.locator('.ide-tabs [data-icon=chat]').click();
     const chat = card.locator('.followup textarea');
+    await card.screenshot({ path: testInfo.outputPath('task-chat.png') });
     await chat.fill('Explain this action with my chosen model');
     await chat.press('Enter');
     await expect(card.locator('.followup-answer').first()).toBeVisible({ timeout: 15000 });
@@ -1789,13 +2185,48 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
       entry.input?.includes('Explain this action with my chosen model'),
     );
     expect(call?.args[call.args.indexOf('--model') + 1]).toBe('opus');
+    await expect(card.locator('.followup-turn small').first()).toHaveText('Claude Code · opus');
+    const quick = card.locator('[data-quick-provider=chat]');
+    await expect(quick).toHaveValue('claude');
+    await quick.selectOption('codex');
+    await expect(panel(other).locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await expect(quick).toHaveValue('codex');
+    await expect(card.locator('.followup-turn small').first()).toHaveText('Claude Code · opus');
+    await expect(card.locator('.followup .source-notice').first()).toContainText(
+      'Codex · gpt-6.2-sol → Claude Code · opus',
+    );
     await card.locator('.ide-prefs').click();
     await controls.getByRole('button', { name: 'Project defaults' }).click();
     await controls.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('sonnet');
+    await expect(panel(other).locator('[data-provider-task=chat]')).toHaveValue('codex');
+    await expect(panel(other).locator('[data-provider-task=coding]')).toHaveValue('');
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(edit.getByLabel('Provider', { exact: true })).toHaveValue('claude');
+    await expect(edit.getByRole('button', { name: 'Review diff · Claude Code' })).toBeEnabled();
+    const script = await readFile(cli.script, 'utf8');
+    try {
+      await writeFile(
+        cli.script,
+        script.replace('const scenario = {};', 'const scenario = {mode:"quota"};'),
+      );
+      await edit.locator('textarea').fill('Update this label');
+      await edit.locator('textarea').press('Enter');
+      const frame = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
+      await expect(frame.locator('h1')).toContainText('Edits never switch automatically', {
+        timeout: 15000,
+      });
+      await expect(page.locator('#ai-switch')).toBeHidden();
+      expect(
+        await page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing?.active),
+      ).toBe('claude');
+    } finally {
+      await writeFile(cli.script, script);
+    }
   } finally {
     await other.close();
     await server.close();
+    await writeFile(join(root, 'src/App.tsx'), app);
     await start();
   }
 });

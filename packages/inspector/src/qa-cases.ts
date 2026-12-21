@@ -1,3 +1,4 @@
+import { label } from './inspection-strings.js';
 import type {
   ComponentAction,
   ComponentControl,
@@ -194,7 +195,7 @@ export function describeGuard(
 }
 export function effectText(e: ComponentEffect, language: Language) {
   const { t } = words(language);
-  if (e.inferred) return 'INFERRED · ' + e.text;
+  if (e.inferred) return label(language, 'inferred') + ' · ' + e.text;
   if (e.type === 'api') return t('Gửi yêu cầu ', 'Send request ', 'リクエストを送信 ') + e.text;
   if (e.type === 'navigation')
     return t('Chuyển đến ', 'Navigate to ', '遷移先 ') + (e.goesTo ?? e.text);
@@ -222,7 +223,9 @@ export function effectText(e: ComponentEffect, language: Language) {
       t('Hiện thông báo ', 'Show alert ', 'アラートを表示 ') +
       e.text.slice(e.text.indexOf('(') + 1, -1)
     );
-  return (e.type === 'unknown' || e.type === 'call' ? 'UNKNOWN · ' : '') + e.text;
+  return (
+    (e.type === 'unknown' || e.type === 'call' ? label(language, 'unknown') + ' · ' : '') + e.text
+  );
 }
 export function actionText(action: ComponentAction, subject: string, lang: Language) {
   const { t } = words(lang);
@@ -550,7 +553,7 @@ export function exportCases(data: ReturnType<typeof qaCases>, format: 'Markdown'
         w.states[row.state] ?? '',
         location(row.source),
         row.evidence,
-        shown === row ? 'AST' : 'AI · INFERRED',
+        shown === row ? 'AST' : 'AI · ' + label(data.language, 'inferred'),
       ];
     }),
   ];

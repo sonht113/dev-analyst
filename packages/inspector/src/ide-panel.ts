@@ -5,7 +5,7 @@ import { createBusinessFlow, createActionEvidence } from './business-flow.js';
 import { createIdeWindow } from './ide-window.js';
 import { ideStyles } from './ide-styles.js';
 
-type Tab = 'overview' | 'business' | 'source' | 'qa' | 'chat' | 'settings';
+type Tab = 'overview' | 'business' | 'source' | 'chat' | 'settings';
 type Icon = Parameters<typeof setIcon>[1];
 
 export function createIdePanel(
@@ -44,14 +44,11 @@ export function createIdePanel(
   const top = make(panel, 'div', 'ide-top');
   const title = make(top, 'button', 'ide-title');
   title.type = 'button';
-  const frame = createIdeWindow(panel, title, notice);
-  const role = make(top, 'div', 'ide-role');
-  role.setAttribute('role', 'group');
+  const frame = createIdeWindow(panel, title, notice, (width) => flow.resize(width));
   const layout = make(top, 'div', 'ide-layout');
   const nav = make(panel, 'div', 'ide-tabs');
   const footer = make(panel, 'div', 'ide-footer');
   const ai = make(footer, 'button', 'ide-ai');
-  const noCases = make(body, 'p', 'ide-empty');
   const noChat = make(body, 'p', 'ide-empty');
   const settings = make(content.more, 'button', 'ide-reset');
   const control = (parent: HTMLElement, fn: () => void) => {
@@ -61,18 +58,19 @@ export function createIdePanel(
     return button;
   };
   let active = false;
-  let current: Tab = frame.tester ? 'qa' : 'overview';
+  let current: Tab = 'overview';
   let last: Tab = current;
   let language: DisplayLanguage = 'en';
   const t = (key: Label) => label(language, key);
+  const scrollByTab = new Map<Tab, number>();
   function show(tab: Tab) {
-    if (tab !== 'settings' && (tab === 'qa') !== frame.tester) return;
+    scrollByTab.set(current, body.scrollTop);
     if (tab !== 'settings') last = tab;
     current = tab;
-    body.scrollTop = 0;
     if (tab === 'source') content.technical.open = true;
     if (tab === 'settings') content.more.open = true;
     render();
+    body.scrollTop = scrollByTab.get(current) ?? 0;
   }
   const compactSettings = make(body, 'div', 'quick-settings');
   compactSettings.hidden = true;
@@ -93,20 +91,13 @@ export function createIdePanel(
   sourceButton.type = 'button';
   sourceButton.className = 'quick-file';
   let source: SourceReference | null = null;
+  const verified = document.createElement('span');
+  verified.className = 'jsx-verified';
+  const fileText = document.createElement('span');
   sourceButton.addEventListener('click', () => {
     if (source) void content.openEvidence?.(source);
   });
   close.before(chat, config);
-  const developer = control(role, () => {
-    frame.setTester(false);
-    show('overview');
-  });
-  developer.textContent = 'Developer';
-  const tester = control(role, () => {
-    frame.setTester(true);
-    show('qa');
-  });
-  tester.textContent = 'Tester';
   const docks = (['left', 'float', 'right'] as const).map((key) => {
     const button = control(layout, () => {
       frame.position(key);
@@ -130,7 +121,22 @@ export function createIdePanel(
       render();
     },
     previewStep,
+    notice,
   );
+  // Persist only the disclosure preference, never the selection or its evidence.
+  const businessAiKey = 'devanalyst.business.ai.open';
+  try {
+    content.businessSection.open = sessionStorage.getItem(businessAiKey) === '1';
+  } catch {
+    notice();
+  }
+  content.businessSection.addEventListener('toggle', () => {
+    try {
+      sessionStorage.setItem(businessAiKey, content.businessSection.open ? '1' : '0');
+    } catch {
+      notice();
+    }
+  });
   const evidence = createActionEvidence(content.technical, content.openEvidence);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
@@ -147,7 +153,6 @@ export function createIdePanel(
       ['overview', 'ideOverview'],
       ['business', 'ideBusiness'],
       ['source', 'ideSource'],
-      ['qa', 'ideQA'],
       ['chat', 'ideChat'],
     ] as const
   ).map(([key, name]) => {
@@ -196,27 +201,23 @@ export function createIdePanel(
     if (toggle.parentElement !== footer) footer.append(toggle);
     if (selected !== previous && frame.state === 'min') frame.restore();
     panel.dataset['tab'] = current;
-    panel.dataset['mode'] = frame.tester ? 'tester' : 'developer';
     frame.fit();
     frame.handles(t('ideResize'));
     if (selected !== previous) {
       previous = selected;
-      content.businessSection.open = true;
+      scrollByTab.clear();
+      flow.reset();
       flow.section.open = true;
       body.scrollTop = 0;
     }
     icon(title, 'move', 'DevAnalyst', true);
     title.setAttribute('aria-label', t('movePanel'));
     title.title = t('movePanel');
-    role.setAttribute('aria-label', t('ideRole'));
-    pressed(tester, frame.tester);
-    pressed(developer, !frame.tester);
     for (const { key, button } of docks) {
       icon(button, key, t(key === 'left' ? 'ideLeft' : key === 'right' ? 'ideRight' : 'ideFloat'));
       pressed(button, frame.dock === key && frame.state === 'normal');
     }
     for (const { key, name, button } of tabs) {
-      button.hidden = (key === 'qa') !== frame.tester;
       icon(button, key, t(name), true);
       pressed(button, key === current);
     }
@@ -240,18 +241,27 @@ export function createIdePanel(
     edit() {
       show('source');
     },
-    compactSource(ref: SourceReference | null) {
+    showSource(ref: SourceReference | null) {
       source = ref;
       if (!ref) return;
       const file = ref.file.split('/').at(-1) ?? ref.file;
-      const position = file + (ref.start ? ':' + ref.start.line : '');
-      if (!content.openEvidence || !ref.start) {
-        elements.hint.textContent = position;
-        return;
+      const position = ref.start
+        ? ':' + ref.start.line + (active ? ':' + ref.start.column : '')
+        : '';
+      const full = ref.file + position;
+      const link = content.openEvidence && ref.start ? sourceButton : fileText;
+      if (link.parentElement !== elements.hint) elements.hint.replaceChildren(link);
+      if (link.textContent !== file + position) link.textContent = file + position;
+      const title = t(link === sourceButton ? 'openSource' : 'jsxOrigin') + ' · ' + full;
+      if (link.title !== title) {
+        link.title = title;
+        if (link === sourceButton) link.setAttribute('aria-label', title);
       }
-      if (sourceButton.parentElement !== elements.hint) elements.hint.replaceChildren(sourceButton);
-      if (sourceButton.textContent !== position) sourceButton.textContent = position;
-      sourceButton.title = t('openSource') + ' · ' + ref.file;
+      if (active) {
+        if (verified.parentElement !== elements.hint) elements.hint.append(verified);
+        if (verified.textContent !== t('jsxVerified')) verified.textContent = t('jsxVerified');
+        verified.title = t('jsxOrigin') + ' · ' + t('terms');
+      } else if (verified.parentElement) verified.remove();
     },
     get active() {
       return active;
@@ -267,12 +277,6 @@ export function createIdePanel(
     get overview() {
       return current === 'overview';
     },
-    get tester() {
-      return frame.tester;
-    },
-    get qa() {
-      return active && frame.tester && current === 'qa' ? ('tester' as const) : undefined;
-    },
     refresh() {
       const status = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai;
       const name = status?.routing?.active === 'codex' ? 'Codex' : 'Claude';
@@ -283,18 +287,18 @@ export function createIdePanel(
         config.dataset['state'] = state;
         config.setAttribute('aria-expanded', String(!compactSettings.hidden));
         icon(chat, 'chat', t('ideChat'));
-        chat.hidden = frame.tester || !source || state === 'off' || !source.start;
+        chat.hidden = !source || state === 'off' || !source.start;
         return;
       }
       ai.dataset['state'] = state;
       ai.textContent =
         state === 'off'
           ? t('aiStatusOff')
-          : name + (status?.routing?.selection === 'auto' ? ' · Auto' : '');
+          : (status?.routing?.switchable ? t('aiDefault') + ' · ' : '') +
+            name +
+            (status?.routing?.selection === 'auto' ? ' · Auto' : '');
       ai.title = aiLine.textContent || t('ideSettings');
       ai.setAttribute('aria-label', ai.textContent + ' · ' + ai.title);
-      noCases.hidden = current !== 'qa' || !content.component.hidden;
-      noCases.textContent = t('ideNoQA');
       noChat.hidden = current !== 'chat' || !content.followup.hidden;
       noChat.textContent = ai.title;
       if (current === 'source') content.technical.open = true;
@@ -302,8 +306,9 @@ export function createIdePanel(
     close() {
       compactSettings.hidden = true;
       flow.reset();
+      scrollByTab.clear();
       if (active) tools.append(toggle);
-      current = last = frame.tester ? 'qa' : 'overview';
+      current = last = 'overview';
       frame.stop();
       frame.restore();
       previous = null;

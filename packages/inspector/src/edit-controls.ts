@@ -3,11 +3,13 @@ import type {
   EditOption,
   CodingMenu,
   CodingSelection,
+  ProviderName,
   ModelSettings,
   EditPreview,
   EditContext,
 } from '@devanalyst/core';
-import type { DisplayLanguage } from './inspection-strings.js';
+import { providerName } from './model-settings.js';
+import { label, type DisplayLanguage } from './inspection-strings.js';
 import { paintCopyableBlock } from './code-view.js';
 
 export interface EditLocation {
@@ -140,6 +142,7 @@ export function createEditControls(
       values.find((value) => value === menu.effort) ??
       'medium';
   }
+  let defaultProvider: ProviderName | undefined;
   let selectedModels: ModelSettings | undefined;
   function setModels(preferred: unknown) {
     const models = menu.models.filter((entry) => entry.provider === provider.select.value);
@@ -189,10 +192,24 @@ export function createEditControls(
         .filter((item) => !item.index || include.has(item.index))
         .map((item) => item.source.file),
     );
+    const chosen = currentModel();
+    const name = chosen ? providerName(chosen.provider) : '';
+    submit.textContent =
+      label(language, 'reviewEdit') +
+      (providers.length > 1 ? (language === 'vi' ? ' với ' : ' · ') + name : '');
     summary.textContent =
       t.preview +
       (files.size
         ? ' · ' + files.size + ' ' + (language === 'en' && files.size === 1 ? 'file' : t.files)
+        : '') +
+      (chosen ? ' · ' + name + ' · ' + chosen.model : '') +
+      (providers.length > 1
+        ? ' · ' +
+          (language === 'vi'
+            ? 'Không tự chuyển'
+            : language === 'ja'
+              ? '自動切替なし'
+              : 'No automatic fallback')
         : '');
     submit.disabled = !preview?.snippets.length || (scope() !== 'selection' && !include.size);
     if (preview?.error === 'restricted') status.textContent = t.restricted;
@@ -300,18 +317,30 @@ export function createEditControls(
       details.open = true;
       void load();
     }
+    if (preview && event.target !== context.select) refresh();
     savePreferences();
   });
   return {
     reset,
-    updateModels(next: ModelSettings | undefined) {
-      if (next?.revision === selectedModels?.revision) return;
+    updateModels(next: ModelSettings | undefined, preferred: ProviderName) {
+      const changed = preferred !== defaultProvider;
+      if (!changed && next?.revision === selectedModels?.revision) return;
+      // A saved choice is local to the composer. Shared task settings take priority.
+      const useSaved =
+        defaultProvider === undefined &&
+        !next?.providers?.coding &&
+        !next?.revision &&
+        saved['provider'] === provider.select.value;
+      if (changed && !useSaved && providers.includes(preferred)) provider.select.value = preferred;
+      defaultProvider = preferred;
       const name = currentModel()?.provider;
       const previous = selectedModels;
       selectedModels = next;
-      if (name && (previous?.[name]?.coding ?? 0) !== (next?.[name]?.coding ?? 0)) {
+      if (useSaved) return;
+      if (changed || (name && (previous?.[name]?.coding ?? 0) !== (next?.[name]?.coding ?? 0))) {
         setModels(null);
         setEfforts(effort.select.value);
+        if (preview) refresh();
       }
     },
     update(id: string, nextTarget: string, nextLanguage: DisplayLanguage) {

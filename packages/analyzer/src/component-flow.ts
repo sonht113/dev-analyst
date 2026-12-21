@@ -101,6 +101,95 @@ function guardText(expression: string, negative: boolean): string {
   return `!(${text})`;
 }
 
+// Describe JSX expressions only. Never copy literal field values, option labels or defaults.
+function fieldBindings(opening: Opening, tracer: ComponentTracer, usage: Usage | null) {
+  const tag = textOf(opening.tagName);
+  if (!['input', 'textarea', 'select'].includes(tag)) return [];
+  const attributes = opening.attributes.properties;
+  if (
+    attributes.some(
+      (a) =>
+        ts.isJsxSpreadAttribute(a) ||
+        (attributeName(a) === 'type' &&
+          (!a.initializer ||
+            !ts.isStringLiteral(a.initializer) ||
+            /^(password|hidden|file)$/i.test(a.initializer.text))),
+    )
+  )
+    return [];
+  const bindings: NonNullable<ComponentControl['bindings']> = [];
+  const add = (name: string, expression: ts.Node, code = codeOf(expression, 300)) => {
+    if (bindings.length < 12)
+      bindings.push({ name, expression: code, source: sourceOf(expression) });
+  };
+  for (const attribute of attributes) {
+    if (!ts.isJsxAttribute(attribute)) continue;
+    const name = attributeName(attribute);
+    const init = attribute.initializer;
+    const value = init && ts.isJsxExpression(init) ? init.expression : init;
+    if (['value', 'checked', 'defaultValue', 'defaultChecked'].includes(name)) {
+      if (
+        value &&
+        (ts.isIdentifier(value) ||
+          ts.isPropertyAccessExpression(value) ||
+          ts.isBinaryExpression(value)) &&
+        !/['"`]/.test(value.getText())
+      ) {
+        add(name, value);
+        if (ts.isIdentifier(value) && bindings.length < 12) {
+          for (const step of tracer.trace(value, usage).steps.slice(0, 4)) {
+            if (
+              (step.type === 'state' || step.type === 'prop') &&
+              step.source &&
+              bindings.length < 12
+            )
+              bindings.push({ name: step.type, expression: step.name, source: step.source });
+          }
+        }
+      }
+    } else if (
+      [
+        'required',
+        'pattern',
+        'minLength',
+        'maxLength',
+        'min',
+        'max',
+        'step',
+        'aria-invalid',
+        'onInvalid',
+      ].includes(name)
+    ) {
+      if (value) add(name, value);
+      else add(name, attribute, 'true');
+    }
+  }
+  if (tag === 'select' && ts.isJsxElement(opening.parent)) {
+    let literalOptions = 0;
+    for (const child of opening.parent.children) {
+      if (ts.isJsxElement(child) && textOf(child.openingElement.tagName) === 'option')
+        literalOptions++;
+      if (!ts.isJsxExpression(child) || !child.expression) continue;
+      const call = unwrap(child.expression);
+      if (
+        ts.isCallExpression(call) &&
+        ts.isPropertyAccessExpression(call.expression) &&
+        call.expression.name.text === 'map'
+      ) {
+        const source = call.expression.expression;
+        if (!/['"`]/.test(source.getText())) add('options', source);
+      }
+    }
+    if (literalOptions && bindings.length < 12)
+      bindings.push({
+        name: 'staticOptions',
+        expression: String(literalOptions),
+        source: sourceOf(opening),
+      });
+  }
+  return bindings;
+}
+
 function privateAncestor(node: ts.Node) {
   for (let current: ts.Node | undefined = node; current; current = current.parent)
     if (isPrivateElement(current)) return true;
@@ -1094,8 +1183,10 @@ class ScreenDescriber {
       lookup(opening.attributes);
       this.link(opening, component.fn?.parameters[0]?.name, ...declarations);
       if (visible.length > 12 || disabled.length > 8) controlsLimited = true;
+      const bindings = fieldBindings(opening, this.tracer, usage);
       controls.push({
         kind: 'control',
+        ...(bindings.length ? { bindings } : {}),
         owner: this.tracer.referenceOf(component),
         source: sourceOf(opening),
         label: clip(

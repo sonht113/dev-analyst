@@ -86,6 +86,7 @@ for (const target of [
             'ide-panel.js',
             'compact-view.js',
             'overview-tree.js',
+            'overview.js',
             'business-flow.js',
             'business-diagram',
             'devanalyst.ide.v1',

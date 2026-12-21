@@ -1,5 +1,13 @@
 # DevAnalyst testing and acceptance
 
+The shared translation test in `analysis-ui.spec.ts` prepares a screen with a controlled CLI and restarts Vite with AI disabled. It compares the compact preview, Overview and Business, toggles the original by keyboard, switches to a target without cached results and back, and checks the active step, zoom, source pane and inference count. Unit tests cover glossary precedence, provider resets, stale frames, source invalidation and language isolation.
+
+The [localized inspector](inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) tests switch display language during an active selection. They verify the JSX file link, translated labels and fixed notes, keyboard disclosure, selection reset, stable filter values, provider call count and narrow viewport layout. Unit tests cover unknown states, unchanged expressions and editor messages.
+
+[Overview](adr/0067-contextual-overview.md) tests cover exact JSX matches, field bindings and exclusions. The browser fixtures exercise redaction, navigation, keyboard disclosures, translation deduplication and mock provider counts. React playground checks cover both directions of the pinned state change, a narrow viewport, row filtering, slicing and option sources. Next.js fixtures check selected API evidence under webpack and Turbopack.
+
+[Task provider tests](adr/0066-task-provider-routing.md) use CLI fixtures. The router suite checks manual overrides, reversed fallback, cooldowns, disabled providers, stale settings revisions and edit pinning. The Chromium analysis suite checks the notification, two-tab settings, chat recipients, project defaults and cached attribution after a server restart.
+
 Provider tests for beta.8 run with `pnpm test`. The router suite covers explicit grants, cooldown and recovery, CLI failures, cancellation and rejected output. macOS and Windows x64 run executable fixtures under the actual OS restrictions. Other platforms verify Codex is unavailable. The bridge and Chromium suites check sanitized status and switching during a React session. Production scans cover routing, Codex and sandbox markers. See [ADR 0043](adr/0043-cli-provider-routing.md).
 
 The independent `examples/react-ja` consumer has its own `pnpm test`, `pnpm test:e2e` and `pnpm test:production` commands. They cover feature stock/role guards, commerce workflows, error/retry, mobile containment, exact nested-component mapping and production asset exclusion against the installed npm plugin. They are outside root aggregate commands; see the [example guide](../examples/react-ja/README.md#kiểm-thử-tự-động) and [ADR 0039](adr/0039-react-ja-feature-architecture.md). AI stays disabled in that fixture.
@@ -179,7 +187,7 @@ Cache unit tests use real SQLite files/workers for restart persistence, page/com
 
 ## Phase 09 coverage
 
-The Business tab journey in `analysis-ui.spec.ts` checks container, subtree and single-control scope, private exclusions, branch labels, keyboard evidence, pan, zoom, window controls and mobile layout. `frameworks.spec.ts` checks source-linked steps with AI disabled on both Next.js bundlers. The default AI-enabled browser tests use a controlled CLI. The [opt-in Next.js suite](#kiểm-tra-bằng-codex-thật) uses authenticated Codex.
+The Business tab journey in `analysis-ui.spec.ts` checks container, subtree and single-control scope, private exclusions, branch labels, keyboard evidence, pan, zoom, window controls and mobile layout. The controlled provider returns while the AI disclosure is collapsed. The test checks diagram scroll position, the status label, the saved preference after reload and source lines for grouped steps. The split view checks cover the 819/820 px boundary, long source lines, independent scrolling, pointer and keyboard resizing, remembered proportions for both layouts, focus restoration, Escape and clearing obsolete code when the action or scope changes. `frameworks.spec.ts` exercises the approval flow with four conditions and three preparation steps at 390 px and checks source-linked steps with AI disabled on both Next.js bundlers. The Business context checks cover a 160% zoom, language changes, tab scroll positions, manually scrolled code across window resizing and the selected API at 790 × 460 and 790 × 320. A React HMR fixture keeps the same control pinned across a parent edit, then changes an endpoint and checks that its former preview disappears. The default AI-enabled browser tests use a controlled CLI. The [opt-in Next.js suite](#kiểm-tra-bằng-codex-thật) uses authenticated Codex.
 
 Source-literal and selected-projection tests cover static/entity/nested text, privacy/dynamic/control exclusions, source provenance, handler/import/API reachability, sibling exclusion and unknown scope. Client reducer tests reject malformed confidence, raw private transmission, stale/late messages and check digest-only selection requests and progressive chunks.
 
@@ -249,7 +257,7 @@ Script sao chép fixture vào thư mục tạm, liên kết plugin đã build c�
 | Coupon         | `workspace evidence` và [catalog view](../examples/react-ja/tests/e2e/commerce.spec.ts)             | Kiểm tra handler, phép tính phụ thuộc state và lỗi. Phân biệt mã sai với lỗi dịch vụ bằng hành vi app.                   |
 | Đặt hàng       | `workspace evidence` và `catalog view`                                                              | Tách mở, hủy và xác nhận. Đếm POST thực sự trong mock API của example.                                                   |
 | Quyền frontend | `workspace evidence` và `staff navigation`                                                          | So sánh menu, truy cập trực tiếp và thao tác gửi hàng. Kiểm tra role trong source của nút, không kết luận quyền backend. |
-| Card và Table  | `workspace evidence`                                                                                | Đối chiếu Overview, Business, Source và đúng chiều của điều kiện ở Tester.                                               |
+| Card và Table  | `workspace evidence`                                                                                | Đối chiếu Overview, Business và Source trong cả hai bố cục.                                                              |
 
 Kiểm tra bổ sung bằng `selected call sites` cho hai nơi gọi, cập nhật file cha và reload trên server mới. Các test nói chuyện với provider trong [analysis-ui.spec.ts](../tests/e2e/analysis-ui.spec.ts) dùng CLI fixture. Chúng kiểm tra quyền và dữ liệu truyền đi, không đánh giá chất lượng model thật.
 
@@ -264,7 +272,7 @@ node tests/e2e/codex-actions.live.mjs ja
 node tests/e2e/codex-actions.live.mjs placement
 ```
 
-- `react` chọn nút duyệt, số đơn và 保存, hỏi tiếp từng nút và yêu cầu Tester viết lại ca POST. QA kiểm tra quyền trên cả tập file của màn hình demo.
+- `react` chọn nút duyệt, số đơn và 保存, hỏi tiếp từng nút và kiểm tra các điều kiện gửi POST.
 - `ja` chọn nút thêm giỏ trong hai bố cục, áp dụng coupon, mở, hủy, xác nhận và kiểm tra quyền giao hàng. Dùng plugin workspace và API demo.
 - `placement` chọn hai nút có cùng nhãn và JSX, kiểm tra endpoint riêng, sau đó thay callback trong file cha của bản sao tạm và chọn lại sau HMR.
 
@@ -272,7 +280,7 @@ Mỗi phản hồi giải thích và Chat phải có trạng thái suy luận đ
 
 #### Next.js App Router
 
-Chạy từ thư mục gốc trong phiên đã đăng nhập đúng tài khoản Codex. [Bộ test Next.js](../tests/e2e/next-codex.live.ts) dùng model `gpt-6.3-astra`, tiêu hao hạn mức thật và gửi câu hỏi, trích đoạn source được cấp quyền và bằng chứng QA cho Codex. Xem [cách chọn tài khoản](configuration.md#ai-providers). Cờ kích hoạt chỉ áp dụng cho lệnh này.
+Chạy từ thư mục gốc trong phiên đã đăng nhập đúng tài khoản Codex. [Bộ test Next.js](../tests/e2e/next-codex.live.ts) dùng model `gpt-6.3-astra`, tiêu hao hạn mức thật và gửi câu hỏi và trích đoạn source được cấp quyền cho Codex. Xem [cách chọn tài khoản](configuration.md#ai-providers). Cờ kích hoạt chỉ áp dụng cho lệnh này.
 
 ```sh
 pnpm build:packages
@@ -281,7 +289,7 @@ DEVANALYST_LIVE_NEXT_CODEX=1 pnpm exec playwright test frameworks.spec.ts --grep
 
 Mỗi bundler chạy bốn kịch bản trên bản sao tạm của playground Next.js. Chỉ cho phép trang client, component, dịch vụ demo và `OrderClient.tsx`. Không bật dịch tự động, AI nền, gửi văn bản runtime, sửa source bằng AI hoặc chuyển provider. Bài test HMR tự sửa file cha trong bản sao. Server Component và phần triển khai API nằm ngoài danh sách gửi cho AI.
 
-- Đối chiếu giải thích, Chat và bản nháp QA với điều kiện duyệt, chi tiết đơn, số lần gọi API và payload thực tế.
+- Đối chiếu giải thích và Chat với điều kiện duyệt, chi tiết đơn, số lần gọi API và payload thực tế.
 - Mở lại nút 保存 khi tắt cache trên đĩa. Kết quả trong bộ nhớ phải là `fresh` và giữ nguyên lời giải thích. Kiểm tra các mốc 3, 4 và 5.
 - Tách hai nơi dùng chung JSX và kiểm tra lại endpoint sau HMR, giữ nguyên trang.
 - Vào `/orders/42`. Tiêu đề phía server phải trả `UNKNOWN` và không phát yêu cầu inspector. Nút client phải có bằng chứng, tăng bộ đếm và gửi POST refresh.

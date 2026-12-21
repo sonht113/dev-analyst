@@ -1,6 +1,15 @@
+import { renderOverview, type OverviewContext } from './overview.js';
+import {
+  taskRoute,
+  chooseTask,
+  providerName,
+  describeDestination,
+  providerChoices,
+  type ModelControls,
+} from './model-settings.js';
 import type {
   EditOption,
-  ModelSettings,
+  AiStatus,
   ComponentReference,
   InspectorItem,
   SourceReference,
@@ -27,7 +36,17 @@ import {
 } from './edit-controls.js';
 import { paintCopyableBlock } from './code-view.js';
 import { glossaryTranslation } from './glossary.js';
-import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
+import {
+  label,
+  confidenceText,
+  findingTitle,
+  sourceDescription,
+  cacheText,
+  editorMessage,
+  mappingReason,
+  type DisplayLanguage,
+  type Label,
+} from './inspection-strings.js';
 export function businessLoading(
   analysis: Pick<InspectionLane, 'state' | 'error'>,
   ai: Pick<InspectionLane, 'state' | 'error'>,
@@ -38,6 +57,16 @@ export function businessLoading(
   if (ai.state === 'STALE' && (analysis.state === 'QUEUED' || analysis.state === 'ANALYZING'))
     return 'preparingBusiness';
   return null;
+}
+
+function businessState(snapshot: InspectionSnapshot | null, pending: boolean, count: number) {
+  if (pending) return 'loading';
+  if (!snapshot) return 'unavailable';
+  const { analysis, ai } = snapshot;
+  if (ai.error === 'AI_DISABLED') return 'aiStatusOff';
+  if (analysis.state === 'STALE' || ai.state === 'STALE' || ai.cache === 'stale') return 'stale';
+  if (!count || analysis.state === 'FAILED' || ai.state !== 'READY') return 'unavailable';
+  return ai.limited || ai.completion === 'partial' ? 'partial' : 'ready';
 }
 
 interface FlowSection {
@@ -67,19 +96,7 @@ function flowSections(items: readonly InspectorItem[]): FlowSection[] {
 }
 
 function flowText(item: InspectorItem, language: DisplayLanguage): string {
-  const branches: Record<string, Label> = {
-    truthy: 'truthy',
-    falsy: 'falsy',
-    nullish: 'nullish',
-    'non-nullish': 'nonNullish',
-    iteration: 'iteration',
-  };
-  const colon = item.title.indexOf(': ');
-  const branch = branches[item.title.slice(0, colon)];
-  const title =
-    item.group === 'visibility' && branch
-      ? `${label(language, branch)}: ${item.title.slice(colon + 2)}`
-      : item.title;
+  const title = findingTitle(language, item);
   const guards = item.description.split('\nGuards: ')[1];
   return `${title}${guards ? `\n${label(language, 'guards')}: ${guards}` : ''}`;
 }
@@ -121,7 +138,6 @@ const ICONS = {
   settings: 'M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z',
   business: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
   overview: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z',
-  qa: 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 14l3 3 5-6',
   chat: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
   close: 'M6 6l12 12M18 6L6 18',
 } as const;
@@ -161,6 +177,7 @@ export function createInspectionPanel(
     ask?: (question: string) => AskResult;
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
+    models?: ModelControls;
     coding?: EditControlsOptions;
     editLocation?: () => EditLocation;
   },
@@ -186,25 +203,35 @@ export function createInspectionPanel(
     stamp = '';
   const editorNotice = make('div');
   editorNotice.setAttribute('role', 'status');
-  editorNotice.setAttribute('aria-label', 'Editor navigation');
+  let editorFeedback: string | null = null;
+  let editorRequest = 0;
+  function updateEditorNotice() {
+    editorNotice.textContent =
+      editorFeedback === null
+        ? ''
+        : editorFeedback === ''
+          ? label(language, 'openingEditor')
+          : editorMessage(language, editorFeedback);
+  }
   const openOrigin = make('button', actions);
-  openOrigin.className = 'developer-action';
   openOrigin.type = 'button';
   openOrigin.hidden = !options.openSource;
   const open = async (reference: SourceReference): Promise<void> => {
-    editorNotice.textContent = 'Opening editor…';
+    const request = ++editorRequest;
+    editorFeedback = '';
+    updateEditorNotice();
     try {
-      editorNotice.textContent =
-        (await options.openSource?.(
-          reference,
-          metadata?.mapping.status === 'VERIFIED' &&
-            metadata.mapping.source?.file === reference.file
-            ? metadata.mapping.revision
-            : undefined,
-        )) ?? 'Editor navigation unavailable.';
+      const result = await options.openSource?.(
+        reference,
+        metadata?.mapping.status === 'VERIFIED' && metadata.mapping.source?.file === reference.file
+          ? metadata.mapping.revision
+          : undefined,
+      );
+      if (request === editorRequest) editorFeedback = result ?? label('en', 'editorUnavailable');
     } catch {
-      editorNotice.textContent = 'Editor navigation failed. Reconnect and retry.';
+      if (request === editorRequest) editorFeedback = label('en', 'editorFailed');
     }
+    updateEditorNotice();
   };
   /** A component reached through the trail opens at its declaration. */
   function origin(): SourceReference | null {
@@ -224,7 +251,6 @@ export function createInspectionPanel(
   // Outside the component view, which is redrawn while results arrive and would close an open list.
   const targetRow = make('label');
   targetRow.className = 'translation-target';
-  targetRow.classList.add('developer-action');
   const targetLabel = make('span', targetRow),
     targetSelect = make('select', targetRow);
   for (const [value, text] of [
@@ -327,8 +353,16 @@ export function createInspectionPanel(
     if (metadata && !translateRuntime.hidden && !translateRuntime.disabled)
       options.translateRuntime?.(metadata);
   });
+  const fullText = make('details', details);
+  fullText.hidden = true;
+  fullText.className = 'overview-text';
+  const textHeading = make('summary', fullText);
+  const overview = make('section', details);
+  overview.className = 'selection-overview';
+  overview.hidden = true;
+  let context: OverviewContext | null = null;
   const copyRow = make('div', more);
-  copyRow.className = 'inspection-copy developer-action';
+  copyRow.className = 'inspection-copy';
   const buttons = new Map<Label, HTMLButtonElement>();
   for (const key of ['copyOriginal', 'copyTranslation', 'copyAnalysis'] as const) {
     const button = make('button', copyRow);
@@ -344,7 +378,31 @@ export function createInspectionPanel(
     );
     buttons.set(key, button);
   }
-  const analysisStatus = make('p', details);
+  // Keep diagnostics accessible without repeating routine cache updates on every tab.
+  const info = options.ide ? make('details', details) : null;
+  if (info) {
+    info.className = 'technical-info';
+    info.addEventListener('toggle', () => {
+      if (!info.open || info.hidden) return;
+      // Reveal the expanded content inside the inspector without scrolling the host.
+      const bounds = info.getBoundingClientRect();
+      const viewport = parent.getBoundingClientRect();
+      parent.scrollTop += Math.max(
+        0,
+        Math.min(bounds.top - viewport.top, bounds.bottom - viewport.bottom + 8),
+      );
+    });
+  }
+  const infoTitle = info && make('summary', info);
+  const sourceLocation = info && make('code', info);
+  const sourceTime = info && make('p', info);
+  const translationInfo = info && make('p', info);
+  const warning = info && make('p', details);
+  if (warning) {
+    warning.className = 'analysis-warning';
+    warning.setAttribute('role', 'status');
+  }
+  const analysisStatus = make('p', info ?? details);
   analysisStatus.className = 'cache-chip';
   analysisStatus.dataset['testid'] = 'analysis-status';
   const deep = make('div', details);
@@ -357,6 +415,12 @@ export function createInspectionPanel(
   const observed = make('p', deep);
   observed.className = 'source-notice';
   // Plain containers: no extra landmark or <form> is added to the host's accessibility tree.
+  const flowDetails = options.ide ? make('details', deep) : null;
+  const flowTitle = flowDetails ? make('summary', flowDetails) : null;
+  if (flowDetails) {
+    flowDetails.className = 'overview-evidence';
+    flowDetails.append(flow, explanation);
+  }
   const followup = make('div', deep);
   followup.className = 'followup';
   followup.hidden = !options.ask;
@@ -364,6 +428,38 @@ export function createInspectionPanel(
   const followupLog = make('ol', followup);
   followupLog.className = 'followup-log';
   followupLog.setAttribute('aria-live', 'polite');
+  let ai: AiStatus | undefined;
+  const route = (task: 'translate' | 'explain' | 'chat' | 'coding') =>
+    taskRoute(options.models?.menu, ai, task, language);
+  const chatControl = make('label', followup);
+  chatControl.className = 'chat-provider';
+  const chatLabel = make('span', chatControl);
+  const chatProvider = make('select', chatControl);
+  let pendingProvider: { revision: number; value: string; timer: number } | undefined;
+  function clearProviderTimer() {
+    clearTimeout(pendingProvider?.timer);
+    pendingProvider = undefined;
+  }
+  chatProvider.dataset['quickProvider'] = 'chat';
+  chatControl.hidden = true;
+  chatProvider.onchange = () => {
+    const next = chooseTask(ai?.models ?? { revision: 0 }, 'chat', chatProvider.value);
+    const value = chatProvider.value;
+    chatProvider.value = ai?.models?.providers?.chat ?? '';
+    if (!options.models?.apply(next))
+      return set(followupStatus, label(language, 'followupDisconnected'));
+    pendingProvider = {
+      revision: next.revision,
+      value,
+      timer: window.setTimeout(() => {
+        clearProviderTimer();
+        followupMessage = 'failedProvider';
+        renderFollowups();
+      }, 3500),
+    };
+    followupMessage = 'savingProvider';
+    renderFollowups();
+  };
   const followupForm = make('div', followup);
   followupForm.className = 'followup-form';
   const followupInput = make('textarea', followupForm);
@@ -409,8 +505,13 @@ export function createInspectionPanel(
   if (options.ide) businessAi.className = 'finding-sections';
   const businessSection = make('details', businessAi);
   businessSection.className = 'business-section';
-  businessSection.open = true;
-  const businessHeading = make('h3', make('summary', businessSection));
+  const businessSummary = make('summary', businessSection);
+  const businessHeading = make('h3', businessSummary);
+  const businessStatus = make('span', businessSummary);
+  businessStatus.className = 'business-status';
+  businessStatus.setAttribute('role', 'status');
+  const businessProvider = make('p', businessSection);
+  businessProvider.className = 'section-note business-provider';
   const businessMessage = make('div', businessSection);
   businessMessage.className = 'business-message ai-message section-note';
   businessMessage.setAttribute('role', 'status');
@@ -486,7 +587,7 @@ export function createInspectionPanel(
         ? t('editLogicImpact')
         : count + t('editSharedImpact');
     impact.dataset['shared'] = String(!singleSite);
-    set(impact, (choice?.inferred ? 'INFERRED · ' : '') + warning);
+    set(impact, (choice?.inferred ? label(language, 'inferred') + ' · ' : '') + warning);
     if (picker.hidden) return;
     const captions = {
       prop: t('editProp'),
@@ -640,19 +741,30 @@ export function createInspectionPanel(
   function set(node: HTMLElement, value: string): void {
     if (node.textContent !== value) node.textContent = value;
   }
-  function sourceTranslation(): string {
-    if (
+  function translationBlocked(): boolean {
+    const lane = snapshot?.translation;
+    return (
       !metadata ||
       metadata.redacted ||
-      snapshot?.translation.error === 'PRIVATE_CONTEXT' ||
-      snapshot?.translation.error === 'ROUTE_EXCLUDED'
-    )
-      return '';
+      lane?.state === 'STALE' ||
+      lane?.cache === 'stale' ||
+      lane?.error === 'SOURCE_CHANGED' ||
+      lane?.error === 'PRIVATE_CONTEXT' ||
+      lane?.error === 'ROUTE_EXCLUDED'
+    );
+  }
+  function sourceTranslation(): string {
+    if (translationBlocked()) return '';
     if (prepared) return prepared.text;
     const lane = snapshot?.translation;
-    if (lane?.state === 'READY' || lane?.state === 'STALE') {
+    if (lane?.state === 'READY') {
       const text = lane.items
-        .filter((item) => item.group === 'translation')
+        .filter(
+          (item) =>
+            item.group === 'translation' &&
+            item.cacheStatus !== 'stale' &&
+            item.confidence !== 'UNKNOWN',
+        )
         .map((item) => item.description)
         .join('\n');
       if (text) return text;
@@ -660,20 +772,33 @@ export function createInspectionPanel(
     return glossaryTranslation(originalNode.textContent ?? '', target) ?? '';
   }
   function translatedText(): string {
-    return sourceTranslation() || (runtime?.state === 'READY' ? (runtime.translation ?? '') : '');
+    return (
+      sourceTranslation() ||
+      (!translationBlocked() && runtime?.state === 'READY' ? (runtime.translation ?? '') : '')
+    );
   }
   function translationNote(translated: string): string {
+    if (translationBlocked()) return status(snapshot?.translation);
     if (prepared) {
       const origin = label(language, prepared.origin === 'ai' ? 'originAi' : 'originGlossary');
-      const parts = ['INFERRED', origin, label(language, 'screenCache')];
+      const parts = [label(language, 'inferred'), origin];
+      if (!prepared.fromSelection) parts.push(label(language, 'screenCache'));
+      if (prepared.destination) parts.push(describeDestination(prepared.destination));
       if (prepared.partial) parts.push(label(language, 'partial'));
       return parts.join(' · ');
     }
     const lane = snapshot?.translation;
     if (!translated && (!lane || ['NOT_ANALYZED', 'ANALYZING', 'QUEUED'].includes(lane.state)))
       return status(lane);
-    if (translated && !lane?.items.length) return `UNKNOWN · ${label(language, 'originGlossary')}`;
-    return `${lane?.items[0]?.confidence ?? 'UNKNOWN'} · ${status(lane)}`;
+    if (translated && !lane?.items.length)
+      return `${label(language, 'unknown')} · ${label(language, 'originGlossary')}`;
+    return [
+      confidenceText(language, lane?.items[0]?.confidence ?? 'UNKNOWN'),
+      status(lane),
+      describeDestination(lane?.destination),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
   function analysisText(): string {
     return JSON.stringify(
@@ -701,12 +826,12 @@ export function createInspectionPanel(
         label(language, 'loading')
       );
     if (lane.state === 'FAILED')
-      return `${label(language, 'unavailable')} · ${lane.error ?? 'UNKNOWN'}`;
+      return `${label(language, 'unavailable')} · ${lane.error ?? label(language, 'unknown')}`;
     if (lane.state === 'NOT_ANALYZED')
       return lane.error === 'EXPAND_TO_TRANSLATE'
         ? label(language, 'noTranslation')
         : label(language, 'waiting');
-    return `${label(language, lane.cache === 'fresh' ? 'fresh' : lane.cache === 'stale' ? 'stale' : 'miss')}${lane.completion === 'partial' ? ' · ' + label(language, 'partial') : ''}${lane.limited ? ' · ' + label(language, 'more') : ''}`;
+    return `${cacheText(language, lane.cache)}${lane.completion === 'partial' ? ' · ' + label(language, 'partial') : ''}${lane.limited ? ' · ' + label(language, 'more') : ''}`;
   }
   /** Colors an excerpt when it is first shown; most of the collected evidence is never opened. */
   const unpainted = new WeakMap<Element, () => void>();
@@ -727,7 +852,7 @@ export function createInspectionPanel(
     link.dataset['evidenceId'] = id;
     const position = reference.start
       ? `${reference.start.line}:${reference.start.column}`
-      : 'UNKNOWN';
+      : label(language, 'unknown');
     link.textContent = `${reference.file}:${position}`;
     link.title = label(language, 'evidence');
     link.setAttribute('aria-expanded', 'false');
@@ -792,18 +917,27 @@ export function createInspectionPanel(
     set(followupHeading, label(language, 'followup'));
     followupInput.placeholder = label(language, 'followupPlaceholder');
     followupInput.setAttribute('aria-label', label(language, 'followupLabel'));
-    set(followupSend, label(language, 'followupSend'));
-    const routing = window.__DEVANALYST_BRIDGE__?.getSnapshot().ai?.routing;
-    const recipient =
-      routing?.selection === 'auto'
-        ? 'Claude Code / Codex'
-        : routing?.active === 'codex'
-          ? 'Codex'
-          : 'Claude Code';
-    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', recipient));
+    const chat = route('chat');
+    const multiple = ai?.routing?.switchable;
+    chatControl.hidden = !multiple;
+    if (multiple && options.models) {
+      set(chatLabel, label(language, 'chatProvider'));
+      providerChoices(chatProvider, language, options.models.menu, ai?.models?.providers?.chat);
+      chatProvider.disabled = !!pendingProvider || followupState() === 'followupBusy';
+    }
+    set(
+      followupSend,
+      [
+        label(language, 'followupSend'),
+        multiple ? (chat.automatic ? label(language, 'aiAuto') : providerName(chat.current)) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
+    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', chat.text));
     const blocked = followupState();
     followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
-    followupSend.disabled = blocked !== null;
+    followupSend.disabled = !!pendingProvider || blocked !== null;
     followupSend.setAttribute('aria-busy', String(blocked === 'followupBusy'));
     set(
       followupStatus,
@@ -847,13 +981,15 @@ export function createInspectionPanel(
         error.textContent = followupError(turn.lane);
         continue;
       }
+      if (turn.lane.destination)
+        make('small', entry).textContent = describeDestination(turn.lane.destination);
       for (const item of turn.lane.items) {
         const answer = make('div', entry);
         answer.className = 'followup-answer';
         answer.lang = 'vi';
         const badge = make('span', answer);
         badge.className = 'confidence ' + item.confidence.toLowerCase();
-        badge.textContent = item.confidence;
+        badge.textContent = confidenceText(language, item.confidence);
         const body = make('p', answer);
         body.textContent = item.description;
         if (item.evidence) {
@@ -867,6 +1003,15 @@ export function createInspectionPanel(
   function renderBusinessExplanation(items: readonly InspectorItem[]): void {
     const pending = snapshot && businessLoading(snapshot.analysis, snapshot.ai);
     set(businessHeading, label(language, 'businessExplanation'));
+    const provider =
+      describeDestination(snapshot?.ai.destination) ||
+      (pending && options.models ? route('explain').text : '');
+    set(businessProvider, provider);
+    businessProvider.hidden = !provider;
+    const state = businessState(snapshot, !!pending, items.length);
+    businessStatus.dataset['state'] = state;
+    set(businessStatus, label(language, state === 'loading' ? 'businessPending' : state));
+    businessStatus.title = provider;
     if (items.length) businessSection.dataset['origin'] = 'ai';
     else delete businessSection.dataset['origin'];
     businessMessage.hidden = !pending && items.length > 0;
@@ -944,13 +1089,13 @@ export function createInspectionPanel(
     for (const item of selected) {
       const article = make('article', section);
       article.className = 'finding';
-      if (origin === 'ast') make('strong', article).textContent = item.title;
+      if (origin === 'ast') make('strong', article).textContent = findingTitle(language, item);
       const badge = make('span', article);
       badge.className = 'confidence ' + item.confidence.toLowerCase();
-      badge.textContent = item.confidence;
+      badge.textContent = confidenceText(language, item.confidence);
       const body = make('p', article);
       if (origin === 'ai') body.lang = 'vi';
-      body.textContent = item.description;
+      body.textContent = origin === 'ast' ? sourceDescription(language, item) : item.description;
       if (item.evidence)
         evidence(article, item.evidence.source, item.evidence.code, origin + '-' + item.id);
       if (origin === 'ast' && item.evidence) editButton(article, item.id, item.evidence.source);
@@ -976,7 +1121,7 @@ export function createInspectionPanel(
       }
       const time = make('small', article);
       time.className = 'finding-time';
-      time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
+      time.textContent = `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
     }
   }
   function renderItems(): void {
@@ -1006,7 +1151,7 @@ export function createInspectionPanel(
       set(editElement, label(language, 'editSource') + ' · JSX');
       instruction.placeholder = label(language, 'editPlaceholder');
       instruction.setAttribute('aria-label', instruction.placeholder);
-      set(review, label(language, 'reviewEdit'));
+      if (!coding) set(review, label(language, 'reviewEdit'));
       if (editTarget === 'element') editAt(editElement, editTarget, metadata.mapping.source);
       else if (scopeChoice) editAt(editElement, scopeChoice.id, scopeChoice.source);
     }
@@ -1033,7 +1178,7 @@ export function createInspectionPanel(
         body.textContent = `${section.key === 'interaction' ? label(language, item.group) + ': ' : ''}${flowText(item, language)}`;
         const badge = make('span', entry);
         badge.className = 'confidence ' + item.confidence.toLowerCase();
-        badge.textContent = item.confidence;
+        badge.textContent = confidenceText(language, item.confidence);
         if (item.group === 'value' && item.description) {
           const binding = make('p', entry);
           binding.className = 'value-binding';
@@ -1049,7 +1194,7 @@ export function createInspectionPanel(
         if (item.evidence)
           evidence(provenance, item.evidence.source, item.evidence.code, 'flow-' + item.id);
         const time = make('small', provenance);
-        time.textContent = `${item.cacheStatus} · ${new Date(item.analyzedAt).toLocaleTimeString(language)}`;
+        time.textContent = `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)}`;
       }
       if (section.items.length > (section.key === 'interaction' ? 6 : 3)) {
         const more = make('p', container);
@@ -1062,14 +1207,14 @@ export function createInspectionPanel(
       const message = make('p', flow);
       message.className = 'empty-evidence';
       message.dataset['testid'] = 'flow-absent';
-      message.textContent = `UNKNOWN · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
+      message.textContent = `${label(language, 'unknown')} · ${label(language, 'notFound')}: ${absent.map((section) => label(language, section.key)).join(', ')}.${absent.some((section) => section.key === 'visibility') ? ' ' + label(language, 'visibilityCaveat') : ''}`;
     }
     const aiSummary = aiItems.find((item) => item.group === 'purpose');
     if (aiSummary && !options.ide) {
       const ai = make('p', flow);
       ai.className = 'flow-explanation';
       ai.lang = 'vi';
-      ai.textContent = `${aiSummary.confidence} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
+      ai.textContent = `${confidenceText(language, aiSummary.confidence)} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
     }
     renderFindingSection('ai', aiItems);
     renderFindingSection('ast', analysisItems);
@@ -1100,7 +1245,7 @@ export function createInspectionPanel(
     if (!cardTranslation.hidden) {
       const confidence = snapshot?.translation.items[0]?.confidence ?? 'UNKNOWN';
       set(cardTranslation, `${clip(original, 60)} → ${clip(translated, 80)}`);
-      cardTranslation.title = `${translationTitle()} · ${confidence}`;
+      cardTranslation.title = `${translationTitle()} · ${confidenceText(language, confidence)}`;
     }
     const lane = expanded ? undefined : snapshot?.analysis,
       key = boundary ? `${boundary.component.id}:${snapshot?.revision ?? ''}` : '';
@@ -1124,12 +1269,12 @@ export function createInspectionPanel(
         if (index) value.append(', ');
         const entry = make('span', value);
         entry.textContent = factText(item);
-        entry.title = `${item.title} · ${item.confidence}`;
+        entry.title = `${item.title} · ${confidenceText(language, item.confidence)}`;
         // VERIFIED is the norm here; only weaker evidence needs a visible mark.
         if (item.confidence !== 'VERIFIED') {
           const badge = make('span', value);
           badge.className = 'confidence ' + item.confidence.toLowerCase();
-          badge.textContent = item.confidence;
+          badge.textContent = confidenceText(language, item.confidence);
         }
       }
       if (items.length > FACT_LIMIT) value.append(', …');
@@ -1155,9 +1300,61 @@ export function createInspectionPanel(
     targetSelect.setAttribute('aria-label', label(language, 'translateTo'));
     set(moreHeading, label(language, 'moreOptions'));
     set(flowHeading, label(language, 'flow'));
+    if (flowTitle) set(flowTitle, label(language, 'flow') + ' · ' + label(language, 'evidence'));
+    renderOverview(
+      overview,
+      context,
+      metadata,
+      snapshot,
+      language,
+      options.openSource ? open : undefined,
+    );
+    if (flowDetails) flowDetails.hidden = !snapshot || !snapshot.analysis.items.length;
+    const hideTranslation =
+      !!context && (metadata?.redacted || (!metadata?.text && !metadata?.accessibleLabel));
+    originalSection.hidden = translationSection.hidden = !!hideTranslation;
+    const foldText =
+      !!context &&
+      !hideTranslation &&
+      (context.kind === 'table' || context.kind === 'component') &&
+      (metadata?.text.length ?? 0) > 80;
+    fullText.hidden = !foldText;
+    set(textHeading, label(language, 'original') + ' · ' + translationTitle());
+    if (foldText && originalSection.parentElement !== fullText)
+      fullText.append(originalSection, translationSection);
+    if (!foldText && originalSection.parentElement === fullText)
+      fullText.before(originalSection, translationSection);
+    analysisStatus.hidden = !!info && !snapshot;
+    if (info && infoTitle && sourceLocation && sourceTime) {
+      const mapping = metadata?.mapping;
+      info.hidden = !mapping;
+      set(infoTitle, label(language, 'technicalInfo'));
+      const ref = mapping?.source;
+      const position = ref?.start ? ':' + ref.start.line + ':' + ref.start.column : '';
+      set(
+        sourceLocation,
+        ref
+          ? ref.file + position
+          : mapping?.status === 'UNKNOWN'
+            ? mappingReason(language, mapping.reason)
+            : '',
+      );
+      set(
+        sourceTime,
+        mapping
+          ? [
+              label(language, 'jsxOrigin'),
+              confidenceText(language, mapping.status),
+              new Date(mapping.observedAt).toLocaleTimeString(language),
+              ...(mapping.status === 'UNKNOWN' ? [label(language, 'noCache')] : []),
+            ].join(' · ')
+          : '',
+      );
+    }
     set(technicalHeading, label(language, 'technical'));
     setIcon(openOrigin, 'source', label(language, 'openSource'));
     editorNotice.setAttribute('aria-label', label(language, 'editorNavigation'));
+    updateEditorNotice();
     openOrigin.disabled = !origin()?.start;
     parent.lang = language;
     setIcon(
@@ -1174,7 +1371,8 @@ export function createInspectionPanel(
         option.value === 'dark' ? 'dark' : option.value === 'light' ? 'light' : 'system',
       );
     for (const option of confidence.options)
-      option.textContent = option.value === 'all' ? label(language, 'all') : option.value;
+      option.textContent =
+        option.value === 'all' ? label(language, 'all') : confidenceText(language, option.value);
     confidence.setAttribute('aria-label', label(language, 'all'));
     search.placeholder = label(language, 'filter');
     search.setAttribute('aria-label', label(language, 'filter'));
@@ -1183,7 +1381,7 @@ export function createInspectionPanel(
     translation.lang = target;
     const source = sourceTranslation();
     const translated = translatedText();
-    const state = source ? undefined : runtime?.state;
+    const state = source || translationBlocked() ? undefined : runtime?.state;
     const lane = snapshot?.translation;
     const canRequest =
       expanded &&
@@ -1200,7 +1398,13 @@ export function createInspectionPanel(
     set(
       translationStatus,
       state === 'READY' && translated
-        ? `INFERRED · ${label(language, 'runtimeText')}`
+        ? [
+            label(language, 'inferred'),
+            label(language, 'runtimeText'),
+            describeDestination(runtime?.destination),
+          ]
+            .filter(Boolean)
+            .join(' · ')
         : state === 'TRANSLATING'
           ? label(language, 'runtimeTranslating')
           : state === 'BUSY'
@@ -1208,7 +1412,7 @@ export function createInspectionPanel(
             : state === 'FAILED' || state === 'SKIPPED'
               ? `${label(language, 'runtimeFailed')}${runtime?.error ? ` (${runtime.error})` : ''}`
               : canRequest
-                ? label(language, 'runtimeConsent')
+                ? label(language, 'runtimeConsent') + ' · ' + route('translate').text
                 : translationNote(translated),
     );
     for (const [key, button] of buttons) {
@@ -1220,16 +1424,86 @@ export function createInspectionPanel(
             ? !translated
             : !snapshot?.analysis.items.length && !snapshot?.ai.items.length;
     }
-    // The analysis line below already explains that AI is off.
-    translationStatus.hidden = !state && !translated && lane?.error === 'AI_DISABLED';
+    const disabled = !state && !translated && lane?.error === 'AI_DISABLED';
+    translationStatus.hidden = !translationInfo && disabled;
+    if (disabled && translationInfo) set(translationStatus, label(language, 'aiStatusOff'));
     set(
       analysisStatus,
-      `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`,
+      (info
+        ? 'AST · ' +
+          status(snapshot?.analysis) +
+          '\n' +
+          label(language, 'ai') +
+          ' · ' +
+          status(snapshot?.ai)
+        : `${status(snapshot?.analysis)} · ${label(language, 'ai')}: ${status(snapshot?.ai)}`) +
+        (snapshot?.ai.destination ? ' · ' + describeDestination(snapshot.ai.destination) : ''),
     );
+    if (translationInfo && warning) {
+      // Keep translation progress, stale evidence, failures and limits visible.
+      const note = translationStatus.textContent ?? '';
+      const routine =
+        translated &&
+        !prepared?.partial &&
+        (prepared ||
+          state === 'READY' ||
+          (lane?.state === 'READY' &&
+            lane.cache !== 'stale' &&
+            lane.completion !== 'partial' &&
+            !lane.limited &&
+            lane.items.length));
+      translationInfo.hidden = !routine;
+      if (routine) {
+        set(translationInfo, label(language, 'sectionTranslation') + ' · ' + note);
+        const cached =
+          prepared?.origin === 'ai' && !prepared.fromSelection
+            ? label(language, 'screenCache')
+            : !prepared && state !== 'READY' && lane?.cache === 'fresh'
+              ? cacheText(language, 'fresh')
+              : '';
+        const confidence =
+          prepared || state === 'READY' ? 'INFERRED' : (lane?.items[0]?.confidence ?? 'UNKNOWN');
+        const origin =
+          state === 'READY'
+            ? label(language, 'runtimeText')
+            : prepared?.origin === 'glossary' || (!prepared && !lane?.destination)
+              ? label(language, 'originGlossary')
+              : label(language, 'originAi');
+        set(
+          translationStatus,
+          [confidenceText(language, confidence), origin, cached].filter(Boolean).join(' · '),
+        );
+      } else set(translationInfo, '');
+      const warnings: string[] = [];
+      if (snapshot) {
+        for (const [title, entry] of [
+          ['AST', snapshot.analysis],
+          [label(language, 'ai'), snapshot.ai],
+        ] as const) {
+          if (
+            (entry === snapshot.analysis &&
+              (entry.state === 'ANALYZING' || entry.state === 'QUEUED')) ||
+            entry.state === 'FAILED' ||
+            entry.state === 'STALE' ||
+            entry.cache === 'stale' ||
+            entry.limited ||
+            entry.completion === 'partial' ||
+            entry.error === 'ROUTE_EXCLUDED' ||
+            entry.error === 'PRIVATE_CONTEXT'
+          ) {
+            const message = status(entry);
+            if (!warnings.some((w) => w.endsWith(message))) warnings.push(title + ' · ' + message);
+          }
+        }
+      }
+      set(warning, warnings.join(' · '));
+      warning.hidden = !warnings.length;
+    }
     set(explanation, label(language, 'sourceOnly'));
     set(observed, label(language, 'observedDisabled'));
     observed.hidden =
       !metadata ||
+      !!context?.state ||
       (!('disabled' in metadata.attributes) && metadata.attributes['aria-disabled'] !== 'true');
     set(metadataSummary, label(language, 'metadata'));
     set(metadataText, metadata ? JSON.stringify(metadata, null, 2) : '');
@@ -1261,7 +1535,9 @@ export function createInspectionPanel(
       nextPrepared: PreparedTranslation | null = null,
       nextRuntime: RuntimeTextSnapshot | null = null,
       nextSource: SourceReference | null = null,
+      nextContext: OverviewContext | null = null,
     ): void {
+      context = nextContext;
       prepared = nextPrepared;
       metadata = next;
       described = nextDescribed;
@@ -1269,6 +1545,11 @@ export function createInspectionPanel(
       boundary = nextBoundary;
       const element = next?.mapping.status === 'VERIFIED' ? next.mapping.elementId : '';
       if (element !== selectedElement) {
+        editorFeedback = null;
+        editorRequest++;
+        if (info) info.open = false;
+        fullText.open = false;
+        if (flowDetails) flowDetails.open = false;
         focusEdit = false;
         technical.open = false;
         search.value = '';
@@ -1291,17 +1572,28 @@ export function createInspectionPanel(
       expanded = isExpanded;
       const key = [
         selectedElement,
+        context?.kind,
+        context?.state,
+        context?.facts?.version,
+        metadata?.redacted,
         prepared?.text,
         prepared?.origin,
+        prepared?.fromSelection,
+        ai?.routing?.revision,
+        ai?.models?.revision,
+        ai?.routing?.active,
+        ai?.routing?.cooling?.join(),
+        describeDestination(prepared?.destination),
         prepared?.partial,
         runtime?.state,
         runtime?.translation,
         runtime?.error,
         snapshot?.requestId,
         metadata?.mapping.status,
+        metadata?.mapping.status === 'UNKNOWN' ? metadata.mapping.reason : '',
         metadata?.mapping.status === 'VERIFIED' ? metadata.mapping.revision : '',
         metadata?.text,
-        metadata?.attributes['disabled'],
+        metadata && 'disabled' in metadata.attributes,
         metadata?.attributes['aria-disabled'],
         snapshot?.version,
         boundary?.component.id,
@@ -1326,7 +1618,16 @@ export function createInspectionPanel(
     /** Secondary controls; hidden behind one disclosure in the details view. */
     more,
     moreHeading,
-    updateCodingModels: (models: ModelSettings | undefined) => coding?.updateModels(models),
+    clearProviderTimer,
+    updateAI(next: AiStatus | undefined) {
+      if (pendingProvider && (!next || pendingProvider.revision !== (next.models?.revision ?? 0))) {
+        followupMessage =
+          (next?.models?.providers?.chat ?? '') === pendingProvider.value ? null : 'failedProvider';
+        clearProviderTimer();
+      }
+      ai = next;
+      if (next) coding?.updateModels(next.models, route('coding').first);
+    },
     business,
     businessSection,
     openEvidence: options.openSource ? open : undefined,
@@ -1334,9 +1635,9 @@ export function createInspectionPanel(
     targetRow,
     followup,
     component,
-    placeComponent(overview: boolean): void {
-      if (overview && component.parentElement !== details) translationSection.after(component);
-      if (!overview && component.parentElement === details) card.before(component);
+    placeComponent(showOverview: boolean): void {
+      if (showOverview && component.parentElement !== details) overview.after(component);
+      if (!showOverview && component.parentElement === details) card.before(component);
     },
     getLanguage: () => language,
   };

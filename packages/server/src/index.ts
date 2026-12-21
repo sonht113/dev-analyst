@@ -299,20 +299,26 @@ export function createDevelopmentIntegration(
     changed: publishAiStatus,
   });
   let aiStatus = router.snapshot();
+  let lastTranslation = router.destination('translate').provider;
   let selections: number[] = [];
   function publishAiStatus(status: AiStatus): void {
     if (disposed || !configuration.success) return;
     const before = aiStatus.routing;
+    const aiStatusBefore = aiStatus.models;
     aiStatus =
       configuration.data.ai.enabled && configuration.data.ai.translateRuntimeText
         ? { ...status, runtimeText: true }
         : status;
     if (status.routing && before) {
       const selected = before.revision !== status.routing.revision;
-      if (selected || before.active !== status.routing.active) {
+      const translation = router.destination('translate').provider;
+      if (
+        selected ||
+        (status.models?.revision === aiStatusBefore?.revision && lastTranslation !== translation)
+      )
         screen?.providerChanged(selected);
-        if (selected) inspection?.invalidate('*');
-      }
+      lastTranslation = translation;
+      if (selected) inspection?.invalidate('*');
     }
     // Tells the browser whether it may send the text of a selected element for translation.
     bridge?.aiStatus(aiStatus);
@@ -351,6 +357,7 @@ export function createDevelopmentIntegration(
         if (!router.selectModels(choice.models)) return;
         selections.push(now);
         const changed = (task: 'translate' | 'explain' | 'background') =>
+          previous?.providers?.[task] !== choice.models.providers?.[task] ||
           router.menus.some(
             ({ provider }) =>
               (previous?.[provider]?.[task] ?? 0) !== (choice.models[provider]?.[task] ?? 0),
@@ -872,6 +879,7 @@ export function createDevelopmentIntegration(
   const modelMenu = configuration.data.ai.enabled
     ? {
         providers: router.menus,
+        defaults: configuration.data.ai.taskProviders,
         background:
           options.preanalysis?.enabled !== false && options.preanalysis?.backgroundAI === true,
         coding: !!coding,
@@ -891,6 +899,7 @@ export function createDevelopmentIntegration(
     'tokenize.js': '@devanalyst/inspector/tokenize',
     'edit-review.js': '@devanalyst/inspector/edit-review',
     'inspection-client.js': '@devanalyst/inspector/inspection-client',
+    'overview.js': '@devanalyst/inspector/overview',
     'overview-tree.js': '@devanalyst/inspector/overview-tree',
     'compact-view.js': '@devanalyst/inspector/compact-view',
     'business-flow.js': '@devanalyst/inspector/business-flow',

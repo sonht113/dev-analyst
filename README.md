@@ -9,7 +9,6 @@
 
 - Hover để đọc giải thích component; **Alt+Click** để chọn phần tử và xem source.
 - Xem cả nút chưa render, đọc luồng nghiệp vụ và tìm thao tác hoặc component có thể chịu ảnh hưởng khi API thay đổi.
-- Tạo ca kiểm thử thủ công, ghi trạng thái và sao chép kết quả sang Markdown hoặc Excel.
 - Ghim rồi kéo popup sang vị trí thuận tiện để xem giao diện bên dưới.
 - Giao diện tiếng Việt/Anh/Nhật; dịch nhãn tiếng Nhật sang tiếng Việt hoặc tiếng Anh.
 - Phân tích nguồn deterministic, mở VS Code/Cursor/Zed và hỏi AI khi chủ động bật tính năng này.
@@ -25,7 +24,17 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 **Điểm mới trong beta.9** — Inspector khởi động sẵn worker cho lần chọn đầu tiên và ưu tiên cập nhật chỉ mục của file vừa lưu. Bạn có thể [sửa khung bao quanh ô nhập](docs/playgrounds.md#edit-a-form-in-the-beta9-workspace) và duyệt diff trước khi áp dụng.
 
-Mở **Tổng quan** để duyệt cây component hoặc **Developer → [Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
+Mở **Tổng quan** để duyệt cây component hoặc **[Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
+
+Trong bản workspace sau beta.10, **Tổng quan** ưu tiên thông tin của phần tử đang chọn. Chọn nút để xem trạng thái, điều kiện trong mã và đường gọi API. Chọn ô nhập để xem liên kết với state và ràng buộc JSX. Giá trị đang nhập được giữ riêng tư.
+
+Khi chọn cùng một nhãn tiếng Nhật, popup thu gọn, **Tổng quan** và **Nghiệp vụ** cùng dùng bản dịch phù hợp với **Dịch sang**, kể cả khi AI đang tắt và có bản dịch đã lưu. Trong sơ đồ, bấm **原文** để đối chiếu nhãn gốc mà vẫn giữ bước đang xem.
+
+Trong **Nghiệp vụ**, sơ đồ mở trước và tự căn theo chiều rộng cửa sổ. Chọn một bước để đối chiếu mã nguồn bên cạnh sơ đồ hoặc bên dưới khi cửa sổ hẹp. Khi thu phóng hoặc đổi ngôn ngữ giao diện, Inspector giữ bước đang xem nếu vẫn khớp với mã nguồn. Kéo thanh chia để chỉnh kích thước, nhấn **Esc** để đóng khung mã. Phần giải thích AI bên dưới mặc định thu gọn và nhớ lựa chọn đóng hoặc mở trong phiên của tab trình duyệt.
+
+Trong IDE, bấm tên file để mở vị trí JSX hoặc mở [Thông tin kỹ thuật](docs/inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) để xem đường dẫn đầy đủ trong dự án và trạng thái bộ nhớ đệm. Đổi ngôn ngữ giao diện vẫn giữ nguyên mã nguồn và bộ lọc đang chọn.
+
+Trong workspace, mở **Cài đặt → Nhà cung cấp theo tác vụ** để chọn CLI cho dịch, phân tích và chat. Khi bật [Tự chuyển](docs/configuration.md#ai-providers), inspector thông báo bên nhận tiếp theo và lý do chuyển. Mỗi lượt sửa mã giữ nguyên nhà cung cấp và model đã chọn.
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -86,7 +95,7 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 
 Dùng beta.9 để thử các bước sau trong playground React hoặc Next.js.
 
-1. Trong playground, chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Developer → Nghiệp vụ** và **Mã nguồn**.
+1. Trong playground, chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Nghiệp vụ** và **Mã nguồn**.
 2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
 3. Đóng inspector, bấm duyệt trong ứng dụng demo và kiểm tra POST ở Network. Trên Next.js, mở thêm `/orders/42` để so sánh tiêu đề phía server với nút trong `OrderClient.tsx`.
 
@@ -102,7 +111,7 @@ Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ 
 DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
 ```
 
-Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Developer → Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chọn **Song song** để so sánh hai bản và dùng **Yêu cầu chỉnh sửa thêm** để tinh chỉnh ngay dưới diff. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
+Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chọn **Song song** để so sánh hai bản và dùng **Yêu cầu chỉnh sửa thêm** để tinh chỉnh ngay dưới diff. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
 
 Để sửa riêng tiêu đề một card, rê chuột lên **注文総数** rồi chọn **Sửa với AI → Phạm vi sửa → Giá trị prop · title**. Kiểm tra nơi gọi trước khi gửi để tránh đổi JSX dùng chung cho nhiều card.
 
@@ -112,20 +121,20 @@ Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save
 
 ## Dùng inspector
 
-| Thao tác                | Kết quả                                           |
-| ----------------------- | ------------------------------------------------- |
-| Hover 2 giây            | Mở popup giải thích component; không khởi chạy AI |
-| Alt+Hover               | Mở popup ngay và khoanh phần tử sẽ được chọn      |
-| Alt+Click               | Chọn, ghim phần tử và xem source/analysis         |
-| Kéo tay nắm sáu chấm    | Di chuyển popup đã ghim                           |
-| Nút nổi Analysis on/off | Bật/tắt inspection và phân tích của tab           |
-| Escape                  | Đóng selection/menu                               |
+| Thao tác               | Kết quả                                           |
+| ---------------------- | ------------------------------------------------- |
+| Hover 2 giây           | Mở popup giải thích component; không khởi chạy AI |
+| Alt+Hover              | Mở popup ngay và khoanh phần tử sẽ được chọn      |
+| Alt+Click              | Chọn, ghim phần tử và xem source/analysis         |
+| Kéo tay nắm sáu chấm   | Di chuyển popup đã ghim                           |
+| Nút nổi DA (workspace) | Bật/tắt inspection và phân tích của tab           |
+| Escape                 | Đóng selection/menu                               |
 
-### Kiểm thử thủ công và xem ảnh hưởng của API
+### Kiểm tra điều kiện và ảnh hưởng của API
 
-Giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, di chuột vào popup rồi chọn **Ghim**. Mở [Ca kiểm thử](docs/inspector-ui.md#thử-một-ca-trên-react-playground) để kiểm tra trường hợp chưa chọn đơn. Sao chép kết quả trước khi đóng. Tìm `POST /api/react-orders` trong **Ảnh hưởng API** để xem riêng các thao tác gửi yêu cầu và nơi có thể dùng dữ liệu.
+Trong workspace, Inspector mở trực tiếp giao diện lập trình viên. Kéo **DA** hoặc dùng phím mũi tên để chuyển góc. Nhấp phải vào nút để ẩn và dùng Tab đến nút để hiện lại. Bản npm beta.10 vẫn dùng nút nổi và bộ chọn vai trò cũ.
 
-Bốn công cụ hoạt động khi AI tắt. Dùng [từ điển dự án](docs/configuration.md#project-glossary) để thống nhất bản dịch. Khi Claude sẵn sàng, có thể [viết lại từng ca kiểm thử](docs/claude-code.md#viết-lại-ca-kiểm-thử) theo ngôn ngữ giao diện.
+Giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, vào popup rồi chọn **Ghim**. Xem [điều kiện khóa nút](docs/inspector-ui.md#kiểm-tra-nút-duyệt-trên-react-playground) và **Luồng nghiệp vụ**. Tìm `POST /api/react-orders` trong **Ảnh hưởng API**. Ba công cụ này dùng được khi tắt AI. Xem thêm [từ điển dự án](docs/configuration.md#project-glossary).
 
 **VERIFIED** là có bằng chứng nguồn, không chứng minh code đã thực thi. **INFERRED** là diễn giải có giới hạn; **UNKNOWN** là chưa đủ bằng chứng. Xem [hướng dẫn inspector](docs/inspector-ui.md) cho phím tắt, bản dịch, theme, quyền riêng tư và giới hạn mapping.
 

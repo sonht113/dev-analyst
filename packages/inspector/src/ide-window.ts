@@ -5,9 +5,13 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const edges = ['n', 'e', 's', 'w', 'ne', 'nw', 'sw', 'se'] as const;
 type Handle = (typeof edges)[number] | 'move';
 
-export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, notice: () => void) {
+export function createIdeWindow(
+  panel: HTMLElement,
+  title: HTMLButtonElement,
+  notice: () => void,
+  onWidth?: (width: number) => void,
+) {
   let dock: Dock = 'float';
-  let tester = false;
   let state: 'normal' | 'min' | 'max' = 'normal';
   let frame: Frame | null = null;
   // Moving the minimized title bar must leave the restored layout intact.
@@ -24,7 +28,6 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (saved && typeof saved === 'object') {
-      tester = 'tester' in saved && saved.tester === true;
       if ('dock' in saved && (saved.dock === 'left' || saved.dock === 'right')) dock = saved.dock;
       if (
         'dockWidth' in saved &&
@@ -51,7 +54,6 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
       localStorage.setItem(
         storageKey,
         JSON.stringify({
-          tester,
           dock,
           dockWidth,
           frame: frame && [frame.x, frame.y, frame.width, frame.height],
@@ -91,9 +93,11 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
     }
     panel.dataset['dock'] = dock;
     panel.dataset['window'] = state;
+    panel.toggleAttribute('data-short', box.height < 370);
     title.disabled = state === 'max' || (state === 'normal' && dock !== 'float');
     for (const [name, value] of Object.entries(box))
       panel.style.setProperty('--ide-' + name, value + 'px');
+    onWidth?.(box.width);
     return box;
   }
   function resize(start: Frame, handle: Handle, dx: number, dy: number) {
@@ -174,18 +178,11 @@ export function createIdeWindow(panel: HTMLElement, title: HTMLButtonElement, no
   return {
     fit,
     stop,
-    get tester() {
-      return tester;
-    },
     get dock() {
       return dock;
     },
     get state() {
       return state;
-    },
-    setTester(value: boolean) {
-      tester = value;
-      save();
     },
     position(value: Dock) {
       dock = value;

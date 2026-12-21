@@ -25,9 +25,22 @@ const excluded =
 
 /** @internal Whether an element or any ancestor is excluded from inspection content. */
 export function privateElement(element: Element): boolean {
+  return excludedAncestor(element, false);
+}
+/** The field itself stays redacted. Only its verified JSX can supply a static overview. */
+export function sourceField(element: Element): boolean {
+  return (
+    element.matches('input,textarea,select') &&
+    !element.matches(
+      'input[type=password],input[type=hidden],input[type=file],[data-devanalyst-overlay],[data-private], [data-devanalyst-private],[contenteditable]',
+    ) &&
+    !excludedAncestor(element, true)
+  );
+}
+function excludedAncestor(element: Element, skipField: boolean): boolean {
   let current: Element | null = element;
   for (let depth = 0; current && depth < 128; depth += 1) {
-    if (current.matches(excluded)) return true;
+    if ((!skipField || depth > 0) && current.matches(excluded)) return true;
     const root = current.getRootNode();
     current =
       current.parentElement ??

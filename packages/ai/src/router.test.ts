@@ -58,6 +58,42 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
   return { ...f, router, provider: router.provider(), codex: executable, profile };
 }
 describe('AI provider routing', () => {
+  it('accepts only enabled task providers, keeps manual overrides independent and rejects stale updates', async () => {
+    expect(() => defineConfig({ ai: { taskProviders: { chat: 'codex' } } })).toThrow();
+    const f = await setup('standard', { mode: 'manual', taskProviders: { chat: 'codex' } });
+    expect(f.router.snapshot().models).toMatchObject({ revision: 0, providers: { chat: 'codex' } });
+    expect(f.router.identity('chat').provider).toBe('codex');
+    expect(f.router.identity('translate').provider).toBe('claude-code');
+    expect(f.router.selectModels({ revision: 0, providers: { coding: 'codex' } })).toBe(false);
+    expect(f.router.selectModels({ revision: 0, providers: { explain: 'claude' } })).toBe(true);
+    expect(f.router.selectModels({ revision: 0 })).toBe(false);
+    expect(f.router.select('codex')).toBe(true);
+    expect(f.router.identity('chat').provider).toBe('codex');
+    expect((await f.provider.explainDetailed(f.request)).destination).toEqual({
+      provider: 'claude',
+      model: 'sonnet',
+    });
+    expect(f.router.snapshot().routing?.active).toBe('codex');
+  });
+  it('falls back from a task override without changing a healthy default or repeating the notice', async () => {
+    const f = await setup('standard', { taskProviders: { chat: 'codex' } });
+    await rm(f.codex);
+    const chat = f.router.provider({}, 'chat');
+    const response = await chat.explainDetailed(f.request);
+    expect(response.destination).toEqual({ provider: 'claude', model: 'sonnet' });
+    expect(f.router.snapshot().routing).toMatchObject({
+      active: 'claude',
+      reason: null,
+      cooling: ['codex'],
+      notice: { id: 1, task: 'chat', from: 'codex', to: 'claude' },
+    });
+    await chat.explainDetailed(f.request);
+    expect(f.router.snapshot().routing?.notice?.id).toBe(1);
+    expect(f.router.select('claude')).toBe(true);
+    await expect(chat.explainDetailed(f.request)).rejects.toBeDefined();
+    expect(f.router.snapshot().routing?.notice).toBeUndefined();
+    expect((await f.calls()).filter((entry) => entry.input)).toHaveLength(2);
+  });
   it('uses project defaults per task and applies only allowed, current settings atomically', () => {
     const config = defineConfig({
       ai: {
@@ -282,6 +318,13 @@ describe('AI provider routing', () => {
         instruction: 'Rename button',
       }),
     ).rejects.toMatchObject({ code: 'AI_QUOTA_EXHAUSTED' });
+    await expect(
+      f.provider.proposeEdit({
+        source: f.evidence.evidence.source,
+        revision: f.request.sourceHashes['src/App.tsx'],
+        instruction: 'Rename button',
+      }),
+    ).rejects.toMatchObject({ code: 'AI_QUOTA_EXHAUSTED' });
     expect(f.router.snapshot()).toEqual(before);
     const call = (await f.calls()).find((entry) => entry.input);
     expect(call?.args[call.args.indexOf('--model') + 1]).toBe('custom-model');
@@ -338,6 +381,8 @@ describe('AI provider routing', () => {
       const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
       const reply = await f.provider.explainDetailed(f.request);
       expect(reply.provider).toBe('codex');
+      expect(reply.destination).toEqual({ provider: 'codex', model: 'gpt-6.2-sol' });
+      expect(f.router.identity('coding').provider).toBe('claude-code');
       expect(reply.findings[0]?.explanation).toBe('Codex response');
       expect(f.router.snapshot()).toMatchObject({
         state: 'ready',
@@ -348,6 +393,7 @@ describe('AI provider routing', () => {
         texts: [{ id: 'x', text: '保存', file: f.file }],
         sourceHashes: f.request.sourceHashes,
       });
+      expect(translation.destination).toEqual({ provider: 'codex', model: 'gpt-6-luna' });
       expect(translation.translations).toEqual([{ id: 'x', text: 'Codex translation' }]);
       expect(await count()).toBe(1);
       clock.mockReturnValue(Date.now() + 31 * 60_000);

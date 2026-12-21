@@ -165,6 +165,180 @@ async function select(page: Page, selector: string) {
     .toBe('VERIFIED');
   return page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping);
 }
+test('React IDE keeps order details accessible and the pinned approval notice current', async ({
+  page,
+}, testInfo) => {
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default { inspector: { layout: 'ide', language: 'vi', theme: 'dark' } };",
+  );
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(app.url);
+    await connected(page);
+    const inspector = page.locator('devanalyst-inspector');
+    const detail = page.getByRole('button', { name: '注文の詳細: 43', exact: true });
+    await expect(detail).toBeInViewport();
+    await page.evaluate(() => document.fonts.ready);
+    // A locator click may scroll the page and hide the overlap. Hit the original center.
+    const box = await detail.boundingBox();
+    if (!box) throw Error('Missing order action');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator('#drawer-title')).toHaveText('注文 #43');
+    await expect(inspector.locator('#analysis-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '詳細を閉じる' }).click();
+
+    const approval = page.locator('.bulk button');
+    await expect(approval).toBeDisabled();
+    await approval.click({ modifiers: ['Alt'], force: true });
+    const summary = inspector.locator('.selection-overview');
+    const notice = summary.getByText('Đang khóa', { exact: true });
+    await expect(inspector.locator('#hint .quick-file')).toHaveText('BulkActions.tsx:20:7');
+    await expect(inspector.locator('#hint .jsx-verified')).toHaveText('Đã xác minh');
+    await expect(summary.locator('li')).toHaveCount(4);
+    await expect(summary).toContainText('reviewer');
+    await expect(summary).toContainText('App.tsx:82');
+    await expect(summary).toContainText('POST /api/react-orders');
+    await expect(summary).toContainText('onApprove → approve → execute');
+    await expect(notice).toBeVisible();
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('approval.png') });
+    for (const selected of [true, false]) {
+      await page.getByLabel('注文を選択: 42', { exact: true }).setChecked(selected);
+      await expect(approval).toBeEnabled({ enabled: selected });
+      await expect(notice).toBeVisible({ visible: !selected });
+      await expect(summary.getByText('Đang bật', { exact: true })).toBeVisible({
+        visible: selected,
+      });
+      await expect(inspector.locator('#panel')).toContainText('BulkActions');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(notice).toBeInViewport();
+    await expect(summary.getByText('POST /api/react-orders', { exact: true })).toBeInViewport();
+    await expect
+      .poll(() =>
+        inspector.locator('#panel').evaluate((node) => node.scrollWidth <= node.clientWidth),
+      )
+      .toBe(true);
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('approval-mobile.png') });
+    const conditions = summary.locator('.overview-code');
+    await expect(conditions).not.toHaveAttribute('open');
+    await conditions.locator('summary').press('Enter');
+    await expect(conditions).toHaveAttribute('open');
+    await expect(conditions).toContainText('selected.length');
+    await conditions.locator('summary').press('Space');
+    await expect(conditions).not.toHaveAttribute('open');
+    await inspector.locator('.ide-tabs [data-icon=business]').click();
+    const diagram = inspector.locator('.business-diagram');
+    await expect(diagram.locator('[data-kind=api]').first()).toContainText(
+      'POST /api/react-orders',
+    );
+    const viewport = inspector.locator('.business-viewport');
+    await expect
+      .poll(() => viewport.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      .toBe(true);
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('flow-approval.png') });
+    await expect(inspector.locator('.business-status')).toHaveText('AI: đang tắt');
+    await expect(diagram.locator('.business-setup summary')).toHaveText('Chuẩn bị xử lý · 3 bước');
+    const gates = diagram.locator('.business-conditions');
+    await expect(gates.locator('summary')).toHaveText('Điều kiện · 4');
+    await gates.locator('summary').press('Enter');
+    await expect(gates.locator('button:visible')).toHaveCount(4);
+    await gates.locator('summary').press('Space');
+    const apiStep = diagram.locator('[data-kind=api]').first();
+    const proof = inspector.locator('.business-proof');
+    const separator = inspector.locator('.business-divider');
+    const targetLine = proof.locator('.business-code .code-line[data-selected]').first();
+    await apiStep.click();
+    await expect(targetLine).toContainText('/api/react-orders');
+    await expect(targetLine).toBeInViewport();
+    await expect(apiStep).toBeInViewport();
+    await expect(separator).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect
+      .poll(() => proof.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      .toBe(true);
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('split-mobile.png') });
+    const zoomIn = inspector.locator('.business-scale button').nth(2);
+    for (let i = 0; i < 3; i++) await zoomIn.click();
+    await expect(apiStep).toBeInViewport({ ratio: 0.65 });
+    await expect(targetLine).toBeInViewport();
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('context-zoom.png') });
+    await inspector.locator('.ide-prefs').click();
+    await inspector.locator('.inspection-controls select').first().selectOption('en');
+    await inspector.locator('.ide-tabs [data-icon=business]').click();
+    await expect(inspector.locator('.business-reset')).toHaveText('160%');
+    await expect(targetLine).toContainText('/api/react-orders');
+    await expect(apiStep).toHaveAttribute('aria-pressed', 'true');
+    await expect(apiStep).toBeInViewport({ ratio: 0.65 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-language.png') });
+    await inspector.locator('.ide-prefs').click();
+    await inspector.locator('.inspection-controls select').first().selectOption('vi');
+    await inspector.locator('.ide-tabs [data-icon=business]').click();
+    await inspector.locator('.business-reset').click();
+    await page.setViewportSize({ width: 790, height: 460 });
+    await expect(targetLine).toBeInViewport({ ratio: 0.9 });
+    await expect(apiStep).toBeInViewport({ ratio: 0.9 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-short.png') });
+    await page.setViewportSize({ width: 790, height: 320 });
+    await expect(targetLine).toBeInViewport({ ratio: 0.9 });
+    await expect(apiStep).toBeInViewport({ ratio: 0.9 });
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('context-minimum.png') });
+    await proof.locator('.business-close').click();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('flow-desktop.png') });
+    await inspector.locator('.business-expand').click();
+    await apiStep.click();
+    await expect(separator).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(targetLine).toContainText('/api/react-orders');
+    await expect(targetLine).toBeInViewport();
+    await expect(apiStep).toBeInViewport();
+    await inspector
+      .locator('#panel')
+      .screenshot({ path: testInfo.outputPath('split-desktop.png') });
+    await page.keyboard.press('Escape');
+    await expect(proof).toBeHidden();
+    await page.keyboard.press('Escape');
+    const input = page.getByLabel('注文を検索');
+    await input.fill('REDACT_RUNTIME_QUERY');
+    await input.click({ modifiers: ['Alt'] });
+    await expect(summary).toContainText('query');
+    await expect(summary).toContainText('onQueryChange');
+    await expect(inspector.locator('#panel')).not.toContainText('REDACT_RUNTIME_QUERY');
+    await page.keyboard.press('Escape');
+    await input.fill('');
+    await page.getByLabel('ステータスで絞り込み').click({ modifiers: ['Alt'] });
+    await expect(summary).toContainText('Object.entries(statusLabels)');
+    await expect(summary).toContainText('onStatusChange');
+    await expect(summary).not.toContainText('onSortChange');
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('select.png') });
+    await page.keyboard.press('Escape');
+    await page
+      .locator('table')
+      .evaluate((el) =>
+        el.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }),
+        ),
+      );
+    await expect(summary).toHaveAttribute('data-kind', 'table');
+    await expect(summary).toContainText('orders');
+    await expect(summary).toContainText('filtered.slice');
+    await expect(summary).toContainText('query.toLowerCase');
+    await inspector.locator('#panel').screenshot({ path: testInfo.outputPath('table.png') });
+  } finally {
+    await app.close();
+  }
+});
+
 for (const entry of [
   { framework: 'next' as const, bundler: 'webpack' },
   { framework: 'next' as const, bundler: 'turbopack' },
@@ -235,6 +409,9 @@ for (const entry of [
         'devanalyst-inspector .inspection-details [data-section=structure]',
       );
       await expect(structure.locator('.tree-root')).toHaveText('InspectorLab');
+      await expect(page.locator('devanalyst-inspector .selection-overview')).toContainText(
+        '/api/next-orders',
+      );
       await page.locator('devanalyst-inspector .ide-tabs [data-icon=business]').click();
       await expect(structure).toBeHidden();
       const business = page.locator('devanalyst-inspector .business-pane');
@@ -244,6 +421,13 @@ for (const entry of [
       );
       await expect(business.locator('[data-origin=ai]')).toHaveCount(0);
       await expect(business.locator('.business-message')).toContainText('AI is disabled');
+      await business.locator('.business-diagram [data-kind=api]').click();
+      await expect(business.locator('.business-proof .business-code pre')).toContainText(
+        '/api/next-orders',
+      );
+      await page.keyboard.press('Escape');
+      await expect(business.locator('.business-proof')).toBeHidden();
+      await expect(business).toBeVisible();
       await expect(business.locator('.business-results')).toHaveAttribute('aria-busy', 'false');
       const batches = analysisFrames.filter(
         (frame) => frame.requestId === inspection?.requestId && frame.items.length > 0,
@@ -548,13 +732,11 @@ for (const entry of [
       await expect(phase('error')).toContainText('setError(');
       await expect(phase('after')).not.toContainText('setBusy');
       // Exercise the same on-demand projections through all three dev servers.
-      await view.locator('[data-tool="qa"]').dispatchEvent('click');
-      const cases = view.locator('[data-result="qa"]');
-      await expect(cases).toContainText("role === 'reviewer'");
-      await expect(cases).toContainText('selected.length > 0');
-      await expect(cases).toContainText('QA-005');
-      await expect(cases.locator('[data-case="QA-003"] ol')).toContainText('Select no orders');
-      await expect(cases.locator('[data-case="QA-003"] ol')).not.toContainText('only orders');
+      await expect(view.locator('[data-tool=qa]')).toHaveCount(0);
+      await view.locator('[data-tool=controls]').dispatchEvent('click');
+      const controls = view.locator('[data-result=controls]');
+      await expect(controls).toContainText("role === 'reviewer'");
+      await expect(controls).toContainText('selected.length > 0');
       await view.locator('[data-tool="flow"]').dispatchEvent('click');
       const summary = view.locator('[data-result="flow"] .case-summary').first();
       await expect(summary).toContainText('Update the order list');
@@ -783,6 +965,31 @@ test('react Vite: selected call sites agree across Source and Business after par
   await setup(app.root, app.url, '/right');
   await verify('first', '/left', '/right');
   await verify('second', '/right', '/left');
+  await select(page, '#second');
+  const business = page.locator('devanalyst-inspector .business-pane');
+  await page.locator('devanalyst-inspector .ide-tabs [data-icon=business]').click();
+  const api = business.locator('.business-step[data-kind=api]');
+  const proof = business.locator('.business-proof');
+  await api.click();
+  await expect(proof).toContainText('/right');
+  await business.locator('.business-scale button').nth(2).click();
+  const request = () =>
+    page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.requestId);
+  const before = await request();
+  await writeFile(
+    join(app.root, 'src/App.tsx'),
+    parent('/right').replace("fetch('/right')}", "fetch('/right'); /* refreshed handler */}"),
+  );
+  await expect.poll(request, { timeout: 15000 }).not.toBe(before);
+  await expect(proof.locator('pre').first()).toContainText('refreshed handler', { timeout: 15000 });
+  await expect(proof.locator('pre').first()).toContainText('/right');
+  await expect(business.locator('.business-reset')).toHaveText('120%');
+  await expect(api).toHaveAttribute('aria-pressed', 'true');
+  await writeFile(join(app.root, 'src/App.tsx'), parent('/other'));
+  await expect(api).toContainText('/other', { timeout: 15000 });
+  await expect(proof).toBeHidden();
+  await expect(business).not.toContainText('/right');
+  await page.keyboard.press('Escape');
   await writeFile(
     join(app.root, 'src/App.tsx'),
     parent('/updated').replace('id="second"', 'id="updated"'),

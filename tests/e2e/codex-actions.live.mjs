@@ -238,25 +238,6 @@ try {
       for (const other of ['/left', '/right', '/updated'])
         if (other !== expected) assert.ok(!result.includes(other));
     }
-    if (name === 'approve') {
-      stage = 'qa';
-      await card.getByRole('button', { name: 'Tester', exact: true }).click();
-      const id = await card
-        .locator('[data-result=qa] [data-case]')
-        .filter({ hasText: 'POST' })
-        .first()
-        .getAttribute('data-case');
-      const qa = card.locator('[data-result=qa] [data-case=' + id + ']').first();
-      if (!(await qa.locator('.case-actions button').isVisible()))
-        await qa.locator('summary').first().click();
-      await qa.locator('.case-actions button').click();
-      await qa.locator('.case-actions button:enabled').waitFor({ timeout: 100000 });
-      assert.ok(await qa.locator('.section-note').filter({ hasText: 'INFERRED' }).count());
-      const draft = await qa.locator('div').first().innerText();
-      for (const marker of [/reviewer/i, /pending/i, /POST/i]) assert.ok(marker.test(draft));
-      console.log('qa', 'INFERRED');
-      await card.getByRole('button', { name: 'Developer', exact: true }).click();
-    }
     await close();
   }
   if (suite === 'placement') {

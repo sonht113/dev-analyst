@@ -30,6 +30,7 @@ it('excludes bridge code, endpoints, credentials, and local paths from the real 
         'ide-panel.js',
         'compact-view.js',
         'overview-tree.js',
+        'overview.js',
         'business-flow.js',
         'business-diagram',
         'devanalyst.ide.v1',

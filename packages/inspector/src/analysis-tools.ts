@@ -1,35 +1,20 @@
 import type {
   ComponentAction,
-  QaDraft,
   ComponentControl,
   ComponentItem,
   SourceReference,
 } from '@devanalyst/core';
-import { label, type DisplayLanguage } from './inspection-strings.js';
+import { label, editorMessage, effectLabels, type DisplayLanguage } from './inspection-strings.js';
 
-import {
-  qaCases,
-  exportCases,
-  caseContent,
-  words,
-  outcomes,
-  actionText,
-  effectText,
-  describeGuard,
-  type QaCase,
-} from './qa-cases.js';
+import { words, outcomes, actionText, effectText, describeGuard } from './qa-cases.js';
 export { qaCases, exportCases } from './qa-cases.js';
-export type Tool = 'controls' | 'qa' | 'flow' | 'impact';
+export type Tool = 'controls' | 'flow' | 'impact';
 export interface ToolOptions {
-  readonly draft?: (index: number, language: DisplayLanguage) => Promise<QaDraft>;
-  readonly aiState?: () => string;
-  readonly copy?: (text: string) => void;
   readonly openSource?: (source: SourceReference) => Promise<string>;
 }
 const labels = {
   en: {
     controls: 'Visibility',
-    qa: 'QA cases',
     flow: 'Business flow',
     impact: 'API impact',
     visible: 'Shown when',
@@ -52,15 +37,12 @@ const labels = {
     restricted: 'Restricted',
     enabled: 'No explicit restriction',
     boundary: 'Boundary',
-    copy: 'Copy',
     partial: 'Partial',
     static: 'Source only · runtime values and execution unknown',
     scope: 'Recent analyses in this tab, including imported files. Other screens may be missing.',
-    manual: 'Suggested cases · check assumptions against requirements.',
   },
   vi: {
     controls: 'Ẩn / khóa',
-    qa: 'Ca kiểm thử',
     flow: 'Luồng nghiệp vụ',
     impact: 'Ảnh hưởng API',
     visible: 'Hiện khi',
@@ -83,16 +65,13 @@ const labels = {
     restricted: 'Bị hạn chế',
     enabled: 'Không thấy hạn chế tường minh',
     boundary: 'Biên',
-    copy: 'Sao chép',
     partial: 'Chưa đầy đủ',
     static: 'Theo mã nguồn · chưa biết giá trị và kết quả khi chạy',
     scope:
       'Các lần phân tích gần đây trong tab này, gồm cả file được import. Có thể thiếu màn hình khác.',
-    manual: 'Ca gợi ý · đối chiếu giả định với yêu cầu nghiệp vụ.',
   },
   ja: {
     controls: '表示・制限',
-    qa: 'テストケース',
     flow: '業務フロー',
     impact: 'API 影響範囲',
     visible: '表示条件',
@@ -115,11 +94,9 @@ const labels = {
     restricted: '制限あり',
     enabled: '明示的な制限なし',
     boundary: '境界',
-    copy: 'コピー',
     partial: '一部のみ',
     static: 'ソースのみ。実行時の値と結果は不明です。',
     scope: 'このタブの最近の解析とインポート先のみ。他の画面が含まれない場合があります。',
-    manual: '候補です。要件と照合してください。',
   },
 };
 const location = (s: SourceReference) =>
@@ -146,7 +123,7 @@ export function toolBar(
 ) {
   const bar = document.createElement('div');
   bar.className = 'analysis-tools';
-  for (const key of ['controls', 'qa', 'flow', 'impact'] as const) {
+  for (const key of ['controls', 'flow', 'impact'] as const) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = labels[language][key];
@@ -165,8 +142,7 @@ export function showTool(
   tool: Tool,
   items: readonly ComponentItem[],
   options: ToolOptions,
-  filter: { query: string; cases?: { observed: string; data: ReturnType<typeof qaCases> } },
-  selectedControl: SourceReference | null = null,
+  filter: { query: string },
 ) {
   const t = labels[language],
     w = words(language);
@@ -200,9 +176,10 @@ export function showTool(
     link.type = 'button';
     link.title = label(language, 'openEditor');
     link.addEventListener('click', () => {
+      status.textContent = label(language, 'openingEditor');
       void options.openSource?.(s).then(
         (message) => {
-          status.textContent = message;
+          status.textContent = editorMessage(language, message);
         },
         () => {
           status.textContent = label(language, 'unavailable');
@@ -291,7 +268,9 @@ export function showTool(
           node(
             row,
             'p',
-            (match.api.startsWith('?') ? 'UNKNOWN' : 'INFERRED') + ' · ' + match.trigger,
+            (match.api.startsWith('?') ? label(language, 'unknown') : label(language, 'inferred')) +
+              ' · ' +
+              match.trigger,
           );
           if (match.when) node(row, 'code', match.when, 'long');
           for (const ancestor of match.ancestors) {
@@ -306,159 +285,6 @@ export function showTool(
     };
     input.addEventListener('input', render);
     render();
-    return;
-  }
-  if (tool === 'qa') {
-    const observed = scope[0]?.observedAt ?? '';
-    if (
-      !filter.cases ||
-      filter.cases.observed !== observed ||
-      filter.cases.data.language !== language
-    ) {
-      filter.cases = { observed, data: qaCases(controls, language) };
-    }
-    const data = filter.cases.data;
-    if (!data.cases.length) {
-      status.textContent = t.empty;
-      return;
-    }
-    node(
-      root,
-      'p',
-      t.manual + ' · ' + data.cases.length + (data.cases.length === 200 ? ' · ' + t.partial : ''),
-      'section-note',
-    );
-    node(root, 'p', w.manual, 'section-note');
-    const bar = node(root, 'div', '', 'analysis-tools');
-    for (const format of ['Markdown', 'TSV'] as const) {
-      const copy = node(bar, 'button', t.copy + ' ' + (format === 'TSV' ? 'Excel (TSV)' : format));
-      copy.type = 'button';
-      copy.disabled = !options.copy;
-      copy.addEventListener('click', () => options.copy?.(exportCases(data, format)));
-    }
-    const progress = node(root, 'p', '', 'section-note');
-    progress.setAttribute('role', 'status');
-    const count = () => {
-      progress.textContent = w.states
-        .map((state, i) => state + ' ' + data.cases.filter((row) => row.state === i).length)
-        .join(' · ');
-    };
-    count();
-    const enabled = options.draft && options.aiState?.() === 'ready';
-    if (!enabled)
-      node(
-        root,
-        'p',
-        options.aiState?.() === 'off'
-          ? label(language, 'aiStatusOff')
-          : w.t(
-              'AI chưa sẵn sàng. Vẫn có thể kiểm thử thủ công.',
-              'AI is not ready. Manual cases remain available.',
-              'AI は未接続です。手動テストは可能です。',
-            ),
-        'section-note',
-      );
-    function renderCase(row: QaCase, index: number, first: boolean) {
-      const details = group(root, '', first);
-      details.dataset['case'] = row.id;
-      const heading = details.querySelector('summary');
-      const body = node(details, 'div');
-      const paint = () => {
-        const draft = caseContent(row);
-        if (heading)
-          heading.textContent = row.id + ' · ' + draft.title + ' · ' + w.states[row.state];
-        body.replaceChildren();
-        if (row.useDraft) node(body, 'p', w.suggestion + ' · INFERRED', 'section-note');
-        node(body, 'span', w.given, 'case-field');
-        node(body, 'p', draft.given);
-        node(body, 'span', w.steps, 'case-field');
-        const list = node(body, 'ol');
-        for (const step of draft.steps) node(list, 'li', step);
-        node(body, 'span', w.expected, 'case-field');
-        node(body, 'p', draft.expected);
-      };
-      paint();
-      const result = node(details, 'label', w.actual, 'case-field');
-      const actual = node(result, 'textarea');
-      actual.value = row.actual;
-      actual.maxLength = 500;
-      actual.rows = 2;
-      actual.autocomplete = 'off';
-      actual.addEventListener('input', () => {
-        row.actual = actual.value;
-      });
-      const statusLabel = node(details, 'label', w.status, 'case-status');
-      const select = node(statusLabel, 'select');
-      w.states.forEach((name, index) => {
-        node(select, 'option', name).value = String(index);
-      });
-      select.selectedIndex = row.state;
-      select.addEventListener('change', () => {
-        row.state = select.selectedIndex;
-        paint();
-        count();
-      });
-      const proof = group(details, w.evidence);
-      node(proof, 'code', row.evidence || row.control.label, 'long');
-      const refs = new Map(row.refs.map((s) => [location(s), s]));
-      for (const ref of refs.values()) source(node(proof, 'div'), ref);
-      if (enabled) {
-        const actions = node(details, 'div', '', 'case-actions');
-        const ai = node(actions, 'button');
-        ai.type = 'button';
-        const feedback = node(details, 'p', w.notice, 'section-note');
-        feedback.setAttribute('role', 'status');
-        function updateLabel() {
-          ai.textContent = row.rewrite ? (row.useDraft ? w.original : w.use) : w.ai;
-        }
-        updateLabel();
-        ai.addEventListener('click', async () => {
-          if (row.rewrite) {
-            row.useDraft = !row.useDraft;
-            updateLabel();
-            paint();
-            return;
-          }
-          if (!options.draft) return;
-          const buttons = root.querySelectorAll<HTMLButtonElement>('.case-actions button');
-          buttons.forEach((b) => {
-            b.disabled = true;
-          });
-          feedback.textContent = label(language, 'loading');
-          try {
-            const rewrite = await options.draft(index, language);
-            row.rewrite = rewrite;
-            row.useDraft = true;
-            paint();
-            updateLabel();
-            feedback.textContent = w.suggestion;
-          } catch (error: unknown) {
-            feedback.textContent =
-              label(language, 'unavailable') +
-              ' · ' +
-              (error instanceof Error && /^[A-Z_]{1,64}$/.test(error.message)
-                ? error.message
-                : 'UNKNOWN');
-          } finally {
-            buttons.forEach((b) => {
-              b.disabled = false;
-            });
-          }
-        });
-      }
-    }
-    // Keep original case indexes for AI draft requests and exported IDs.
-    const ordered = data.cases.map((row, index) => {
-      const { file, start } = row.control.source;
-      const matches =
-        selectedControl?.start &&
-        file === selectedControl.file &&
-        start?.line === selectedControl.start.line &&
-        start.column === selectedControl.start.column;
-      return { row, index, priority: matches ? 0 : 1 };
-    });
-    ordered.sort((a, b) => a.priority - b.priority);
-    ordered.forEach(({ row, index }, position) => renderCase(row, index, position === 0));
     return;
   }
   function summary(parent: HTMLElement, c: ComponentControl) {
@@ -484,7 +310,7 @@ export function showTool(
         'section-note',
       );
     const paths = outcomes(c.action, language);
-    if (!paths.length) node(flow, 'p', 'UNKNOWN');
+    if (!paths.length) node(flow, 'p', label(language, 'unknown'));
     for (const path of paths) {
       const phase = node(flow, 'div', '', 'phase');
       phase.dataset['moment'] = path.moment;
@@ -504,7 +330,7 @@ export function showTool(
     source(start, a.source);
     if (a.when) node(start, 'code', a.when, 'long');
     if (a.limited) node(start, 'p', t.partial, 'section-note');
-    if (!a.effects.length) node(start, 'p', 'UNKNOWN');
+    if (!a.effects.length) node(start, 'p', label(language, 'unknown'));
     let last: string[] = [];
     for (const effect of a.effects) {
       const row = node(parent, 'div', '', 'phase');
@@ -521,15 +347,15 @@ export function showTool(
         'p',
         t[effect.moment] +
           ' · ' +
-          effect.type +
+          label(language, effectLabels[effect.type]) +
           ' · ' +
           (effect.inferred
-            ? 'INFERRED'
+            ? label(language, 'inferred')
             : ['unknown', 'call'].includes(effect.type) || effect.text.startsWith('?')
-              ? 'UNKNOWN'
+              ? label(language, 'unknown')
               : effect.text.includes('${')
-                ? 'INFERRED'
-                : 'VERIFIED'),
+                ? label(language, 'inferred')
+                : label(language, 'verified')),
         'phase-title',
       );
       if (effect.when) node(row, 'code', effect.when, 'long');
@@ -596,7 +422,7 @@ export function showTool(
       }
       links++;
       remainingLinks--;
-      node(details, 'p', 'INFERRED · ' + t.next, 'section-note');
+      node(details, 'p', label(language, 'inferred') + ' · ' + t.next, 'section-note');
       draw(next, details, false, false);
     }
   }

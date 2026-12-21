@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiDestinationSchema } from './config.js';
 import { evidenceSchema, sourceReferenceSchema } from './findings.js';
 import { analysisStateSchema } from './preanalysis.js';
 export const inspectorItemSchema = z
@@ -54,6 +55,7 @@ export const inspectorUpdateSchema = z
     requestId: z.uuid(),
     elementId: z.string().regex(/^[a-f0-9]{64}$/),
     revision: z.string().regex(/^[a-f0-9]{64}$/),
+    destination: aiDestinationSchema.optional(),
     lane: z.enum(['translation', 'analysis', 'ai', 'followup']),
     /** Present only on follow-up lane updates; identifies the answered question. */
     questionId: z.uuid().optional(),

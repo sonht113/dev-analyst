@@ -47,7 +47,9 @@ function fixture() {
       ) => boolean
     >(() => true),
     changed = vi.fn();
+  const rememberSelection = vi.fn();
   const client = createInspectionClient({
+    rememberSelection,
     send,
     changed,
     route: () => ({ pathname: '/orders' }),
@@ -83,7 +85,7 @@ function fixture() {
       },
     ],
   };
-  return { client, send, changed, update, language };
+  return { client, send, changed, update, language, rememberSelection };
 }
 it('only reuses a ready purpose for the exact selection and never requests inference on lookup', () => {
   const { client, send, update } = fixture();
@@ -343,6 +345,11 @@ it('uses only current screen translations after a safe selection, including late
   texts.set(id, { id, text: 'Lưu lại', origin: 'ai' });
   expect(client.preparedTranslation(screen)?.text).toBe('Lưu lại');
   expect(client.preparedTranslation({ ...screen, language: 'en' })).toBeNull();
+  client.accept({ ...missing, state: 'NOT_ANALYZED', error: 'AI_DISABLED' });
+  expect(client.preparedTranslation(screen)).toMatchObject({ text: 'Lưu lại', partial: false });
+  expect(client.preparedTranslation({ ...screen, language: 'en' })).toBeNull();
+  client.accept({ ...missing, state: 'NOT_ANALYZED', error: 'EXPAND_TO_TRANSLATE' });
+  expect(client.preparedTranslation(screen)).toBeNull();
   for (const error of ['PRIVATE_CONTEXT', 'ROUTE_EXCLUDED', 'SOURCE_CHANGED']) {
     client.accept({ ...missing, error });
     expect(client.preparedTranslation(screen)).toBeNull();
@@ -350,6 +357,41 @@ it('uses only current screen translations after a safe selection, including late
   client.accept(missing);
   client.invalidate();
   expect(client.preparedTranslation(screen)).toBeNull();
+  client.stop();
+});
+
+it('only shares complete, current source translations for the inspected digest', async () => {
+  const { client, send, update, rememberSelection } = fixture();
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  for (const invalid of [
+    { cache: 'stale' },
+    { state: 'STALE' },
+    { limited: true },
+    { completion: 'partial' },
+    { error: 'PRIVATE_CONTEXT' },
+    { error: 'SOURCE_CHANGED' },
+    { error: 'ROUTE_EXCLUDED' },
+    { items: update.items.map((item) => ({ ...item, confidence: 'UNKNOWN' })) },
+    {
+      items: update.items.map((item) => ({ ...item, confidence: 'UNKNOWN', cacheStatus: 'stale' })),
+    },
+  ]) {
+    expect(client.accept({ ...update, ...invalid })).toBe(true);
+  }
+  expect(rememberSelection).not.toHaveBeenCalled();
+  expect(client.accept(update)).toBe(true);
+  expect(rememberSelection).toHaveBeenCalledWith(
+    'vi',
+    expect.objectContaining({
+      origin: 'glossary',
+      text: 'Lưu',
+      id: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }),
+  );
+  client.invalidate();
+  // A well-formed late frame is consumed by the bridge without updating the selection.
+  expect(client.accept(update)).toBe(true);
+  expect(rememberSelection).toHaveBeenCalledTimes(1);
   client.stop();
 });
 

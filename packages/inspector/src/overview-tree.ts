@@ -104,11 +104,11 @@ export function createOverviewTree(
   highlight: (elements: readonly Element[]) => void,
   openSource: ((source: SourceReference) => Promise<void>) | undefined,
 ) {
-  const section = document.createElement('section');
+  const section = document.createElement('details');
   section.className = 'component-section overview-tree';
   section.dataset['section'] = 'structure';
   section.hidden = true;
-  const heading = add(section, 'h3');
+  const heading = add(add(section, 'summary'), 'h3');
   const list = add(section, 'ul', 'component-tree');
   const message = add(section, 'div', 'section-note');
   message.setAttribute('role', 'status');
@@ -258,6 +258,7 @@ export function createOverviewTree(
     targetElement: Element,
     snapshot: ComponentSnapshot | null,
     locale: DisplayLanguage,
+    initiallyOpen = true,
   ) {
     const element = scope.element;
     if (root && (!root.contains(element) || privateElement(root))) reset();
@@ -282,6 +283,7 @@ export function createOverviewTree(
         if (!next.length || next[0]?.depth !== 0) return reset();
         snapshotVersion = snapshot.version;
         const changed = !root || JSON.stringify(nodes) !== JSON.stringify(next);
+        if (root !== element) section.open = initiallyOpen;
         root = element;
         nodes = next;
         revision = mapping.revision;

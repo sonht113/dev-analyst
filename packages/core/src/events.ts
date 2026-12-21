@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { editContextSchema, editPreviewSchema } from './coding.js';
 import { serializedErrorSchema } from './errors.js';
 import { findingSchema, sourceReferenceSchema } from './findings.js';
-import { workspacePathSchema } from './config.js';
+import { workspacePathSchema, taskProvidersSchema } from './config.js';
 import { inspectorQuestionSchema, inspectorUpdateSchema } from './inspector.js';
 import { pageElementSchema, pageProgressSchema } from './preanalysis.js';
 import {
@@ -29,6 +29,7 @@ const taskChoices = z.strictObject({
 });
 const modelSettings = z.strictObject({
   revision: z.number().int().nonnegative(),
+  providers: taskProvidersSchema.optional(),
   claude: taskChoices.optional(),
   codex: taskChoices.optional(),
 });
@@ -50,6 +51,19 @@ export const aiStatusSchema = z.strictObject({
   routing: z
     .strictObject({
       active: z.enum(['claude', 'codex']),
+      cooling: z
+        .array(z.enum(['claude', 'codex']))
+        .max(2)
+        .optional(),
+      notice: z
+        .strictObject({
+          id: z.number().int().positive(),
+          task: z.enum(['translate', 'background', 'explain', 'chat', 'qa', 'check']),
+          from: z.enum(['claude', 'codex']),
+          to: z.enum(['claude', 'codex']),
+          reason: z.string().regex(/^[A-Z_]{1,64}$/),
+        })
+        .optional(),
       selection: z.enum(['claude', 'codex', 'auto']),
       automatic: z.boolean(),
       switchable: z.boolean(),

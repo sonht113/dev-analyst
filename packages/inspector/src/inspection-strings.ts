@@ -1,5 +1,41 @@
+import type {
+  MappingUnknownReason,
+  InspectorItem,
+  InspectorUpdate,
+  ComponentStep,
+  ComponentEffect,
+} from '@devanalyst/core';
 export type DisplayLanguage = 'en' | 'vi' | 'ja';
 const en = {
+  technicalInfo: 'Technical information',
+  jsxOrigin: 'JSX origin',
+  jsxVerified: 'Verified',
+  unknownComponent: 'Component unavailable',
+  noCache: 'No cache',
+  unmapped: 'No JSX mapping available',
+  detached: 'Element removed from the page',
+  sourceChanged: 'Source changed. Refresh the inspection.',
+  ambiguous: 'Multiple JSX matches',
+  tagMismatch: 'Element tag differs from JSX',
+  mappingLimit: 'Mapping limit reached',
+  openingEditor: 'Opening editor…',
+  editorOpened: 'Source opened in editor.',
+  editorUnavailable: 'Editor navigation unavailable.',
+  editorFailed: 'Editor navigation failed. Reconnect and retry.',
+  editorWait: 'Wait before opening another source file.',
+  editorTimeout: 'Editor launch timed out. Start the editor, then retry.',
+  editorDisabled: 'Editor navigation is disabled. Enable editor.enabled in development.',
+  editorCommand: 'Check editor.command and the editor executable in PATH.',
+  editorDenied: 'Check workspace permissions and refresh the inspection.',
+  connected: 'Connected · Source-backed inspection',
+  pageProgress: 'Page',
+  limited: 'Limited',
+  queued: 'Queued',
+  preferencesMemory: 'Display preferences use session memory.',
+  priorityUnavailable: 'Page analysis priority unavailable.',
+  metadataUnavailable: 'DOM metadata unavailable. Select the element again.',
+  metadataCopied: 'DOM metadata copied',
+  geometryUnavailable: 'Element geometry unavailable. Select the element again.',
   ideOverview: 'Overview',
   ideBusiness: 'Business',
   ideSource: 'Source',
@@ -21,7 +57,6 @@ const en = {
   reviewEdit: 'Review diff',
   editNotice:
     'Sends your request and checked code to the selected AI. Review changes here before applying.',
-  ideQA: 'Tests',
   ideChat: 'AI Chat',
   ideLeft: 'Dock left',
   ideRight: 'Dock right',
@@ -32,12 +67,13 @@ const en = {
   ideReset: 'Reset window layout',
   ideResize: 'Resize with arrow keys',
   ideSettings: 'Settings',
-  ideNoQA: 'No mapped component for test cases.',
-  ideRole: 'Working mode',
-  aiProvider: 'AI · all tabs',
+  aiProvider: 'Default AI · all tabs',
+  aiDefault: 'Default',
+  chatProvider: 'Chat · all tabs',
+  savingProvider: 'Saving provider…',
+  failedProvider: 'Check the current provider and try again.',
   aiAuto: 'Auto fallback',
   aiCheck: 'Check login',
-  aiFallback: 'Switched to {provider} ({code})',
   aiStatusOff: 'AI: off',
   aiStatusChecking: 'AI: checking Claude CLI…',
   aiStatusLogin: 'AI: Claude login detected · inference unverified',
@@ -120,6 +156,7 @@ const en = {
   stepConstant: 'constant',
   stepInput: 'user input',
   stepUnknown: 'undetermined',
+  endpointUnknown: 'UNKNOWN endpoint',
   methodUnknown: '(method undetermined)',
   responseUnknown: 'response type undetermined',
   updatedBy: 'Changed by',
@@ -163,9 +200,12 @@ const en = {
   moreOptions: 'More options',
   connecting: 'Connecting · DOM inspection remains local',
   disconnected: 'Disconnected · DOM inspection remains local',
+  cacheWarning: 'A result could not be saved or reused. Fresh analysis is still available.',
   bridgeError: 'Bridge error · Showing the last known results',
   analysisOn: 'DevAnalyst · Analysis on',
   analysisOff: 'DevAnalyst · Analysis off',
+  switchHint:
+    'Drag or use arrow keys to move. Right-click or Esc to hide. Tab to focus and restore.',
   enableAnalysis: 'Turn on analysis',
   disableAnalysis: 'Turn off analysis',
   flow: 'Element flow',
@@ -205,6 +245,7 @@ const en = {
   translation: 'Translation',
   translationVi: 'Vietnamese translation',
   translationEn: 'English translation',
+  businessPending: 'Analyzing…',
   businessExplanation: 'Business explanation (AI)',
   preparingBusiness: 'Analyzing source code…',
   analyzingBusiness: 'AI is analyzing the business logic…',
@@ -282,6 +323,35 @@ const en = {
 };
 export type Label = keyof typeof en;
 const vi: Record<Label, string> = {
+  technicalInfo: 'Thông tin kỹ thuật',
+  jsxOrigin: 'Vị trí JSX',
+  jsxVerified: 'Đã xác minh',
+  unknownComponent: 'Chưa xác định component',
+  noCache: 'Không có bản lưu đệm',
+  unmapped: 'Chưa có ánh xạ JSX',
+  detached: 'Phần tử đã rời khỏi trang',
+  sourceChanged: 'Mã nguồn đã thay đổi. Hãy kiểm tra lại phần tử.',
+  ambiguous: 'Có nhiều vị trí JSX phù hợp',
+  tagMismatch: 'Thẻ trên trang khác với JSX',
+  mappingLimit: 'Đã đạt giới hạn ánh xạ',
+  openingEditor: 'Đang mở trình soạn thảo…',
+  editorOpened: 'Đã mở mã nguồn trong trình soạn thảo.',
+  editorUnavailable: 'Chưa thể mở trình soạn thảo.',
+  editorFailed: 'Không thể mở trình soạn thảo. Hãy kết nối lại và thử lại.',
+  editorWait: 'Hãy đợi một chút trước khi mở file khác.',
+  editorTimeout: 'Đã hết thời gian chờ. Hãy khởi động trình soạn thảo rồi thử lại.',
+  editorDisabled: 'Để mở mã nguồn, hãy bật editor.enabled trong môi trường phát triển.',
+  editorCommand: 'Kiểm tra editor.command và lệnh mở trình soạn thảo trong PATH.',
+  editorDenied: 'Kiểm tra quyền truy cập dự án và chọn lại phần tử.',
+  connected: 'Đã kết nối · Phân tích mã nguồn',
+  pageProgress: 'Trang',
+  limited: 'Có giới hạn',
+  queued: 'Đang chờ',
+  preferencesMemory: 'Tùy chọn hiển thị chỉ được lưu trong phiên này.',
+  priorityUnavailable: 'Chưa thể ưu tiên phân tích trang.',
+  metadataUnavailable: 'Chưa đọc được thông tin DOM. Hãy chọn lại phần tử.',
+  metadataCopied: 'Đã sao chép thông tin DOM',
+  geometryUnavailable: 'Chưa xác định được vị trí. Hãy chọn lại phần tử.',
   ideOverview: 'Tổng quan',
   ideBusiness: 'Nghiệp vụ',
   ideSource: 'Mã nguồn',
@@ -304,7 +374,6 @@ const vi: Record<Label, string> = {
   reviewEdit: 'Xem diff',
   editNotice:
     'Gửi yêu cầu và các đoạn mã đã đánh dấu tới AI đã chọn. Duyệt thay đổi tại đây trước khi ghi file.',
-  ideQA: 'Kiểm thử',
   ideChat: 'Chat AI',
   ideLeft: 'Gắn bên trái',
   ideRight: 'Gắn bên phải',
@@ -315,12 +384,13 @@ const vi: Record<Label, string> = {
   ideReset: 'Đặt lại bố cục',
   ideResize: 'Đổi kích thước bằng phím mũi tên',
   ideSettings: 'Cài đặt',
-  ideNoQA: 'Chưa xác định được component để tạo ca kiểm thử.',
-  ideRole: 'Chế độ làm việc',
-  aiProvider: 'AI · mọi tab',
+  aiProvider: 'AI mặc định · mọi tab',
+  aiDefault: 'Mặc định',
+  chatProvider: 'Chat · mọi tab',
+  savingProvider: 'Đang lưu nhà cung cấp…',
+  failedProvider: 'Kiểm tra lại nhà cung cấp rồi thử lại.',
   aiAuto: 'Tự chuyển',
   aiCheck: 'Kiểm tra',
-  aiFallback: 'Đã chuyển sang {provider} ({code})',
   aiStatusOff: 'AI: đang tắt',
   aiStatusChecking: 'AI: đang kiểm tra Claude CLI…',
   aiStatusLogin: 'AI: đã nhận đăng nhập Claude · chưa xác minh phản hồi',
@@ -387,7 +457,7 @@ const vi: Record<Label, string> = {
   waitingTranslation: 'Đang chờ bản dịch của màn hình này.',
   originGlossary: 'Từ điển cục bộ',
   originAi: 'AI dịch',
-  screenCache: 'Bản dịch màn hình',
+  screenCache: 'Đã lưu đệm',
   relationEach: '(lặp theo {expression})',
   relationWhen: '(khi {expression})',
   relationUnless: '(khi không thỏa {expression})',
@@ -403,6 +473,7 @@ const vi: Record<Label, string> = {
   stepConstant: 'hằng số',
   stepInput: 'người dùng nhập',
   stepUnknown: 'chưa xác định',
+  endpointUnknown: 'Chưa xác định endpoint',
   methodUnknown: '(method chưa xác định)',
   responseUnknown: 'kiểu response chưa xác định',
   updatedBy: 'Thay đổi bởi',
@@ -433,7 +504,7 @@ const vi: Record<Label, string> = {
   effectUnknown: 'kết quả chưa xác định của',
   onlyWhen: 'chỉ khi',
   affects: 'ảnh hưởng {names}',
-  ambiguousPlace: 'UNKNOWN · Có {count} nơi gọi phù hợp. Đang hiển thị định nghĩa component.',
+  ambiguousPlace: 'Chưa xác định · Có {count} nơi gọi phù hợp. Đang hiển thị định nghĩa component.',
   partialAnalysis: 'Phân tích một phần: có phần code nằm ngoài phạm vi phân tích.',
   nothingToShow: 'Không tìm thấy text, dữ liệu, điều kiện hay hành động nào trong component này.',
   requests: 'API',
@@ -442,13 +513,16 @@ const vi: Record<Label, string> = {
   visibilityCaveat: 'Logic cha và CSS vẫn có thể ảnh hưởng đến hiển thị.',
   noFacts: 'Chưa tìm thấy API, điều hướng hay sự kiện trong component này.',
   notAnalyzed: 'Chưa có kết quả phân tích nguồn.',
-  sourceUnknown: 'Nguồn UNKNOWN',
+  sourceUnknown: 'Chưa xác định mã nguồn',
   moreOptions: 'Tùy chọn khác',
   connecting: 'Đang kết nối · vẫn kiểm tra được DOM cục bộ',
   disconnected: 'Mất kết nối · chỉ kiểm tra được DOM cục bộ',
+  cacheWarning: 'Không thể lưu hoặc dùng lại một kết quả. Vẫn có thể phân tích trực tiếp.',
   bridgeError: 'Lỗi bridge · đang hiển thị kết quả gần nhất',
   analysisOn: 'DevAnalyst · Phân tích bật',
   analysisOff: 'DevAnalyst · Phân tích tắt',
+  switchHint:
+    'Kéo hoặc dùng phím mũi tên để chuyển góc. Nhấp phải hoặc Esc để ẩn. Dùng Tab đến nút để hiện lại.',
   enableAnalysis: 'Bật phân tích',
   disableAnalysis: 'Tắt phân tích',
   flow: 'Luồng hoạt động',
@@ -463,9 +537,9 @@ const vi: Record<Label, string> = {
   iteration: 'Với mỗi phần tử',
   guards: 'Điều kiện trong xử lý',
   flowMore: 'Xem các kết quả còn lại trong chi tiết mã nguồn.',
-  openSource: 'Mở mã nguồn trong editor',
-  openEditor: 'Mở trong editor',
-  editorNavigation: 'Điều hướng editor',
+  openSource: 'Mở mã nguồn trong trình soạn thảo',
+  openEditor: 'Mở trong trình soạn thảo',
+  editorNavigation: 'Mở trình soạn thảo',
   routeExcluded: 'Phân tích bị loại bởi routes.exclude; sửa cấu hình và khởi động lại Vite để bật.',
   inspect: 'DevAnalyst · Kiểm tra',
   inspecting: 'DevAnalyst · Đang kiểm tra (Esc)',
@@ -487,6 +561,7 @@ const vi: Record<Label, string> = {
   translation: 'Bản dịch',
   translationVi: 'Bản dịch tiếng Việt',
   translationEn: 'Bản dịch tiếng Anh',
+  businessPending: 'Đang phân tích…',
   businessExplanation: 'Giải thích nghiệp vụ (AI)',
   preparingBusiness: 'Đang phân tích mã nguồn…',
   analyzingBusiness: 'AI đang phân tích nghiệp vụ…',
@@ -511,9 +586,9 @@ const vi: Record<Label, string> = {
   copyAnalysis: 'Sao chép phân tích',
   filter: 'Lọc chuỗi lời gọi',
   all: 'Tất cả phát hiện',
-  verified: 'VERIFIED',
-  inferred: 'INFERRED',
-  unknown: 'UNKNOWN',
+  verified: 'Đã xác minh',
+  inferred: 'Suy luận',
+  unknown: 'Chưa xác định',
   evidence: 'Bằng chứng nguồn',
   none: 'Chưa có bằng chứng nguồn được hỗ trợ.',
   waiting: 'Đang chờ phân tích nguồn',
@@ -521,7 +596,7 @@ const vi: Record<Label, string> = {
   retry: 'Thử lại',
   partial: 'Kết quả một phần',
   stale: 'Đã cũ · đang kiểm tra lại',
-  fresh: 'Cache · nguồn hiện hành',
+  fresh: 'Đã lưu đệm · mã nguồn hiện tại',
   miss: 'Vừa phân tích',
   glossary: 'Từ điển cục bộ · chưa xác minh nguồn',
   noTranslation: 'Chưa có bản dịch.',
@@ -531,10 +606,10 @@ const vi: Record<Label, string> = {
   system: 'Theo hệ thống',
   light: 'Sáng',
   dark: 'Tối',
-  sourceOnly: 'Chỉ xác minh quan hệ trong mã nguồn; chưa quan sát thực thi.',
+  sourceOnly: 'Mối liên hệ trong mã nguồn. Chưa quan sát thực thi.',
   translationOnly: 'Dịch độc lập với phân tích nghiệp vụ.',
   aiDisabled: 'AI đang tắt. Bật AI và cho phép đường dẫn trong cấu hình Vite.',
-  noSource: 'Nguồn UNKNOWN. Phần tử không được hỗ trợ chỉ xử lý cục bộ.',
+  noSource: 'Chưa xác định mã nguồn. Inspector chỉ xử lý phần tử này trên trình duyệt.',
   ai: 'Giải thích AI · tiếng Việt',
   source: 'Component và vị trí nguồn',
   observedDisabled: 'Điều khiển hiện bị vô hiệu hóa trong DOM; điều kiện nguồn có thể chưa biết.',
@@ -543,7 +618,7 @@ const vi: Record<Label, string> = {
   copied: 'Đã sao chép',
   unavailable: 'Chưa khả dụng',
   ready: 'Sẵn sàng',
-  metadata: 'Metadata DOM',
+  metadata: 'Thông tin DOM',
   terms: 'Độ tin cậy mô tả bằng chứng nguồn, không chứng minh thực thi.',
   followup: 'Hỏi thêm về phần tử này',
   followupLabel: 'Câu hỏi tiếp theo',
@@ -551,7 +626,7 @@ const vi: Record<Label, string> = {
   followupSend: 'Hỏi',
   followupLoading: 'AI đang soạn câu trả lời…',
   followupNotice:
-    'Câu hỏi và bằng chứng nguồn của phần tử này sẽ được gửi tới Claude Code. Câu trả lời ở mức INFERRED.',
+    'Câu hỏi và bằng chứng nguồn của phần tử này sẽ được gửi tới Claude Code. Câu trả lời là suy luận.',
   followupYou: 'Câu hỏi',
   followupAnswer: 'Trả lời',
   followupNoSelection: 'Hãy chọn một phần tử có nguồn đã xác minh trước.',
@@ -563,6 +638,35 @@ const vi: Record<Label, string> = {
   followupRejected: 'Câu hỏi bị từ chối: có thể chứa thông tin bí mật hoặc vượt giới hạn AI.',
 };
 const ja: Record<Label, string> = {
+  technicalInfo: '技術情報',
+  jsxOrigin: 'JSX の位置',
+  jsxVerified: '確認済み',
+  unknownComponent: 'コンポーネント不明',
+  noCache: 'キャッシュなし',
+  unmapped: 'JSX の対応情報がありません',
+  detached: '要素はページから削除されました',
+  sourceChanged: 'ソースが変更されました。再検査してください。',
+  ambiguous: 'JSX の候補が複数あります',
+  tagMismatch: '要素のタグが JSX と一致しません',
+  mappingLimit: '対応付けの上限に達しました',
+  openingEditor: 'エディターを開いています…',
+  editorOpened: 'エディターでソースを開きました。',
+  editorUnavailable: 'エディターを開けません。',
+  editorFailed: 'エディターを開けませんでした。再接続して再試行してください。',
+  editorWait: '少し待ってから別のファイルを開いてください。',
+  editorTimeout: 'エディターの起動がタイムアウトしました。起動してから再試行してください。',
+  editorDisabled: '開発環境で editor.enabled を有効にしてください。',
+  editorCommand: 'editor.command と PATH 内のエディターのコマンドを確認してください。',
+  editorDenied: 'ワークスペースの権限を確認して再検査してください。',
+  connected: '接続済み・ソースに基づく検査',
+  pageProgress: 'ページ',
+  limited: '制限あり',
+  queued: '待機中',
+  preferencesMemory: '表示設定はこのセッションでのみ保存されます。',
+  priorityUnavailable: 'ページ解析の優先度を変更できません。',
+  metadataUnavailable: 'DOM 情報を取得できません。要素を選択し直してください。',
+  metadataCopied: 'DOM 情報をコピーしました',
+  geometryUnavailable: '要素の位置を取得できません。要素を選択し直してください。',
   ideOverview: '概要',
   ideBusiness: '業務',
   ideSource: 'ソース',
@@ -584,7 +688,6 @@ const ja: Record<Label, string> = {
   reviewEdit: '差分を確認',
   editNotice:
     '指示とチェックしたコードを選択した AI に送信します。ファイルに書き込む前にここで変更を確認できます。',
-  ideQA: 'テスト',
   ideChat: 'AI チャット',
   ideLeft: '左側に固定',
   ideRight: '右側に固定',
@@ -595,12 +698,13 @@ const ja: Record<Label, string> = {
   ideReset: '配置をリセット',
   ideResize: '矢印キーでサイズ変更',
   ideSettings: '設定',
-  ideNoQA: 'テスト対象のコンポーネントが見つかりません。',
-  ideRole: '作業モード',
-  aiProvider: 'AI · 全タブ',
+  aiProvider: '既定の AI · 全タブ',
+  aiDefault: '既定',
+  chatProvider: 'チャット · 全タブ',
+  savingProvider: 'プロバイダーを保存中…',
+  failedProvider: 'プロバイダーを確認し、再試行してください。',
   aiAuto: '自動切替',
   aiCheck: '接続確認',
-  aiFallback: '{provider} に切替（{code}）',
   aiStatusOff: 'AI: オフ',
   aiStatusChecking: 'AI: Claude CLI を確認中…',
   aiStatusLogin: 'AI: Claude のログインを検出 · 応答未確認',
@@ -682,6 +786,7 @@ const ja: Record<Label, string> = {
   stepConstant: '定数',
   stepInput: 'ユーザー入力',
   stepUnknown: '未特定',
+  endpointUnknown: 'エンドポイント不明',
   methodUnknown: '(メソッド未特定)',
   responseUnknown: 'レスポンス型は未特定',
   updatedBy: '変更元',
@@ -712,7 +817,7 @@ const ja: Record<Label, string> = {
   effectUnknown: '結果未特定:',
   onlyWhen: '条件:',
   affects: '影響: {names}',
-  ambiguousPlace: 'UNKNOWN · 呼び出し元の候補が {count} 件あります。定義を表示しています。',
+  ambiguousPlace: '不明・呼び出し元の候補が {count} 件あります。定義を表示しています。',
   partialAnalysis: '部分的な解析です。解析範囲外のコードがあります。',
   nothingToShow: 'このコンポーネントにはテキスト・データ・条件・アクションが見つかりません。',
   requests: 'API',
@@ -721,13 +826,16 @@ const ja: Record<Label, string> = {
   visibilityCaveat: '親のロジックや CSS が表示に影響する場合があります。',
   noFacts: 'このコンポーネントに API・画面遷移・イベントは見つかりません。',
   notAnalyzed: 'ソース分析はまだ利用できません。',
-  sourceUnknown: 'ソース UNKNOWN',
+  sourceUnknown: 'ソース不明',
   moreOptions: 'その他の操作',
   connecting: '接続中 · DOM の検査はローカルで利用できます',
   disconnected: '切断されました · DOM の検査はローカルのみです',
+  cacheWarning: '一部の結果を保存または再利用できませんでした。新規解析は引き続き利用できます。',
   bridgeError: 'ブリッジエラー · 直近の結果を表示中',
   analysisOn: 'DevAnalyst · 解析オン',
   analysisOff: 'DevAnalyst · 解析オフ',
+  switchHint:
+    'ドラッグまたは矢印キーで移動。右クリックまたは Esc で隠し、Tab でフォーカスすると再表示。',
   enableAnalysis: '解析をオンにする',
   disableAnalysis: '解析をオフにする',
   flow: '要素の動作フロー',
@@ -766,6 +874,7 @@ const ja: Record<Label, string> = {
   translation: '翻訳',
   translationVi: 'ベトナム語訳',
   translationEn: '英語訳',
+  businessPending: '解析中…',
   businessExplanation: '業務上の目的と動作（AI）',
   preparingBusiness: 'ソースコードを解析しています…',
   analyzingBusiness: 'AI が業務ロジックを分析しています…',
@@ -790,9 +899,9 @@ const ja: Record<Label, string> = {
   copyAnalysis: '分析をコピー',
   filter: '呼び出し経路を検索',
   all: 'すべての結果',
-  verified: 'VERIFIED',
-  inferred: 'INFERRED',
-  unknown: 'UNKNOWN',
+  verified: '確認済み',
+  inferred: '推定',
+  unknown: '不明',
   evidence: 'ソースの証拠',
   none: '対応するソースの証拠はありません。',
   waiting: 'ソース分析を待機中',
@@ -813,7 +922,7 @@ const ja: Record<Label, string> = {
   sourceOnly: 'ソースの関係のみ。実行時の動作は未観測です。',
   translationOnly: '翻訳は業務ロジックの分析とは独立しています。',
   aiDisabled: 'AI は無効です。Vite 設定で許可するパスと AI を有効にしてください。',
-  noSource: 'ソースは UNKNOWN。未対応の要素はローカルで処理します。',
+  noSource: 'ソースは不明。未対応の要素はローカルで処理します。',
   ai: 'AI の説明・ベトナム語',
   source: 'コンポーネントとソース位置',
   observedDisabled: 'DOM では無効です。ソースの条件は不明な場合があります。',
@@ -829,7 +938,7 @@ const ja: Record<Label, string> = {
   followupPlaceholder: '例: このボタンはいつ無効になりますか？',
   followupSend: '質問する',
   followupLoading: 'AI が回答を作成しています…',
-  followupNotice: '質問とこの要素のソース証拠を Claude Code に送信します。回答は INFERRED です。',
+  followupNotice: '質問とこの要素のソース証拠を Claude Code に送信します。回答は推定です。',
   followupYou: '質問',
   followupAnswer: '回答',
   followupNoSelection: '先にソースが確認済みの要素を選択してください。',
@@ -842,4 +951,393 @@ const ja: Record<Label, string> = {
 };
 export function label(language: DisplayLanguage, key: Label): string {
   return (language === 'vi' ? vi : language === 'ja' ? ja : en)[key];
+}
+
+export function confidenceText(language: DisplayLanguage, value: string): string {
+  return label(
+    language,
+    value === 'VERIFIED' ? 'verified' : value === 'INFERRED' ? 'inferred' : 'unknown',
+  );
+}
+export function cacheText(language: DisplayLanguage, cache: InspectorItem['cacheStatus']): string {
+  return label(language, cache);
+}
+const reasons: Record<MappingUnknownReason, Label> = {
+  NOT_INSTRUMENTED: 'unmapped',
+  DETACHED_ELEMENT: 'detached',
+  STALE_SOURCE: 'sourceChanged',
+  AMBIGUOUS_BINDING: 'ambiguous',
+  TAG_MISMATCH: 'tagMismatch',
+  REGISTRY_LIMIT: 'mappingLimit',
+};
+export function mappingReason(language: DisplayLanguage, reason: MappingUnknownReason) {
+  return label(language, reasons[reason]);
+}
+
+// The editor callback predates localized UI and returns a display string.
+// Recognize only fixed launcher responses. Never rewrite arbitrary source text.
+export function editorMessage(language: DisplayLanguage, result: string) {
+  if (language === 'en') return result;
+  if (result === en.editorOpened) return label(language, 'editorOpened');
+  if (result === en.editorWait) return label(language, 'editorWait');
+  if (result.startsWith('Editor launch timed out')) return label(language, 'editorTimeout');
+  if (result.startsWith('Editor navigation is disabled')) return label(language, 'editorDisabled');
+  if (result.startsWith('Editor navigation is unavailable'))
+    return label(language, 'editorUnavailable');
+  if (
+    result.startsWith('Source revision changed') ||
+    result.startsWith('Source changed') ||
+    result.startsWith('The source position')
+  )
+    return label(language, 'sourceChanged');
+  if (
+    result.startsWith('Editor not found') ||
+    result.startsWith('Editor launch failed') ||
+    result.startsWith('Check editor.command')
+  )
+    return label(language, 'editorCommand');
+  if (
+    result.startsWith('Choose an allowed source') ||
+    result.startsWith('Cannot open source safely')
+  )
+    return label(language, 'editorDenied');
+  return label(language, 'editorFailed');
+}
+
+export const stepLabels: Readonly<Record<ComponentStep['type'], Label>> = {
+  prop: 'stepProp',
+  item: 'stepItem',
+  derived: 'stepDerived',
+  state: 'stepState',
+  initial: 'stepInitial',
+  hook: 'stepHook',
+  context: 'stepContext',
+  call: 'stepCall',
+  constant: 'stepConstant',
+  input: 'stepInput',
+  unknown: 'stepUnknown',
+};
+
+export const effectLabels: Readonly<Record<ComponentEffect['type'], Label>> = {
+  api: 'effectApi',
+  state: 'effectState',
+  navigation: 'effectNavigation',
+  'side-effect': 'effectSide',
+  call: 'effectCall',
+  unknown: 'effectUnknown',
+};
+
+const stateLabels: Record<InspectorUpdate['state'], Label> = {
+  NOT_ANALYZED: 'notAnalyzed',
+  QUEUED: 'queued',
+  ANALYZING: 'loading',
+  READY: 'ready',
+  STALE: 'stale',
+  FAILED: 'unavailable',
+};
+export function analysisStateText(language: DisplayLanguage, state: keyof typeof stateLabels) {
+  return label(language, stateLabels[state]);
+}
+
+/** Localize analyzer markers only in the groups that supply them. Keep source expressions verbatim. */
+export function findingTitle(
+  language: DisplayLanguage,
+  item: Pick<InspectorItem, 'group' | 'title'>,
+): string {
+  const { title, group } = item;
+  if (group === 'visibility') {
+    const branches: Record<string, Label> = {
+      truthy: 'truthy',
+      falsy: 'falsy',
+      nullish: 'nullish',
+      'non-nullish': 'nonNullish',
+      iteration: 'iteration',
+    };
+    const colon = title.indexOf(': ');
+    const branch = colon > 0 ? branches[title.slice(0, colon)] : undefined;
+    if (branch) return label(language, branch) + ': ' + title.slice(colon + 2);
+  }
+  if (language === 'en') return title;
+  if (group === 'purpose' && title === 'relationship')
+    return language === 'vi' ? 'Quan hệ JSX' : 'JSX の関係';
+  if (group === 'limitation' && title === 'Private evidence omitted')
+    return label(language, 'private');
+  if (group === 'api')
+    return title
+      .replace(/^UNKNOWN method /, label(language, 'methodUnknown') + ' ')
+      .replace(/ UNKNOWN endpoint$/, ' ' + label(language, 'endpointUnknown'));
+  if (group === 'navigation')
+    return title.replace(/^([^:]+: )UNKNOWN \(/, '$1' + label(language, 'unknown') + ' (');
+  return title;
+}
+
+// Fixed analyzer messages only. Source expressions, declarations and AI answers stay verbatim.
+const sourceNotes = new Map<string, readonly [string, string]>([
+  [
+    'This JSX source references an intrinsic element or component; rendered instances are not evaluated.',
+    [
+      'JSX tham chiếu đến một thẻ hoặc component. Chưa xác định các phần tử đã hiển thị.',
+      'JSX は要素またはコンポーネントを参照します。実際の表示は未確認です。',
+    ],
+  ],
+  [
+    'Switch fallthrough or do-loop control needs additional flow evidence; no effective rendering predicate is claimed.',
+    [
+      'Cần thêm bằng chứng về luồng switch hoặc do để xác định điều kiện hiển thị.',
+      '表示条件を確定するには switch または do の制御フローの情報が必要です。',
+    ],
+  ],
+  [
+    'Spread prop names and effective values are not resolved.',
+    [
+      'Chưa xác định tên và giá trị thực tế của các prop truyền qua spread.',
+      'スプレッドで渡される props の名前と実際の値は未確認です。',
+    ],
+  ],
+  [
+    'Source declares an anchor destination; default prevention, navigation guards and runtime execution are not evaluated.',
+    [
+      'Liên kết khai báo đích đến này. Chưa kiểm tra việc chặn sự kiện mặc định, điều kiện chuyển trang hoặc điều hướng thực tế.',
+      'リンクに指定された遷移先です。既定動作の抑止、遷移条件、実際の遷移は未確認です。',
+    ],
+  ],
+  [
+    'Source supplies this prop expression; its runtime value is not evaluated.',
+    [
+      'Biểu thức này được truyền vào prop. Chưa xác định giá trị khi chạy.',
+      'この式が prop に渡されます。実行時の値は未確認です。',
+    ],
+  ],
+  [
+    'CSS/class visibility requires stylesheet and runtime evidence.',
+    [
+      'Cần kiểm tra CSS và trạng thái trên trang để xác định phần tử có hiển thị hay không.',
+      '表示状態の確認には CSS と実行時の情報が必要です。',
+    ],
+  ],
+  [
+    'Source assigns this visibility-related style expression; computed CSS and runtime visibility remain unknown.',
+    [
+      'Kiểu hiển thị có dùng biểu thức này. Chưa xác định CSS cuối cùng hay trạng thái hiển thị thực tế.',
+      '表示に関わるスタイルの式です。計算後の CSS と実際の表示は未確認です。',
+    ],
+  ],
+  [
+    'Source associates this handler reference with the JSX event; no event execution is proven.',
+    [
+      'JSX gắn hàm xử lý này với sự kiện. Chưa xác nhận sự kiện đã xảy ra.',
+      'JSX はこのハンドラーをイベントに関連付けています。イベントの発生は未確認です。',
+    ],
+  ],
+  [
+    'Source supplies an onX callback prop; component event semantics and invocation are unproven.',
+    [
+      'Component nhận callback qua prop onX. Chưa xác định ý nghĩa sự kiện hoặc việc gọi hàm.',
+      'onX の prop にコールバックが渡されます。イベントの意味と呼び出しは未確認です。',
+    ],
+  ],
+  [
+    'Handler target needs runtime or additional dataflow evidence.',
+    [
+      'Cần thêm dữ liệu để xác định hàm xử lý được gọi.',
+      'ハンドラーを特定するには実行時の情報やデータフローの追加調査が必要です。',
+    ],
+  ],
+  [
+    'Source declares a router destination; matching, guards and actual navigation are not evaluated.',
+    [
+      'Router có khai báo đích đến. Chưa xác định kết quả khớp tuyến, điều kiện và việc chuyển trang thực tế.',
+      'ルーターに指定された遷移先です。ルートの一致、ガード、実際の遷移は未確認です。',
+    ],
+  ],
+  [
+    'Source references an imported hook API; callback execution and values are not evaluated.',
+    [
+      'Mã tham chiếu đến hook đã import. Chưa xác định giá trị hoặc việc thực thi callback.',
+      'インポートしたフックへの参照です。値やコールバックの実行は未確認です。',
+    ],
+  ],
+  [
+    'This function follows the useX hook naming convention; hook semantics are not proven.',
+    [
+      'Tên hàm theo quy ước useX. Chưa xác minh đây là hook.',
+      '関数名は useX の形式です。フックであることは未確認です。',
+    ],
+  ],
+  [
+    'Source registers an effect callback; execution, cleanup timing and dependency values are not evaluated.',
+    [
+      'Mã đăng ký callback cho effect. Chưa kiểm tra lúc chạy, thời điểm dọn dẹp hoặc giá trị phụ thuộc.',
+      'エフェクトのコールバックが登録されています。実行、クリーンアップの時期、依存値は未確認です。',
+    ],
+  ],
+  [
+    'Source calls a setter/dispatch captured from a React state hook; the resulting state is not evaluated.',
+    [
+      'Mã gọi setter hoặc dispatch từ hook quản lý state của React. Chưa xác định state sau cập nhật.',
+      'React の状態フックから得た setter または dispatch の呼び出しです。更新後の状態は未確認です。',
+    ],
+  ],
+  [
+    'Source references the inherited React class state API; resulting state is not evaluated.',
+    [
+      'Mã dùng API state kế thừa của React class. Chưa xác định state sau cập nhật.',
+      'React クラスから継承した状態 API への参照です。更新後の状態は未確認です。',
+    ],
+  ],
+  [
+    'Source references fetch with this request expression; endpoint evaluation, interception and network execution are not proven.',
+    [
+      'Mã dùng fetch với biểu thức này. Chưa xác minh đích đến cuối cùng, việc chặn yêu cầu hoặc gửi qua mạng.',
+      'この式を使う fetch への参照です。最終的な送信先、リクエストの介入、ネットワーク送信は未確認です。',
+    ],
+  ],
+  [
+    'Source references Axios or an Axios-created client; baseURL and path are separate source literals, not a guaranteed runtime URL.',
+    [
+      'Mã dùng Axios. baseURL và đường dẫn là hai giá trị riêng trong mã. Chưa xác định URL khi chạy.',
+      'Axios への参照です。baseURL とパスは別々に記述され、実行時の URL は未確認です。',
+    ],
+  ],
+  [
+    'Source declares this navigation request; dynamic destinations, router guards and runtime navigation are not evaluated.',
+    [
+      'Mã khai báo thao tác điều hướng. Chưa xác minh đích động, điều kiện của router và việc chuyển trang thực tế.',
+      '遷移処理の記述です。動的な遷移先、ルーターのガード、実際の遷移は未確認です。',
+    ],
+  ],
+  [
+    'Source references this side-effect/scheduling API; actual execution is not guaranteed.',
+    [
+      'Mã tham chiếu đến API tạo tác động phụ hoặc hẹn giờ. Chưa xác minh việc thực thi.',
+      '副作用またはスケジューリング API への参照です。実行は未確認です。',
+    ],
+  ],
+  [
+    'Source contains this statically resolved call reference; execution is not evaluated.',
+    [
+      'Đã xác định hàm được tham chiếu trong mã. Chưa xác minh việc thực thi.',
+      '静的に解決できた呼び出し先です。実行は未確認です。',
+    ],
+  ],
+  [
+    'Call target and side effects require external or runtime evidence.',
+    [
+      'Cần thêm bằng chứng bên ngoài hoặc lúc chạy để xác định hàm được gọi và tác động phụ.',
+      '呼び出し先と副作用の特定には外部または実行時の情報が必要です。',
+    ],
+  ],
+  [
+    'Source assigns this location expression; actual browser navigation is not evaluated.',
+    [
+      'Mã gán biểu thức này cho location. Chưa xác định trình duyệt đã chuyển trang hay chưa.',
+      'location への代入です。実際のブラウザー遷移は未確認です。',
+    ],
+  ],
+  [
+    'Callable target is external, dynamic, mutable, declaration-only or outside the permitted source graph.',
+    [
+      'Hàm có thể nằm ngoài phạm vi, được xác định động, thay đổi được hoặc chỉ có khai báo.',
+      '呼び出し先は外部、動的、変更可能、宣言のみ、または解析範囲外です。',
+    ],
+  ],
+  [
+    'Source resolves this static function reference; invocation and path feasibility are not proven.',
+    [
+      'Đã xác định tham chiếu hàm. Chưa xác minh hàm đã chạy hoặc có thể đi hết đường gọi này.',
+      '関数への参照を解決しました。呼び出しや経路の実行可能性は未確認です。',
+    ],
+  ],
+  [
+    'Recursive call edge retained; traversal stopped at the cycle.',
+    [
+      'Đã ghi nhận lời gọi đệ quy và dừng truy vết tại vòng lặp.',
+      '再帰呼び出しを記録し、循環箇所で追跡を停止しました。',
+    ],
+  ],
+  [
+    'This declaration is a component candidate from source shape or a possible callable target; component semantics are inferred, not executed.',
+    [
+      'Dựa vào cấu trúc mã hoặc nơi gọi, khai báo này có thể là một component. Chưa xác minh khi chạy.',
+      '記述や呼び出し先からコンポーネントと推定されます。実行は未確認です。',
+    ],
+  ],
+  [
+    'Source declares or references this component through JSX; runtime rendering is not evaluated.',
+    [
+      'Mã khai báo hoặc tham chiếu component qua JSX. Chưa xác định kết quả hiển thị.',
+      'JSX によるコンポーネントの宣言または参照です。実際の表示は未確認です。',
+    ],
+  ],
+]);
+export function sourceDescription(
+  language: DisplayLanguage,
+  item: Pick<InspectorItem, 'group' | 'description'>,
+): string {
+  const { description, group } = item;
+  if (language === 'en' || group === 'value') return description;
+  const vi = language === 'vi';
+  const lines = description.split('\n');
+  const hasPath = description.startsWith('Source path: ');
+  const index = hasPath ? 1 : 0;
+  const note = lines[index];
+  if (!note) return description;
+  let localized = sourceNotes.get(note)?.[vi ? 0 : 1];
+  if (!localized && (group === 'visibility' || group === 'disabled')) {
+    const attr =
+      /^(hidden|disabled) receives this expression\. The effective runtime condition is not evaluated\.$/.exec(
+        note,
+      );
+    const aria =
+      /^(aria-hidden|aria-disabled) receives this expression\. ARIA state does not itself enforce visual visibility or native interaction blocking\.$/.exec(
+        note,
+      );
+    const branch =
+      /^JSX occurs in the (truthy|falsy|nullish|non-nullish|iteration) branch of \((.*)\); the condition value is not evaluated\.$/.exec(
+        note,
+      );
+    if (attr)
+      localized =
+        attr[1] +
+        (vi
+          ? ' nhận biểu thức này. Chưa xác định giá trị khi chạy.'
+          : ' にこの式が渡されます。実行時の値は未確認です。');
+    if (aria)
+      localized =
+        aria[1] +
+        (vi
+          ? ' chỉ mô tả trạng thái ARIA. Thuộc tính này không tự ẩn phần tử hoặc chặn thao tác.'
+          : ' は ARIA の状態を表します。表示や操作を直接制御しません。');
+    if (branch) {
+      const condition = findingTitle(language, {
+        group: 'visibility',
+        title: branch[1] + ': ' + branch[2],
+      });
+      localized =
+        condition +
+        (vi ? '. Chưa xác định giá trị điều kiện khi chạy.' : '。実行時の条件の値は未確認です。');
+    }
+  }
+  if (!localized && group === 'state') {
+    const hook =
+      /^Source destructures (useState|useReducer); current state values are not evaluated\.$/.exec(
+        note,
+      );
+    if (hook)
+      localized = vi
+        ? 'Mã tách kết quả của ' + hook[1] + '. Chưa xác định state hiện tại.'
+        : hook[1] + ' の戻り値の分割代入です。現在の状態は未確認です。';
+  }
+  if (!localized) return description;
+  if (hasPath)
+    lines[0] =
+      (vi ? 'Đường gọi · ' : '呼び出し経路 · ') +
+      description.slice('Source path: '.length, description.indexOf('\n'));
+  lines[index] = localized;
+  const next = lines[index + 1];
+  if (next?.startsWith('Declarations: '))
+    lines[index + 1] = (vi ? 'Khai báo · ' : '宣言 · ') + next.slice('Declarations: '.length);
+  if (next?.startsWith('Guards: '))
+    lines[index + 1] = label(language, 'guards') + ' · ' + next.slice('Guards: '.length);
+  return lines.join('\n');
 }

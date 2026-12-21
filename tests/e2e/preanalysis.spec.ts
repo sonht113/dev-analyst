@@ -321,7 +321,7 @@ test('selecting an uncached shared component raises its priority even when the b
     );
     expect(metadata?.source?.file).toBe('src/Shared.tsx');
     await expect(page.locator('devanalyst-inspector').getByRole('region')).toContainText(
-      'AST READY',
+      'AST · Ready',
     );
   } finally {
     await constrainedServer.close();

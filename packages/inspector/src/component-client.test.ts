@@ -3,6 +3,7 @@ import {
   createComponentClient,
   isComponentUpdate,
   isScreenTranslation,
+  resolveTranslation,
 } from './component-client.js';
 import { isRendered } from './component-view.js';
 
@@ -217,6 +218,39 @@ it('keeps translations by text digest and rejects malformed frames', () => {
   ])
     expect(isComponentUpdate(bad)).toBe(false);
 });
+it('resolves glossary, screen and selected labels by digest without retaining selections across resets', () => {
+  const { client } = setup();
+  const id = text.id;
+  const label = () => resolveTranslation(client.getTranslations(), id, text.text)?.text;
+  expect(label()).toBe('Lưu');
+  client.rememberSelection('vi', { id, text: 'Selected', origin: 'ai' });
+  expect(label()).toBe('Selected');
+  expect(client.getTranslations().completed).toBe(0);
+  client.invalidate();
+  expect(label()).toBe('Lưu');
+  client.rememberSelection('vi', { id, text: 'Selected', origin: 'ai' });
+  client.acceptTranslation({
+    language: 'vi',
+    state: 'READY',
+    error: null,
+    completed: 1,
+    total: 1,
+    items: [{ id, text: 'Screen', origin: 'ai' }],
+  });
+  expect(label()).toBe('Screen');
+  client.rememberSelection('vi', { id, text: 'Project term', origin: 'glossary' });
+  expect(label()).toBe('Project term');
+  client.setLanguage('en');
+  client.rememberSelection('vi', { id, text: 'Late', origin: 'ai' });
+  expect(label()).toBe('Save');
+  client.setLanguage('vi');
+  expect(label()).toBe('Screen');
+  client.rememberSelection('vi', { id, text: 'Previous', origin: 'ai' });
+  client.resetTranslations();
+  expect(label()).toBe('Lưu');
+  client.stop();
+});
+
 it('keeps languages apart and ignores the progress of a language that is no longer shown', () => {
   const { client } = setup();
   const frame = (language: string, value: string, completed: number) => ({

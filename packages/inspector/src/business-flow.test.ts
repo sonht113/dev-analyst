@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentAction, ComponentControl, SourceReference } from '@devanalyst/core';
-import { businessFlows } from './business-flow.js';
+import type {
+  ComponentAction,
+  ComponentControl,
+  ComponentEffect,
+  SourceReference,
+} from '@devanalyst/core';
+import { businessFlows, diagramShare, effectGroups, stepScrollOffset } from './business-flow.js';
 
 const source = (line: number, file = 'src/Page.tsx'): SourceReference => ({
   file,
@@ -50,5 +55,76 @@ describe('business flow selection', () => {
       { control: child, action },
       { action: automatic },
     ]);
+  });
+});
+
+describe('business flow preparation', () => {
+  const setup: ComponentEffect = {
+    type: 'state',
+    text: 'setBusy(true)',
+    owner: 'save',
+    source: source(11),
+    when: null,
+    moment: 'start',
+    response: null,
+    payload: null,
+    goesTo: null,
+    affects: [],
+  };
+  const clear = { ...setup, text: "setNotice('')" };
+  it('folds consecutive setup setters and keeps original proof indexes', () => {
+    const steps: ComponentEffect[] = [
+      { ...setup, moment: 'after' },
+      setup,
+      { ...setup, text: 'setError(false)' },
+      clear,
+      { ...setup, type: 'api', text: 'POST /save' },
+      clear,
+    ];
+    expect(effectGroups(steps, 'start').map((group) => group.map((step) => step.index))).toEqual([
+      [1, 2, 3],
+      [4],
+      [5],
+    ]);
+  });
+  it('keeps separate conditions, owners, significant effects and other phases visible', () => {
+    for (const change of [
+      { when: 'valid' },
+      { owner: 'other' },
+      { source: source(12, 'src/Other.tsx') },
+      { inferred: true },
+      { text: 'setApproved(false)' },
+      { moment: 'after' },
+    ] as const) {
+      expect(
+        effectGroups([setup, { ...clear, ...change }, setup], 'start').every(
+          (group) => group.length === 1,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      effectGroups(
+        [setup, clear].map((effect) => ({ ...effect, moment: 'always' })),
+        'always',
+      ),
+    ).toHaveLength(2);
+  });
+});
+
+it('bounds diagram resizing, including extreme drag coordinates', () => {
+  expect([-50, 35, 42.7, 60, 100, NaN, Infinity].map(diagramShare)).toEqual([
+    35, 35, 43, 60, 60, 45, 45,
+  ]);
+});
+
+describe('keeping a selected diagram step visible', () => {
+  it('leaves visible steps in place and brings a clipped edge just inside the viewport', () => {
+    expect(stepScrollOffset(25, 75, 100)).toBe(0);
+    expect(stepScrollOffset(-12, 30, 100)).toBe(-16);
+    expect(stepScrollOffset(90, 142, 100)).toBe(46);
+  });
+  it('centers an oversized step without drifting on subsequent resizes', () => {
+    expect(stepScrollOffset(30, 180, 100)).toBe(55);
+    expect(stepScrollOffset(-25, 125, 100)).toBe(0);
   });
 });
