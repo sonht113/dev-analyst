@@ -17,6 +17,24 @@ import {
 /** Versioned local bridge protocol. */
 export const PROTOCOL_VERSION = 1;
 
+// The browser selects indexes into the server's menu. It cannot supply CLI arguments.
+const index = z.number().int().min(0).max(9);
+const taskChoices = z.strictObject({
+  translate: index,
+  background: index,
+  explain: index,
+  chat: index,
+  qa: index,
+  coding: index,
+});
+const modelSettings = z.strictObject({
+  revision: z.number().int().nonnegative(),
+  claude: taskChoices.optional(),
+  codex: taskChoices.optional(),
+});
+export type TaskChoices = z.infer<typeof taskChoices>;
+export type ModelSettings = z.infer<typeof modelSettings>;
+
 /** Whether the active CLI can be used. Carries a stable code, never CLI output. */
 export const aiStatusSchema = z.strictObject({
   state: z.enum(['off', 'checking', 'ready', 'unavailable']),
@@ -28,6 +46,7 @@ export const aiStatusSchema = z.strictObject({
     .nullable(),
   /** True when the user allowed translating the selected element's visible text (opt-in). */
   runtimeText: z.boolean().optional(),
+  models: modelSettings.optional(),
   routing: z
     .strictObject({
       active: z.enum(['claude', 'codex']),
@@ -105,7 +124,10 @@ export const clientEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...envelope,
     type: z.literal('ai.select'),
-    payload: z.strictObject({ selection: z.enum(['claude', 'codex', 'auto', 'check']) }),
+    payload: z.union([
+      z.strictObject({ selection: z.enum(['claude', 'codex', 'auto', 'check']) }),
+      z.strictObject({ selection: z.literal('models'), models: modelSettings }),
+    ]),
   }),
   z.strictObject({
     ...envelope,

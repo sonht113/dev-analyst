@@ -24,6 +24,7 @@ export function createViteAnalysisCache(options: {
   config: DevAnalystConfig;
   analyzer: ViteAnalyzerOptions;
   model: string;
+  backgroundModel?: () => string;
   provider?: string;
   enabledAI: boolean;
   report: (error: DevAnalystError) => void;
@@ -35,10 +36,9 @@ export function createViteAnalysisCache(options: {
   });
   const aiPolicy = cacheFingerprint({
     staticPolicy,
-    // `model` is the one explanations use; the translation model has no effect on them.
+    // The background model is part of the identity, including live Settings changes.
     ai: { ...options.config.ai, models: {} },
     background: options.enabledAI,
-    model: options.model,
     cli: 'capability-v1',
     version: 'claude-context-1',
   });
@@ -110,7 +110,7 @@ export function createViteAnalysisCache(options: {
       policy: ai ? aiPolicy : staticPolicy,
       runtime,
       provider: ai ? (options.provider ?? 'claude-code') : 'deterministic',
-      model: ai ? options.model : 'typescript-6.0.3',
+      model: ai ? (options.backgroundModel?.() ?? options.model) : 'typescript-6.0.3',
       schemaVersion: ai ? 'claude-analysis-2' : 'react-static-5',
       language: ai ? 'vi' : null,
     };
@@ -208,6 +208,9 @@ export function createViteAnalysisCache(options: {
     },
     async save(element, result, explanations, signal) {
       if (signal.aborted || result.completion !== 'complete' || closed) return;
+      // Capture the destination before yielding. Shutdown may abort the signal after a
+      // completed result goes READY, but must still flush it under its original model.
+      const background = explanations && options.enabledAI ? component(element, true) : null;
       try {
         const hashes = result.dependencyHashes ?? result.sourceHashes,
           missing = result.missingDependencies ?? [],
@@ -218,9 +221,9 @@ export function createViteAnalysisCache(options: {
           { hashes, missing, aliases },
         );
         if (target) remember(element, result, target);
-        if (explanations && options.enabledAI)
+        if (explanations && background)
           await write(
-            component(element, true),
+            background,
             { type: 'explanation', findings: [...explanations] },
             { hashes, missing, aliases },
           );

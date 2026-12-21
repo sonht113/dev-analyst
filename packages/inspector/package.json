@@ -63,6 +63,10 @@
       "types": "./dist/edit-review.d.ts",
       "default": "./dist/edit-review.js"
     },
+    "./model-settings": {
+      "types": "./dist/model-settings.d.ts",
+      "default": "./dist/model-settings.js"
+    },
     "./edit-controls": {
       "types": "./dist/edit-controls.d.ts",
       "default": "./dist/edit-controls.js"

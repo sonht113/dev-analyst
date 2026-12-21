@@ -245,6 +245,7 @@ export function createInspectionService(options: {
     }
   }
   const provider = options.config.ai.enabled ? options.router.provider() : null;
+  const chat = options.config.ai.enabled ? options.router.provider({}, 'chat') : null;
   const translator = provider;
   const memories = new Map<string, readonly Finding[]>();
 
@@ -487,7 +488,9 @@ export function createInspectionService(options: {
         });
         return;
       }
-      const cacheable = identity.provider === options.router.identity('translate').provider;
+      if (session.controller.signal.aborted) return;
+      const current = options.router.identity('translate');
+      const cacheable = identity.provider === current.provider && identity.model === current.model;
       if (cacheable && findings.length) remember(key, findings);
       send(
         client,
@@ -842,7 +845,8 @@ export function createInspectionService(options: {
         return;
       }
       if (session.controller.signal.aborted) return;
-      const cacheable = identity.provider === options.router.identity('explain').provider;
+      const current = options.router.identity('explain');
+      const cacheable = identity.provider === current.provider && identity.model === current.model;
       if (cacheable) remember(key, findings);
       send(
         client,
@@ -880,7 +884,7 @@ export function createInspectionService(options: {
       if (!turn.controller.signal.aborted)
         send(client, session, 'followup', state, items, { ...extra, questionId: ask.questionId });
     };
-    if (!provider) {
+    if (!chat) {
       reply('NOT_ANALYZED', [], { error: 'AI_DISABLED' });
       return;
     }
@@ -922,7 +926,7 @@ export function createInspectionService(options: {
     }
     reply('ANALYZING');
     const findings = (
-      await provider.explain({
+      await chat.explain({
         requestId: ask.questionId,
         evidence,
         sourceHashes: context.hashes,

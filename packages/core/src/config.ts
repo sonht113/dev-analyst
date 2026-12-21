@@ -60,9 +60,18 @@ export const claudeModelSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0
 const providerName = z.enum(['claude', 'codex']);
 const models = z.strictObject({
   translate: claudeModelSchema.optional(),
+  background: claudeModelSchema.optional(),
   explain: claudeModelSchema.optional(),
+  chat: claudeModelSchema.optional(),
+  qa: claudeModelSchema.optional(),
   coding: claudeModelSchema.optional(),
 });
+export type ModelTask = keyof z.infer<typeof models>;
+export interface TaskModelMenu {
+  provider: z.infer<typeof providerName>;
+  /** The first choice for each task is the trusted project default. */
+  choices: Record<ModelTask, readonly string[]>;
+}
 const cli = z.strictObject({
   enabled: z.boolean(),
   executable: z
@@ -142,6 +151,7 @@ export const configSchema = z
             codex: cli
               .extend({
                 model: claudeModelSchema.optional(),
+                models: models.optional(),
                 codingModel: claudeModelSchema.optional(),
               })
               .optional(),
@@ -173,10 +183,7 @@ export const configSchema = z
         effort: z
           .strictObject({ coding: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional() })
           .optional(),
-        /**
-         * Model per task. Unset tasks use `preanalysis.claude.model` when given, otherwise `haiku`
-         * for translations and `sonnet` for explanations.
-         */
+        /** Claude task defaults. More specific provider settings take precedence. */
         models: models.prefault({}),
         depth: z.enum(['shallow', 'standard', 'deep']).default('standard'),
         concurrency: z.number().int().min(1).max(4).default(1),

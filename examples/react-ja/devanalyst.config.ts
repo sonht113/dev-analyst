@@ -8,7 +8,7 @@ export default defineConfig({
     layout: 'ide',
     language: 'vi',
     theme: 'system',
-    hoverDelayMs: 350,
+    hoverDelayMs: 800,
     shortcuts: { toggle: 'Alt+Shift+KeyI', pin: 'Alt+KeyP', copy: 'Alt+KeyC' },
   },
   translation: { glossary: './devanalyst.glossary.json', preferGlossary: true },

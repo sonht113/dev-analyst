@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanalyst/ai';
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
+import { flowContext, snippetFrames } from './flow-context.js';
 import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@devanalyst/cache';
 import {
   DevAnalystError,
   type ClientEvent,
   type ComponentText,
   type ComponentControl,
+  type ComponentItem,
   type ComponentUpdate,
   type DevAnalystConfig,
   type Finding,
@@ -88,6 +91,7 @@ const fatal = new Set([
  * their source. Hover only reads what is prepared here and never starts a translation.
  */
 export function createScreenService(options: {
+  readonly access?: Promise<WorkspaceAccess>;
   readonly glossary?: Lookup;
   readonly workspaceRoot: string;
   readonly config: DevAnalystConfig;
@@ -111,17 +115,94 @@ export function createScreenService(options: {
         maxSourceBytes: 256 * 1024,
       })
     : null;
-  // Keep only the last delivered controls. Browsers refer to a case by ordinal, never by prose.
+  // Retain the delivered order so a browser can identify steps and QA cases by ordinal.
   const views = new Map<
     string,
-    { id: string; run: Run; controls: ComponentControl[]; route: string; key: string }
+    {
+      id: string;
+      run: Run;
+      items: ComponentItem[];
+      controls: ComponentControl[];
+      route: string;
+      key: string;
+    }
   >();
   const drafting = new Map<string, AbortController>();
+  const previews = new Map<string, { next?: Request }>();
   const draftsStarted = new Map<string, number[]>();
   function clearView(client: string) {
     views.delete(client);
+    const active = previews.get(client);
+    if (active) delete active.next;
     drafting.get(client)?.abort();
     drafting.delete(client);
+  }
+  async function preview(client: string, request: Request) {
+    const { step, requestId } = request;
+    const view = views.get(client);
+    const reply = (
+      snippets: NonNullable<ComponentUpdate['snippets']>,
+      reset = true,
+      last = true,
+    ) => {
+      if (!stopped)
+        options.sendComponent(client, {
+          requestId,
+          state: !snippets.length ? 'FAILED' : last ? 'READY' : 'ANALYZING',
+          error: snippets.length ? null : 'SOURCE_CHANGED',
+          completion: 'complete',
+          limited: false,
+          candidates: 0,
+          reset,
+          items: [],
+          snippets,
+        });
+    };
+    if (
+      !options.access ||
+      !step ||
+      request.qa ||
+      request.explore !== 'controls' ||
+      !view ||
+      view.id !== step.snapshot ||
+      view.key !== componentKey(request.component) ||
+      view.route !== JSON.stringify(request.route) ||
+      !runs.includes(view.run)
+    )
+      return reply([]);
+    // One read per client at a time. Rapid clicks replace the queued selection.
+    const active = previews.get(client);
+    if (active) {
+      active.next = request;
+      return;
+    }
+    const job: { next?: Request } = {};
+    previews.set(client, job);
+    try {
+      const snippets = await flowContext(
+        await options.access,
+        view.run.result,
+        view.items,
+        step,
+        options.maxMessageBytes - 700,
+      );
+      const current = () => !stopped && views.get(client) === view && runs.includes(view.run);
+      if (step.expand === undefined || !snippets[0]) {
+        if (!job.next) reply(current() ? snippets : []);
+        return;
+      }
+      for (const frame of snippetFrames(snippets[0], options.maxMessageBytes - 700)) {
+        if (job.next || stopped) return;
+        if (!current()) return reply([]);
+        reply([frame.snippet], frame.reset, frame.last);
+        if (!frame.last) await new Promise((resolve) => setImmediate(resolve));
+      }
+    } catch {
+      reply([]);
+    } finally {
+      previews.delete(client);
+      if (job.next && !stopped) track(preview(client, job.next));
+    }
   }
   async function rewrite(client: string, request: Request) {
     const { qa, requestId } = request;
@@ -379,7 +460,7 @@ export function createScreenService(options: {
     hashes: Run['result']['hashes'],
   ) {
     const { loaded } = shelves[language];
-    const destination = router.identity('translate').provider;
+    const destination = router.identity('translate');
     const files = new Map<string, ComponentText[]>();
     for (const text of texts)
       if (!lookup(language, text))
@@ -396,7 +477,9 @@ export function createScreenService(options: {
           const hit = await store.get(identity(language, file, revision, part), {
             allowStale: true,
           });
-          if (router.identity('translate').provider !== destination) return;
+          const current = router.identity('translate');
+          if (current.provider !== destination.provider || current.model !== destination.model)
+            return;
           if (hit.status === 'miss' || hit.payload.type !== 'translation') break;
           for (const finding of hit.payload.findings) {
             const text = byText.get(finding.evidence?.code ?? '');
@@ -412,7 +495,7 @@ export function createScreenService(options: {
     }
   }
   async function save(language: TranslationLanguage, run: Run): Promise<void> {
-    const destination = router.identity('translate').provider;
+    const destination = router.identity('translate');
     const { known, saved } = shelves[language];
     const store = await options.persistence.store();
     if (!store || stopped) return;
@@ -447,7 +530,9 @@ export function createScreenService(options: {
       const list = [...findings.values()];
       try {
         for (let part = 0; part * 64 < Math.min(list.length, 256); part++) {
-          if (router.identity('translate').provider !== destination) return;
+          const current = router.identity('translate');
+          if (current.provider !== destination.provider || current.model !== destination.model)
+            return;
           const key = identity(language, file, revision, part);
           const { generation } = await store.get(key);
           await store.put({
@@ -705,30 +790,26 @@ export function createScreenService(options: {
       : describeComponent(selected.index, flow, request);
     const { completion } = selected.result;
     let reset = true;
-    const fits = view.items.every(
+    const delivered = view.items.filter(
       (item) => Buffer.byteLength(JSON.stringify(item)) + 1 <= options.maxMessageBytes - 700,
     );
     if (request.explore === 'controls' && current()) {
-      const controls = view.items
-        .filter((item) => item.kind === 'control')
-        .filter(
-          (item) => Buffer.byteLength(JSON.stringify(item)) + 1 <= options.maxMessageBytes - 700,
-        );
       views.set(client, {
         id: request.requestId,
         run: selected,
-        controls,
+        items: delivered,
+        controls: delivered.filter((item) => item.kind === 'control'),
         route: JSON.stringify(request.route),
         key,
       });
     }
-    await send(view.items, 32, (items, last) => {
+    await send(delivered, 32, (items, last) => {
       reply(last ? 'READY' : 'ANALYZING', {
         items,
         reset,
         completion,
         candidates: view.candidates,
-        limited: view.limited || !fits,
+        limited: view.limited || delivered.length !== view.items.length,
       });
       reset = false;
     });
@@ -862,6 +943,10 @@ export function createScreenService(options: {
     },
     request(client: string, request: Request): void {
       if (stopped) return;
+      if (request.step) {
+        track(preview(client, request));
+        return;
+      }
       if (request.qa) {
         track(rewrite(client, request));
         return;

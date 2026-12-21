@@ -18,6 +18,21 @@ test('workspace evidence follows both cart layouts and separates coupon, open, c
       });
       await card.locator('.ide-tabs [data-icon=business]').click();
       await expect(card.locator('.business-diagram')).toContainText("cartReducer · case 'add'");
+      await card.locator('.business-step').filter({ hasText: "cartReducer · case 'add'" }).click();
+      const snippet = card.locator('.business-proof .business-code pre');
+      await expect(snippet.locator('[data-selected]')).toContainText("case 'add':");
+      await expect(snippet).toContainText('if (product.stock === 0)');
+      await expect(snippet).toContainText('return state.map');
+      await expect(snippet).not.toContainText(/case '(clear|remove)'/);
+      const toggle = card.locator('.business-proof .business-code .business-full');
+      await expect(toggle).toContainText('39 dòng');
+      await toggle.click();
+      await expect(snippet).toContainText('export function cartReducer');
+      await expect(snippet.locator('[data-selected]')).toContainText("case 'add':");
+      await expect(snippet).toContainText("case 'clear':");
+      await expect(snippet).not.toContainText('function isCartItem');
+      await toggle.click();
+      await expect(snippet).not.toContainText(/case '(clear|remove)'/);
       const table = await page.getByRole('table').isVisible();
       await card.getByRole('button', { name: 'Tester', exact: true }).click();
       const qa = card.locator('[data-result=qa]');
@@ -87,4 +102,14 @@ test('workspace evidence follows both cart layouts and separates coupon, open, c
     ["role === 'admin'", "order.status === 'pending'", 'setAction'],
     /PATCH|403/,
   );
+  await page.getByRole('button', { name: '少額順に選択' }).click();
+  const review = page.getByRole('button', { name: '一括発送する' });
+  await inspect(review, ['reviewShipment', 'setAction'], /POST|shipOrders/);
+  await review.click();
+  await inspect(
+    dialog.getByRole('button', { name: '発送を確定する' }),
+    ['handleConfirm', 'shipOrders', 'POST /api/orders/ship'],
+    /createOrder/,
+  );
+  await expect(dialog).toBeVisible();
 });

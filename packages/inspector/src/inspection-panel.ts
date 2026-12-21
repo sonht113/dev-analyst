@@ -1,5 +1,6 @@
 import type {
   EditOption,
+  ModelSettings,
   ComponentReference,
   InspectorItem,
   SourceReference,
@@ -1325,6 +1326,7 @@ export function createInspectionPanel(
     /** Secondary controls; hidden behind one disclosure in the details view. */
     more,
     moreHeading,
+    updateCodingModels: (models: ModelSettings | undefined) => coding?.updateModels(models),
     business,
     businessSection,
     openEvidence: options.openSource ? open : undefined,

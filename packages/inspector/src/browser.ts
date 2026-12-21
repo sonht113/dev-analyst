@@ -6,6 +6,7 @@ import type {
   TranslationLanguage,
 } from '@devanalyst/core';
 import type { EditControlsOptions } from './edit-controls.js';
+import { createModelSettings, type ModelControls } from './model-settings.js';
 import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
@@ -63,13 +64,14 @@ export interface ElementInspectorOptions {
   /** Prepared component facts and translations; without it hover shows element facts only. */
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
-    'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations'
+    'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations' | 'previewStep'
   >;
   readonly onProvider?: (selection: 'claude' | 'codex' | 'auto' | 'check') => boolean;
   /** Target language of translations: once at start with the saved choice, then on each change. */
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
   /** Explicit follow-up question about the current expanded selection. */
   readonly coding?: EditControlsOptions;
+  readonly models?: ModelControls;
   readonly onReviewEdit?: ReviewEdit;
   readonly onAsk?: (question: string) => AskResult;
   readonly onClose?: () => void;
@@ -167,7 +169,12 @@ function enablePanelMovement(panel: HTMLElement, grip: HTMLButtonElement) {
     const rect = panel.getBoundingClientRect();
     move(rect.x + dx * 16, rect.y + dy * 16);
   });
-  return { stop, fit };
+  function hold(): void {
+    if (panel.classList.contains('moved')) return;
+    const { x, y } = panel.getBoundingClientRect();
+    move(x, y);
+  }
+  return { stop, fit, hold };
 }
 
 /** Development-only DOM inspector; delegates source analysis through explicit callbacks. */
@@ -367,6 +374,17 @@ export function startElementInspector(
     .phase{border-left:2px solid #8190a555;padding-left:10px;margin-top:6px} .phase[data-moment=error]{border-color:#b45309} #surface[data-theme=dark] .phase[data-moment=error]{border-color:#fcd34d} .component-view .phase-title{font-weight:600;font-size:11.5px;margin:0} .phase-title .section-note{font-weight:400}
     @media(prefers-color-scheme:dark){#surface[data-theme=system] #panel .component-link{color:#9fbeff} #surface[data-theme=system] .on-error{color:#fcd34d}}
     .more-options{border-top:1px solid #8190a555;margin-top:8px} .more-options>summary{cursor:pointer;padding:10px 0;font-weight:600}
+    .task-models{border:1px solid var(--edge);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:12px;color:var(--fg);background:var(--bg)}
+    .task-models>div:first-child,.task-models>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+    .task-models>div:first-child>div{display:flex;gap:3px;padding:3px;border-radius:7px;background:var(--surface)}
+    #panel .task-models button{padding:5px 9px;font-size:12px;border-radius:5px}
+    #panel .task-models button:disabled{opacity:.55;cursor:default}
+    #panel .task-models button[aria-pressed=true],#panel .task-models>div:last-child button:last-child{color:white;background:#235fc9;border-color:#235fc9}
+    .task-models>div:nth-child(2){margin-top:6px}
+    .task-models label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:3px 0}
+    #panel .task-models select{min-width:0;width:100%;padding:4px 6px;font-size:12px}
+    .task-models p{margin:6px 0 10px;color:var(--muted);line-height:1.45}
+    .task-models [role=status]{margin-right:auto;overflow-wrap:anywhere}
     .box:is(.component,.text-selection){background:transparent;border-style:dashed}
     .box{position:fixed;border:2px solid #2563eb;background:#2563eb18;pointer-events:none}
     .box.active-selection{background:transparent}
@@ -494,6 +512,8 @@ export function startElementInspector(
   let inspecting = false;
   let pinned = false;
   let hoverDismissed = false;
+  /** Preview kept open by a host click. Nearby native controls must remain clickable. */
+  let clickedPreview: Element | null = null;
   let panelEngaged = false,
     pointerInPanel = false,
     focusInPanel = false;
@@ -673,6 +693,7 @@ export function startElementInspector(
   // Only the master on/off control floats. Explicit selection is a panel action
   // so leaving selection mode cannot be mistaken for disabling passive hover.
   const extra = document.createElement('div');
+  const renderModels = options.models ? createModelSettings(content.more, options.models) : null;
   extra.className = 'inspection-copy';
   content.more.append(extra);
   const copyAction = button('', extra, () => {
@@ -708,6 +729,7 @@ export function startElementInspector(
           () => {
             notice = 'Display preferences use session memory.';
           },
+          options.components?.previewStep,
         )
       : null;
   const quickEdit = button('', body, () => {
@@ -838,6 +860,7 @@ export function startElementInspector(
     };
   }
   function close(): void {
+    clickedPreview = null;
     tree.reset();
     content.resetEdits();
     ide?.close();
@@ -947,6 +970,7 @@ export function startElementInspector(
     const scopeChanged = scope?.element !== translationScope?.element;
     if (scopeChanged) translationScope = scope ? { ...scope, active: selected ?? element } : null;
     if (element === selected && full === detailed && precise === exact && !scopeChanged) return;
+    if (full || clickedPreview !== element) clickedPreview = null;
     exact = precise;
     observer.disconnect();
     observer.observe(element);
@@ -1197,7 +1221,7 @@ export function startElementInspector(
         components.getTranslations(),
         metadata,
         preview,
-        !!ide && !metadata && !error,
+        (!!ide || clickedPreview === selected) && !metadata && !error,
         !!ide?.active &&
           overview &&
           !translationScope &&
@@ -1287,6 +1311,13 @@ export function startElementInspector(
       : '';
     text(aiLine, fallback ? summary + ' · ' + fallback : summary);
     renderProviders(bridge?.ai);
+    renderModels?.(
+      displayLanguage,
+      bridge?.ai?.models,
+      bridge?.status === 'connected' && !!bridge.ai,
+      routing?.active,
+    );
+    content.updateCodingModels(bridge?.ai?.models);
     aiLine.hidden = !aiLine.textContent;
     text(
       diagnostics,
@@ -1581,11 +1612,14 @@ export function startElementInspector(
           commit();
           return;
         }
-        const point = lastPoint;
-        close();
-        lastPoint = point;
-        candidate = element;
-        candidatePrecise = precise;
+        // Keep the open preview available for a click during the next component's dwell.
+        if (!boundary || !owner || privateElement(element)) {
+          const point = lastPoint;
+          close();
+          lastPoint = point;
+          candidate = element;
+          candidatePrecise = precise;
+        }
         wait();
       }, 180);
   }
@@ -1644,7 +1678,7 @@ export function startElementInspector(
     const card = panel.getBoundingClientRect();
     const topPoint = viewportPoint(lastPoint);
     // Read-only previews remain click-through until the pointer deliberately enters
-    // their bounds. Descendants of a large trigger still receive native actions.
+    // their bounds. A preview can stay open over other controls in the same component.
     const inside =
       !!topPoint &&
       topPoint.x >= card.left &&
@@ -1653,7 +1687,7 @@ export function startElementInspector(
       topPoint.y <= card.bottom;
     if (!inside) hoverDismissed = false;
     const nestedControl =
-      anchor?.contains(element) &&
+      (anchor?.contains(element) || (clickedPreview && boundary?.element.contains(element))) &&
       element.closest(
         'button,a[href],input,select,textarea,summary,[contenteditable],[role=button]',
       );
@@ -1712,6 +1746,70 @@ export function startElementInspector(
     select(element, true);
     pin.focus({ preventScroll: true });
   }
+  /** Pinning stops pointer tracking. A deliberate click can still change the component. */
+  function plainClick(event: MouseEvent): boolean {
+    const scope = translationScope ?? boundary;
+    if (
+      !selected ||
+      (!pinned && (!scope || detailed)) ||
+      (ide?.active && panel.dataset['window'] === 'min') ||
+      !menu.hidden ||
+      panel.hidden ||
+      panel.inert ||
+      event.button !== 0 ||
+      event.detail === 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return false;
+    const element = target(event);
+    if (
+      !element ||
+      privateElement(element) ||
+      element.ownerDocument.getSelection()?.isCollapsed === false
+    )
+      return false;
+    const next = resolveComponentBoundary(element);
+    if (!next || resolveElementSource(next.element).status !== 'VERIFIED') return false;
+
+    // Text in the current component or inside the original selected subtree stays a text pick.
+    // A shared page ancestor alone must not turn a different component into a text pick.
+    const same = next.element === scope?.element;
+    if (
+      detailed &&
+      (!ide?.active || ide.overview) &&
+      scope?.element.contains(element) &&
+      (same || (translationScope?.active ?? selected).contains(element)) &&
+      resolveElementSource(scope.element).status === 'VERIFIED' &&
+      resolveElementSource(element).status === 'VERIFIED' &&
+      hitsVisibleText(element, event.clientX, event.clientY)
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      select(element, true, 'selected', true, scope);
+      return true;
+    }
+    if (same && pinned) return true;
+    if (detailed && resolveElementSource(element).status !== 'VERIFIED') return false;
+    if (pinned && !ide?.active) movement.hold();
+    cancelHover();
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+    panelEngaged = pointerInPanel = focusInPanel = false;
+    ignored = null;
+    lastExact = false;
+    // Compare mounted boundaries, including distinct rows rendered by one component.
+    candidate = clickedPreview = same ? selected : element;
+    if (same) {
+      lastPoint = null;
+      render();
+      return true;
+    }
+    lastPoint = { x: event.clientX, y: event.clientY, doc: element.ownerDocument };
+    select(element, detailed, detailed ? 'selected' : 'hovered');
+    return true;
+  }
   function click(event: MouseEvent): void {
     if (!analysisEnabled) return;
     // Opening the panel can move the mouse-up hit target. Consume the click
@@ -1724,32 +1822,7 @@ export function startElementInspector(
     }
     if (owned(event)) return;
     if (!inspecting && !event.altKey) {
-      if (!pinned) close();
-      else if (
-        detailed &&
-        menu.hidden &&
-        (!ide?.active || (ide.overview && panel.dataset['window'] !== 'min')) &&
-        event.button === 0 &&
-        event.detail > 0 &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey
-      ) {
-        const scope = translationScope ?? boundary;
-        const element = target(event);
-        if (
-          element &&
-          scope?.element.contains(element) &&
-          resolveElementSource(scope.element).status === 'VERIFIED' &&
-          resolveElementSource(element).status === 'VERIFIED' &&
-          element.ownerDocument.getSelection()?.isCollapsed !== false &&
-          hitsVisibleText(element, event.clientX, event.clientY)
-        ) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          select(element, true, 'selected', true, scope);
-        }
-      }
+      if (!plainClick(event) && !pinned) close();
       return;
     }
     const element = target(event);

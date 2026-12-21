@@ -92,6 +92,14 @@ export function paintCopyableBlock(
   language: DisplayLanguage,
 ) {
   paintBlock(block, entries);
+  attachCopyButton(block, () => entries.map((entry) => entry.code).join('\n'), language);
+}
+
+export function attachCopyButton(
+  block: HTMLElement,
+  source: () => string,
+  language: DisplayLanguage,
+) {
   const frame = document.createElement('div');
   frame.className = 'code-frame';
   const button = document.createElement('button');
@@ -126,7 +134,7 @@ export function paintCopyableBlock(
     reset();
     button.setAttribute('aria-busy', 'true');
     try {
-      await navigator.clipboard.writeText(entries.map((entry) => entry.code).join('\n'));
+      await navigator.clipboard.writeText(source());
       if (!frame.isConnected) return;
       path.setAttribute('d', 'M4 12l5 5L20 6');
       button.title = label(language, 'copied');

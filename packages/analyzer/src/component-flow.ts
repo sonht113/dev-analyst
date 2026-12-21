@@ -173,6 +173,59 @@ class ScreenDescriber {
   >();
   private readonly guardedChildren = new Map<ComponentInfo, Opening[]>();
   readonly excerpts: Record<string, SourceReference[]> = {};
+  readonly flowRanges: Record<string, { scope: SourceReference; handler?: SourceReference }> = {};
+  private readonly previewed = new Set<ts.Node>();
+  private preview(anchor: ts.Node, kind: 'handler' | 'gate' | 'hook' = 'handler'): void {
+    if (this.previewed.size >= 2048 || this.previewed.has(anchor)) return;
+    this.previewed.add(anchor);
+    if (privateAncestor(anchor)) return;
+    let scope = anchor;
+    for (let node: ts.Node | undefined = anchor; kind !== 'hook' && node; node = node.parent) {
+      if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+        scope = node;
+        break;
+      }
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        scope = ts.isJsxElement(node.parent) && node.parent.getWidth() <= 4096 ? node.parent : node;
+        break;
+      }
+      if (ts.isJsxExpression(node) && !ts.isJsxAttribute(node.parent)) {
+        scope = node;
+        break;
+      }
+      if (ts.isIfStatement(node) && node.expression === anchor) {
+        scope = node;
+        break;
+      }
+      if (ts.isFunctionLike(node)) {
+        if (kind === 'gate') break;
+        const declaration = ts.isVariableDeclaration(node.parent) ? node.parent : undefined;
+        const statement = declaration?.parent.parent;
+        scope =
+          statement &&
+          ts.isVariableStatement(statement) &&
+          statement.declarationList.declarations.length === 1
+            ? statement
+            : node;
+        // Inline handlers are most useful with the event and target that invoke them.
+        if (ts.isJsxExpression(node.parent) && ts.isJsxAttribute(node.parent.parent)) continue;
+        break;
+      }
+      if (kind === 'gate' && (ts.isVariableDeclaration(node) || ts.isReturnStatement(node))) {
+        scope = node;
+        break;
+      }
+    }
+    // Keep a case isolated in the preview but allow an explicit expansion to its handler.
+    const handler =
+      kind === 'handler' && (ts.isCaseClause(scope) || ts.isDefaultClause(scope))
+        ? this.enclosingFunction(scope)
+        : null;
+    this.flowRanges[JSON.stringify(sourceOf(anchor))] = {
+      scope: sourceOf(scope),
+      ...(handler ? { handler: sourceOf(handler) } : {}),
+    };
+  }
   private readonly linked = new Set<ts.Node>();
   /** Store coordinates only. Source is read again under provider policy on explicit selection. */
   private link(anchor: ts.Node, ...nodes: (ts.Node | undefined)[]): void {
@@ -923,6 +976,7 @@ class ScreenDescriber {
     const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
       for (const guard of [...this.guards(node, owner)].reverse()) {
         if (guard.branch === 'each') continue;
+        if (guard.expression) this.preview(guard.expression, 'gate');
         if (
           guard.expression &&
           ts.isIfStatement(guard.expression.parent) &&
@@ -972,6 +1026,7 @@ class ScreenDescriber {
                 (parts.operator === 'any' && !parts.negated))
             ) {
               for (const operand of operands) {
+                this.preview(operand.node, 'gate');
                 const condition = codeOf(operand.node, 300);
                 let parent = operand.node;
                 while (
@@ -992,6 +1047,7 @@ class ScreenDescriber {
               continue;
             }
           }
+          this.preview(attr, 'gate');
           (hidden ? visible : disabled).push({
             expression: hidden ? guardText(value, true) : value,
             notes: this.notes(expr ?? null, site),
@@ -1101,6 +1157,7 @@ class ScreenDescriber {
               (name === 'to' && /^(?:Nav)?Link$/.test(tag)))
           ) {
             navigates = true;
+            this.preview(attribute);
             add(
               {
                 kind: 'action',
@@ -1132,6 +1189,7 @@ class ScreenDescriber {
             );
           }
           if (!/^on[A-Z]/.test(name)) continue;
+          this.preview(attribute);
           const effects = this.effects(value, usage, component);
           add(
             {
@@ -1185,6 +1243,7 @@ class ScreenDescriber {
           this.enclosingFunction(node) === component.fn
         ) {
           const effects = this.effects(callback, usage, component);
+          this.preview(node, 'hook');
           const dependencies = node.arguments[1];
           if (effects.effects.length)
             automatic.push({
@@ -1225,6 +1284,7 @@ class ScreenDescriber {
       > = {},
     ) => {
       const owner = this.tracer.placeOf(node);
+      this.preview(node);
       const item: (typeof result)[number] = {
         type,
         text: clip(text, 320),
@@ -1372,7 +1432,10 @@ class ScreenDescriber {
         const before = settled;
         const fn = resolved.fn;
         const name = fn.name ?? (ts.isVariableDeclaration(fn.parent) ? fn.parent.name : null);
-        if (name) this.link(name, ts.isVariableDeclaration(fn.parent) ? fn.parent : fn);
+        if (name) {
+          this.preview(name);
+          this.link(name, ts.isVariableDeclaration(fn.parent) ? fn.parent : fn);
+        }
         const via = context.via ?? [];
         body(resolved.fn.body, {
           ...context,
@@ -1794,6 +1857,7 @@ export async function analyzeScreen(
     missing: readonly string[] = [];
   const components: ComponentFlow[] = [];
   let excerpts: ScreenAnalysisResult['excerpts'],
+    flowRanges: ScreenAnalysisResult['flowRanges'],
     sourceAliases: ScreenAnalysisResult['sourceAliases'];
   try {
     const project = await loadProject(
@@ -1814,6 +1878,7 @@ export async function analyzeScreen(
     const describer = new ScreenDescriber(model);
     sourceAliases = project.sourceAliases;
     excerpts = describer.excerpts;
+    flowRanges = describer.flowRanges;
     describer.describe((flow) => components.push(flow));
     if (new Set(model.components.values()).size > maxComponents) completion = 'partial';
   } catch (error: unknown) {
@@ -1825,6 +1890,7 @@ export async function analyzeScreen(
     completion,
     components,
     ...(excerpts ? { excerpts } : {}),
+    ...(flowRanges ? { flowRanges } : {}),
     ...(sourceAliases ? { sourceAliases } : {}),
     hashes,
     missing,

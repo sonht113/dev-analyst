@@ -342,10 +342,26 @@ export function createDevelopmentIntegration(
   const emit = (event: BridgeLifecycleEvent): void => {
     if (event.type === 'provider') {
       if (disposed) return;
-      const choice = event.event.payload.selection;
+      const choice = event.event.payload;
       const now = Date.now();
       selections = selections.filter((at) => now - at < 60000);
-      if (selections.length >= 12 || !router.select(choice)) return;
+      if (selections.length >= 12) return;
+      if (choice.selection === 'models') {
+        const previous = aiStatus.models;
+        if (!router.selectModels(choice.models)) return;
+        selections.push(now);
+        const changed = (task: 'translate' | 'explain' | 'background') =>
+          router.menus.some(
+            ({ provider }) =>
+              (previous?.[provider]?.[task] ?? 0) !== (choice.models[provider]?.[task] ?? 0),
+          );
+        if (changed('translate')) screen?.providerChanged(true);
+        if (changed('translate') || changed('explain')) inspection?.invalidate('*');
+        if (changed('background') && options.preanalysis?.backgroundAI)
+          orchestrator?.invalidate('*', true);
+        return;
+      }
+      if (!router.select(choice.selection)) return;
       selections.push(now);
       readiness = router.check();
       return;
@@ -562,8 +578,9 @@ export function createDevelopmentIntegration(
       ? { ...configuration.data, cache: { ...configuration.data.cache, enabled: false } }
       : configuration.data,
     analyzer: { ...options.preanalysis?.analyzer, framework: options.framework ?? 'react-vite' },
-    model: router.identity('explain').model,
-    provider: router.identity('explain').provider,
+    model: router.identity('background').model,
+    backgroundModel: () => router.identity('background').model,
+    provider: router.identity('background').provider,
     // Background jobs can finish after a manual switch. Only persist these for a fixed destination.
     enabledAI:
       options.preanalysis?.backgroundAI === true &&
@@ -581,7 +598,7 @@ export function createDevelopmentIntegration(
       }));
       const provider =
         options.preanalysis?.backgroundAI === true && configuration.data.ai.enabled
-          ? router.provider()
+          ? router.provider({}, 'background')
           : null;
       orchestrator = createPageOrchestrator({
         ...(options.preanalysis?.limits ? { limits: options.preanalysis.limits } : {}),
@@ -677,6 +694,7 @@ export function createDevelopmentIntegration(
       source: configuration.data.source,
     });
     screen = createScreenService({
+      access,
       glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,
@@ -851,6 +869,14 @@ export function createDevelopmentIntegration(
           effort: configuration.data.ai.effort?.coding ?? 'medium',
         }
       : undefined;
+  const modelMenu = configuration.data.ai.enabled
+    ? {
+        providers: router.menus,
+        background:
+          options.preanalysis?.enabled !== false && options.preanalysis?.backgroundAI === true,
+        coding: !!coding,
+      }
+    : undefined;
   const assets: Readonly<Record<string, string>> = {
     'client.js': '@devanalyst/inspector/runtime',
     'browser.js': '@devanalyst/inspector/browser',
@@ -861,6 +887,7 @@ export function createDevelopmentIntegration(
     'code-view.js': '@devanalyst/inspector/code-view',
     'metadata.js': '@devanalyst/inspector/metadata',
     'edit-controls.js': '@devanalyst/inspector/edit-controls',
+    'model-settings.js': '@devanalyst/inspector/model-settings',
     'tokenize.js': '@devanalyst/inspector/tokenize',
     'edit-review.js': '@devanalyst/inspector/edit-review',
     'inspection-client.js': '@devanalyst/inspector/inspection-client',
@@ -970,7 +997,7 @@ export function createDevelopmentIntegration(
           response.setHeader('Content-Type', 'text/javascript');
           const bootstrapUrl = JSON.stringify(`${namespace}bootstrap`).replaceAll('<', '\\u003c');
           response.end(
-            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({coding:${JSON.stringify(coding)},bootstrapUrl:${bootstrapUrl},layout:${JSON.stringify(configuration.data.inspector.layout ?? 'classic')},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
+            `${code.replace(/\/\/# sourceMappingURL=.*$/m, '')}${name === 'client.js' ? `\nstartBridgeRuntime({modelMenu:${JSON.stringify(modelMenu)},coding:${JSON.stringify(coding)},bootstrapUrl:${bootstrapUrl},layout:${JSON.stringify(configuration.data.inspector.layout ?? 'classic')},theme:${JSON.stringify(configuration.data.inspector.theme)},language:${JSON.stringify(configuration.data.inspector.language)},shortcuts:${JSON.stringify(configuration.data.inspector.shortcuts)},hoverDelayMs:${configuration.data.inspector.hoverDelayMs},preanalysis:${options.preanalysis?.enabled !== false},maxMessageBytes:${settings.data.maxMessageBytes}});` : ''}`,
           );
         })
         .catch(() => {

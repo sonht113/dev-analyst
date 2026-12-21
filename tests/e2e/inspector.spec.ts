@@ -414,8 +414,20 @@ test('Pin enables dragging without changing the selection or following the page'
   if (!moved) throw Error('Missing moved card');
   expect(Math.abs(moved.x - 690)).toBeLessThan(2);
   expect(Math.abs(moved.y - 40)).toBeLessThan(2);
+  const first = page.locator('.row').first().locator('span');
+  await first.click();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('一');
+  await expect(card.locator('#heading')).toHaveText('Row · Pinned');
+  const second = page.locator('.row').nth(1).locator('span');
+  await second.click();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('二');
+  expect(await card.boundingBox()).toMatchObject({ x: moved.x, y: moved.y });
+  await page.mouse.click(2, 2);
+  expect((await snapshot(page))?.pinned).toBe(true);
+  expect((await snapshot(page))?.metadata?.text).toBe('二');
   await page.locator('#counter').click();
   await expect(page.locator('#counter')).toHaveText('Count: 1');
+  await expect(card.locator('#heading')).toHaveText('App · Pinned');
   await page.evaluate(() => window.scrollTo(0, 300));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
   await card.getByRole('button', { name: 'Show details', exact: true }).click();
@@ -1117,6 +1129,67 @@ test('hover waits before the popup opens, shows progress, and can be abandoned',
   await page.locator('#nested').hover();
   await expect(panel(page)).toBeVisible({ timeout: 900 });
   await page.keyboard.up('Alt');
+});
+
+test('plain clicks switch a live hover between mounted components and keep native clicks', async ({
+  page,
+}) => {
+  const card = panel(page);
+  const waiting = page.locator('devanalyst-inspector #waiting');
+  const first = page.locator('.row').first();
+  const second = page.locator('.row').nth(1);
+  const library = page.locator('#library');
+  await library.evaluate((node) => {
+    node.style.cssText = 'position:fixed;right:100px;top:300px';
+    node.addEventListener('click', () => {
+      node.dataset['clicked'] = 'true';
+    });
+  });
+  // Without an open card, a click still cancels the initial hover.
+  await library.click();
+  await expect(waiting).toHaveCount(0);
+  await expect(card).toBeHidden();
+  await library.evaluate((node) => delete node.dataset['clicked']);
+  await first.locator('span').hover();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('一');
+  await card.evaluate((node) => {
+    const observer = new MutationObserver(() => {
+      if (node.querySelector('.ai-message.pending.placeholder'))
+        node.dataset['sawLoading'] = 'true';
+      if (node.hasAttribute('hidden') || node.hasAttribute('inert'))
+        node.dataset['closed'] = 'true';
+    });
+    observer.observe(node, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['inert', 'hidden'],
+    });
+  });
+  await first.click({ position: { x: 5, y: 5 } });
+  await page.waitForTimeout(300);
+  expect((await snapshot(page))?.metadata?.text).toBe('一');
+  await expect(card).not.toHaveAttribute('data-saw-loading');
+  // The card remains open past the pointer handoff grace period.
+  await library.hover();
+  await expect(waiting).toBeVisible();
+  await expect(card.locator('#heading')).toHaveText('Row');
+  await library.click();
+  await expect(library).toHaveAttribute('data-clicked', 'true');
+  await expect(library).toBeFocused();
+  await expect(card).toHaveAttribute('data-saw-loading', 'true');
+  await expect(waiting).toHaveCount(0);
+  await expect(card.locator('#heading')).toHaveText('Library', { timeout: 1000 });
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('外部');
+  await expect(card).toHaveAttribute('role', 'tooltip');
+  expect((await snapshot(page))?.pinned).toBe(false);
+  await first.locator('span').click();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('一');
+  await second.locator('span').click();
+  await expect.poll(async () => (await snapshot(page))?.metadata?.text).toBe('二');
+  await expect(card).not.toHaveAttribute('data-closed');
+  await page.mouse.click(2, 2);
+  await expect(card).toBeHidden();
 });
 
 test('hover describes and outlines the owning component from any of its areas and leaves elements to explicit selection', async ({

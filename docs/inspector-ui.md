@@ -2,11 +2,14 @@
 
 Hướng dẫn này áp dụng cho [0.1.0-beta.10](releasing.md#010-beta10). Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
+**Bản workspace sau beta.10** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
+
 ## IDE preview
 
 Hai playground beta.9 bật `inspector.layout: 'ide'` và mặc định dùng giao diện tối. Trong dự án khác, chọn `layout: 'ide'` trong `inspector` để thử. Cấu hình mặc định dùng `classic`. Tùy chọn theme và ngôn ngữ đã lưu trong trình duyệt được ưu tiên.
 
 - Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
+- Khi popup gọn đang mở, bấm chuột trái vào component khác để chuyển ngay, kể cả khi đang ghim. Popup hiện trạng thái tải rồi hiển thị thông tin mới. Bấm trong cùng vùng component giữ nguyên nội dung. Hai dòng danh sách có thể dùng chung component nhưng vẫn là hai vùng riêng. Ứng dụng vẫn nhận click, nên nút và liên kết vẫn hoạt động.
 - **Developer** có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
 - **Tester** mở thẳng **Kiểm thử**, nơi bạn xem ca kiểm thử, ghi kết quả và xuất báo cáo. Ca có vị trí JSX trùng với phần tử được chọn lên đầu danh sách. Mã ca và thứ tự xuất báo cáo được giữ nguyên.
 - Hai mode dùng chung cài đặt giao diện, bố cục cửa sổ và nhà cung cấp AI.
@@ -33,9 +36,13 @@ Bấm tiêu đề **Giải thích nghiệp vụ (AI)** hoặc **Luồng nghiệp
 - **Giải thích nghiệp vụ (AI)** diễn giải mục đích của phần tử đã chọn, điều kiện thao tác, kết quả và ngoại lệ có bằng chứng. Khung chờ hiển thị “Đang phân tích mã nguồn…” rồi “AI đang phân tích nghiệp vụ…” khi có yêu cầu AI. Bạn có thể xem sơ đồ ngay khi có dữ liệu phân tích tĩnh, kể cả lúc AI đang chạy, bị tắt hoặc gặp lỗi.
 - **Luồng nghiệp vụ** hiển thị từng thao tác riêng. Chọn phần tử gốc của component để xem cả các thao tác của component con được phân tích. Nếu đang chọn một nút hoặc vùng JSX nhỏ hơn, dùng danh sách **Phạm vi sơ đồ** để chuyển sang component chứa nó. Với vùng chứa chỉ có component con và không có thao tác trực tiếp, sơ đồ tự chọn phạm vi component và ghi rõ tên. Thay đổi phạm vi chỉ áp dụng cho sơ đồ.
 - Mở **Tìm hành động** để lọc theo tên component, nhãn gốc, bản dịch đã có, hàm xử lý hoặc API. Bấm tên nhóm để thu gọn. Chọn một kết quả hoặc dùng danh sách thao tác để chuyển luồng. Tìm kiếm và hiển thị nhãn đã dịch dùng dữ liệu sẵn có trong tab. Các bước có thể gồm điều kiện hiển thị, điều kiện khóa, hành động, yêu cầu API, kết quả, nhánh lỗi và xử lý cuối cùng. Sơ đồ chỉ vẽ các nhánh tìm được. Nhãn **INFERRED** cho biết đây là luồng suy ra từ mã nguồn. Cần kiểm tra khi ứng dụng chạy để xác nhận kết quả thực tế.
-- Bấm một bước hoặc dùng **Tab** rồi **Enter** để xem biểu thức và vị trí trong file. Bấm **Mở trong editor** khi đã cấu hình editor. Dùng **−** và **+** để thu phóng, bấm phần trăm để trở về 100%, kéo nền hoặc cuộn để di chuyển. Nút **⛶** phóng to hoặc khôi phục cửa sổ.
+- Bấm một bước hoặc dùng **Tab** rồi **Enter** để xem mã ngay dưới sơ đồ. Dòng được tô sáng là vị trí của bước. Ví dụ, chọn một yêu cầu API để đọc cả hàm xử lý, hoặc chọn một nhánh reducer để xem riêng `case` đó. Mở **Code liên quan** để xem thêm hàm gọi hoặc được gọi nếu xác định được. Mỗi khối có nút sao chép riêng. **Mở trong editor** đưa bạn đến bước đã chọn khi đã cấu hình editor.
+- Mỗi bước có tối đa ba đoạn mã. Bản xem nhanh hiển thị tối đa 32 dòng và 4.096 ký tự quanh dòng đang chọn. Bấm **Xem toàn bộ mã** để đọc cả hàm hoặc khối mã đang xem, kể cả trong mục **Code liên quan**. Nút hiển thị tổng số dòng. **Sao chép** lấy toàn bộ đoạn đang mở. Bấm **Thu gọn** để quay về bản xem nhanh. Nếu mã nguồn đã đổi, chứa nội dung riêng tư hoặc thiếu phạm vi chính xác, sơ đồ giữ lại bằng chứng ngắn đã có.
+- Dùng **−** và **+** để thu phóng, bấm phần trăm để trở về 100%, kéo nền hoặc cuộn để di chuyển. Nút **⛶** phóng to hoặc khôi phục cửa sổ.
 
 Ví dụ trên playground, chọn **保存** trong Inspector Lab, mở **Nghiệp vụ** và chọn bước gọi API để xem mã. Chuyển phạm vi sang **InspectorLab** để xem thêm các thao tác bên cạnh.
+
+Trong example React chạy bằng bản workspace, Alt+Click **カートに追加** ở danh sách sản phẩm. Mở **Nghiệp vụ** và chọn bước `cartReducer · case 'add'`. Bản xem nhanh chỉ hiện nhánh thêm sản phẩm. Bấm **Xem toàn bộ mã** để đọc cả hàm `cartReducer`, rồi **Thu gọn** để trở lại nhánh đã chọn.
 
 Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JSX có thể gửi thêm tối đa 12 bằng chứng về sự kiện, điều kiện khóa và liên kết trong vùng đã chọn, cùng file và component, trong giới hạn 24 bằng chứng. Các bước xem sơ đồ, chuyển phạm vi và mở mã diễn ra cục bộ. Xem [quyền gửi dữ liệu](claude-code.md).
 
@@ -75,6 +82,7 @@ Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, 
 | Thao tác                                     | Kết quả                                                                                                                                                                |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hover                                        | Giữ chuột 2 giây (`inspector.hoverDelayMs`). IDE hiển thị [chế độ gọn](#chế-độ-gọn-trong-ide) theo phần tử. Classic hiển thị tóm tắt component. Rê chuột không gọi AI. |
+| Click thường khi popup đang mở               | Chuyển sang component khác, giữ trạng thái ghim và chế độ xem. Trong Tổng quan, bấm chữ trong vùng đã chọn vẫn chọn nội dung để dịch.                                  |
 | Alt+Hover                                    | Như Hover, nhưng hiện ngay và khoanh đúng phần tử sẽ được chọn khi click                                                                                               |
 | Alt+Click                                    | Chọn và ghim phần tử, xem source/translation/analysis                                                                                                                  |
 | Nút nổi **Analysis on/off**                  | Tắt/bật toàn bộ hover, selection và phân tích của tab                                                                                                                  |
@@ -115,7 +123,9 @@ Cây hiển thị các component tìm thấy trong JSX cùng điều kiện hi�
 
 **Bản dịch trong component** tự thu gọn khi có hơn 12 dòng. Bấm tiêu đề để mở hoặc đóng danh sách. Dòng trùng với văn bản đang chọn được tô nền. Mở nhóm **Chưa hiển thị trên màn hình** để xem các nhãn khác tìm thấy trong mã nguồn.
 
-Khi đang ghim **Tổng quan**, click trái trực tiếp vào chữ trên trang trong vùng của component đang kiểm tra để chọn phần tử chứa chữ đó. Viền liền giữ nguyên quanh phần tử đã mở popup. Viền nét đứt chuyển theo phần tử chứa chữ vừa chọn, đồng thời hai ô văn bản gốc và bản dịch cập nhật theo lựa chọn mới. Click vào chữ trong vùng này dùng để chọn, kể cả chữ trên nút hoặc liên kết. Dùng **Alt + Click** để chọn component khác, hoặc **Esc** để đóng popup.
+Khi đang ghim **Tổng quan**, click trái trực tiếp vào chữ trong cùng component hoặc bên trong phần tử đã chọn để xem bản dịch. Viền liền giữ nguyên quanh phần tử đã mở popup. Viền nét đứt chuyển theo phần tử chứa chữ vừa chọn, đồng thời hai ô văn bản gốc và bản dịch cập nhật theo lựa chọn mới. Click vào chữ trong vùng này dùng để chọn, kể cả chữ trên nút hoặc liên kết.
+
+Click thường vào component khác ngoài vùng đó để chuyển mà vẫn giữ ghim, vị trí và tab hiện tại. Trong chế độ chi tiết, thao tác này có thể gọi AI nếu đã bật. Click vẫn đến ứng dụng, nên nếu muốn kiểm tra nút hoặc liên kết mà không kích hoạt nó, dùng **Alt + Click**. Dùng **Esc** để đóng popup.
 
 Nếu đoạn tiếng Nhật chưa có bản dịch và dự án đã bật `ai.translateRuntimeText`, bấm **Dịch đoạn này** ngay trong ô bản dịch. Nút gửi riêng đoạn đang chọn đến AI và điền câu trả lời vào ô đó. Kết quả thuộc về đoạn đã gửi và ngôn ngữ dịch lúc bấm.
 
@@ -148,7 +158,8 @@ The floating inspector is shared across the [tested framework integrations](fram
 
 Use the single floating **DevAnalyst · Analysis on/off** button at the bottom right to disable or enable DevAnalyst for this tab. In Vietnamese its labels are **Phân tích bật / Phân tích tắt**. Off closes the panel and highlights, stops all hover/selection and page collection, and disconnects the tab's bridge so its pending analysis subscriptions are cancelled. Ordinary application cursors, clicks, typing, navigation and HMR continue. Only the floating switch remains visible; it works with mouse, Enter or Space. Turning it back on restores passive hover previews and reconnects to analyze the current route without reloading the app or requiring Inspect mode. The choice survives SPA navigation and connection/lifecycle events within this document; a full reload starts enabled again. The **Inspect** action under **More options** in the details view and configured shortcut still activate explicit element selection while analysis is on. See [ADR 0016](adr/0016-floating-analysis-toggle.md).
 
-- Rest the pointer anywhere on a component for 2 seconds to see how its **component** works, for child and parent components alike. A dashed outline marks the component. A small ring next to the pointer shows the wait; moving away, clicking or Escape cancels it, and `inspector.hoverDelayMs` changes it. A gap between components belongs to their parent. Move into the popup to scroll, select text, pin it or open the declaration. See [What the popup shows](#what-the-popup-shows).
+- Rest the pointer on a component for 2 seconds to open its preview. A dashed outline marks the component. A small ring next to the pointer shows the wait. Moving away, clicking or pressing Escape cancels the initial wait. Change its duration with `inspector.hoverDelayMs`. A gap between components belongs to their parent. Move into the popup to scroll, select text, pin it or open the declaration. See [What the popup shows](#what-the-popup-shows).
+- Click another component to switch an open preview, including a pinned one. Pinning prevents hover from changing the selection. A click keeps the panel pinned and preserves its position and view. Switching in detailed mode can request AI analysis if enabled. The application still receives the click, so buttons and links can change the page. Overview keeps its text selection behavior inside the selected region.
 - Alt+hover (Option+hover) shows the same card at once and outlines the exact element that Alt+Click would select.
 - Alt+Click (Option+Click on macOS), or activate inspection with Alt+Shift+I and press Enter on the focused element, for pinned detailed analysis. The host handler does not run during this explicit inspection.
 - Use Show details / Compact view, Pin / Unpin and Escape / Close. Escape restores the previous focus when closing from inspector controls. Ordinary controls, navigation, forms and right-click work normally outside explicit inspection.

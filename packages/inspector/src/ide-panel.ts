@@ -25,6 +25,7 @@ export function createIdePanel(
   },
   render: () => void,
   notice: () => void,
+  previewStep?: Parameters<typeof createBusinessFlow>[3],
 ) {
   const { header, actions, close, aiLine, providerControls, tools, toggle } = elements;
   function make<K extends keyof HTMLElementTagNameMap>(
@@ -121,10 +122,15 @@ export function createIdePanel(
     frame.toggle('max');
     render();
   });
-  const flow = createBusinessFlow(content.business, content.openEvidence, () => {
-    frame.toggle('max');
-    render();
-  });
+  const flow = createBusinessFlow(
+    content.business,
+    content.openEvidence,
+    () => {
+      frame.toggle('max');
+      render();
+    },
+    previewStep,
+  );
   const evidence = createActionEvidence(content.technical, content.openEvidence);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';

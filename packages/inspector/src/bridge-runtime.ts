@@ -1,4 +1,5 @@
 import type { EditLocation } from './edit-controls.js';
+import { validModelSettings, type ModelMenu } from './model-settings.js';
 import { invalidateSourceModule } from './mapping-runtime.js';
 import { createInspectionClient } from './inspection-client.js';
 import { createRuntimeTextClient } from './runtime-text.js';
@@ -75,6 +76,7 @@ function inspectorFonts(): FontFace[] {
  * Query strings, history state, input values, and opaque fragments are never collected.
  */
 export function startBridgeRuntime(options: {
+  readonly modelMenu?: ModelMenu;
   readonly coding?: CodingMenu;
   readonly bootstrapUrl: string;
   readonly shortcuts?: DevAnalystConfig['inspector']['shortcuts'];
@@ -472,7 +474,23 @@ export function startBridgeRuntime(options: {
                 throw new Error('Invalid AI routing');
               routing = { active, selection, automatic, switchable, reason, revision };
             }
+            const models = payload['models'];
+            if (models !== undefined && !validModelSettings(models, options.modelMenu))
+              throw new Error('Invalid task models');
             const previous = snapshot.ai?.routing;
+            if (snapshot.ai && models) {
+              const before = snapshot.ai.models;
+              const changed = (task: 'translate' | 'explain') =>
+                options.modelMenu?.providers.some(
+                  ({ provider }) =>
+                    (before?.[provider]?.[task] ?? 0) !== (models[provider]?.[task] ?? 0),
+                );
+              if (changed('translate')) {
+                components?.resetTranslations();
+                runtimeText?.setEnabled(false);
+              }
+              if (changed('translate') || changed('explain')) inspection?.providerChanged(true);
+            }
             if (
               routing &&
               previous &&
@@ -491,6 +509,7 @@ export function startBridgeRuntime(options: {
                 error,
                 ...(verification ? { verification } : {}),
                 ...(routing ? { routing } : {}),
+                ...(models ? { models } : {}),
               },
             });
           } else if (message['type'] === 'route.acknowledged') {
@@ -764,6 +783,14 @@ export function startBridgeRuntime(options: {
     inspector = startElementInspector({
       onAnalysisEnabled: setAnalysisEnabled,
       onProvider: (selection) => sendFrame('ai.select', { selection }),
+      ...(options.modelMenu
+        ? {
+            models: {
+              menu: options.modelMenu,
+              apply: (models) => sendFrame('ai.select', { selection: 'models', models }),
+            },
+          }
+        : {}),
       ...(options.shortcuts ? { shortcuts: options.shortcuts } : {}),
       openSource: (source: SourceReference, revision?: string) =>
         new Promise<string>((finish) => {

@@ -3,11 +3,14 @@ import type {
   ComponentControl,
   ComponentEffect,
   ComponentItem,
+  ComponentRequest,
+  ComponentUpdate,
   SourceReference,
 } from '@devanalyst/core';
-import { paintCopyableBlock } from './code-view.js';
+import { attachCopyButton, paintCopyableBlock } from './code-view.js';
 import {
   translatedLabels,
+  type createComponentClient,
   type ComponentSnapshot,
   type TranslationSnapshot,
 } from './component-client.js';
@@ -93,6 +96,112 @@ function button(
   return control;
 }
 
+type Snippet = NonNullable<ComponentUpdate['snippets']>[number];
+
+function showStepCode(
+  content: HTMLElement,
+  language: DisplayLanguage,
+  ref: SourceReference | undefined,
+  { source, code }: Snippet,
+) {
+  content.replaceChildren();
+  const pre = make(content, 'pre', 'source-code');
+  // Keep very large blocks readable and copyable without creating a DOM node per token.
+  if (code.length > 65536 || code.split('\n', 2001).length > 2000) {
+    const lines = code.split('\n');
+    const first = source.start?.line ?? 1;
+    const focus = ref?.start ? ref.start.line - first : 0;
+    const after = ref?.end ? ref.end.line - first + (ref.end.column === 1 ? 0 : 1) : focus + 1;
+    pre.classList.add('numbered');
+    const chunk = (from: number, to: number) => {
+      if (to > from)
+        make(pre, 'span', 'code-line', lines.slice(from, to).join('\n')).dataset['line'] = String(
+          first + from,
+        );
+    };
+    chunk(0, focus);
+    chunk(focus, after);
+    chunk(after, lines.length);
+    attachCopyButton(pre, () => code, language);
+  } else {
+    paintCopyableBlock(
+      pre,
+      [{ line: source.start?.line ?? null, code, verbatim: source.start?.column === 1 }],
+      language,
+    );
+  }
+  if (!ref?.start) return;
+  const end = ref.end ? ref.end.line - (ref.end.column === 1 ? 1 : 0) : ref.start.line;
+  for (const row of pre.querySelectorAll<HTMLElement>('.code-line')) {
+    const number = Number(row.dataset['line']);
+    if (number >= ref.start.line && number <= Math.max(ref.start.line, end))
+      row.dataset['selected'] = 'true';
+  }
+  const focus = pre.querySelector<HTMLElement>('[data-selected]');
+  if (focus)
+    pre.scrollTop =
+      focus.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 3;
+}
+
+function stepPreview(
+  parent: HTMLElement,
+  language: DisplayLanguage,
+  ref: SourceReference | undefined,
+  snippet: Snippet,
+  load: () => Promise<Snippet | undefined>,
+) {
+  parent.replaceChildren();
+  const block = make(parent, 'div', 'business-block');
+  showStepCode(block, language, ref, snippet);
+  const lines = snippet.totalLines;
+  if (!lines) return;
+  const { t } = words(language);
+  const more = t(
+    'Xem toàn bộ mã (' + lines + ' dòng)',
+    'Show full code (' + lines + ' lines)',
+    'コード全体を表示（' + lines + '行）',
+  );
+  const less = t('Thu gọn', 'Collapse', '折りたたむ');
+  const toggle = make(parent, 'button', 'business-full', more);
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', 'false');
+  block.before(toggle);
+  const status = make(parent, 'span', 'section-note');
+  status.setAttribute('role', 'status');
+  toggle.after(status);
+  toggle.addEventListener('click', async () => {
+    if (toggle.hasAttribute('aria-busy')) return;
+    const expand = toggle.getAttribute('aria-expanded') !== 'true';
+    let next = snippet;
+    if (expand) {
+      toggle.setAttribute('aria-busy', 'true');
+      status.textContent = t('Đang tải…', 'Loading…', '読み込み中…');
+      const full = await load();
+      if (!toggle.isConnected) return;
+      toggle.removeAttribute('aria-busy');
+      if (
+        !full ||
+        full.source.file !== snippet.source.file ||
+        full.code.split('\n').length !== lines
+      ) {
+        status.textContent = t(
+          'Không tải được mã. Hãy chọn lại bước.',
+          'Code unavailable. Select the step again.',
+          'コードを取得できません。手順を選択し直してください。',
+        );
+        return;
+      }
+      status.textContent = '';
+      next = full;
+    }
+    toggle.textContent = expand ? less : more;
+    toggle.setAttribute('aria-expanded', String(expand));
+    block.classList.toggle('expanded', expand);
+    showStepCode(block, language, ref, next);
+    toggle.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 /** Scroll the native viewport so keyboard and touch scrolling keep working at every scale. */
 function pan(viewport: HTMLElement) {
   let start: { id: number; x: number; y: number; left: number; top: number } | null = null;
@@ -127,6 +236,7 @@ export function createBusinessFlow(
   parent: HTMLElement,
   open: ((source: SourceReference) => Promise<void>) | undefined,
   expand: () => void,
+  previewStep?: ReturnType<typeof createComponentClient>['previewStep'],
 ) {
   const section = make(parent, 'details', 'business-section business-flow');
   section.open = true;
@@ -193,6 +303,7 @@ export function createBusinessFlow(
       return;
     }
     const all = businessFlows(snapshot.items, source, true);
+    const { requestId, items } = snapshot;
     const scoped = component ? all : businessFlows(snapshot.items, source, false);
     const controls = make(root, 'div', 'business-title');
     const confidence = make(controls, 'span', 'confidence inferred', 'INFERRED');
@@ -420,6 +531,7 @@ export function createBusinessFlow(
         name: string,
         ref: SourceReference,
         code: string,
+        selection: Pick<NonNullable<ComponentRequest['step']>, 'item' | 'group' | 'index'>,
         guard?: string | null,
       ) {
         const node = button(
@@ -438,9 +550,35 @@ export function createBusinessFlow(
             make(line, 'strong', '', location);
             if (open && ref.start)
               button(line, '', t('openEditor'), t('openEditor'), () => void open(ref));
-            const pre = make(proof, 'pre', 'source-code');
-            paintCopyableBlock(pre, [{ line: ref.start?.line ?? null, code }], language);
+            const content = make(proof, 'div', 'business-code');
+            showStepCode(content, language, ref, { code, source: ref });
             proof.scrollIntoView({ block: 'nearest' });
+            if (!previewStep) return;
+            const request = { snapshot: requestId, ...selection };
+            const expandBlock = async (expand: number) =>
+              (await previewStep({ ...request, expand }))[0];
+            void previewStep(request).then(([primary, ...related]) => {
+              if (!primary || !content.isConnected) return;
+              stepPreview(content, language, ref, primary, () => expandBlock(0));
+              proof.scrollIntoView({ block: 'nearest' });
+              for (const [index, snippet] of related.entries()) {
+                const details = make(proof, 'details', 'business-related');
+                details.open = selection.group === 'action';
+                const { source } = snippet;
+                make(
+                  details,
+                  'summary',
+                  '',
+                  text('Code liên quan', 'Related code', '関連コード') +
+                    ' · ' +
+                    source.file +
+                    (source.start ? ':' + source.start.line : ''),
+                );
+                stepPreview(make(details, 'div', ''), language, undefined, snippet, () =>
+                  expandBlock(index + 1),
+                );
+              }
+            });
           },
         );
         node.dataset['kind'] = kind;
@@ -456,6 +594,7 @@ export function createBusinessFlow(
         proof.replaceChildren();
         make(proof, 'p', 'section-note', hint);
         const { action, control } = flow;
+        const item = items.indexOf(control ?? action);
         const gates = make(graph, 'div', 'business-gates');
         for (const group of ['visible', 'disabled'] as const) {
           const guards = control?.[group] ?? [];
@@ -473,6 +612,7 @@ export function createBusinessFlow(
               describeGuard(guard.expression, language, true, guard.notes),
               guard.source,
               guard.expression,
+              { item, group, index: guards.indexOf(guard) },
             );
         }
         if (!gates.childElementCount) gates.remove();
@@ -483,6 +623,7 @@ export function createBusinessFlow(
           caption(flow),
           action.source,
           action.handler,
+          { item, group: 'action', index: 0 },
           action.when,
         );
         function phase(parent: HTMLElement, moment: ComponentEffect['moment']) {
@@ -499,6 +640,7 @@ export function createBusinessFlow(
               effectText(effect, language),
               effect.source,
               effect.code ?? effect.text,
+              { item, group: 'effect', index: action.effects.indexOf(effect) },
               effect.when,
             );
         }
