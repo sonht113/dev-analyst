@@ -4,9 +4,11 @@ Ngày 21/12/2026 · Mốc khảo sát [`b6b05d6`](https://github.com/sonht113/de
 
 DevAnalyst có thể bắt đầu một yêu cầu sửa code ngay tại giao diện mà developer đang nhìn thấy. Từ một nút bấm, Inspector có thể xác định vị trí JSX, component, nơi gọi, handler, điều kiện hiển thị và luồng xử lý liên quan. Cơ hội lớn nhất là dùng chính các bằng chứng này để giúp developer chọn đúng chỗ sửa và giảm lượng code phải gửi cho AI.
 
-**Khuyến nghị trước mắt** là giảm thời gian chờ của tác vụ coding, xử lý trường hợp chỉnh tiếp vượt ngân sách và giúp developer chọn phạm vi sửa từ ý định trên UI. Hướng dài hạn là kết hợp chỉnh sửa trực quan với hiểu biết về nghiệp vụ, rồi mới đánh giá nhu cầu dùng agent nhiều file.
+**Cập nhật workspace ngày 21/12/2026.** [P0](#p0--ổn-định-luồng-sửa-hiện-tại) bổ sung kiểm tra ngân sách, tách số lượt gọi AI, trì hoãn Explain khi mở Quick Edit và đo thời gian từng bước. [P1](#p1--visual-coding) thêm gợi ý phạm vi, sửa literal cục bộ và thử nghiệm một thuộc tính. [P2](#p2--chất-lượng-bản-sửa) thêm cảnh báo TypeScript, sửa nhiều thuộc tính và so sánh ba chế độ bằng CLI giả lập. Các mục 1, 2 và 11 bên dưới mô tả mốc khảo sát ban đầu. Xem [hướng dẫn đang dùng trong workspace](inspector-ui.md#sửa-với-ai).
 
-> Các phương án, giao diện, mức ưu tiên và lộ trình dưới đây là đề xuất. Chủ dự án vẫn [tạm hoãn phần AI](progress.md#deferred-ai-work--2026-12-21). Tài liệu này không thay đổi quyết định đó, quyền truy cập source, cấu hình mặc định hay phạm vi của bản npm. Các phép đo mới dùng package trong workspace, mã tổng hợp và CLI giả lập. Chưa gọi Claude hoặc Codex thật trong đợt khảo sát này.
+**Định hướng sản phẩm** là kết hợp Visual Coding với Business Coding. Developer nhập yêu cầu trong Quick Edit. Smart Context dùng bằng chứng tĩnh để gợi ý vùng sửa và các đoạn mã tham khảo. Với thay đổi đơn giản, Inspector có thể dùng AST để tạo diff cục bộ. Sau khi kiểm chứng độ chính xác của việc chọn vùng, có thể mở rộng trải nghiệm này sang từng bước trên Business Diagram. [Lộ trình P0–P5](#13-lộ-trình-đề-xuất) tách sửa nhiều file có kiểm soát khỏi nghiên cứu Coding Agent.
+
+> Chủ dự án đã cho phép triển khai P0, P1 và P2. P3–P5 và [Chat theo bước nghiệp vụ](progress.md#deferred-ai-work--2026-12-21) vẫn là đề xuất. Quyền mới `source.editLiterals` mặc định tắt. Bản npm giữ nguyên. Các phép đo dùng package trong workspace, mã tổng hợp và CLI giả lập.
 
 ## Mục lục
 
@@ -114,17 +116,19 @@ Chạy song song với Explain     ██████████            491
 
 Trong thử nghiệm này, coding chờ thêm khoảng 500 ms khi xếp sau Explain với một lượt chạy. Kết quả cho thấy ảnh hưởng của hàng đợi với độ trễ giả lập cố định. Chưa đo tần suất xảy ra tình huống này khi dùng Inspector thực tế hoặc mức tăng tốc với model thật.
 
-**Đề xuất thứ tự ưu tiên** cho các yêu cầu đang chờ.
+**Ưu tiên tránh tạo yêu cầu thừa trước khi đổi thứ tự hàng đợi.** Khi developer vào thẳng Quick Edit, vẫn chuẩn bị phân tích tĩnh và preview source. Chỉ khởi chạy Explain khi developer mở phần giải thích và cần kết quả mới. Với một lượt chạy đồng thời, Coding vẫn phải chờ nếu Explain đã bắt đầu. Con số 491 ms ở trên đo việc chạy song song, chưa đo hiệu quả của việc đổi thứ tự.
+
+Thứ tự đề xuất cho các yêu cầu **còn đang chờ**, từ cao xuống thấp.
 
 | Ưu tiên trong hàng đợi | Tác vụ                         |
 | ---------------------- | ------------------------------ |
-| P0                     | Coding và chỉnh tiếp diff      |
-| P1                     | Chat do developer chủ động gửi |
-| P2                     | Giải thích phần tử đang chọn   |
-| P3                     | Dịch tự động                   |
-| P4                     | Phân tích nền                  |
+| 1                      | Coding và chỉnh tiếp diff      |
+| 2                      | Chat do developer chủ động gửi |
+| 3                      | Giải thích phần tử đang chọn   |
+| 4                      | Dịch tự động                   |
+| 5                      | Phân tích nền                  |
 
-Khi developer bấm trực tiếp **Sửa với AI** từ popup nhỏ, nên chuẩn bị source và context trước, trì hoãn Explain chưa cần thiết. Đổi thứ tự hàng đợi chỉ giúp những tác vụ chưa chạy. Cần tránh để tác vụ nền chờ vô hạn và kiểm tra việc hủy khi đổi selection.
+Hủy yêu cầu đã mất hiệu lực khi đổi selection. Giữ giới hạn hàng đợi và thời hạn hiện tại, đồng thời tăng dần ưu tiên cho tác vụ chờ lâu để tác vụ nền vẫn có lượt chạy. Khi đo, tách ba trường hợp Explain chưa gửi, đang xếp hàng và đang chạy.
 
 Tăng concurrency có thể giảm chờ trong một số trường hợp nhưng cũng tăng nhu cầu tài nguyên, quota và nguy cơ rate limit. Nên đo trên từng môi trường trước khi thay đổi mặc định.
 
@@ -151,7 +155,7 @@ Với 20 lượt sau lần đầu, đo riêng `previewEditSources` và `proposeE
 
 Phép đo preview chỉ bao gồm API đọc đoạn source đã xác định. Nó chưa bao gồm thời gian tìm vùng JSX bằng worker, truyền qua bridge hay dựng giao diện. Thời gian tạo đề xuất bao gồm các bước của router và provider, chưa tách được chi phí riêng từng tiến trình. Không thể suy ra mức tiết kiệm thời gian chỉ từ số lần gọi CLI.
 
-[Kế hoạch Windows P2](codex-windows-p2-plan.md) cũng ghi nhận chi phí khởi động Codex trên Windows và đề xuất thử nghiệm tiến trình dùng lâu dài.
+[Codex trên Windows](../packages/ai/src/codex.ts#L160) đã tái sử dụng kết quả kiểm tra phiên bản và cờ hỗ trợ qua `windowsCapabilities`. Adapter vẫn kiểm tra đăng nhập mỗi lượt. Nên đo riêng khi cache trống và khi đã có kết quả, rồi so sánh với Claude và Codex trên từng nền tảng được hỗ trợ. [Kế hoạch Windows P2](codex-windows-p2-plan.md) còn đề xuất thử nghiệm tiến trình dùng lâu dài.
 
 | Phương án                              | Lợi ích kỳ vọng                | Độ phức tạp |
 | -------------------------------------- | ------------------------------ | ----------- |
@@ -159,7 +163,7 @@ Phép đo preview chỉ bao gồm API đọc đoạn source đã xác định. N
 | Dùng chung kết quả kiểm tra đang chạy  | Tránh nhiều tab kiểm tra trùng | Trung bình  |
 | Duy trì tiến trình CLI theo phiên      | Giảm chi phí khởi động lặp lại | Cao         |
 
-Ưu tiên thử hai phương án đầu. Cache phải mất hiệu lực khi executable hoặc cấu hình thay đổi, hay khi phát hiện lỗi tương thích. Vẫn phải bảo đảm xác thực tài khoản, kiểm soát quyền và kiểm tra nguồn. Trước khi dùng tiến trình lâu dài cần chứng minh khả năng cô lập giữa các yêu cầu, workspace và tài khoản, cũng như xử lý hủy và khởi động lại.
+Chỉ thử hai phương án đầu ở nơi còn kiểm tra trùng và chi phí đo được đáng kể. Cache phải mất hiệu lực khi executable hoặc cấu hình thay đổi, hay khi phát hiện lỗi tương thích. Vẫn kiểm tra đăng nhập, quyền và nguồn mỗi lượt. Trước khi dùng tiến trình lâu dài cần chứng minh khả năng cô lập giữa các yêu cầu, workspace và tài khoản, cũng như xử lý hủy và khởi động lại.
 
 ### 2.3. Chỉnh tiếp có thể thất bại dù bản đầu thành công
 
@@ -200,10 +204,14 @@ Tất cả preview ban đầu đều hợp lệ. Bốn lượt chỉnh thất b�
 
 **Đề xuất**
 
-- Tính riêng ngân sách cho lần đầu và lượt chỉnh tiếp. Dự trù kích thước bản nháp ngay khi preview và tính lại theo bản nháp thực tế trước mỗi lần gửi.
-- Cảnh báo khi context quá lớn. Đề xuất bỏ các đoạn tham khảo ít liên quan và cho developer duyệt lại phạm vi.
-- Phân biệt số lần thao tác với số lượt gọi provider thực tế. Vẫn giữ giới hạn chống lạm dụng cho các yêu cầu cục bộ.
-- Giữ bản nháp hợp lệ gần nhất. Với lỗi chắc chắn lặp lại, hướng dẫn giảm phạm vi hoặc chọn lại đích trước khi thử tiếp.
+1. Khi preview, ước lượng riêng lần đầu và lượt chỉnh tiếp với giả định bản nháp dài bằng đoạn gốc. Ghi rõ giả định này. Khi đã có bản nháp, dùng đúng nội dung dự định gửi và cùng phép kiểm tra ngân sách với provider.
+2. Tách giới hạn thao tác cục bộ khỏi số lượt thực sự gửi yêu cầu tạo đề xuất. Lỗi bị chặn trước khi gọi CLI vẫn chịu giới hạn chống lạm dụng cục bộ. Hiển thị riêng số lượt còn lại và lý do bị chặn.
+3. Giữ bản nháp hợp lệ gần nhất nếu lượt mới bị từ chối. Nếu có thể giảm context, đề xuất bỏ từng tham khảo ít liên quan để developer xem lại. Nếu chỉ riêng đích và bản nháp đã quá lớn, hướng dẫn chọn vùng nhỏ hơn.
+4. Giữ nguyên phạm vi đã duyệt trong phiên theo [ADR 0051](adr/0051-diff-refinement.md). Khi cần đổi đích hoặc tham khảo, cho developer xem lại bản nháp trước khi quyết định quay về bước chọn phạm vi và tạo đề xuất mới.
+
+Ví dụ thông báo cho trường hợp 7.524 byte, không có tham khảo.
+
+> Chưa gửi yêu cầu chỉnh tiếp. Đoạn gốc và bản nháp vượt ngân sách đầu vào. Bạn có thể tiếp tục xem bản nháp hiện tại hoặc chọn vùng sửa nhỏ hơn để tạo đề xuất mới.
 
 ### 2.4. AI phải sinh lại cả vùng dù chỉ sửa một dòng
 
@@ -241,7 +249,9 @@ Server cấp ID cho các vùng hợp lệ, xác định vị trí, đối chiế
 | Viết lại một function ngắn       | Thay trực tiếp đoạn đích   |
 | Chỉnh nhiều đoạn trong component | Nhiều thay đổi có cấu trúc |
 
-Nên giữ cả hai cơ chế trong thử nghiệm. Đo mức giảm output token cùng tỷ lệ chọn sai đoạn, thiếu context và thay đổi ngoài ý định trước khi quyết định dùng mặc định.
+Nên thử **Structured Edit** sớm với một thuộc tính hoặc một điều kiện trong một file. So sánh trên cùng tác vụ với cách trả về cả vùng. Đo output token, thời gian tới diff, tỷ lệ chọn sai đoạn, thiếu context và thay đổi ngoài ý định. Chỉ mở rộng sang nhiều vùng sau khi đã kiểm tra các trường hợp ID lạ, source cũ, đoạn trùng nhau và thay đổi chồng lấn.
+
+Phản hồi ngắn hơn có thể giảm chi phí đầu ra. Lượt chỉnh tiếp vẫn có thể vượt ngân sách đầu vào nếu tiếp tục gửi toàn bộ bản nháp. Vì vậy cần xử lý độc lập [lỗi ngân sách](#23-chỉnh-tiếp-có-thể-thất-bại-dù-bản-đầu-thành-công).
 
 ## 3. Trải nghiệm sử dụng AI
 
@@ -272,21 +282,21 @@ Sáu phương án sau có thể kết hợp. Các ví dụ dùng tên file, vị
 │ │ Disable nút này khi chưa chọn đơn hàng    │ │
 │ └───────────────────────────────────────────┘ │
 │                                               │
-│ [Giao diện] [Nội dung] [Logic] [Sửa lỗi]      │
-│                                               │
 │ Phạm vi đề xuất                               │
 │ ● JSX đang chọn                               │
 │   1 đoạn sửa · 2 đoạn tham khảo               │
 │                                               │
-│ Nhanh · Codex · Low                           │
+│ Codex · Medium                                │
 │                                               │
-│ ▸ Tùy chỉnh nâng cao                          │
+│ ▸ Xem dữ liệu gửi AI và tùy chỉnh             │
 │                                               │
 │                          [Tạo bản sửa →]      │
 └───────────────────────────────────────────────┘
 ```
 
-Thu gọn các lựa chọn kỹ thuật vào phần nâng cao, gợi ý phạm vi theo element và yêu cầu, hiển thị file cùng mức ảnh hưởng. Developer có thể điều chỉnh trước khi gửi. Giữ nguyên cơ chế xem diff, duyệt và hoàn tác.
+Developer có thể nhập yêu cầu ngay. **Giao diện**, **Nội dung**, **Logic** và **Sửa lỗi** chỉ là gợi ý tùy chọn. Dùng lại cấu hình coding đã chọn trong phiên, hiển thị rõ provider, model và effort thực tế trước khi gửi. Đưa các điều chỉnh chi tiết vào phần nâng cao.
+
+Cho phép xem chính xác source sẽ gửi và đổi vùng sửa trước khi tạo đề xuất. Nếu có dấu hiệu thay đổi component dùng chung, hiển thị cảnh báo ngay cạnh vùng sửa kể cả khi phần nâng cao đang đóng. Giữ nguyên cơ chế xem diff, duyệt và hoàn tác.
 
 | Yêu cầu                  | Phạm vi đề xuất                     |
 | ------------------------ | ----------------------------------- |
@@ -301,7 +311,15 @@ Thu gọn các lựa chọn kỹ thuật vào phần nâng cao, gợi ý phạm 
 
 ## 5. Phương án B — Smart Context
 
-**Đây là phương án có giá trị cốt lõi cao nhất cho DevAnalyst.** Hệ thống đã có AST, đồ thị component, ánh xạ JSX, props, handler, callback, luồng API, state, reducer, Business Diagram và bằng chứng về điều kiện hiển thị hoặc thực thi. Có thể tận dụng chúng để chọn context theo yêu cầu coding.
+**Smart Context là nền tảng đề xuất cho cả Quick Edit và Business Coding.** Hệ thống đã có AST, đồ thị component, ánh xạ JSX, props, handler, callback, luồng API, state, reducer và bằng chứng về điều kiện hiển thị hoặc thực thi. Cần phân biệt ba câu hỏi khi dùng những bằng chứng này.
+
+| Phạm vi                             | Câu hỏi                              | Quy tắc đề xuất                                                                                    |
+| ----------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Vùng sửa (Edit target)              | AI được phép đề xuất thay đổi ở đâu? | Server xác nhận ID của vùng hợp lệ trong phiên, quyền sửa và revision.                             |
+| Tham khảo (Read context)            | AI cần đọc thêm gì để hiểu yêu cầu?  | Chỉ gửi đoạn được phép mà developer giữ trong preview. Tham khảo không cấp quyền ghi.              |
+| Phạm vi ảnh hưởng (Impact Analysis) | Những nơi nào có thể thay đổi theo?  | Liệt kê quan hệ tìm được cục bộ, mức tin cậy và phần chưa biết. Không tự gửi danh sách này cho AI. |
+
+Hiện [server thu thập bằng chứng](../packages/server/src/inspection.ts#L725) và [cấp thêm ID cho vùng đủ điều kiện](../packages/server/src/inspection.ts#L228) qua hai bước riêng. Một khai báo xuất hiện trong tham khảo có thể chưa có ID để sửa. Khi đó Inspector cần giải thích giới hạn và cho chọn lại đích hợp lệ. Chỉ xếp hạng các vùng mà server đã cho phép sửa.
 
 ### Ví dụ chọn nút duyệt đơn hàng
 
@@ -328,7 +346,7 @@ Bằng chứng liên quan
 └── Handler handleApprove
 ```
 
-Chỉ đề xuất các quan hệ thực sự tìm thấy trong source và thuộc phạm vi được phép. Điều kiện hiển thị hoặc chặn thao tác ở frontend chưa chứng minh quyền thực tế trên backend.
+Ví dụ này giả định server đã xác nhận khai báo `canApprove` là vùng sửa hợp lệ. Cần kiểm tra cả nơi dùng `canApprove` và điều kiện bên trong `handleApprove`. Nếu hai nơi kiểm tra độc lập, phải chỉ rõ phần yêu cầu chưa được giải quyết bằng một vùng sửa. Điều kiện hiển thị hoặc chặn thao tác ở frontend chưa chứng minh quyền thực tế trên backend.
 
 ```text
 ┌──────────────────────────────────────────────┐
@@ -367,11 +385,20 @@ Chỉ đề xuất các quan hệ thực sự tìm thấy trong source và thu�
 
 Tìm kiếm ban đầu bằng AST và phân tích tĩnh hiện có. Với quan hệ suy luận, ghi rõ mức tin cậy. Khi có nhiều ứng viên hoặc chưa đủ bằng chứng, để developer quyết định. Không tự mở rộng quyền đọc hoặc gửi toàn bộ repository.
 
-Giá trị đối với developer nằm ở việc rút gọn yêu cầu “Trong file OrderActions.tsx, tìm hàm canApprove, kiểm tra hook phân quyền và sửa điều kiện…” thành **“Sửa điều kiện duyệt của nút này”**. Vị trí được chọn cùng bằng chứng tĩnh giúp xác định từ “này” đang chỉ tới đâu.
+### Phân tích ảnh hưởng trước khi gửi và trước khi ghi
+
+[Cảnh báo phạm vi hiện có](testing.md#reviewed-source-edits) là điểm xuất phát. Với yêu cầu “Đổi tiêu đề của thẻ này”, Inspector nên cho so sánh hai lựa chọn nếu tìm được cả hai.
+
+| Lựa chọn minh họa        | Bằng chứng và ảnh hưởng có thể có                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Sửa prop tại nơi gọi     | Chỉ đổi biểu thức truyền tiêu đề ở nơi gọi đó. Một nơi gọi nằm trong vòng lặp vẫn có thể tạo nhiều thẻ.           |
+| Sửa định nghĩa component | Tìm thấy 4 nơi gọi trong 2 màn hình đã phân tích. Cho mở từng vị trí để xem source. Các nơi gọi động còn chưa rõ. |
+
+Gắn `VERIFIED` cho quan hệ tĩnh có bằng chứng trực tiếp, `INFERRED` cho liên kết suy luận và `UNKNOWN` khi chưa xác định được phạm vi. Hiển thị vị trí, thời điểm phân tích, trạng thái cache và giới hạn tìm kiếm. Nếu nhiều nơi gọi cùng phù hợp, yêu cầu developer chọn. Khi source thay đổi, vô hiệu hóa kết quả cũ và kiểm tra lại trước khi ghi theo [ADR 0053](adr/0053-edit-targets.md).
 
 ## 6. Phương án C — Coding theo mức độ phức tạp
 
-Đề xuất ba chế độ để developer điều chỉnh độ sâu xử lý mà vẫn xem được provider, model và effort sẽ sử dụng.
+Trong phần nâng cao, nên chọn sẵn **Tự động đề xuất**. Developer có thể giữ cấu hình riêng hoặc chọn một trong ba chế độ bên dưới. Chỉ nên thêm các chế độ này khi có số đo cho thấy lợi ích so với việc dùng lại cấu hình coding trong phiên.
 
 | Tiêu chí        | Nhanh     | Cân bằng             | Chuyên sâu                 |
 | --------------- | --------- | -------------------- | -------------------------- |
@@ -431,7 +458,11 @@ Một số thao tác có thể xử lý xác định nếu AST cho thấy đúng
 └─────────────────────────────────────────┘
 ```
 
-Cách này có thể giảm thời gian và chi phí cho những thay đổi thường gặp, đặc biệt trên các màn hình tiếng Nhật như playground hiện tại. Giữ quy trình kiểm tra quyền, xem diff, xác nhận ghi và hoàn tác. Với expression động, component dùng chung hoặc vị trí mơ hồ, quay lại bước chọn phạm vi phù hợp để tránh đổi mọi nơi sử dụng.
+Nên thử trước với văn bản tĩnh và thuộc tính có giá trị cố định. Developer nhập giá trị mới vào ô tương ứng. Server kiểm tra lại nút AST, mã hóa giá trị đúng cú pháp JSX và chỉ thay vùng đã chọn trong bộ nhớ. Kiểm tra cả dấu nháy, dấu ngoặc, ký tự tiếng Nhật và khoảng trắng. Giữ quy trình kiểm tra quyền, xem diff, xác nhận ghi và hoàn tác.
+
+Với expression động, component dùng chung hoặc vị trí mơ hồ, dừng để chọn lại phạm vi. Chỉ chuyển sang AI khi developer chủ động chọn và đủ quyền. Đo riêng số yêu cầu tạo bản sửa gửi tới provider, vì tác vụ dịch của trang có thể chạy độc lập.
+
+**Quyết định của chủ dự án cho P1.** [Quyền sửa literal cục bộ](configuration.md#local-literal-edits) mặc định tắt và hoạt động độc lập với AI. Server kiểm tra lại đường dẫn, vùng AST và revision. Quyền này không cấp quyền gửi source.
 
 ## 8. Phương án E — Coding trực tiếp từ Business Diagram
 
@@ -473,6 +504,21 @@ Khi chọn bước kiểm tra trạng thái, Inspector có thể hiển thị đ
 > Cho phép cả trạng thái processing được duyệt.
 
 DevAnalyst có thể xác định đoạn code của bước, đối chiếu điều kiện trước và sau, rồi đề xuất phạm vi chỉnh sửa.
+
+### Xem trước thay đổi của điều kiện
+
+Giả sử bản nháp đổi điều kiện trả về sớm thành `order.status !== 'pending' && order.status !== 'processing'`. Với hai biểu thức đơn giản này, có thể đối chiếu từng giá trị ngay trong khung duyệt.
+
+| Giá trị minh họa của `order.status` | Trước sửa  | Sau sửa     |
+| ----------------------------------- | ---------- | ----------- |
+| `pending`                           | Đi tiếp    | Đi tiếp     |
+| `processing`                        | Trả về sớm | **Đi tiếp** |
+| `completed`                         | Trả về sớm | Trả về sớm  |
+| `cancelled`                         | Trả về sớm | Trả về sớm  |
+
+“Đi tiếp” chỉ mô tả kết quả tại nhánh `if` đang xét. Quyền trên server, các điều kiện khác và kết quả API vẫn chưa được xác minh. Tính bảng từ AST của source gốc và bản nháp đã kiểm tra, không thực thi mã dự án. Với lời gọi hàm hoặc dữ liệu động chưa phân tích được, ghi `UNKNOWN` và dẫn tới source. Tính lại khi đổi bản nháp.
+
+### Các bước có thể hỗ trợ
 
 | Bước nghiệp vụ | Yêu cầu coding                   |
 | -------------- | -------------------------------- |
@@ -539,15 +585,18 @@ Trong một dự án React, các file có thể liên quan gồm `OrderFilter.ts
 
 Đây là kết quả minh họa cho thiết kế tương lai. Có hai cấp triển khai cần cân nhắc riêng.
 
-### Cấp 1. Nhiều file có kiểm soát
+### F1. Nhiều file có kiểm soát
+
+Nên kiểm chứng đề xuất nhiều vùng trong một file trước. [Cơ chế ghi hiện tại](../packages/server/src/source-edit.ts#L63) kiểm tra và khóa theo từng file trong tiến trình. Nếu file thứ ba xung đột sau khi hai file đầu đã ghi, cần xác định được file nào đã đổi và file nào còn có thể khôi phục an toàn.
 
 - AST xác định các file và vùng source được phép.
 - Developer xác nhận các file liên quan và phạm vi thay đổi.
 - AI đề xuất thay đổi có cấu trúc. Server dựng diff trong bộ nhớ.
 - Trước khi ghi, kiểm tra toàn bộ source và revision, kể cả nội dung chưa commit.
-- Phát hiện xung đột và có cơ chế khôi phục nếu chỉ ghi thành công một phần.
+- So sánh diagnostics trên toàn bộ bản nháp trong bộ nhớ. Khi bỏ một file khỏi kế hoạch, tính lại phụ thuộc và yêu cầu duyệt lại diff.
+- Nếu ghi dở, dừng và báo trạng thái từng file. Chỉ khôi phục file còn khớp với nội dung vừa ghi. Bảo toàn chỉnh sửa xen giữa của developer, kể cả khi hoàn tác.
 
-### Cấp 2. Coding Agent
+### F2. Coding Agent
 
 - Tạo môi trường làm việc cô lập.
 - AI lập kế hoạch và thực hiện nhiều bước trong giới hạn file, số vòng lặp, thời gian và chi phí.
@@ -576,7 +625,9 @@ Hướng này đã được đề cập trong [phương án C của ADR 0045](ad
 
 **So sánh lỗi trước và sau** giúp tách lỗi có sẵn trong dự án khỏi lỗi do bản đề xuất gây ra. Ví dụ, một dự án có 15 lỗi TypeScript và bản sửa có 16 lỗi. Cần đối chiếu từng diagnostic để nhận diện lỗi mới, vì một lỗi cũ có thể biến mất cùng lúc với nhiều lỗi mới xuất hiện.
 
-Nếu xác định được một lỗi mới, Inspector có thể hiển thị như sau.
+Ưu tiên thử L2 và L3 ngay với đề xuất một file, trước khi mở rộng sang Business Diagram và nhiều file. Dùng cùng cấu hình TypeScript và cùng phiên bản các file liên quan để kiểm tra source gốc rồi thay nội dung bằng bản nháp trong bộ nhớ. Đối chiếu mã lỗi, file, nội dung và vị trí đã điều chỉnh theo diff. Nếu thiếu phụ thuộc, hết thời gian hoặc chỉ kiểm tra được một phần, hiển thị rõ phạm vi chưa kiểm tra.
+
+Ví dụ khi xác định được một lỗi mới.
 
 ```text
 Phát hiện 1 lỗi TypeScript mới
@@ -627,87 +678,144 @@ Chỉ hiển thị những bước runtime xác nhận được. Có thể cho p
 
 ## 12. So sánh các phương án
 
-Số sao biểu thị mức tác động kỳ vọng từ 1 đến 5 theo đánh giá kỹ thuật. Các mức này chưa được xác nhận bằng benchmark sản phẩm. Cột hiệu suất tập trung vào thời gian chờ và lượng công việc cần thực hiện.
+Điểm trên thang 10 thể hiện nhận định về giá trị kỳ vọng đối với developer. Thứ tự thử nghiệm còn phụ thuộc vào rủi ro và bằng chứng cần có. Chẳng hạn, sửa từ Business Diagram có giá trị cao nhưng cần kiểm chứng liên kết giữa bước và source trước. Các điểm này chưa được đo bằng benchmark sản phẩm.
 
-| Phương án                   | Hiệu suất | Trải nghiệm | Chất lượng code | Độ khó         |
-| --------------------------- | --------- | ----------- | --------------- | -------------- |
-| Ưu tiên hàng đợi coding     | ★★★★★     | ★★★★        | ★★              | Thấp           |
-| Cache kiểm tra CLI          | ★★★★      | ★★★         | ★               | Trung bình     |
-| Tối ưu ngân sách chỉnh tiếp | ★★★★      | ★★★★★       | ★★★             | Trung bình     |
-| Quick Edit                  | ★★★★      | ★★★★★       | ★★★             | Trung bình     |
-| Smart Context               | ★★★★      | ★★★★★       | ★★★★★           | Cao            |
-| Sửa theo phần thay đổi      | ★★★★★     | ★★★★        | ★★★★            | Cao            |
-| Chỉnh sửa cục bộ bằng AST   | ★★★★★     | ★★★★★       | ★★★★            | Trung bình     |
-| TypeScript validation       | ★★        | ★★★★        | ★★★★★           | Cao            |
-| Coding từ Business Step     | ★★★       | ★★★★★       | ★★★★★           | Trung bình–cao |
-| Nhiều file có kiểm soát     | ★★★       | ★★★★★       | ★★★★★           | Rất cao        |
-| Coding Agent                | Chưa rõ   | ★★★★★       | Cần kiểm chứng  | Rất cao        |
+| Phương án                   | Giá trị kỳ vọng | Độ khó     | Giai đoạn | Câu hỏi cần kiểm chứng                                                        |
+| --------------------------- | --------------: | ---------- | --------- | ----------------------------------------------------------------------------- |
+| A. Quick Edit               |            9/10 | Trung bình | P1        | Developer có đến được diff đúng với ít thao tác hơn?                          |
+| B. Smart Context            |           10/10 | Cao        | P1        | Có chọn đúng vùng và giảm source gửi đi mà vẫn đủ bằng chứng?                 |
+| C. Chế độ theo độ phức tạp  |            7/10 | Trung bình | P2        | Chế độ gợi ý có cải thiện chất lượng hoặc chi phí so với cấu hình đã chọn?    |
+| D. Sửa cục bộ bằng AST      |            9/10 | Trung bình | P1        | Thao tác tĩnh có tạo đúng diff mà không gọi AI để sửa?                        |
+| E. Sửa từ Business Diagram  |           10/10 | Cao        | P3        | Bước đã chọn có trỏ đúng điều kiện, kể cả sau HMR?                            |
+| F1. Nhiều file có kiểm soát |            8/10 | Rất cao    | P4        | Có thể duyệt và phục hồi cả nhóm thay đổi khi một file xung đột?              |
+| F2. Coding Agent            |            6/10 | Rất cao    | P5        | Giá trị tăng thêm so với F1 có đủ để đầu tư cho cô lập và kiểm soát thực thi? |
 
 ## 13. Lộ trình đề xuất
 
-> Các mã P0–P3 và mã con dưới đây chỉ dùng để nhóm ý tưởng trong tài liệu này. Chúng độc lập với thứ tự ưu tiên hàng đợi ở mục 2.1 và với [P1.2 về Chat theo Business Step](progress.md#deferred-ai-work--2026-12-21). Chưa có đợt triển khai mới nào được phê duyệt.
+> P0–P5 chỉ nhóm các đề xuất trong tài liệu này. [P1.2 về Chat theo Business Step](progress.md#deferred-ai-work--2026-12-21) giữ nguyên mã và trạng thái tạm hoãn trong nhật ký dự án. Các tiêu chí dưới đây dùng để đánh giá từng thử nghiệm khi được phép. P0, P1 và P2 đã được phê duyệt.
 
-### P0 — Tối ưu nền tảng hiện tại
+### P0 — Ổn định luồng sửa hiện tại
 
-**Mục tiêu** là giảm thời gian chờ và tránh lãng phí lượt AI. Đây là đợt khuyến nghị thực hiện đầu tiên khi có quyết định tiếp tục.
+- [x] Đo riêng thời gian xếp hàng, chuẩn bị context, khởi động CLI, chờ provider, kiểm tra và hiển thị diff. Đồng bộ thông báo tiến trình với sự kiện thực tế.
+- [x] Ước lượng ngân sách cho lần đầu và lượt chỉnh tiếp, tách bộ đếm cục bộ khỏi lượt gọi provider và giữ bản nháp khi bị chặn.
+- [x] Trì hoãn Explain khi vào thẳng Quick Edit, sau đó thử ưu tiên Coding trong hàng đợi. Kiểm tra hủy và thời hạn trước khi cân nhắc tăng concurrency.
 
-- [ ] P0.1 Đo thời gian từng bước coding.
-- [ ] P0.2 Ưu tiên coding trong hàng đợi.
-- [ ] P0.3 Trì hoãn Explain khi người dùng mở Quick Edit.
-- [ ] P0.4 Cache kết quả kiểm tra khả năng CLI một cách an toàn.
-- [ ] P0.5 Xử lý vấn đề ngân sách khi chỉnh tiếp.
-- [ ] P0.6 Cải thiện thông báo lỗi và tiến trình.
-- [ ] P0.7 Phân biệt số lượt xử lý cục bộ và số lượt gọi provider.
+**Cách kiểm chứng.** Chạy lại sáu trường hợp ở [mục 2.3](#23-chỉnh-tiếp-có-thể-thất-bại-dù-bản-đầu-thành-công). Với yêu cầu bị chặn, xác nhận CLI chưa chạy, số lượt gọi provider còn nguyên và developer có thể quay về bản nháp. So sánh thời gian chờ khi Explain chưa gửi, đang chờ và đã chạy.
 
-### P1 — Cải thiện cách sử dụng AI
+**Kết quả P0 trên Windows.** [ADR 0068](adr/0068-coding-priority-and-budget.md) mô tả cách tính lượt, tiến trình và giới hạn. Trong sáu ca JSX có thuộc tính lặp, cả sáu lần tạo bản đầu đều thành công. Hai lượt chỉnh tiếp thành công và bốn lượt bị chặn trước khi khởi chạy CLI. Chromium xác nhận bản nháp hợp lệ gần nhất và số lượt AI được giữ nguyên khi vượt ngân sách. Vẫn cần chọn lại phạm vi nếu bản nháp quá lớn. Xem [các ca kiểm thử](testing.md#reviewed-source-edits).
 
-**Mục tiêu** là để developer chọn giao diện và diễn đạt yêu cầu bằng ngôn ngữ tự nhiên.
+Đo qua router với Node 24.22.1, pnpm 10.33.0, một lượt chạy đồng thời và CLI Claude giả lập trễ 300 ms. Mỗi trường hợp chạy ba lần, luân phiên thứ tự. Bảng ghi trung vị thời gian từ khi Coding vào router đến khi bắt đầu chuẩn bị context, cùng thứ tự hoàn tất quan sát được cả ba lần.
 
-- [ ] P1.1 Thiết kế lại ô Sửa với AI.
-- [ ] P1.2 Gợi ý phạm vi sửa theo ý định.
-- [ ] P1.3 Chọn context bằng AST theo phương án Smart Context.
-- [ ] P1.4 Thêm chế độ Nhanh, Cân bằng và Chuyên sâu.
-- [ ] P1.5 Chỉnh sửa cục bộ cho thao tác đơn giản.
-- [ ] P1.6 Hiển thị phạm vi ảnh hưởng và dữ liệu gửi AI.
+| Khi gửi Coding                    | Thứ tự hoàn tất         | Chờ trung vị |
+| --------------------------------- | ----------------------- | -----------: |
+| Không gửi Explain, hàng đợi trống | Coding                  |       0,2 ms |
+| Dịch đang chạy, Explain đang chờ  | Dịch → Coding → Explain |     971,7 ms |
+| Explain đang chạy                 | Explain → Coding        |     967,4 ms |
 
-### P2 — Cải thiện độ chính xác
+Coding vượt được Explain đang chờ. Trong hai trường hợp cuối, Coding vẫn phải chờ tác vụ giữ lượt chạy. Phép đo dùng ít mẫu và có tác vụ kiểm thử khác chạy đồng thời. Chưa đo độ trễ model thật hoặc thời gian từ click đến màn hình trong bảng này.
 
-**Mục tiêu** là giảm số lần cần sửa lại và tăng độ tin cậy trước khi áp dụng.
+### P1 — Visual Coding
 
-- [ ] Đề xuất thay đổi có cấu trúc.
-- [ ] Hỗ trợ nhiều vùng trong một file.
-- [ ] Kiểm tra lỗi TypeScript mới.
-- [ ] Chỉnh tiếp dựa trên diagnostics đã chọn.
-- [ ] Coding trực tiếp từ Business Diagram.
-- [ ] Đánh giá bằng các tình huống thực tế với Claude và Codex khi được phép.
+- [x] Kết hợp Quick Edit với Smart Context. Gợi ý vùng sửa theo ý định, cho xem tham khảo, dữ liệu gửi AI và phạm vi ảnh hưởng.
+- [x] Thử sửa literal bằng AST, giữ quy trình duyệt và hoàn tác. Quyết định riêng về quyền sửa khi AI tắt.
+- [x] Thử Structured Edit trên một thuộc tính. Tối ưu cache kiểm tra CLI theo provider và nền tảng nếu số đo P0 cho thấy chi phí đáng kể.
 
-### P3 — Coding nâng cao
+**Cách kiểm chứng.** Dùng cùng component ở nhiều vị trí JSX và trong danh sách lặp. Kiểm tra cả trường hợp phải hỏi lại. Đối chiếu preview với dữ liệu thực sự gửi qua CLI giả lập. Với sửa cục bộ, xác nhận không phát sinh yêu cầu AI cho bản sửa.
 
-**Mục tiêu** là hỗ trợ hoàn thành một yêu cầu nghiệp vụ liên quan nhiều file.
+**Kết quả thử nghiệm trong workspace.** [ADR 0069](adr/0069-visual-coding.md) mô tả hai quyền độc lập. Quick Edit dùng từ khóa tiếng Việt, Anh và Nhật để gợi ý vùng có sẵn và tham khảo liên quan. Developer quyết định có dùng gợi ý hay chọn lại. Inspector hiển thị JSON của lượt gửi đầu và tối đa bốn nơi gọi trong phần tử cha đủ điều kiện. Chưa suy ra được mọi nơi dùng trong dự án.
 
-- [ ] Lập kế hoạch thay đổi.
-- [ ] Xây dựng context từ nhiều file cho một đề xuất có nhiều vùng ghi.
-- [ ] Hiển thị diff theo từng file và cho toàn bộ thay đổi.
-- [ ] Kiểm tra và phục hồi thay đổi.
-- [ ] Nghiên cứu Coding Agent trong môi trường cô lập.
+- Bật `source.editLiterals` để sửa một nút chữ hoặc thuộc tính chuỗi đã có. Chromium kiểm tra quyền này khi tắt AI, ký tự đặc biệt, xác nhận ghi và hoàn tác. CLI giả lập không nhận lần gọi nào trong ca React + Vite. Danh sách `.map()` trong ca thử không được cấp quyền sửa riêng từng dòng.
+- Structured Edit là tùy chọn cho một thuộc tính. Chromium chọn đúng `title` trong ba nơi gọi, kiểm tra JSON preview trùng với stdin của CLI và chỉ đổi nơi đã duyệt. Bộ kiểm thử bao gồm cả ID lạ, giá trị cũ sai, khóa đường dẫn thừa và hai thay đổi trùng nhau.
+- Trên Windows, chỉ lưu kết quả kiểm tra phiên bản và cờ Claude thành công trong tối đa 60 giây cho cùng provider và executable. Mỗi yêu cầu vẫn xác thực lại. Chưa thay đổi cách kiểm tra Codex hoặc macOS.
+
+Đo trên Windows với Node 24.22.1 và CLI Claude giả lập không thêm độ trễ. Sau một lượt làm nóng, chạy năm vòng, mỗi vòng tạo một provider mới rồi luân phiên thứ tự hai chế độ trên provider đã làm nóng. Cùng sửa `title="保存"` thành `title="確認"`. Đo từ khi gọi provider đến khi tạo xong diff trong bộ nhớ, không gồm thời gian hiển thị trên trình duyệt.
+
+| Chế độ                                   | Khởi động CLI trung vị | Tới diff trung vị | JSON phản hồi mẫu |
+| ---------------------------------------- | ---------------------: | ----------------: | ----------------: |
+| Trả nguyên thuộc tính, provider mới      |                 469 ms |            637 ms |           34 byte |
+| Trả nguyên thuộc tính, dùng lại provider |                 172 ms |            352 ms |           34 byte |
+| Structured Edit, dùng lại provider       |                 149 ms |            295 ms |           89 byte |
+
+Cả 16 lượt đều kiểm tra đăng nhập, 6 lượt cần chạy `--help`. Với thuộc tính ngắn này, thêm ID và giá trị gốc làm phản hồi lớn hơn. Mẫu nhỏ, có kiểm thử khác chạy đồng thời và fixture trả số token cố định. Chưa thể kết luận về tốc độ model thật, chi phí token, tỷ lệ chọn sai hay thiếu context trong dự án thực tế.
+
+### P2 — Chất lượng bản sửa
+
+- [x] So sánh symbol và TypeScript diagnostics trước và sau trên bản nháp trong bộ nhớ. Chỉ gửi lỗi đã chọn để chỉnh tiếp khi developer yêu cầu.
+- [x] Mở rộng Structured Edit sang nhiều vùng trong một file sau khi kiểm chứng trường hợp một vùng.
+- [x] So sánh các chế độ Nhanh, Cân bằng và Chuyên sâu với cấu hình hiện tại bằng CLI giả lập cho từng provider.
+- [ ] Đánh giá riêng Claude và Codex bằng tác vụ thực tế khi được phép.
+
+**Cách kiểm chứng.** Tạo trường hợp một lỗi cũ biến mất và một lỗi mới xuất hiện. Kiểm tra phát hiện lỗi mới dù tổng số lỗi giữ nguyên. Từ chối toàn bộ đề xuất có vùng chồng lấn hoặc sai revision.
+
+**Kết quả trong workspace.** Theo [ADR 0070](adr/0070-draft-quality.md), lỗi TypeScript mới hoặc kết quả chưa đầy đủ chỉ tạo cảnh báo. Chủ dự án chọn tiếp tục cho duyệt thủ công. Sai cú pháp, sai quyền, sai revision hoặc vùng chồng lấn vẫn chặn ghi.
+
+- Worker so sánh symbol và lỗi của file sửa trên cùng tập phụ thuộc được phép. Khi thay `user.oldName` bằng `user.newName`, tổng lỗi vẫn là hai nhưng phát hiện một lỗi mới và một lỗi đã hết. Phạm vi kiểm tra thiếu thư viện chuẩn, kiểu từ package và các file khác dùng định nghĩa vừa sửa.
+- Chromium xác nhận bản nháp có hai lỗi mới vẫn cho duyệt. Khi chọn một lỗi và gửi yêu cầu chỉnh tiếp, CLI chỉ nhận thêm mã và vị trí tương đối của lỗi đó. Khôi phục bản cũ xóa lựa chọn. Bản còn hai lỗi đã được duyệt, ghi và hoàn tác thành công trong dự án thử nghiệm.
+- Structured Edit hỗ trợ một đến bốn thuộc tính chuỗi tĩnh trong cùng file. Chromium xác nhận sửa hai thuộc tính, giữ nguyên phần còn lại và hoàn tác cả nhóm.
+
+**[Phép đo có kiểm soát](testing.md#reviewed-source-edits) trên Windows.** Cùng yêu cầu đổi nhãn `保存` thành `確認`, cùng phản hồi cố định. Dùng cấu hình mặc định của fixture cho dòng hiện tại. Ba dòng còn lại chọn cùng model với từng provider và thay đổi effort cùng số tham khảo. Sau một lượt làm nóng mỗi provider, chạy bốn vòng đảo thứ tự và lấy trung vị thời gian gọi `proposeEdit`.
+
+| Chế độ     | Effort | Tham khảo | JSON người dùng | Claude giả lập | Codex giả lập |
+| ---------- | ------ | --------: | --------------: | -------------: | ------------: |
+| Hiện tại   | medium |         0 |         94 byte |         275 ms |      452,5 ms |
+| Nhanh      | low    |         0 |         94 byte |       286,5 ms |        452 ms |
+| Cân bằng   | medium |         1 |        130 byte |       243,5 ms |        422 ms |
+| Chuyên sâu | high   |         2 |        167 byte |       263,5 ms |      440,5 ms |
+
+Các số đo chưa bao gồm kiểm tra bản nháp và hiển thị diff. Cỡ mẫu nhỏ và thời gian dao động. Phản hồi cố định không cho biết chất lượng, số token tính phí hay tốc độ suy luận thật. Giữ bộ chọn hiện tại và chưa thêm chế độ tự động.
+
+### P3 — Business Coding
+
+- [ ] Xác minh bước, selection và revision trên server. Tách thao tác đọc source, hỏi AI và đề xuất sửa.
+- [ ] So sánh điều kiện trước và sau trong phạm vi AST hỗ trợ. Dẫn về source khi chưa đủ bằng chứng.
+
+**Cách kiểm chứng.** Dùng hai bước cùng gọi một handler và một bước vừa thay đổi sau HMR. Kiểm tra không gửi nhầm ngữ cảnh giữa các bước và không tự gọi AI khi chỉ đọc sơ đồ.
+
+### P4 — Nhiều file có kiểm soát
+
+- [ ] Duyệt kế hoạch, các vùng sửa và diff theo từng file. Kiểm tra TypeScript trên toàn bộ đề xuất.
+- [ ] Kiểm tra xung đột, lưu trạng thái ghi từng file và hỗ trợ phục hồi có điều kiện.
+
+**Cách kiểm chứng.** Mô phỏng hai tình huống độc lập. Lần đầu, gây lỗi sau khi ghi một phần các file. Lần sau, để developer lưu thêm thay đổi trước khi hoàn tác. Đối chiếu nội dung từng file trước và sau khi phục hồi, kể cả thay đổi chưa commit.
+
+### P5 — Nghiên cứu Coding Agent
+
+- [ ] Xác định tác vụ F1 chưa giải quyết được và so sánh lợi ích dự kiến với chi phí thực thi.
+- [ ] Đánh giá riêng quyền chạy lệnh, cô lập workspace, giới hạn mạng, thời gian, chi phí, hủy và phục hồi.
+
+**Cách kiểm chứng.** Nếu có phê duyệt nghiên cứu riêng, dùng môi trường cô lập để thử dừng giữa chừng và kiểm tra workspace gốc vẫn nguyên vẹn trước khi duyệt. CLI trong luồng đề xuất hiện tại vẫn chỉ đọc.
 
 ## 14. Đo thành công bằng gì?
 
 Cần đánh giá đồng thời tốc độ, chi phí và chất lượng. Khi so sánh các phương án, giữ cùng tác vụ và môi trường, ghi rõ provider, model, effort, số mẫu, trạng thái cache và việc dùng fixture hay model thật.
 
-| Chỉ số                  | Mục đích                                       |
-| ----------------------- | ---------------------------------------------- |
-| Time to first diff      | Thời gian từ lúc bấm gửi đến khi xem được diff |
-| Queue wait time         | Thời gian chờ các tác vụ AI khác               |
-| CLI startup time        | Chi phí khởi tạo provider                      |
-| Input/output tokens     | Lượng token sử dụng để đánh giá chi phí AI     |
-| First-pass success rate | Tỷ lệ bản đầu đáp ứng đúng yêu cầu             |
-| Refinement count        | Số lượt cần chỉnh tiếp                         |
-| Context size            | Lượng source gửi cho AI                        |
-| Unrelated changes       | Số thay đổi ngoài ý định                       |
-| New TypeScript errors   | Lỗi mới sau đề xuất                            |
-| Apply success rate      | Tỷ lệ áp dụng thành công                       |
-| Undo success rate       | Khả năng phục hồi                              |
+| Chỉ số                  | Mục đích                                                             |
+| ----------------------- | -------------------------------------------------------------------- |
+| Time to first diff      | Thời gian từ lúc bấm gửi đến khi xem được diff                       |
+| Queue wait time         | Thời gian chờ các tác vụ AI khác                                     |
+| CLI startup time        | Chi phí khởi tạo provider                                            |
+| Input/output tokens     | Lượng token sử dụng để đánh giá chi phí AI                           |
+| First-pass success rate | Tỷ lệ bản đầu đáp ứng đúng yêu cầu                                   |
+| Target accuracy         | Tỷ lệ gợi ý đầu tiên chọn đúng vùng sửa trên các ca có đích xác định |
+| Refinement success rate | Tỷ lệ yêu cầu chỉnh tiếp tạo được bản nháp mới đáp ứng yêu cầu       |
+| Refinement count        | Số lượt cần chỉnh tiếp                                               |
+| Context size            | Lượng source gửi cho AI                                              |
+| Unrelated changes       | Số thay đổi ngoài ý định                                             |
+| New TypeScript errors   | Lỗi mới sau đề xuất                                                  |
+| Apply success rate      | Tỷ lệ áp dụng thành công                                             |
+| Undo success rate       | Khả năng phục hồi                                                    |
+
+### Đo độ chính xác khi chọn vùng
+
+Trước khi chạy, ghi rõ ý định, vị trí JSX, tập vùng sửa chấp nhận được và những nơi phải giữ nguyên cho từng ca. Ví dụ, “đổi nhãn của thẻ thứ hai” và “đổi nhãn mặc định của mọi thẻ” cần hai đáp án khác nhau dù developer bấm cùng một element.
+
+- Với ca có đích xác định, chia số gợi ý đầu tiên đúng cho tổng số ca đó. Tính cả ca không đưa ra gợi ý vào mẫu số. Ghi riêng số lần developer phải đổi đích.
+- Với ca mơ hồ, đo riêng tỷ lệ yêu cầu chọn lại và số lần hệ thống tự chọn sai. Kiểm tra cả nơi gọi lặp, prop động và source đổi sau HMR.
+- Chấm chất lượng diff độc lập với độ chính xác khi chọn vùng. Kiểm tra yêu cầu chính lẫn các vị trí phải giữ nguyên. Với lượt chỉnh tiếp, tách lỗi ngân sách cục bộ, lỗi provider và bản nháp chưa đạt yêu cầu.
+
+Chạy cùng bộ ca trên React + Vite và Next.js + React với webpack và Turbopack, báo cáo riêng từng cấu hình. Dùng fixture để kiểm tra luồng và quyền. Chỉ đánh giá chất lượng model thật trên các lượt được phép. Khi báo cáo độ trễ, ghi số mẫu, p50, p95 và số lần thất bại. Chỉ thu thập số đo và mã trạng thái được phép, không ghi source, yêu cầu của developer hay dữ liệu runtime.
+
+### Mốc đo phần hiển thị diff
 
 [Benchmark dựng diff đã có](diff-review-plan.md#đo-hiệu-năng) ghi nhận trung vị **1,50 ms** để dựng diff trên Node và **5,6 ms** để đổi bố cục trong Chromium với hai đoạn JSX tiếng Nhật 60 dòng, thay đổi cả 60 dòng. Phép đo đó không bao gồm CLI, mạng hay thời gian vẽ lên màn hình.
 
@@ -715,22 +823,25 @@ Chưa có căn cứ để ưu tiên viết lại phần render diff. Nên đo ri
 
 ## 15. Khuyến nghị và câu hỏi thảo luận
 
-### Ba hướng đầu tư đáng ưu tiên
+**Ưu tiên kết hợp Visual Coding và Business Coding qua Smart Context.** Quick Edit và sửa cục bộ bằng AST phục vụ thay đổi hằng ngày. Với yêu cầu nghiệp vụ, developer có thể bắt đầu từ một bước trên sơ đồ và dùng cùng quy trình chọn vùng, kiểm tra tác động và duyệt diff. Nhu cầu sửa nhiều file cần được đánh giá trước khi cân nhắc thêm quyền thực thi cho agent.
 
-1. **Smart Context.** Giúp AI hiểu đúng vị trí cần sửa, logic liên quan và phạm vi ảnh hưởng. Đây là lợi thế lớn nhất của hệ thống phân tích source hiện tại.
-2. **Quick Edit kết hợp tối ưu hiệu suất.** Cho phép chọn element, nhập yêu cầu và nhận bản sửa nhanh. Thao tác đơn giản có thể xử lý cục bộ.
-3. **Coding từ Business Diagram.** Cho phép đọc luồng nghiệp vụ, chọn bước cần thay đổi rồi chỉnh code ngay tại đó.
+```text
+Chọn element hoặc bước nghiệp vụ
+             ↓
+Xác định vùng sửa, tham khảo và phạm vi ảnh hưởng
+             ↓
+Chọn cách tạo đề xuất
+    ├── AST cục bộ khi thao tác xác định được
+    └── AI khi developer yêu cầu và đủ quyền
+             ↓
+Kiểm tra bản nháp và xem diff
+             ↓
+Duyệt → Kiểm tra lại source → Áp dụng → Có thể hoàn tác
+```
 
-### DevAnalyst nên phát triển AI Coding theo hướng nào?
+### Câu hỏi cần quyết định trước khi mở rộng
 
-Ba hướng sản phẩm dưới đây mô tả trải nghiệm đích. Mỗi hướng có thể kết hợp nhiều phương án kỹ thuật trong các mục 4–9.
-
-| Hướng sản phẩm               | Trải nghiệm mong muốn                                                                                 |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| A. Visual Coding Assistant   | Chọn element trên giao diện, mô tả thay đổi và nhận diff nhanh.                                       |
-| B. Business Coding Assistant | Hiểu nghiệp vụ, lần theo logic, sửa đúng function, điều kiện, API và state liên quan.                 |
-| C. Coding Agent              | Giao một yêu cầu hoàn chỉnh, AI tìm file, lập kế hoạch, sửa nhiều file, chạy kiểm tra và trả kết quả. |
-
-**Đề xuất kết hợp A và B trước, sau đó đánh giá C.** Hai hướng đầu tận dụng được bằng chứng tĩnh đã có và quy trình duyệt hiện tại. Hướng agent cần thêm quyết định về quyền thực thi, chi phí, cô lập môi trường và phục hồi dữ liệu.
+1. Với liên kết `INFERRED`, developer cần xem bằng chứng nào để phân biệt một nơi gọi với định nghĩa dùng chung?
+2. Những tác vụ nào vẫn cần agent sau khi đã có kế hoạch nhiều file, kiểm tra và hoàn tác có kiểm soát?
 
 Phạm vi khảo sát gồm source, kiến trúc, ADR, [tài liệu kiểm thử](testing.md#reviewed-source-edits) và các phép đo mới với mã tổng hợp trong thư mục tạm. Không có source dự án được gửi đến provider trong các phép đo này. Chất lượng câu trả lời của model thật, tốc độ end-to-end trên bản npm và mức tiết kiệm của từng phương án vẫn cần kiểm chứng.

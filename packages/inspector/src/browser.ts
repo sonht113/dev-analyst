@@ -62,7 +62,9 @@ export interface ElementInspectorOptions {
     metadata: ElementMetadata,
     expanded: boolean,
     target: ComponentTarget | null,
+    deferExplanation?: boolean,
   ) => void;
+  readonly onExplain?: () => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
   readonly cachedPurpose?: (
     metadata: ElementMetadata,
@@ -359,8 +361,11 @@ export function startElementInspector(
     #panel .edit-close{flex:none;width:28px;height:28px;padding:0;font-size:20px;line-height:1}
     #panel .quick-edit{display:inline-flex;align-items:center;gap:6px;color:var(--accent);background:var(--hover);border:1px solid var(--edge);border-radius:7px;font-weight:600;padding:5px 10px;margin:0 0 8px}
     .quick-edit::before{content:'✎';font-size:16px}
-    .edit-picker{display:grid;gap:3px;font-size:12px;margin:7px 0}
-    .edit-picker select{font:inherit;width:100%;min-width:0;padding:5px 6px;color:var(--fg);background:var(--bg);border:1px solid var(--edge);border-radius:6px}
+    .edit-source .edit-suggestion{font-size:12px;overflow-wrap:anywhere;white-space:normal;margin-top:6px;color:var(--accent)}
+    .edit-source .literal-value{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--edge);border-radius:6px;min-width:0;flex:1;padding:7px}
+    .edit-source .coding-payload{display:block;font-size:11px;white-space:pre-wrap;overflow:auto;max-height:160px;user-select:text}
+    .edit-method,.edit-picker{display:grid;gap:3px;font-size:12px;margin:7px 0}
+    .edit-method select,.edit-picker select{font:inherit;width:100%;min-width:0;padding:5px 6px;color:var(--fg);background:var(--bg);border:1px solid var(--edge);border-radius:6px}
     .edit-source .edit-impact{padding:6px 8px;background:var(--hover);border-left:3px solid var(--accent);opacity:1}
     .edit-source .edit-impact[data-shared=true]{border-left-color:#df9422}
     .edit-source textarea{min-width:0}
@@ -371,6 +376,8 @@ export function startElementInspector(
     .coding-preview>div{max-height:220px;overflow:auto;margin-top:6px}
     .coding-preview label{display:flex;align-items:center;gap:5px;font-size:11px}
     .coding-preview input[type=checkbox]{width:14px;height:14px;flex:none}
+    .additional-attributes{min-width:0;border:1px solid var(--edge);border-radius:6px;font-size:12px;margin:0 0 8px}
+    .additional-attributes label{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono)}
     .coding-preview pre{max-height:140px;overflow:auto;white-space:pre-wrap}
     .edit-source p{margin:6px 0 0;font-size:11px;opacity:.85}
     #panel .ai-message.pending {color:var(--fg);font-size:12px;line-height:20px}
@@ -601,6 +608,7 @@ export function startElementInspector(
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   let detailed = false;
   let explicitlySelected = false;
+  let deferExplanation = false;
   let pointerSelection = false;
   let selected: Element | null = null;
   /** Component around the hovered element; hover describes and outlines this, not the element. */
@@ -694,6 +702,7 @@ export function startElementInspector(
     language: displayLanguage,
     theme: displayTheme,
     mode: () => {
+      deferExplanation = false;
       detailed = !detailed;
       pinned = true;
       explicitlySelected = detailed;
@@ -738,6 +747,14 @@ export function startElementInspector(
       };
     },
     ...(options.onReviewEdit ? { reviewEdit: options.onReviewEdit } : {}),
+    ...(options.onExplain
+      ? {
+          explain: () => {
+            deferExplanation = false;
+            options.onExplain?.();
+          },
+        }
+      : {}),
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
   const components = options.components;
@@ -811,6 +828,7 @@ export function startElementInspector(
       : null;
   const quickEdit = button('', body, () => {
     if (quickEdit.hidden || !selected || !selected.isConnected || privateElement(selected)) return;
+    deferExplanation = true;
     pinned = detailed = explicitlySelected = true;
     if (ide) ide.edit();
     else render();
@@ -1035,6 +1053,7 @@ export function startElementInspector(
     } catch {
       error = 'priorityUnavailable';
     }
+    if (priority === 'selected' || element !== selected) deferExplanation = false;
     if (priority === 'selected') explicitlySelected = true;
     else if (element !== selected) explicitlySelected = false;
     const scopeChanged = scope?.element !== translationScope?.element;
@@ -1244,7 +1263,13 @@ export function startElementInspector(
       metadata.redacted ||
       metadata.mapping.status !== 'VERIFIED' ||
       privateElement(selected);
-    if (!quickEdit.hidden) text(quickEdit, label(displayLanguage, 'editSource'));
+    if (!quickEdit.hidden)
+      text(
+        quickEdit,
+        options.coding?.menu.models.length
+          ? label(displayLanguage, 'editSource')
+          : { en: 'Edit locally', vi: 'Sửa cục bộ', ja: 'ローカル編集' }[displayLanguage],
+      );
     if (boundary && !boundary.element.isConnected) boundary = resolveComponentBoundary(selected);
     const owner = boundary?.component ?? null;
     const overview = detailed && (!ide || !pinned || ide.overview);
@@ -1420,6 +1445,7 @@ export function startElementInspector(
         detailed ? metadata : componentRequest(metadata),
         explicitlySelected && detailed,
         detailed && selected ? componentTarget(componentChain(selected)) : null,
+        deferExplanation,
       );
     const inspection = options.getInspection?.() ?? null;
     let prepared: PreparedTranslation | null = null;

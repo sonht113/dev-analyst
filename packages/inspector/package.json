@@ -67,6 +67,10 @@
       "types": "./dist/model-settings.d.ts",
       "default": "./dist/model-settings.js"
     },
+    "./edit-intent": {
+      "types": "./dist/edit-intent.d.ts",
+      "default": "./dist/edit-intent.js"
+    },
     "./edit-controls": {
       "types": "./dist/edit-controls.d.ts",
       "default": "./dist/edit-controls.js"

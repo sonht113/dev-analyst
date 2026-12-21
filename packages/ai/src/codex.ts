@@ -260,6 +260,7 @@ export async function invokeCodex<T>(
   contract: Contract<T>,
   prompt: string,
   sources: Iterable<string> = [],
+  started?: () => void,
 ) {
   const sandbox = await isolation(executable, cwd, options.workspaceRoot);
   if (process.platform === 'win32') {
@@ -311,6 +312,7 @@ export async function invokeCodex<T>(
     contract.systemPrompt + '\n\n' + prompt,
     stream.observe,
     sandbox,
+    started,
   );
   if (process.platform === 'win32' && result.code === 125) throw aiError('AI_PERMISSION_DENIED');
   if (process.platform === 'win32' && result.code === 126) throw aiError('AI_AUTH_UNAVAILABLE');

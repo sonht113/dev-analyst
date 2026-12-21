@@ -1,8 +1,26 @@
 # DevAnalyst progress
 
+## AI Coding P2 — 2026-12-21
+
+The owner authorized [draft quality P2](ai-coding-analysis.md#p2--chất-lượng-bản-sửa) and chose manual approval with warnings for new TypeScript errors. The analyzer compares symbols and diagnostics in memory. Developers can attach selected error codes and draft positions to a refinement. Structured Edit supports up to four checked static attributes in one file with a single approval and undo. [ADR 0070](adr/0070-draft-quality.md) records the analysis limits and privacy rules. Controlled Claude and Codex timings do not establish a benefit for changing the coding defaults. Live task evaluation remains pending authorization. P3–P5 and Business step Chat remain deferred. No package was published.
+
+On Windows with Node 24.22.1 and pnpm 10.33.0, lint, typecheck, both playground builds, all nine package checks and CLI smoke tests passed. The full Vitest run passed 690 tests with two skipped across 63 files. After adding the final snapshot guard, all 124 focused tests passed on rerun. One Claude fixture had timed out during an earlier concurrent run and passed separately. All 18 scoped Chromium tests passed across React + Vite and Next.js with webpack and Turbopack. Both P2 scenarios also passed a second run covering approval and undo with two new TypeScript errors and a grouped attribute edit. No live provider was used.
+
+## AI Coding P1 — 2026-12-21
+
+The owner authorized [Visual Coding P1](ai-coding-analysis.md#p1--visual-coding) and a separate opt-in permission for local editing with AI disabled. Quick Edit suggests existing scopes, shows the first prompt and separates readable references from caller locations. [Local literal edits](configuration.md#local-literal-edits) and a structured single-attribute AI trial share the isolated review and undo flow. Windows Claude briefly reuses successful capability checks. See [ADR 0069](adr/0069-visual-coding.md). This workspace change is unpublished. P2–P5 and Business step Chat were deferred at that point.
+
+Windows checks with Node 24.22.1 and pnpm 10.33.0 passed lint, typecheck, both builds, all nine package checks and CLI smoke tests. Vitest passed 675 tests with two skips. A focused run passed 23 checks including executable identity changes and CRLF indentation. Chromium covered 16 distinct journeys using controlled CLIs. The main run passed 13 of 14, with one unavailable undo after an AI edit on Next Turbopack. That case passed twice in isolation. The cause remains unknown. Both additional permission checks passed. AI-off local review, apply and undo passed on React + Vite and Next.js with both bundlers. No live provider was tested.
+
+## AI Coding P0 — 2026-12-21
+
+The owner authorized [P0 only](ai-coding-analysis.md#p0--ổn-định-luồng-sửa-hiện-tại) after the pause below. Direct Quick Edit defers Explain. Pending coding requests receive priority with aging. The review shows stage timings, input size and separate limits for local submissions and inference launches. [ADR 0068](adr/0068-coding-priority-and-budget.md) records the scope. The change is unpublished. Step-specific Chat and P1–P5 were deferred at that point.
+
+Windows checks with Node 24.22.1 and pnpm 10.33.0 passed lint, typecheck, both playground builds, all nine package checks and CLI smoke tests. The aggregate Vitest run passed 652 tests with two skips. A later targeted run including retry accounting passed 31 tests. Chromium passed 14 selected journeys, including both Next bundlers. [Queue measurements](ai-coding-analysis.md#p0--ổn-định-luồng-sửa-hiện-tại) used a controlled CLI. No live model was tested.
+
 ## Deferred AI work — 2026-12-21
 
-The owner paused further AI work. **P1.2 — Ask AI about the selected Business step** remains a proposal. [Chat currently uses the selected element](adr/0022-conversational-follow-ups.md). The following design still needs a decision before implementation.
+The owner initially paused further AI work and later authorized [coding P0](#ai-coding-p0--2026-12-21) plus [Visual Coding P1](#ai-coding-p1--2026-12-21) and [draft quality P2](#ai-coding-p2--2026-12-21). **P1.2 — Ask AI about the selected Business step** remains a proposal. [Chat currently uses the selected element](adr/0022-conversational-follow-ups.md). The following design still needs a decision before implementation.
 
 - **P1.2.1** Add **Ask AI about this step** to the code pane. Open Chat with a removable step label and preserve the draft. Browsing other steps would leave the chosen chat context unchanged. Only sending a question would start a chat request.
 - **P1.2.2** Have the server validate the selection, step and source revision. Use only bounded, permitted source evidence and the developer's question. Keep runtime values and API responses private. Require reselection when the source is stale or ambiguous.
@@ -475,7 +493,7 @@ Historical `tests/unit/boundaries.test.ts` and `tests/e2e/playgrounds.spec.ts` r
 
 These checks cover specific applications and scenarios. Full source mapping, provider security and release readiness still require evidence against the [F01–F18 acceptance criteria](implementation-plan.md#required-feature-coverage) and [Definition of Done](implementation-plan.md#definition-of-done).
 
-- **AI quality.** Business reviewers still need to validate the answers. Live Codex quality on the npm packages remains unverified. Further AI work is paused by owner decision.
+- **AI quality.** Business reviewers still need to validate the answers. Live Codex quality on the npm packages remains unverified. AI work beyond coding P2 is paused by owner decision.
 - **Performance.** Measure whole-project cache behavior, latency and resource use. The [multi-tab results](beta9-performance.md#vòng-hai--nhiều-tab) cover specific fixtures. The cached response target remains below 100 ms.
 - **End-to-end coverage.** Extend accessibility and failure recovery checks, including disconnects and source changes during analysis. Verify opening an installed Cursor editor. The [macOS checks](#owner-requested-hover-delay-code-colors-and-editor-lookup--2026-12-15) opened VS Code and Zed directly and used a fixture for Cursor.
 - **Release.** Recheck production exclusion, executable documentation, package contents and npm access for all nine MIT packages under [`@devanalyst/*`](adr/0061-npm-organization-scope.md) before the next release. Each publication and any later phase require separate owner authorization.

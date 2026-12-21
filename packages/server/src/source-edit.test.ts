@@ -42,6 +42,27 @@ it('rejects invalid syntax, unchanged responses and invisible control characters
     await expect(f.preview(replacement)).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
   expect(await readFile(f.path, 'utf8')).toBe(f.original);
 });
+it('rejects overlaps and invalid secondary changes without touching the file', async () => {
+  const f = await fixture();
+  const revision = createHash('sha256').update(f.original).digest('hex');
+  const start = f.original.indexOf('1');
+  for (const other of [
+    { start, end: start + 1, replacement: '5' },
+    { start: start - 1, end: start + 1, replacement: '6' },
+    { start: 0, end: 2, replacement: '<' },
+  ]) {
+    await expect(
+      previewEdit(
+        f.access,
+        f.edit.source,
+        revision,
+        { start, end: start + 1, replacement: '4', additional: [other] },
+        f.selection.signal,
+      ),
+    ).rejects.toBeDefined();
+  }
+  expect(await readFile(f.path, 'utf8')).toBe(f.original);
+});
 it('serializes competing approvals and rejects undo over a later save', async () => {
   const f = await fixture();
   const results = await Promise.allSettled([f.write(), f.write()]);
@@ -75,7 +96,7 @@ it('checks related source hashes at approval even before a watcher event arrives
   expect(await readFile(f.path, 'utf8')).toBe(f.original);
 });
 
-async function draftSession() {
+async function draftSession(local = false) {
   const f = await fixture();
   let remaining = 7;
   let release: (() => void) | undefined;
@@ -97,13 +118,15 @@ async function draftSession() {
     selection: 'selection',
     target: 'element',
     remaining: () => remaining,
-    coding: {
-      provider: 'claude',
-      model: 'sonnet',
-      context: 'selection',
-      effort: 'medium',
-      include: [],
-    },
+    coding: local
+      ? { method: 'local', context: 'selection', include: [] }
+      : {
+          provider: 'claude',
+          model: 'sonnet',
+          context: 'selection',
+          effort: 'medium',
+          include: [],
+        },
   });
   const request = (key: string, action: string, sequence: number, instruction?: string) =>
     sessions.refine(
@@ -118,6 +141,53 @@ async function draftSession() {
     );
   return { ...f, token, sessions, request, drafts, release: () => release?.() };
 }
+
+it('rejects a forged refinement on a local value without contacting a provider', async () => {
+  const { sessions, request, token, drafts } = await draftSession(true);
+  try {
+    expect(await request(token, 'refine', 1, 'send to AI')).toEqual({ state: 'stale' });
+    expect(drafts).toEqual([]);
+  } finally {
+    sessions.stop();
+  }
+});
+it('accepts only current, selected diagnostic indices and rejects extra payloads', async () => {
+  const { sessions, token, request, drafts } = await draftSession();
+  try {
+    for (const issues of ['0', '-1', '0,0', '0,1,2,3,4', 'TS1234', 'fake']) {
+      const params = new URLSearchParams({
+        key: token,
+        action: 'refine',
+        sequence: '1',
+        instruction: 'fix',
+        issues,
+      });
+      expect(await sessions.refine(token, params, new AbortController().signal)).toEqual({
+        state: 'stale',
+      });
+    }
+    expect(drafts).toEqual([]);
+    expect(await request(token, 'refine', 1, 'normal')).toMatchObject({ state: 'preview' });
+  } finally {
+    sessions.stop();
+  }
+});
+it('invalidates a draft if its checked dependencies change before delivery or approval', async () => {
+  const { sessions, token, request, edit, write, path, original } = await draftSession();
+  try {
+    expect(await request(token, 'refine', 1, 'again')).toMatchObject({ state: 'preview' });
+    const candidate = sessions.lookup(token)?.turn?.candidate;
+    if (!candidate) throw new Error('Missing draft');
+    candidate.validateSnapshot = async () => false;
+    expect(await request(token, 'advance', 1)).toEqual({ state: 'stale' });
+    expect(sessions.lookup(token)).toBeUndefined();
+    edit.validateSnapshot = async () => false;
+    await expect(write()).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(await readFile(path, 'utf8')).toBe(original);
+  } finally {
+    sessions.stop();
+  }
+});
 
 it('rotates approval once per delivered version without extending the original deadline', async () => {
   const { sessions, token, request, drafts, edit, original, path } = await draftSession();

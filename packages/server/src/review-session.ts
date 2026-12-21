@@ -1,24 +1,59 @@
 import { randomUUID } from 'node:crypto';
+import type { EditStage } from '@devanalyst/ai';
 import type { WorkspaceAccess } from '@devanalyst/analyzer';
-import { DevAnalystError, inspectorQuestionSchema, type CodingSelection } from '@devanalyst/core';
+import { DevAnalystError, inspectorQuestionSchema, type EditSelection } from '@devanalyst/core';
 import { checkDraft, type SourceEdit } from './source-edit.js';
 import { reviewDiff } from './review-diff.js';
+
+export function editClock(report: (phase: EditStage) => void) {
+  const durations = {
+    queued: 0,
+    context: 0,
+    startup: 0,
+    provider: 0,
+    validating: 0,
+    retry: 0,
+    diff: 0,
+  };
+  let last: keyof typeof durations | undefined;
+  let at = performance.now();
+  function mark(next?: keyof typeof durations) {
+    const now = performance.now();
+    if (last) durations[last] += now - at;
+    last = next;
+    at = now;
+  }
+  return {
+    stage(phase: EditStage) {
+      mark(phase);
+      report(phase);
+    },
+    render(edit: SourceEdit) {
+      mark('diff');
+      const diff = reviewDiff(edit.before, edit.after, edit.source.start?.line ?? 1, edit.parts);
+      mark();
+      return { diff, timings: durations };
+    },
+  };
+}
 
 export type Propose = (
   key: string,
   target: string,
   instruction: string,
   signal: AbortSignal,
-  coding: CodingSelection,
-  progress: (phase: 'thinking' | 'validating') => void,
+  coding: EditSelection,
+  progress: (phase: EditStage) => void,
   draft?: string,
-) => Promise<{ edit: SourceEdit; remaining: () => number }>;
+  diagnostics?: readonly { code: number; line: number; column: number }[],
+) => Promise<{ edit: SourceEdit; remaining: () => number; localRemaining?: () => number }>;
 
 interface Scope {
   selection: string;
   target: string;
-  coding: CodingSelection;
+  coding: EditSelection;
   remaining: () => number;
+  localRemaining?: () => number;
 }
 
 interface Turn {
@@ -89,9 +124,13 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
     return entry;
   }
 
-  async function current(entry: Proposal) {
+  async function current(entry: Proposal, candidate?: SourceEdit) {
     try {
       await checkDraft(await access, entry.edit);
+      if (candidate?.validateSnapshot && !(await candidate.validateSnapshot())) {
+        entry.dispose();
+        return false;
+      }
       return lookup(entry.key) === entry;
     } catch {
       entry.dispose();
@@ -99,14 +138,26 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
     }
   }
 
-  async function refine(key: string, body: URLSearchParams, disconnected: AbortSignal) {
+  async function refine(
+    key: string,
+    body: URLSearchParams,
+    disconnected: AbortSignal,
+    report: (stage: EditStage) => void = () => undefined,
+  ) {
     const entry = lookup(key);
     const scope = entry?.scope;
     if (!entry || !scope) return stale;
+    const balances = () => ({
+      remaining: scope.remaining(),
+      ...(scope.localRemaining ? { localRemaining: scope.localRemaining() } : {}),
+    });
     const action = body.get('action');
     const sequence = Number(body.get('sequence'));
     const allowed = ['action', 'key', 'sequence'];
-    if (action === 'refine') allowed.push('instruction');
+    if (action === 'refine') {
+      allowed.push('instruction');
+      if (body.has('issues')) allowed.push('issues');
+    }
     if (action === 'restore' || action === 'compare') allowed.push('version');
     if (
       !Number.isSafeInteger(sequence) ||
@@ -129,7 +180,8 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
     if (action === 'advance' && sequence === entry.sequence && turn?.candidate) {
       // The iframe has received the comparison. A cancelled delivery cannot publish a draft.
       const candidate = turn.candidate;
-      if (!(await current(entry)) || entry.turn !== turn || disconnected.aborted) return stale;
+      if (!(await current(entry, candidate)) || entry.turn !== turn || disconnected.aborted)
+        return stale;
       pending.delete(key);
       entry.edit = candidate;
       if (turn.restore !== undefined) entry.version = turn.restore;
@@ -145,7 +197,9 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
         state: 'ready',
         key: entry.key,
         version: entry.version,
-        remaining: scope.remaining(),
+        ...balances(),
+        instructionBytes: entry.edit.instructionBytes,
+        report: entry.edit.report ?? null,
       };
     }
     if (turn || sequence !== entry.sequence + 1) return stale;
@@ -182,30 +236,51 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
         diff: reviewDiff(draft?.after ?? entry.edit.before, entry.edit.after, start),
       };
     }
-    if (action !== 'refine' || entry.comparison) return stale;
+    if (action !== 'refine' || scope.coding.method || entry.comparison) return stale;
+    const selected = body.get('issues');
+    const diagnostics = [];
+    if (selected !== null) {
+      if (!/^(?:[0-9]|1[01])(?:,(?:[0-9]|1[01])){0,3}$/.test(selected)) return stale;
+      const ids = selected.split(',');
+      if (new Set(ids).size !== ids.length) return stale;
+      for (const id of ids) {
+        const hint = entry.edit.report?.issues[Number(id)]?.hint;
+        if (!hint) return stale;
+        diagnostics.push(hint);
+      }
+    }
     entry.sequence = sequence;
-    if (entry.cancelled === sequence) return { state: 'stopped', remaining: scope.remaining() };
+    if (entry.cancelled === sequence) return { state: 'stopped', ...balances() };
     const instruction = inspectorQuestionSchema.safeParse(body.get('instruction'));
-    if (!instruction.success || !scope.remaining() || entry.versions.length >= 8)
-      return { state: 'retry', remaining: scope.remaining() };
+    if (
+      !instruction.success ||
+      scope.localRemaining?.() === 0 ||
+      !scope.remaining() ||
+      entry.versions.length >= 8
+    )
+      return { state: 'retry', ...balances() };
     const active: Turn = { controller: new AbortController() };
     entry.turn = active;
     const signal = AbortSignal.any([active.controller.signal, disconnected, entry.closed]);
     let error = '';
     try {
+      if (!(await current(entry))) return stale;
+      signal.throwIfAborted();
+      const clock = editClock(report);
       const { edit } = await propose(
         scope.selection,
         scope.target,
         instruction.data,
         signal,
         scope.coding,
-        () => undefined,
+        clock.stage,
         entry.edit.after,
+        diagnostics.length ? diagnostics : undefined,
       );
       if ((await current(entry)) && !signal.aborted) {
-        const diff = reviewDiff(edit.before, edit.after, edit.source.start?.line ?? 1);
+        const result = clock.render(edit);
         active.candidate = edit;
-        return { state: 'preview', diff };
+        return { state: 'preview', ...result, ...balances() };
       }
     } catch (cause) {
       if (cause instanceof DevAnalystError) error = cause.code;
@@ -214,7 +289,7 @@ export function reviewSessions(access: Promise<WorkspaceAccess>, propose: Propos
     const valid = !entry.closed.aborted && (await current(entry));
     entry.turn = null;
     if (!valid) return stale;
-    return { state: signal.aborted ? 'stopped' : 'retry', error, remaining: scope.remaining() };
+    return { state: signal.aborted ? 'stopped' : 'retry', error, ...balances() };
   }
 
   return {

@@ -28,6 +28,7 @@ import {
   type PreparedTranslation,
   type InspectionLane,
 } from './inspection-client.js';
+import { editCopy, suggestEdit } from './edit-intent.js';
 import { createEditReview } from './edit-review.js';
 import {
   createEditControls,
@@ -174,6 +175,7 @@ export function createInspectionPanel(
     translateRuntime?: (metadata: ElementMetadata) => void;
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
+    explain?: () => void;
     ask?: (question: string) => AskResult;
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
@@ -506,6 +508,11 @@ export function createInspectionPanel(
   const businessSection = make('details', businessAi);
   businessSection.className = 'business-section';
   const businessSummary = make('summary', businessSection);
+  businessSummary.addEventListener('click', (event) => {
+    // Restoring an open disclosure from storage must never dispatch AI.
+    if (event.isTrusted && !businessSection.open && snapshot?.ai.error === 'EXPLAIN_DEFERRED')
+      options.explain?.();
+  });
   const businessHeading = make('h3', businessSummary);
   const businessStatus = make('span', businessSummary);
   businessStatus.className = 'business-status';
@@ -543,22 +550,41 @@ export function createInspectionPanel(
   let targets: EditOption[] = [];
   let renderCount: number | undefined;
   let focusEdit = false;
+  const localOnly = !!options.coding && !options.coding.menu.models.length;
+  const methodLabel = make('label', composer);
+  methodLabel.className = 'edit-method';
+  const methodTitle = make('span', methodLabel);
+  const method = make('select', methodLabel);
   const editRow = make('div', composer);
   editRow.className = 'followup-form';
   const instruction = make('textarea', editRow);
   instruction.rows = 2;
   instruction.maxLength = FOLLOWUP_QUESTION_MAX_LENGTH;
   instruction.autocomplete = 'off';
+  const literal = make('input', editRow);
+  literal.className = 'literal-value';
+  literal.maxLength = 500;
+  literal.autocomplete = 'off';
+  literal.spellcheck = false;
+  const hint = make('p', composer);
+  const suggestion = make('button', composer);
+  suggestion.className = 'edit-suggestion';
+  suggestion.type = 'button';
+  let callers: SourceReference[] = [];
+  let observedAt = '';
   const review = make('button', editRow);
   review.type = 'button';
   const coding = options.coding
     ? createEditControls(
         composer,
         review,
+        instruction,
         options.coding,
         options.editLocation ?? (() => ({})),
-        (menu, count, available) => {
-          impact.hidden = !available;
+        (menu, count, available, sites, time) => {
+          if (time) observedAt = time;
+          impact.hidden = !available && !localOnly;
+          if (sites) callers = sites;
           if (menu.length && !targets.length) targets = menu;
           renderCount = count;
           renderPicker();
@@ -572,9 +598,64 @@ export function createInspectionPanel(
   const drafts = new Map<string, string>();
   let editTarget: string | null = 'element';
   let draftRange = '';
+  function smartContext() {
+    const t = editCopy[language];
+    const active = !!instruction.value.trim() && !instruction.hidden && !picker.hidden;
+    const next = active ? suggestEdit(instruction.value, targets, renderCount) : null;
+    const option = next && [...scopeSelect.options].find((item) => item.value === next.id);
+    hint.hidden = !active || !!next;
+    set(hint, t.choose);
+    suggestion.hidden = !option || (next?.id === editTarget && next.context === 'selection');
+    if (next && option)
+      set(
+        suggestion,
+        t.use + ' · ' + option.text + (next.context === 'related' ? ' + ' + t.related : ''),
+      );
+  }
+  instruction.addEventListener('input', smartContext);
+  suggestion.addEventListener('click', () => {
+    const text = instruction.value;
+    const next = suggestEdit(text, targets, renderCount);
+    if (!next) return;
+    if (next.id !== editTarget) {
+      scopeSelect.value = next.id;
+      scopeSelect.dispatchEvent(new Event('change'));
+      if (!instruction.value) instruction.value = text;
+    }
+    coding?.suggest(next.context);
+    instruction.dispatchEvent(new Event('input'));
+    instruction.focus();
+  });
+  function editMode() {
+    const local = method.value === 'local' || localOnly;
+    instruction.hidden = local;
+    literal.hidden = !local;
+    literal.placeholder = editCopy[language].value;
+    literal.setAttribute('aria-label', literal.placeholder);
+    literal.disabled = localOnly && editTarget === 'element';
+    set(notice, local ? editCopy[language].local : label(language, 'editNotice'));
+    smartContext();
+  }
+  method.addEventListener('change', () => {
+    const value = method.value;
+    coding?.setMethod(value === 'local' || value === 'attribute' ? value : undefined);
+    editMode();
+    (literal.hidden ? instruction : literal).focus();
+  });
   function renderPicker() {
     const choice = targets.find((item) => item.id === editTarget);
     const top = editTarget === 'element' || !!choice;
+    const copy = editCopy[language];
+    const previous = method.value;
+    method.replaceChildren();
+    if (!localOnly && !choice?.localOnly)
+      method.add(new Option(label(language, 'editSource'), 'ai'));
+    if (choice?.literal && options.coding?.menu.local) method.add(new Option(copy.local, 'local'));
+    if (choice?.literal === 'attribute' && !localOnly && !choice.localOnly)
+      method.add(new Option('Structured Edit · ' + copy.attribute, 'attribute'));
+    if ([...method.options].some((item) => item.value === previous)) method.value = previous;
+    methodLabel.hidden = method.options.length < 2;
+    set(methodTitle, copy.method);
     picker.hidden = !top || !targets.length;
     set(pickerTitle, label(language, 'editWhere'));
     scopeSelect.setAttribute('aria-label', label(language, 'editWhere'));
@@ -587,9 +668,30 @@ export function createInspectionPanel(
         ? t('editLogicImpact')
         : count + t('editSharedImpact');
     impact.dataset['shared'] = String(!singleSite);
-    set(impact, (choice?.inferred ? label(language, 'inferred') + ' · ' : '') + warning);
-    if (picker.hidden) return;
+    const sites =
+      !singleSite && top && callers.length
+        ? ' · VERIFIED · ' +
+          copy.calls +
+          ' · ' +
+          new Date(observedAt).toLocaleTimeString(language) +
+          ' · cache miss · ' +
+          callers
+            .map((source) => source.file + ':' + source.start?.line + ':' + source.start?.column)
+            .join(', ')
+        : '';
+    set(
+      impact,
+      (choice?.inferred ? label(language, 'inferred') + ' · ' : '') +
+        (choice?.repeated ? 'UNKNOWN · ' + copy.loop + ' ' : '') +
+        warning +
+        sites,
+    );
+    if (picker.hidden) {
+      editMode();
+      return;
+    }
     const captions = {
+      attribute: copy.attribute,
       prop: t('editProp'),
       text: t('editText'),
       usage: t('editCall'),
@@ -598,7 +700,7 @@ export function createInspectionPanel(
     };
     const selected = editTarget;
     const entries = [
-      new Option(t('editJsx'), 'element'),
+      new Option(localOnly ? copy.pick : t('editJsx'), 'element'),
       ...targets.map(
         (item) =>
           new Option(
@@ -615,6 +717,7 @@ export function createInspectionPanel(
     ];
     scopeSelect.replaceChildren(...entries);
     scopeSelect.value = selected ?? 'element';
+    editMode();
   }
   scopeSelect.addEventListener('change', () => {
     const choice = targets.find((item) => item.id === scopeSelect.value);
@@ -624,22 +727,32 @@ export function createInspectionPanel(
   });
   function resetEdits() {
     targets = [];
+    callers = [];
     renderCount = undefined;
     scopeSelect.replaceChildren();
     reviewPopup.cancel();
     drafts.clear();
     draftRange = '';
     instruction.value = '';
+    literal.value = '';
+    method.replaceChildren();
     editTarget = 'element';
     coding?.reset();
   }
   function updateCoding() {
     if (technical.open && snapshot?.canEdit && editTarget !== null)
-      coding?.update(snapshot.requestId, editTarget, language);
+      coding?.update(
+        snapshot.requestId,
+        editTarget,
+        language,
+        localOnly || targets.some((item) => item.id === editTarget && item.localOnly),
+      );
   }
   technical.addEventListener('toggle', updateCoding);
   function leaveTarget() {
     reviewPopup.cancel();
+    method.replaceChildren();
+    literal.value = '';
     if (draftRange && instruction.value) drafts.set(draftRange, instruction.value);
     else drafts.delete(draftRange);
     draftRange = '';
@@ -650,6 +763,7 @@ export function createInspectionPanel(
   }
   function closeEdit() {
     const trigger = leaveTarget();
+    coding?.reset();
     editTarget = null;
     composer.hidden = true;
     editElement.hidden = false;
@@ -676,11 +790,12 @@ export function createInspectionPanel(
     renderPicker();
     if (focusEdit) {
       focusEdit = false;
-      instruction.focus();
+      if (localOnly) scopeSelect.focus();
+      else instruction.focus();
     }
     set(
       location,
-      label(language, 'editSource') +
+      (localOnly ? editCopy[language].local : label(language, 'editWhere')) +
         ' · ' +
         source.file +
         ':' +
@@ -688,7 +803,6 @@ export function createInspectionPanel(
         ':' +
         source.start?.column,
     );
-    set(notice, label(language, 'editNotice'));
   }
   editElement.addEventListener('click', () => {
     if (metadata?.mapping.status === 'VERIFIED') {
@@ -698,19 +812,32 @@ export function createInspectionPanel(
   });
   function submitEdit() {
     if (editTarget === null) return;
-    const text = normalizeQuestion(instruction.value);
+    const local = !literal.hidden;
+    const text = local ? literal.value : normalizeQuestion(instruction.value);
     if (!text) {
       set(notice, label(language, 'followupInvalid'));
-      instruction.focus();
+      (local ? literal : instruction).focus();
       return;
     }
     const selection = coding?.selection();
     if (!selection) return;
     const grant = snapshot?.canEdit && options.reviewEdit?.(snapshot.requestId);
-    set(notice, label(language, grant ? 'editNotice' : 'followupNoSelection'));
+    if (local !== (selection.method === 'local')) return;
+    set(
+      notice,
+      local && grant
+        ? editCopy[language].local
+        : label(language, grant ? 'editNotice' : 'followupNoSelection'),
+    );
     if (grant) reviewPopup.start(grant, editTarget, text, language, selection);
   }
   review.addEventListener('click', submitEdit);
+  literal.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      submitEdit();
+    }
+  });
   instruction.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -813,7 +940,15 @@ export function createInspectionPanel(
       2,
     );
   }
+  function explainLabel() {
+    return language === 'vi'
+      ? 'Giải thích với AI'
+      : language === 'ja'
+        ? 'AI で説明'
+        : 'Explain with AI';
+  }
   function status(lane: InspectionLane | undefined): string {
+    if (lane?.error === 'EXPLAIN_DEFERRED') return explainLabel();
     if (lane?.error === 'ROUTE_EXCLUDED') return label(language, 'routeExcluded');
     if (!lane) return label(language, 'waiting');
     if (lane.error === 'NO_STATIC_TEXT') return label(language, 'noStaticText');
@@ -883,9 +1018,11 @@ export function createInspectionPanel(
     }
   }
   function editButton(container: HTMLElement, id: string, source: SourceReference) {
-    if (!snapshot?.canEdit || !options.reviewEdit || !source.start || !source.end) return;
+    if (localOnly || !snapshot?.canEdit || !options.reviewEdit || !source.start || !source.end)
+      return;
     const button = make('button', container);
     button.type = 'button';
+
     button.textContent = label(language, 'editSource');
     button.setAttribute('aria-controls', composer.id);
     button.setAttribute('aria-expanded', String(editTarget === id));
@@ -1148,7 +1285,10 @@ export function createInspectionPanel(
       editClose.title = label(language, 'closeEdit');
       editClose.setAttribute('aria-label', editClose.title);
       editElement.setAttribute('aria-expanded', String(top));
-      set(editElement, label(language, 'editSource') + ' · JSX');
+      set(
+        editElement,
+        localOnly ? editCopy[language].local : label(language, 'editSource') + ' · JSX',
+      );
       instruction.placeholder = label(language, 'editPlaceholder');
       instruction.setAttribute('aria-label', instruction.placeholder);
       if (!coding) set(review, label(language, 'reviewEdit'));
@@ -1217,6 +1357,17 @@ export function createInspectionPanel(
       ai.textContent = `${confidenceText(language, aiSummary.confidence)} · ${aiSummary.description.slice(0, 600)}${aiSummary.description.length > 600 ? '… ' + label(language, 'flowMore') : ''}`;
     }
     renderFindingSection('ai', aiItems);
+    if (snapshot?.ai.error === 'EXPLAIN_DEFERRED' && options.explain) {
+      const trigger = make('button', options.ide ? businessResults : flow);
+      trigger.type = 'button';
+      trigger.className = 'request-explanation';
+      trigger.textContent = explainLabel();
+      trigger.addEventListener('click', options.explain);
+      if (options.ide) {
+        businessMessage.hidden = true;
+        businessStatus.textContent = trigger.textContent;
+      }
+    }
     renderFindingSection('ast', analysisItems);
     for (const link of deep.querySelectorAll<HTMLAnchorElement>('a[data-evidence-id]'))
       if (opened.has(link.dataset['evidenceId'] ?? '')) {
@@ -1515,6 +1666,7 @@ export function createInspectionPanel(
   return {
     reviewPopup,
     openEdit() {
+      coding?.compact();
       technical.open = true;
       focusEdit = true;
       if (metadata?.mapping.status === 'VERIFIED' && snapshot?.canEdit)

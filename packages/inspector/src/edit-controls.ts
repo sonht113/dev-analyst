@@ -2,12 +2,13 @@ import type {
   PageElement,
   EditOption,
   CodingMenu,
-  CodingSelection,
+  EditSelection,
   ProviderName,
   ModelSettings,
   EditPreview,
   EditContext,
 } from '@devanalyst/core';
+import { editCopy } from './edit-intent.js';
 import { providerName } from './model-settings.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { paintCopyableBlock } from './code-view.js';
@@ -89,9 +90,16 @@ const strings = {
 export function createEditControls(
   parent: HTMLElement,
   submit: HTMLButtonElement,
+  instruction: HTMLTextAreaElement,
   options: EditControlsOptions,
   location: () => EditLocation,
-  menuChanged: (targets: EditOption[], count: number | undefined, available: boolean) => void,
+  menuChanged: (
+    targets: EditOption[],
+    count: number | undefined,
+    available: boolean,
+    callers: EditPreview['callers'],
+    observedAt?: string,
+  ) => void,
 ) {
   const { menu } = options;
   const key = 'devanalyst.coding.v1.' + menu.project;
@@ -115,9 +123,18 @@ export function createEditControls(
     list = document.createElement('div'),
     status = document.createElement('p');
   details.className = 'coding-preview';
-  details.append(summary, list);
+  const disclosure = document.createElement('details');
+  const heading = document.createElement('summary');
+  const payload = document.createElement('code');
+  payload.className = 'coding-payload';
+  disclosure.append(heading, payload);
+  details.append(summary, list, disclosure);
+  let method: EditSelection['method'];
   status.setAttribute('role', 'status');
-  parent.append(details, status);
+  const estimate = document.createElement('p');
+  estimate.className = 'edit-budget';
+  estimate.hidden = true;
+  parent.append(details, status, estimate);
   const contexts: EditContext[] = ['selection', 'component', 'related'];
   const providers = [...new Set(menu.models.map((entry) => entry.provider))];
   for (const name of providers)
@@ -130,6 +147,7 @@ export function createEditControls(
     );
   }
   function scope() {
+    if (localOnly || method === 'local') return 'selection';
     return contexts.find((value) => value === context.select.value) ?? 'selection';
   }
   function setEfforts(preferred: unknown) {
@@ -178,14 +196,86 @@ export function createEditControls(
     context.select.replaceChildren(...contexts.map((name) => new Option(t[name], name)));
     context.select.value = contexts.find((name) => name === preferred) ?? 'selection';
   }
-  localize(saved['context']);
+  const localOnly = !menu.models.length;
+  localize(localOnly ? 'selection' : saved['context']);
   let requestId = '',
     target = '',
     generation = 0;
   let preview: EditPreview | null = null;
   let fellBack = false;
   const include = new Set<number>();
+  const extra = new Set<string>();
+  function selectedAttributes() {
+    return method === 'attribute'
+      ? (preview?.attributes?.filter((item) => extra.has(item.targetId)) ?? [])
+      : [];
+  }
+  function budget() {
+    const fragment = preview?.snippets[0]?.code;
+    payload.textContent = '';
+    disclosure.hidden = method === 'local' || !fragment;
+    const limit =
+      method === 'local'
+        ? undefined
+        : method === 'attribute'
+          ? preview?.attributeBytes
+          : preview?.promptBytes;
+    estimate.hidden = !fragment || !limit;
+    if (!preview || !fragment || !limit) return;
+    const context = preview.snippets
+      .filter((item) => include.has(item.index))
+      .map((item) => item.code);
+    const json = JSON.stringify({
+      instruction: instruction.value.trim(),
+      ...(method === 'attribute' ? { targetId: target } : {}),
+      ...(extra.size ? { additional: selectedAttributes() } : {}),
+      fragment,
+      ...(context.length ? { context } : {}),
+    });
+    payload.textContent = json;
+    const first = new TextEncoder().encode(json).length;
+    const next = first + new TextEncoder().encode(',"draft":' + JSON.stringify(fragment)).length;
+    const labels = {
+      en: [
+        'Estimated prompt bytes',
+        'First',
+        'Refine (same sizes)',
+        'Reduce references or select a smaller target.',
+      ],
+      vi: [
+        'Ước lượng byte đầu vào',
+        'Lần đầu',
+        'Chỉnh tiếp (cùng kích thước)',
+        'Bớt tham khảo hoặc chọn vùng nhỏ hơn.',
+      ],
+      ja: [
+        '入力バイト概算',
+        '初回',
+        '再編集（同じ長さ）',
+        '参照を減らすか対象を小さくしてください。',
+      ],
+    }[language];
+    estimate.textContent =
+      method === 'attribute'
+        ? labels[0] + ' · ' + first + '/' + limit
+        : labels[0] +
+          ' · ' +
+          labels[1] +
+          ' ' +
+          first +
+          '/' +
+          limit +
+          ' · ' +
+          labels[2] +
+          ' ' +
+          next +
+          '/' +
+          limit +
+          (next > limit ? ' · ' + labels[3] : '');
+  }
+  instruction.addEventListener('input', budget);
   function refresh() {
+    budget();
     const t = copy();
     const files = new Set(
       preview?.snippets
@@ -194,16 +284,21 @@ export function createEditControls(
     );
     const chosen = currentModel();
     const name = chosen ? providerName(chosen.provider) : '';
-    submit.textContent =
-      label(language, 'reviewEdit') +
-      (providers.length > 1 ? (language === 'vi' ? ' với ' : ' · ') + name : '');
+    const local = localOnly || method === 'local';
+    const copyText = editCopy[language];
+    heading.textContent = copyText.data;
+    row.hidden = local;
+    submit.textContent = local
+      ? copyText.diff
+      : label(language, 'reviewEdit') +
+        (providers.length > 1 ? (language === 'vi' ? ' với ' : ' · ') + name : '');
     summary.textContent =
-      t.preview +
+      (local ? copyText.local : t.preview + ' · ' + include.size + ' ' + copyText.references) +
       (files.size
         ? ' · ' + files.size + ' ' + (language === 'en' && files.size === 1 ? 'file' : t.files)
         : '') +
-      (chosen ? ' · ' + name + ' · ' + chosen.model : '') +
-      (providers.length > 1
+      (chosen && !local ? ' · ' + name + ' · ' + chosen.model + ' · ' + effort.select.value : '') +
+      (!local && providers.length > 1
         ? ' · ' +
           (language === 'vi'
             ? 'Không tự chuyển'
@@ -212,7 +307,9 @@ export function createEditControls(
               : 'No automatic fallback')
         : '');
     submit.disabled = !preview?.snippets.length || (scope() !== 'selection' && !include.size);
-    if (preview?.error === 'restricted') status.textContent = t.restricted;
+    if (localOnly && target === 'element')
+      status.textContent = preview?.targets?.length ? copyText.pick : copyText.unavailable;
+    else if (preview?.error === 'restricted') status.textContent = t.restricted;
     else if (!preview?.snippets.length) status.textContent = t.missing;
     else if (fellBack) status.textContent = t.fallback;
     else if (submit.disabled) status.textContent = t.required;
@@ -228,6 +325,31 @@ export function createEditControls(
     if (!details.open) {
       refresh();
       return;
+    }
+    if (method === 'attribute' && preview?.attributes?.length) {
+      const choices = document.createElement('fieldset');
+      choices.className = 'additional-attributes';
+      const title = document.createElement('legend');
+      title.textContent = {
+        en: 'Also edit in this file',
+        vi: 'Sửa thêm trong cùng file',
+        ja: '同じファイルで追加編集',
+      }[language];
+      choices.append(title);
+      for (const item of preview.attributes) {
+        const label = document.createElement('label');
+        const field = document.createElement('input');
+        field.type = 'checkbox';
+        field.checked = extra.has(item.targetId);
+        field.addEventListener('change', () => {
+          if (field.checked) extra.add(item.targetId);
+          else extra.delete(item.targetId);
+          refresh();
+        });
+        label.append(field, item.fragment);
+        choices.append(label);
+      }
+      list.append(choices);
     }
     for (const snippet of preview?.snippets ?? []) {
       const label = document.createElement('label');
@@ -260,8 +382,15 @@ export function createEditControls(
   }
   function reset() {
     generation++;
+    method = undefined;
+    payload.textContent = '';
+    disclosure.open = false;
+    details.before(row);
+    row.hidden = false;
     requestId = '';
     preview = null;
+    estimate.hidden = true;
+    extra.clear();
     include.clear();
     list.replaceChildren();
     submit.disabled = true;
@@ -271,9 +400,13 @@ export function createEditControls(
     fellBack = false;
     submit.disabled = true;
     preview = null;
+    estimate.hidden = true;
+    extra.clear();
     include.clear();
     list.replaceChildren();
     status.hidden = true;
+    payload.textContent = '';
+    disclosure.hidden = true;
     summary.textContent = copy().loading;
     const owner = location();
     const result = await options.preview(requestId, target, scope(), owner);
@@ -290,7 +423,13 @@ export function createEditControls(
       fellBack = true;
       savePreferences();
     }
-    menuChanged(result?.targets ?? [], owner.instance?.total, !!result?.snippets.length);
+    menuChanged(
+      result?.targets ?? [],
+      owner.instance?.total,
+      !!result?.snippets.length,
+      result?.callers,
+      result?.observedAt,
+    );
     for (const snippet of result?.snippets ?? []) if (snippet.index) include.add(snippet.index);
     render();
   }
@@ -322,6 +461,22 @@ export function createEditControls(
   });
   return {
     reset,
+    compact() {
+      summary.after(row);
+    },
+    setMethod(next: EditSelection['method']) {
+      if (method === next) return;
+      method = next;
+      row.hidden = method === 'local';
+      details.open = true;
+      void load();
+    },
+    suggest(next: EditContext) {
+      if (context.select.value === next) return;
+      context.select.value = next;
+      details.open = true;
+      void load();
+    },
     updateModels(next: ModelSettings | undefined, preferred: ProviderName) {
       const changed = preferred !== defaultProvider;
       if (!changed && next?.revision === selectedModels?.revision) return;
@@ -343,19 +498,24 @@ export function createEditControls(
         if (preview) refresh();
       }
     },
-    update(id: string, nextTarget: string, nextLanguage: DisplayLanguage) {
+    update(id: string, nextTarget: string, nextLanguage: DisplayLanguage, local = false) {
       if (language !== nextLanguage) {
         language = nextLanguage;
         localize(scope());
         if (preview) render();
       }
       if (requestId === id && target === nextTarget) return;
+      method = local ? 'local' : undefined;
+      row.hidden = local || localOnly;
       requestId = id;
       target = nextTarget;
       details.open = nextTarget.startsWith('scope-') || scope() !== 'selection';
       void load();
     },
-    selection(): CodingSelection | null {
+    selection(): EditSelection | null {
+      if (method === 'local' && !submit.disabled)
+        return { method: 'local', context: 'selection', include: [] };
+      if (method === 'local' || localOnly) return null;
       const entry = currentModel();
       const value = entry?.efforts.find((item) => item === effort.select.value);
       if (!entry || !value || submit.disabled) return null;
@@ -364,7 +524,11 @@ export function createEditControls(
         model: entry.model,
         effort: value,
         context: scope(),
-        include: [...include],
+        ...(method ? { method } : {}),
+        ...(extra.size ? { additional: selectedAttributes().map((item) => item.targetId) } : {}),
+        include:
+          preview?.snippets.filter((item) => include.has(item.index)).map((item) => item.index) ??
+          [],
       };
     },
   };

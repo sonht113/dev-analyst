@@ -169,6 +169,7 @@ export const clientEventSchema = z.discriminatedUnion('type', [
         .regex(/^[a-f0-9]{64}$/)
         .nullable(),
       mode: z.enum(['compact', 'expanded']),
+      deferExplanation: z.literal(true).optional(),
       /** Target language of the selected text. */
       language: translationLanguageSchema,
     }),
@@ -190,6 +191,11 @@ export const clientEventSchema = z.discriminatedUnion('type', [
         .optional(),
       context: editContextSchema,
     }),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('inspector.explain'),
+    payload: z.strictObject({ requestId: z.uuid(), route: routePayloadSchema }),
   }),
   z.strictObject({
     ...envelope,

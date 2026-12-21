@@ -46,6 +46,7 @@ export { isSafeSourceContent, REDACTED_SOURCE } from './source-privacy.js';
 export { codingSelectionSchema } from './coding.js';
 export type {
   CodingSelection,
+  EditSelection,
   CodingModel,
   CodingMenu,
   EditPreview,

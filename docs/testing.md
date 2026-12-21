@@ -29,6 +29,23 @@ For a candidate release, update the platform list locally, review the CLI option
 
 ## Reviewed source edits
 
+For [coding P2](adr/0070-draft-quality.md), run `pnpm test` and `pnpm test:e2e --grep "Draft checks|Structured Edit"`. Cover a new and a resolved error at equal totals, an unchanged error shifted between two edits, unsupported dependencies, stale revisions, overlapping spans and mismatched IDs. Check that approval stays available with new errors. Compare fixture stdin with the single selected numeric hint, restore the earlier draft and verify that selections reset. Check approval and undo of two attributes together.
+
+To reproduce the controlled comparison in PowerShell after `pnpm build:packages`, run the following in a fresh terminal.
+
+```powershell
+$env:DEVANALYST_MODE_BENCH = '1'
+pnpm exec vitest run tests/active/integration/coding-modes.test.ts --disableConsoleIntercept --silent=false --reporter=verbose
+```
+
+Each available provider uses a controlled executable with one warm-up followed by four rotated rounds. Record the median of the four rounded durations for each mode and the expected UTF-8 user JSON size. Codex requires a supported sandbox. The fixed response cannot measure model quality, billed tokens or end-to-end performance. See [workspace results](ai-coding-analysis.md#p2--chất-lượng-bản-sửa).
+
+For [Visual Coding P1](adr/0069-visual-coding.md), run `pnpm test` and `pnpm test:e2e --grep "Quick edit|source edit"`. Cover direct text, escaped attributes, ambiguous callers, looped JSX, private controls, out-of-policy and stale revisions, mismatched structured IDs, extra keys and duplicate changes. Check the exact first prompt against the fixture stdin. With AI disabled, verify no CLI calls, explicit approval, hot reload and guarded undo. Local review must reject a forged refinement. On Windows the Claude fixture checks repeated authentication, changed executable identity and fresh diagnostics. Run `pnpm test:e2e --grep "IDE shares cached screen labels|keeps local values"` for disabled editing and separate local and AI drafts, including a source path excluded from AI.
+
+For [coding P0](adr/0068-coding-priority-and-budget.md), run `pnpm exec vitest run packages/ai/src/claude.test.ts packages/ai/src/router.test.ts packages/server/src/source-edit.test.ts` after building packages. The six target/reference byte pairs from [the analysis](ai-coding-analysis.md#23-chỉnh-tiếp-có-thể-thất-bại-dù-bản-đầu-thành-công) use repeated quoted JSX attributes. Two refinements fit. Four stop before any new CLI process. The threshold depends on JSON escaping. Queue tests cover ordering, aging, cancellation and timeout.
+
+Run `pnpm test:e2e --grep "Quick edit|source edit"` to include direct entry, deferred Explain, isolated review, stage timings, local and provider balances, blocked refinement, approval and undo. For the timing comparison, use a Claude fixture with a 300 ms delay and concurrency one. Submit coding alone, immediately after translation and Explain, then immediately after Explain alone. Rotate the order over three rounds, record the interval between `queued` and `context` and await all tasks before each new case. Report completion order separately from elapsed times.
+
 The edit range tests check cross-file props, aliases, literal values, card-level sibling matching and ambiguous, private, spread or dynamic props. The quick edit browser test uses a controlled provider to switch between the handler, definition, call and prop, check the impact warning, preserve drafts and apply a title edit to one of three cards after approval. It checks syntax colors in light and dark themes, source line numbers and exact fragment text. Browser tests verify per-block clipboard contents, keyboard activation, handling of clipboard rejection and preservation of context choices.
 
 From the repository root, run the following commands with Chromium installed.

@@ -107,8 +107,17 @@ echo '{"type":"turn.started"}'
 case "$input" in
   *'"texts"'*) printf '%s\\n' '${translation}' ;;
   *'"qaCase"'*) printf '%s\\n' '${draft}' ;;
-  *'"fragment"'*) case "$*" in
-    *'model_reasoning_effort="high" --model gpt-6.3-astra'*) ;;
+  *'"fragment"'*) case "$input" in
+    *'P2 benchmark'*'function submit'*) expected=high ;;
+    *'P2 benchmark'*'const canSave'*) expected=medium ;;
+    *'P2 benchmark'*) case "$*" in
+      *'model_reasoning_effort="low"'*) expected=low ;;
+      *) expected=medium ;;
+    esac ;;
+    *) expected=high ;;
+  esac
+  case "$*" in
+    *'model_reasoning_effort="'$expected'" --model gpt-6.3-astra'*) ;;
     *) exit 2 ;;
   esac
   printf '%s\\n' '${edit}' ;;

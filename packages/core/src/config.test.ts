@@ -13,6 +13,11 @@ describe('configuration', () => {
     expect(config.ai.permittedPaths).toEqual([]);
     expect(config.ai.concurrency).toBe(1);
     expect(config.source.include).toEqual(['src/**']);
+    expect(config.source.editLiterals).toBe(false);
+    const local = defineConfig({ source: { editLiterals: true } });
+    expect(local.source.editLiterals).toBe(true);
+    expect(local.ai.enabled).toBe(false);
+    expect(local.ai.editSource).toBe(false);
   });
 
   it('requires explicitly permitted paths when enabling AI', () => {

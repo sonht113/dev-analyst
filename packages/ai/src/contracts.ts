@@ -106,7 +106,19 @@ export interface EditSource {
   /** Only the server-resolved enclosing declaration for explicit Component context. */
   readonly role?: 'component';
 }
+export type EditStage = 'queued' | 'context' | 'startup' | 'provider' | 'validating' | 'retry';
 export interface EditRequest extends EditSource {
+  /** Additional server-granted attributes must belong to the same snapshot. */
+  readonly additional?: readonly (EditSource & { targetId: string })[];
+  /** Numeric errors selected in the isolated review, relative to the supplied draft. */
+  readonly diagnostics?: readonly { code: number; line: number; column: number }[];
+  /** Primary static attribute. */
+  readonly attributeId?: string;
+  /** Local progress. Provider is emitted once per spawned inference, including retries. */
+  readonly onStage?: (stage: EditStage) => void;
+  /** Further restrict retries to the remaining selection budget. */
+  readonly maxAttempts?: number;
+  readonly onRefinementBudget?: (bytes: number) => void;
   readonly progress?: (phase: 'thinking' | 'validating') => void;
   readonly coding?: Pick<CodingSelection, 'provider' | 'model' | 'effort'>;
   readonly context?: readonly EditSource[];
@@ -117,7 +129,12 @@ export interface EditRequest extends EditSource {
 }
 export interface EditingProvider extends AnalysisProvider {
   /** Offsets are derived locally from the verified range. The model supplies only replacement text. */
-  proposeEdit(request: EditRequest): Promise<{ start: number; end: number; replacement: string }>;
+  proposeEdit(request: EditRequest): Promise<{
+    start: number;
+    end: number;
+    replacement: string;
+    additional?: { start: number; end: number; replacement: string; targetId: string }[];
+  }>;
 }
 export interface AnalysisProvider extends AIProvider {
   draftCase(request: QaDraftRequest): Promise<QaDraft>;

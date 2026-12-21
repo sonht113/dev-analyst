@@ -12,6 +12,7 @@ import {
   providerOrder,
 } from '@devanalyst/core';
 import type {
+  EditRequest,
   EditingProvider,
   ClaudeReadiness,
   ExplanationRequest,
@@ -42,6 +43,7 @@ import {
   explanationContract,
   translationContracts,
   qaContract,
+  attributeContract,
   editContract,
   inferenceArguments,
   type Contract,
@@ -50,6 +52,7 @@ import {
   prepareContext,
   prepareCase,
   prepareEdit,
+  replaceLiteral,
   prepareTranslation,
   sensitiveText,
   verifySnapshots,
@@ -113,6 +116,7 @@ function createProvider(
   async function job<T>(
     signal: AbortSignal | undefined,
     work: (deadline: Deadline, cwd: string) => Promise<T>,
+    edit?: EditRequest,
   ): Promise<T> {
     if (signal !== undefined && !(signal instanceof AbortSignal))
       throw aiError('AI_CONTEXT_REJECTED');
@@ -121,6 +125,7 @@ function createProvider(
       return await gate.run(deadline.signal, () =>
         globalGate.run(deadline.signal, async () => {
           deadline.check();
+          edit?.onStage?.('context');
           const cwd = await mkdtemp(join(tmpdir(), `devanalyst-${id}-`));
           try {
             return await work(deadline, cwd);
@@ -130,11 +135,15 @@ function createProvider(
         }),
       );
     } catch (error: unknown) {
+      capability = undefined;
       throw error instanceof DevAnalystError ? error : aiError('AI_PROVIDER_UNAVAILABLE');
     } finally {
       deadline.dispose();
     }
   }
+  // One short-lived entry per configured provider. Always resolve the binary,
+  // recheck its identity at spawn and authenticate each job. Diagnostics probe afresh.
+  let capability: { path: string; identity: string; release: string; until: number } | undefined;
   async function discover(
     deadline: Deadline,
     cwd: string,
@@ -145,17 +154,32 @@ function createProvider(
     const executable = resolved ?? (await resolveExecutable(options.executable));
     if (id === 'codex')
       return discoverCodex(executable, cwd, options, deadline.signal, detected, diagnostics);
-    const version = await runProcess(executable, ['--version'], cwd, options, deadline.signal);
-    const match = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?) \(Claude Code\)\s*$/.exec(
-      version.stdout,
-    );
-    const release = match?.[1];
-    if (version.code !== 0 || !release) throw aiError('AI_CLI_INCOMPATIBLE');
-    detected?.(release);
-    const help = await runProcess(executable, ['--help'], cwd, options, deadline.signal);
-    const advertised = new Set(help.stdout.match(/--[a-z][a-z-]*/g) ?? []);
-    if (help.code !== 0 || requiredFlags.some((flag) => !advertised.has(flag)))
-      throw aiError('AI_CLI_INCOMPATIBLE');
+    const cached = capability;
+    let release: string;
+    if (
+      !resolved &&
+      cached &&
+      cached.until > performance.now() &&
+      cached.path === executable.path &&
+      cached.identity === executable.identity
+    ) {
+      release = cached.release;
+    } else {
+      capability = undefined;
+      const version = await runProcess(executable, ['--version'], cwd, options, deadline.signal);
+      const match = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?) \(Claude Code\)\s*$/.exec(
+        version.stdout,
+      );
+      if (version.code !== 0 || !match?.[1]) throw aiError('AI_CLI_INCOMPATIBLE');
+      release = match[1];
+      detected?.(release);
+      const help = await runProcess(executable, ['--help'], cwd, options, deadline.signal);
+      const advertised = new Set(help.stdout.match(/--[a-z][a-z-]*/g) ?? []);
+      if (help.code !== 0 || requiredFlags.some((flag) => !advertised.has(flag)))
+        throw aiError('AI_CLI_INCOMPATIBLE');
+      if (process.platform === 'win32')
+        capability = { ...executable, release, until: performance.now() + 60_000 };
+    }
     const status = await runProcess(
       executable,
       [...safetyArguments, 'auth', 'status', '--json'],
@@ -182,6 +206,7 @@ function createProvider(
     prompt: string,
     account?: (usage: { inputTokens: number; outputTokens: number }) => void,
     sources?: Iterable<string>,
+    started?: () => void,
   ) {
     deadline.check();
     const supplied = Buffer.byteLength(prompt + contract.systemPrompt + contract.jsonSchema);
@@ -200,6 +225,7 @@ function createProvider(
         contract,
         prompt,
         sources,
+        started,
       );
       account?.(result);
       return result;
@@ -213,6 +239,8 @@ function createProvider(
       deadline.signal,
       prompt,
       stream.observe,
+      undefined,
+      started,
     );
     const usage = stream.usage();
     account?.(usage);
@@ -229,7 +257,9 @@ function createProvider(
     context: Pick<PreparedContext, 'prompt' | 'tokenUpperBound' | 'snapshots' | 'access'>,
     deadline: Deadline,
     cwd: string,
+    edit?: EditRequest,
   ): Promise<{ response: T; attempts: number; inputTokens: number; outputTokens: number }> {
+    edit?.onStage?.('startup');
     const found = await discover(deadline, cwd);
     if (!found.authenticated) throw aiError('AI_AUTH_UNAVAILABLE');
     let attempts = 0,
@@ -259,16 +289,25 @@ function createProvider(
               throw aiError('AI_BUDGET_EXCEEDED');
           },
           context.snapshots.keys(),
+          edit
+            ? () => {
+                edit.onStage?.('provider');
+                edit.progress?.('thinking');
+              }
+            : undefined,
         );
+        edit?.onStage?.('validating');
         await verifySnapshots(context, deadline);
         return { response: result.response, attempts, inputTokens, outputTokens };
       } catch (error: unknown) {
         if (
           !(error instanceof DevAnalystError) ||
           !['AI_RATE_LIMITED', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code) ||
-          attempts > options.retries
+          attempts > options.retries ||
+          (edit?.maxAttempts !== undefined && attempts >= edit.maxAttempts)
         )
           throw error;
+        edit?.onStage?.('retry');
         await pause(Math.min(options.retryDelayMs * 2 ** (attempts - 1), 5000), deadline.signal);
         await verifySnapshots(context, deadline);
       }
@@ -435,36 +474,74 @@ function createProvider(
     },
     async proposeEdit(request) {
       guard(true);
-      return job(request.signal, async (deadline, cwd) => {
-        const provider = id === 'codex' ? 'codex' : 'claude';
-        const models = codingModels(options.ai, provider, options.model);
-        const model = request.coding?.model ?? models[0]?.model;
-        const effort = request.coding?.effort ?? options.ai.effort?.coding ?? 'medium';
-        if (
-          !model ||
-          (request.coding && request.coding.provider !== provider) ||
-          !models.some((entry) => entry.model === model && entry.efforts.includes(effort))
-        )
-          throw aiError('AI_CONTEXT_REJECTED');
-        const context = await prepareEdit(options, request, deadline);
-        request.progress?.('thinking');
-        const { response } = await converse(
-          { ...editContract, coding: { provider, model, effort } },
-          context,
-          deadline,
-          cwd,
-        );
-        request.progress?.('validating');
-        const replacement = response.replacement;
-        if (
-          !replacement?.trim() ||
-          sensitiveText(replacement) ||
-          !isSafeSourceContent(replacement) ||
-          /[\ud800-\udfff]/u.test(replacement)
-        )
-          throw aiError('AI_INVALID_OUTPUT');
-        return { start: context.start, end: context.end, replacement };
-      });
+      if (
+        request.maxAttempts !== undefined &&
+        (!Number.isSafeInteger(request.maxAttempts) || request.maxAttempts < 1)
+      )
+        throw aiError('AI_BUDGET_EXCEEDED');
+      return job(
+        request.signal,
+        async (deadline, cwd) => {
+          const provider = id === 'codex' ? 'codex' : 'claude';
+          const models = codingModels(options.ai, provider, options.model);
+          const model = request.coding?.model ?? models[0]?.model;
+          const effort = request.coding?.effort ?? options.ai.effort?.coding ?? 'medium';
+          if (
+            !model ||
+            (request.coding && request.coding.provider !== provider) ||
+            !models.some((entry) => entry.model === model && entry.efforts.includes(effort))
+          )
+            throw aiError('AI_CONTEXT_REJECTED');
+          const context = await prepareEdit(options, request, deadline);
+          const coding = { provider, model, effort } satisfies NonNullable<EditRequest['coding']>;
+          if (request.attributeId) {
+            const { response } = await converse(
+              { ...attributeContract, coding },
+              context,
+              deadline,
+              cwd,
+              request,
+            );
+            request.progress?.('validating');
+            if (response.changes.length !== context.targets.length)
+              throw aiError('AI_INVALID_OUTPUT');
+            const [first, ...additional] = context.targets.map(
+              ({ targetId, fragment, range, start, end }) => {
+                const change = response.changes.find((item) => item.targetId === targetId);
+                if (!change || change.expected !== fragment) throw aiError('AI_INVALID_OUTPUT');
+                const replacement = replaceLiteral(range, change.replacement);
+                if (replacement === fragment) throw aiError('AI_INVALID_OUTPUT');
+                return { targetId, start, end, replacement };
+              },
+            );
+            if (!first) throw aiError('AI_INVALID_OUTPUT');
+            return {
+              start: first.start,
+              end: first.end,
+              replacement: first.replacement,
+              ...(additional.length ? { additional } : {}),
+            };
+          }
+          const { response } = await converse(
+            { ...editContract, coding },
+            context,
+            deadline,
+            cwd,
+            request,
+          );
+          request.progress?.('validating');
+          const replacement = response.replacement;
+          if (
+            !replacement?.trim() ||
+            sensitiveText(replacement) ||
+            !isSafeSourceContent(replacement) ||
+            /[\ud800-\udfff]/u.test(replacement)
+          )
+            throw aiError('AI_INVALID_OUTPUT');
+          return { start: context.start, end: context.end, replacement };
+        },
+        request,
+      );
     },
     async draftCase(request) {
       guard(true);

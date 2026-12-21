@@ -1,18 +1,40 @@
-import { reviewDiff, escapeHtml } from './review-diff.js';
+import { escapeHtml } from './review-diff.js';
 import { reviewScript, style, comparisonStyle } from './review-ui.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WorkspaceAccess } from '@devanalyst/analyzer';
-import { DevAnalystError, codingSelectionSchema, inspectorQuestionSchema } from '@devanalyst/core';
-import { commitEdit } from './source-edit.js';
-import { reviewSessions, type Propose } from './review-session.js';
+import {
+  DevAnalystError,
+  codingSelectionSchema,
+  inspectorQuestionSchema,
+  type EditSelection,
+} from '@devanalyst/core';
+import { commitEdit, EditLimitError } from './source-edit.js';
+import { editClock, reviewSessions, type Propose } from './review-session.js';
 
 const labels = {
   vi: {
+    shared: 'Mã dùng chung có thể ảnh hưởng nhiều nơi.',
+    caller: 'Nơi gọi JSX suy ra có thể hiển thị nhiều lần.',
+    literal: 'Sửa cục bộ · Không gọi AI',
     inline: 'Nội tuyến',
     compare: 'So sánh với',
     useDraft: 'Dùng lại',
     requests: 'Lượt AI còn lại',
+    local: 'Lượt cục bộ còn lại',
+    localLimit: 'Đã hết lượt cục bộ. Chọn lại phần tử.',
+    budget: 'Vượt giới hạn đầu vào. Rút ngắn yêu cầu, bớt tham khảo hoặc chọn vùng nhỏ hơn.',
+    providerBudget: 'Vượt giới hạn của lượt AI. Hãy chọn vùng nhỏ hơn.',
+    bytes: 'Byte yêu cầu',
+    time: 'Lần tạo gần nhất (ms)',
+    queued: 'Hàng đợi',
+    context: 'Ngữ cảnh',
+    startup: 'Khởi động CLI',
+    provider: 'Nhà cung cấp',
+    validating: 'Kiểm tra',
+    retryWait: 'Chờ thử lại',
+    diff: 'Dựng diff',
+    display: 'Hiển thị',
     timeLeft: 'Thời gian còn lại',
     compareNote: 'Chọn Mã gốc để chỉnh tiếp hoặc áp dụng.',
     split: 'Song song',
@@ -47,10 +69,28 @@ const labels = {
     undoNote: 'Có thể hoàn tác trong 5 phút nếu nội dung file vẫn khớp.',
   },
   en: {
+    shared: 'Shared code may affect other instances.',
+    caller: 'One inferred JSX call may render multiple times.',
+    literal: 'Local edit · No AI request',
     inline: 'Inline',
     compare: 'Compare with',
     useDraft: 'Use draft',
     requests: 'AI requests left',
+    local: 'Local attempts left',
+    localLimit: 'Local attempt limit reached. Select the element again.',
+    budget:
+      'Input budget exceeded. Shorten the instruction, remove references or select a smaller target.',
+    providerBudget: 'AI request budget exceeded. Try a smaller target.',
+    bytes: 'Instruction bytes',
+    time: 'Last proposal (ms)',
+    queued: 'Queue',
+    context: 'Context',
+    startup: 'CLI startup',
+    provider: 'Provider',
+    validating: 'Validation',
+    retryWait: 'Retry wait',
+    diff: 'Diff',
+    display: 'Display',
     timeLeft: 'Time left',
     compareNote: 'Select Original to refine or apply.',
     split: 'Side by side',
@@ -85,10 +125,27 @@ const labels = {
     undoNote: 'Undo is available for 5 minutes while the file still matches.',
   },
   ja: {
+    shared: '共有コードは他の箇所にも影響する可能性があります。',
+    caller: '推定した JSX 呼び出しは複数回描画される場合があります。',
+    literal: 'ローカル編集 · AI への送信なし',
     inline: 'インライン',
     compare: '比較元',
     useDraft: 'この案を使用',
     requests: 'AI 残り回数',
+    local: 'ローカル残り回数',
+    localLimit: 'ローカル上限です。要素を選び直してください。',
+    budget: '入力上限を超えました。指示、参照または対象を短くしてください。',
+    providerBudget: 'AI の上限を超えました。対象を小さくしてください。',
+    bytes: '指示のバイト数',
+    time: '最新の提案 (ms)',
+    queued: '待機',
+    context: 'コンテキスト',
+    startup: 'CLI 起動',
+    provider: '応答待ち',
+    validating: '確認',
+    retryWait: '再試行待ち',
+    diff: '差分生成',
+    display: '表示',
     timeLeft: '残り時間',
     compareNote: '編集または適用するには元のコードを選択してください。',
     split: '左右に表示',
@@ -166,8 +223,10 @@ export function createSourceReview(
     const key = body.get('key') ?? '';
     const proposal = review ? undefined : sessions.lookup(key);
     if (request.url === '/__devanalyst/refine') {
+      const stream =
+        body.get('action') === 'refine' && request.headers.accept === 'application/x-ndjson';
       response.writeHead(200, {
-        'Content-Type': 'application/json',
+        'Content-Type': stream ? 'application/x-ndjson' : 'application/json',
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       });
@@ -184,7 +243,12 @@ export function createSourceReview(
       }
       const disconnected = new AbortController();
       response.once('close', () => disconnected.abort());
-      return reply(await sessions.refine(key, body, disconnected.signal));
+      return reply(
+        await sessions.refine(key, body, disconnected.signal, (stage) => {
+          if (stream && !disconnected.signal.aborted)
+            response.write(JSON.stringify({ stage }) + '\n');
+        }),
+      );
     }
     const origin = review ? request.headers.origin : (proposal?.origin ?? body.get('parent'));
     if (!origin || !origins.includes(origin)) {
@@ -229,62 +293,108 @@ export function createSourceReview(
       <button disabled class="primary" name="action" value="${undo ? 'undo' : 'apply'}">${undo ? t.undo : t.apply}</button></form>`;
     try {
       if (review) {
+        const method = body.get('method');
+        if (
+          body.getAll('method').length > 1 ||
+          body.getAll('additional').length > 1 ||
+          (body.has('additional') && method !== 'attribute')
+        )
+          return result('failed', t.failed);
         const instruction = inspectorQuestionSchema.safeParse(
           body.get('instruction')?.replaceAll('\r\n', '\n'),
         );
-        const coding = codingSelectionSchema.safeParse({
-          provider: body.get('provider'),
-          model: body.get('model'),
-          effort: body.get('effort'),
-          context: body.get('context'),
-          include: body.get('include')?.split(',').filter(Boolean).map(Number) ?? [],
-        });
+        const coding =
+          method === 'local' &&
+          body.get('context') === 'selection' &&
+          !body.get('include') &&
+          !body.has('provider') &&
+          !body.has('model') &&
+          !body.has('effort')
+            ? {
+                success: true as const,
+                data: {
+                  method: 'local',
+                  context: 'selection',
+                  include: [],
+                } satisfies EditSelection,
+              }
+            : codingSelectionSchema.safeParse({
+                ...(method !== null ? { method } : {}),
+                ...(body.has('additional')
+                  ? { additional: body.get('additional')?.split(',') }
+                  : {}),
+                provider: body.get('provider'),
+                model: body.get('model'),
+                effort: body.get('effort'),
+                context: body.get('context'),
+                include: body.get('include')?.split(',').filter(Boolean).map(Number) ?? [],
+              });
         if (!coding.success || !instruction.success || sessions.full())
           return result('failed', t.failed);
         response.write(script("tell('preparing')"));
         const controller = new AbortController();
         response.once('close', () => controller.abort());
         const target = body.get('target') ?? '';
-        const { edit, remaining } = await propose(
+        const clock = editClock((phase) => {
+          if (!controller.signal.aborted) response.write(script("tell('" + phase + "')"));
+        });
+        const local = coding.data.method === 'local';
+        const value = local ? (body.get('instruction') ?? '') : instruction.data;
+        const description =
+          coding.data.method === 'local'
+            ? t.literal
+            : [
+                coding.data.method === 'attribute' ? 'Structured Edit' : '',
+                coding.data.provider,
+                escapeHtml(coding.data.model),
+                coding.data.effort,
+                coding.data.context,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+        const { edit, remaining, localRemaining } = await propose(
           key,
           target,
-          instruction.data,
+          value,
           AbortSignal.any([controller.signal, shutdown.signal]),
           coding.data,
-          (phase) => {
-            if (!controller.signal.aborted) response.write(script("tell('" + phase + "')"));
-          },
+          clock.stage,
         );
         if (controller.signal.aborted || edit.signal.aborted || sessions.full())
           return result('failed', t.changed);
         const { file, start, end } = edit.source;
-        const location = `${escapeHtml(file)}:${start?.line}:${start?.column} – ${end?.line}:${end?.column}`;
-        const diff = reviewDiff(edit.before, edit.after, start?.line ?? 1);
+        const location = edit.parts
+          ? escapeHtml(file) + ' · ' + edit.parts.map((p) => p.line + ':' + p.column).join(' · ')
+          : `${escapeHtml(file)}:${start?.line}:${start?.column} – ${end?.line}:${end?.column}`;
+        const { diff, timings } = clock.render(edit);
         const token = sessions.remember(edit, origin, {
           selection: key,
           target,
           coding: coding.data,
           remaining,
+          ...(localRemaining ? { localRemaining } : {}),
         });
         const expires = sessions.lookup(token)?.expires;
         return finish(
           'ready',
-          `<main><header><h1>${t.title}</h1>
+          `${script('const displayStart=performance.now()')}<main><header><h1>${t.title}</h1>
           <div class="modes" role="group" aria-label="${t.layout}"><button id="inline" aria-pressed="true">${t.inline}</button><button id="split" aria-pressed="false">${t.split}</button></div>
           <button class="icon" id="expand" aria-label="${t.expand}" title="${t.expand}" aria-pressed="false" data-expand="${t.expand}" data-restore="${t.restore}"></button>${close}</header>
-          <div class="summary"><strong id="version">v1</strong> <small>${coding.data.provider} · ${escapeHtml(coding.data.model)} · ${coding.data.effort} · ${coding.data.context}</small><div id="history"><p>v1 · ${escapeHtml(instruction.data)}</p></div></div>
+          <div class="summary"><strong id="version">v1</strong> <small>${description}${edit.impact ? ' · ' + t[edit.impact] : ''}</small><div id="history"><p>v1 · ${escapeHtml(value)}</p></div></div>
           <div class="versions" data-expires="${expires}">
             <label hidden>${t.compare} <select id="baseline"><option value="0">${t.original}</option></select></label>
             <button type="button" id="use-draft" hidden>${t.useDraft}</button>
-            <span class="budget">${t.requests} <b id="requests">${remaining()}</b> · <span id="countdown" aria-label="${t.timeLeft}"></span></span>
+            <details id="timings" data-times="${JSON.stringify(timings).replaceAll('"', '&quot;')}"><summary>${t.time}</summary><div>${(['queued', 'context', 'startup', 'provider', 'validating', 'retry', 'diff', 'display'] as const).map((stage) => `<span>${stage === 'retry' ? t.retryWait : t[stage]} <b data-stage="${stage}"></b></span>`).join('')}</div></details>
+            <span class="budget">${t.local} <b id="local-left">${localRemaining?.() ?? 0}</b> <span ${local ? 'hidden' : ''}>· ${t.requests} <b id="requests">${remaining()}</b></span> · <span id="countdown" aria-label="${t.timeLeft}"></span></span>
           </div>
           <div class="file"><strong>${location}</strong><b class="added">+${diff.added}</b><b class="removed">−${diff.removed}</b></div>
+          <details id="checks" data-lang="${lang}" data-report="${escapeHtml(JSON.stringify(edit.report ?? null)).replaceAll('"', '&quot;')}"><summary></summary><div></div></details>
           <div class="columns" hidden><span>${t.original}</span><span>${t.proposal}</span></div>
           <div class="diff" tabindex="0" role="region" aria-label="${t.title}">${diff.html}</div>
-          <section class="refine" data-compare="${t.compareNote}" data-use="${t.useDraft}" data-remaining="${remaining()}" data-working="${t.working}" data-quota="${t.quota}" data-retry="${t.retry}" data-stopped="${t.stopped}" data-stale="${t.changed}" data-limit="${t.limit}">
+          <section class="refine" ${coding.data.method ? 'hidden' : ''} data-budget="${t.budget}" data-provider-budget="${t.providerBudget}" data-local-limit="${t.localLimit}" data-bytes="${edit.instructionBytes}" data-compare="${t.compareNote}" data-use="${t.useDraft}" data-remaining="${remaining()}" data-working="${t.working}" data-quota="${t.quota}" data-retry="${t.retry}" data-stopped="${t.stopped}" data-stale="${t.changed}" data-limit="${t.limit}">
           <div class="composer"><textarea rows="2" maxlength="500" autocomplete="off" spellcheck="false" aria-label="${t.refine}" placeholder="${t.refine}"></textarea>
           <button id="send" disabled>${t.send}</button><button id="stop" hidden>${t.stop}</button></div>
-          <time hidden></time><div role="status"></div></section>
+          <time hidden></time><small>${t.bytes} <span id="input-budget"></span></small><div role="status"></div></section>
           <footer><span>${t.note}</span>${form(token, false)}</footer></main>`,
         );
       }
@@ -308,16 +418,20 @@ export function createSourceReview(
         form(sessions.remember(proposal.edit, origin, null), true),
       );
     } catch (error) {
+      if (error instanceof EditLimitError)
+        return result('failed', error.limit === 'local' ? t.localLimit : t.limit);
       const code = error instanceof DevAnalystError ? error.code : null;
       return result(
         'failed',
-        code === 'AI_QUOTA_EXHAUSTED'
-          ? t.quota
-          : code === 'SOURCE_CHANGED'
-            ? t.changed
-            : code === 'AI_INVALID_OUTPUT'
-              ? t.invalid
-              : t.failed,
+        code === 'AI_BUDGET_EXCEEDED'
+          ? t.providerBudget
+          : code === 'AI_QUOTA_EXHAUSTED'
+            ? t.quota
+            : code === 'SOURCE_CHANGED'
+              ? t.changed
+              : code === 'AI_INVALID_OUTPUT'
+                ? t.invalid
+                : t.failed,
         code ? escapeHtml(code) : '',
       );
     }

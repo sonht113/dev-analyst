@@ -35,5 +35,7 @@ export type { FrameworkAdapter } from './framework-adapter.js';
 export type { SourceInspectionOrigin } from './source-inspection.js';
 
 export { analyzeScreen, componentKey, screenLimits } from './component-flow.js';
+export { jsxLiteralRange } from './edit-ranges.js';
+export type { DraftCheck } from './draft-check.js';
 export type { EditLookup, EditRanges } from './edit-ranges.js';
 export type { ScreenAnalyzer } from './worker.js';

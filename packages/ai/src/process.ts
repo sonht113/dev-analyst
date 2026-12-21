@@ -35,12 +35,12 @@ export class Deadline {
 /** Slots include preparation, subprocesses, retries and cleanup. Queued requests retain their original deadline. */
 export class RequestGate {
   private active = 0;
-  private readonly queue: (() => void)[] = [];
+  private readonly queue: { grant: () => void; priority: number; skipped: number }[] = [];
   constructor(
     private readonly concurrency: number,
     private readonly maximum: number,
   ) {}
-  async run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  async run<T>(signal: AbortSignal, work: () => Promise<T>, priority = 2): Promise<T> {
     if (signal.aborted) throw cancellation(signal);
     if (this.active >= this.concurrency) {
       if (this.queue.length >= this.maximum) throw aiError('AI_QUEUE_FULL');
@@ -50,11 +50,11 @@ export class RequestGate {
           resolve();
         };
         const abort = () => {
-          const index = this.queue.indexOf(grant);
+          const index = this.queue.findIndex((entry) => entry.grant === grant);
           if (index >= 0) this.queue.splice(index, 1);
           reject(cancellation(signal));
         };
-        this.queue.push(grant);
+        this.queue.push({ grant, priority, skipped: 0 });
         signal.addEventListener('abort', abort, { once: true });
       });
     } else this.active++;
@@ -62,8 +62,23 @@ export class RequestGate {
       if (signal.aborted) throw cancellation(signal);
       return await work();
     } finally {
-      const next = this.queue.shift();
-      if (next) next();
+      // Age by grants, not wall time. After four bypasses even background work
+      // ties coding. A strict comparison preserves arrival order on ties.
+      let best = 0,
+        rank = Infinity;
+      for (const [index, entry] of this.queue.entries()) {
+        const score = Math.max(0, entry.priority - entry.skipped);
+        if (score < rank) {
+          best = index;
+          rank = score;
+        }
+      }
+      for (let i = 0; i < best; i++) {
+        const entry = this.queue[i];
+        if (entry) entry.skipped++;
+      }
+      const next = this.queue.splice(best, 1)[0];
+      if (next) next.grant();
       else this.active--;
     }
   }
@@ -158,6 +173,7 @@ export async function runProcess(
   input = '',
   observe?: (chunk: string, final: boolean) => void,
   sandbox?: { env: NodeJS.ProcessEnv; launcher?: { command: string; prefix: string[] } },
+  started?: () => void,
 ): Promise<ProcessResult> {
   if (signal.aborted) throw cancellation(signal);
   try {
@@ -275,6 +291,14 @@ export async function runProcess(
       if (failure) kill('SIGKILL');
       finish(code);
     });
+    if (started)
+      child.once('spawn', () => {
+        try {
+          started();
+        } catch {
+          stop(aiError('AI_PROVIDER_UNAVAILABLE'));
+        }
+      });
     if (signal.aborted) abort();
     if (!failure) child.stdin.end(input);
     else child.stdin.end();

@@ -14,6 +14,8 @@ export interface ModuleImport {
 export interface StaticProject {
   readonly originals: ReadonlyMap<string, string>;
   readonly program: ts.Program;
+  /** Rebuild with the same permitted dependencies and module resolution, without disk access. */
+  checkProgram(file: string, text: string): ts.Program;
   readonly checker: ts.TypeChecker;
   readonly files: ReadonlyMap<string, ts.SourceFile>;
   readonly imports: ReadonlyMap<string, readonly ModuleImport[]>;
@@ -101,6 +103,7 @@ export async function loadProject(
       return null;
     }
   }
+  const checking: ts.CompilerOptions = { checkJs: true };
   let baseUrl = options.compilerOptions.baseUrl ?? '.';
   const paths: Record<string, readonly string[]> = Object.create(null);
   const configs = new Set<string>();
@@ -214,6 +217,23 @@ export async function loadProject(
         });
       }
       if (configured && !configFailure) {
+        for (const key of [
+          'strict',
+          'strictNullChecks',
+          'noImplicitAny',
+          'strictFunctionTypes',
+          'noUncheckedIndexedAccess',
+          'exactOptionalPropertyTypes',
+          'noUnusedLocals',
+          'noUnusedParameters',
+          'noImplicitReturns',
+          'noImplicitThis',
+          'useUnknownInCatchVariables',
+          'checkJs',
+        ] as const) {
+          const flag = configured.options[key];
+          if (typeof flag === 'boolean') checking[key] = flag;
+        }
         // Read legacy project configuration without adopting baseUrl in our compiler options.
         const legacyPaths: { readonly baseUrl?: string } = configured.options;
         const base = legacyPaths.baseUrl;
@@ -431,11 +451,21 @@ export async function loadProject(
   const byVirtualName = new Map([...asts].map(([file, sf]) => [sf.fileName, file]));
   const originalName = (name: string) => byVirtualName.get(name) ?? name.slice(virtualRoot.length);
   const virtualName = (file: string) => asts.get(file)?.fileName ?? virtualRoot + file;
-  const makeProgram = () => {
+  const makeProgram = (overlay?: { file: string; text: string }) => {
     const compilerHost: ts.CompilerHost = {
       ...host,
-      getSourceFile: (name) =>
-        invalid.has(originalName(name)) ? undefined : asts.get(originalName(name)),
+      getSourceFile: (name) => {
+        const file = originalName(name);
+        const original = asts.get(file);
+        if (invalid.has(file) || !original) return;
+        if (!overlay) return original;
+        return ts.createSourceFile(
+          name,
+          file === overlay.file ? overlay.text : original.text,
+          ts.ScriptTarget.ES2022,
+          true,
+        );
+      },
       writeFile: () => undefined,
       getDefaultLibFileName: () => '',
       getCurrentDirectory: () => virtualRoot,
@@ -464,7 +494,7 @@ export async function loadProject(
     };
     return ts.createProgram(
       [...asts.keys()].filter((file) => !invalid.has(file)).map((file) => virtualName(file)),
-      compilerOptions,
+      overlay ? { ...compilerOptions, ...checking } : compilerOptions,
       compilerHost,
     );
   };
@@ -508,6 +538,7 @@ export async function loadProject(
   budget.check();
   return {
     originals: texts,
+    checkProgram: (file, text) => makeProgram({ file, text }),
     program,
     checker: program.getTypeChecker(),
     files: asts,

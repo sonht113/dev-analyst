@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { analyzerOptionsSchema } from './analysis-options.js';
-import { editRanges } from './edit-ranges.js';
+import { editRanges, jsxLiteralRange } from './edit-ranges.js';
 import { instrumentReactSource } from './instrumentation.js';
 
 const roots: string[] = [];
@@ -12,6 +12,39 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
+it.each([
+  ['<button title="A"/>', 'title="A"', true],
+  ['<button {...rest} title="A"/>', 'title="A"', false],
+  ['<button title="A" title="B"/>', 'title="A"', false],
+  ['<button title={name}/>', 'title={name}', false],
+  ['<input type={kind} placeholder="Name"/>', 'placeholder="Name"', false],
+  ['<input type="password" placeholder="Name"/>', 'placeholder="Name"', false],
+  ['<input type="text" placeholder="Name"/>', 'placeholder="Name"', true],
+  ['<p data-private>保存</p>', '保存', false],
+  ['<p>保存</p>', '保存', true],
+  ['<p>保存{suffix}</p>', '保存', false],
+  ['<main>{items.map(item=><p>保存</p>)}</main>', '保存', false],
+  ['<main>{items.map(item=><Card title="A"/>)}</main>', 'title="A"', false],
+] as const)('checks the whole AST for %s', (source, fragment, valid) => {
+  const start = source.indexOf(fragment);
+  expect(
+    !!jsxLiteralRange(
+      'App.tsx',
+      source,
+      start,
+      start + fragment.length,
+      fragment === '保存' ? 'text' : 'attribute',
+    ),
+  ).toBe(valid);
+  expect(
+    jsxLiteralRange('App.tsx', source, start + 1, start + fragment.length, 'attribute'),
+  ).toBeUndefined();
+});
+it('keeps JSX indentation and CRLF around one non-empty text line', () => {
+  const code = '<button>\r\n  保存\r\n</button>';
+  const range = jsxLiteralRange('App.tsx', code, code.indexOf('保存'), code.indexOf('</'), 'text');
+  expect(range).toEqual({ prefix: '', suffix: '\r\n' });
+});
 const card =
   'export function Card({title:label,note}){return <article><h2>{label}</h2><p>{note}</p></article>}';
 async function inspect(
