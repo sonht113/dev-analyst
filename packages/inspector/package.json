@@ -76,6 +76,11 @@
       "import": "./dist/inspection-client.js",
       "default": "./dist/inspection-client.js"
     },
+    "./overview": {
+      "types": "./dist/overview.d.ts",
+      "import": "./dist/overview.js",
+      "default": "./dist/overview.js"
+    },
     "./overview-tree": {
       "types": "./dist/overview-tree.d.ts",
       "import": "./dist/overview-tree.js",

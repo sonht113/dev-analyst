@@ -899,6 +899,7 @@ export function createDevelopmentIntegration(
     'tokenize.js': '@devanalyst/inspector/tokenize',
     'edit-review.js': '@devanalyst/inspector/edit-review',
     'inspection-client.js': '@devanalyst/inspector/inspection-client',
+    'overview.js': '@devanalyst/inspector/overview',
     'overview-tree.js': '@devanalyst/inspector/overview-tree',
     'compact-view.js': '@devanalyst/inspector/compact-view',
     'business-flow.js': '@devanalyst/inspector/business-flow',
