@@ -24,6 +24,7 @@ tests/
 ├── active/integration/     # Guarded Node/native framework/production journeys
 ├── active/boundaries.test.ts
 ├── e2e/                    # Active Chromium suites, including frameworks.spec.ts
+├── fixtures/react-orders/  # Frozen React app for exact-line journeys and benchmarks
 └── unit/                   # Preserved historical tests, excluded
 ```
 

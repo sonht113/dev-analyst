@@ -1,5 +1,94 @@
 # DevAnalyst progress
 
+## Tidier Source tab — 2026-12-22
+
+The owner found the technical sections of the IDE Source tab confusing. The tab now has the code reader, **Related locations** and one closed **Diagnostics** section at the end. The AST cards are gone from the IDE. The content source and the points that static analysis could not resolve became rows in Related locations, without repeating conditions that the component analysis already follows to their caller. Diagnostics holds the analysis and cache state, DOM metadata and a raw list with one line per finding. The tab has one editor button and one edit button. Both follow the selected position. The classic layout, the analyzer and the data sent to AI did not change. The [inspector guide](inspector-ui.md#mã-nguồn) describes the tab.
+
+ESLint, formatting, package boundaries, type checking, 740 Vitest tests across 70 files (12 skipped), both application builds, nine package checks and CLI smoke checks passed. The complete Chromium suite passed all 127 scenarios with three workers. AI was disabled for the playground checks, and the edit journeys used a local CLI fixture. No release was made.
+
+## Project aliases and shared components — 2026-12-22
+
+The owner asked DevAnalyst to pick up `@/` aliases by itself and to follow a shared `Button` to its caller. The integrations now read aliases from Vite or tsconfig, and the React playground no longer repeats its alias. For a shared component the inspector shows the caller's handler, label, disabled reasons and submitted form. It also identifies a button handed to another component as children. [ADR 0077](adr/0077-project-aliases-and-shared-components.md) records the rules and limits.
+
+Following aliases exposed a defect: element analysis returned nothing for a project above 64 files. It now keeps the nearest sources and reports a partial result. In a synthetic project with 100 imported components, the finding count went from 0 to 228.
+
+A context callback that does more than dispatch one action still ends without its request, and requests through the playground's HTTP client still lack a URL. A shared wrapper around the shared button resolves only when it has one caller.
+
+ESLint, formatting, package boundaries, type checking, 735 Vitest tests across 70 files (12 skipped), both application builds, nine package checks and CLI smoke checks passed. The complete Chromium suite passed all 127 scenarios with three workers and no retries. An earlier complete run had two failures. One was a wrong expectation in a new journey. The other, the full-file import journey, did not recur in 24 targeted repeats, and its cause was not found. With six workers on an overloaded machine, the Next.js local edit journey failed 3 of 12 repeats; it passed 12 of 12 with three workers. AI was disabled for these checks. No release was made.
+
+## Layered React playground — 2026-12-22
+
+The owner asked for a more complex React playground with more components and a realistic architecture. `apps/playground-react` now follows `app → pages → features → entities → shared` with nine screens, lazy routes, an in-memory API for orders, products and customers, and no new dependency. The [playground guide](playgrounds.md#react-playground) lists the structure and the limits that it exposes. The earlier app moved unchanged, apart from its package name, to `tests/fixtures/react-orders`, where the exact-line journeys and the benchmark still use it.
+
+Analysis of every routed page together covers 120 files and 92 components in 256 ms at the median of 8 local runs, against 18 files, 18 components and 81 ms for the earlier app. It completes within the 128-file limit, with little room left. The whole component can be listed for 89 of the 92 components. The other three contain a password field or a private region.
+
+The work also fixed the component listing for `const Name = memo(() => …)` and `forwardRef`, which omitted `export const`. A regression test fails without the fix.
+
+The new app shows gaps that the earlier app hid. Vite aliases must be repeated in the DevAnalyst configuration. Handlers passed through the rest props of a shared button are not linked to their caller. Element analysis returns nothing after 64 files, and the shared HTTP client hides request URLs. These are recorded as limits and were not changed.
+
+ESLint, package boundaries, type checking, 714 Vitest tests across 67 files (12 skipped), both application builds, nine package checks and CLI smoke checks passed. The complete Chromium suite passed all 124 scenarios with three workers, no skips and no retries, including two new journeys over this app. AI was disabled for these checks. No release was made.
+
+## Component listing in the Source tab — 2026-12-22
+
+After trying the reader, the owner asked for the whole component instead of the JSX opening tag. The IDE now lists the enclosing component, marks the selected element and moves within the listing without another request. The edit form stays closed until requested. [ADR 0076](adr/0076-component-listing.md) records access, privacy fallbacks and limits. In the React playground, the filter bar and demo options show only a part because of literal field values.
+
+ESLint, package boundaries, type checking, 713 Vitest tests across 67 files (12 skipped), both application builds and nine package checks passed. The Chromium suite passed all 122 scenarios with three workers and no skips. Formatting passed for project files. The format command itself reported three files in an unrelated temporary fixture, `apps/playground-next/.devanalyst-framework-rbj0Fu`, which was left in place.
+
+With analysis complete, the time from choosing the Source tab to a frame showing the component was 54.8 ms at the median and 62.9 ms at p95 on React + Vite, and 51.5 and 59.5 ms on Next.js with Turbopack. Each figure covers 20 local trials alternating a heading and a button, with no missing result. No release was made.
+
+## Navigation after a save — 2026-12-22
+
+A page opened immediately after a save can now wait up to 300 ms for the native Vite or Next.js update. [ADR 0075](adr/0075-navigation-after-save.md) records the decision. In the [paired comparison](source-mini-ide-plan.md#đồng-bộ-khi-mở-trang-ngay-sau-khi-lưu), matching JSX went from 28/30 to 30/30 trials on both Vite and webpack and stayed at 30/30 on Turbopack.
+
+A follow-up closed a gap in change detection. The transform read file metadata and content concurrently, so a write between the two reads could record new metadata for old content and skip the wait. Metadata is now read first. A regression test fails with the previous order and passes with the new one. The paired comparison predates this follow-up and was not repeated.
+
+After the follow-up, lint, type checking, 712 Vitest tests across 67 files (12 skipped), both application builds, nine package checks and CLI smoke checks passed. The complete Chromium suite passed all 121 scenarios with three workers, no skips and no retries. A compiler that needs more than 300 ms can still leave a new page without a current binding. No release was made.
+
+## IDE source reader validation — 2026-12-22
+
+Stage 5 covers the development reader in React + Vite and both supported Next.js bundlers. Navigation now distinguishes two calls sharing a range by retaining their original ordinals. Exact token checks cover UTF-16 columns, tabs, CRLF and multi-line excerpts. A double underline marks ambiguous links. New tests exercise malformed preview requests, missing and late transfer frames, parent HMR, keyboard interaction and the [width and language matrix](testing.md#ide-source-reader). The fake provider recorded no additional inference calls during reading and navigation after selection. No live provider was needed.
+
+An initial check overlapping browser tests and benchmarks missed three CLI deadlines and the screen worker cancellation deadline. Isolated `pnpm check` passed lint, type checking, 704 tests across 66 files (12 skipped), production exclusions, both application builds, nine package checks and CLI smoke checks. The first three-worker Chromium run passed 102/103 Vite, 6/7 webpack and 7/8 Turbopack scenarios with no skips. The classic evidence and two Next mapping scenarios passed unchanged on a single-worker repeat. After the underline change the complete rerun passed all 118 scenarios with no skips on the final build, covering 103 React + Vite, 7 Next.js webpack and 8 Next.js Turbopack scenarios.
+
+See [the benchmark](source-mini-ide-plan.md#kết-quả-đợt-5) for paired results and limitations. A preliminary baseline under concurrent load missed two webpack selections. We discarded that timing series and measured each build and bundler separately. On immediate navigation after a source write, the reader showed matching JSX in 28/30 Vite, 29/30 webpack and 30/30 Turbopack trials. Vite and webpack each passed 30/30 further correctness checks with a 750 ms pause before navigation. The [later synchronization change](#navigation-after-a-save--2026-12-22) addresses these misses. Trial times from scripts do not establish usability. A counterbalanced reader study and an actual screen reader session remain open. Full file access remains off by default. No release was made.
+
+## IDE full file preview — 2026-12-22
+
+Stage 4 adds an opt-in read-only view of individual mapped JSX/TSX client files. [ADR 0074](adr/0074-source-file-view.md) documents the shared page trust boundary and the one-use authorization. See [configuration](configuration.md#full-file-preview) for activation and revocation.
+
+The final `pnpm check` passed with 697 Vitest tests passing and 12 skipped across 66 files. It included both application builds, nine local package checks and CLI smoke tests. All 39 selected Chromium scenarios passed. After refining the selected line and preserving verified links in the file, a focused rerun of 10 scenarios passed, including the 2,400-line stress case. See [measurements and limits](source-mini-ide-plan.md#kết-quả-đợt-4) for the React + Vite results. No live AI calls were needed.
+
+## IDE source navigation — 2026-12-22
+
+Stage 3 adds keyboard and pointer navigation to declarations, explicit JSX call-site choices, a 30-position history and literal search in the current excerpt. [ADR 0073](adr/0073-source-navigation.md) describes the snapshot and workspace checks. The React approval path now includes the previously missing prop binding at `App.tsx:193:13`. A parent outside the analyzed graph can still leave a prop unresolved. Whole-file viewing remains outside this change.
+
+All 240 steps in 30 completed React + Vite trials reached the expected content. The p95 for each navigation step was between 34.4 and 35.9 ms, including the frame wait. See the [navigation measurements](source-mini-ide-plan.md#đo-điều-hướng-qua-ba-file) for setup and limitations. Next.js webpack and Turbopack were checked for correctness.
+
+`pnpm check` passed with 692 Vitest tests passing and 12 skipped across 65 files. All 53 selected Chromium tests passed. After adjusting drag selection on focusable tokens, the five navigation cases passed again, including the new selection assertion. Targeted lint, TypeScript checks, 112 inspector tests, the workspace build, all nine local package checks and CLI smoke checks passed again. The browser run was scoped. Tests used disabled AI or controlled fixtures.
+
+## IDE source reader — 2026-12-22
+
+The workspace implements stages 0–2 of the [source reader plan](source-mini-ide-plan.md). The IDE opens matching local JSX and shows related conditions, handlers and effects alongside a read-only preview. File-level findings and filters remain available in a disclosure. See [ADR 0072](adr/0072-source-reader.md). Symbol navigation, history, search and whole-file reads remain outside this change.
+
+Lint, typecheck, build and package checks passed. Vitest passed 686 tests across 64 files with 12 skipped. All 52 selected Chromium tests passed, including React + Vite, Next.js webpack and Turbopack, HMR, partial evidence, block expansion, keyboard resizing, classic and IDE edits. This was a scoped browser run. AI was disabled for measurements and provider tests used fixtures.
+
+In the React approval example, opening cached JSX no longer required scrolling or another click. Over 30 trials, p95 changed from 28.5 to 30.4 ms. Selecting the role condition took 46.5 ms at p95. The caller prop at `App.tsx:193:13` had coordinates but no matching preview block. See the [measurement notes](source-mini-ide-plan.md#kết-quả-đợt-02) for both Next.js bundlers and limits.
+
+## Quick Edit translation — 2026-12-22
+
+Direct Quick Edit now uses available local translations and waits for an explicit request to translate a missing source label with AI. [ADR 0071](adr/0071-quick-edit-translation.md) describes independent translation and explanation requests and the unchanged screen translation policy.
+
+On React + Vite in Chromium, 24 live Codex CLI 0.177.4 trials repeated the 24 trials on `a3bbf9e`. Each configuration ran two rounds of approval, pricing and asynchronous search edits with handler selection, component context, a missing label translation, screen translation off and caching disabled. Median Enter-to-coding-process time fell from 6.44 s to 90 ms. Median Enter-to-visible-diff time fell from 16.77 s to 8.87 s (47.1%). Each new trial recorded one coding inference and no translation or explanation inference, counting from before opening Quick Edit. The earlier trial counter started at Enter. Separate baseline traces captured the earlier translation calls.
+
+| Codex model   | Effort | Median to diff before → after | Passing drafts before → after |
+| ------------- | ------ | ----------------------------- | ----------------------------- |
+| gpt-6.3-astra | medium | 18.09 s → 10.41 s             | 6/6 → 6/6                     |
+| gpt-6.3-astra | low    | 18.41 s → 9.62 s              | 6/6 → 6/6                     |
+| gpt-6-luna    | medium | 14.96 s → 8.14 s              | 4/6 → 4/6                     |
+| gpt-6-luna    | low    | 13.27 s → 7.79 s              | 5/6 → 4/6                     |
+
+A passing draft cleared a separate strict TypeScript check and all 13 task-specific behavior checks in an offline worker. All four new failures reversed the ownership rule for approval. The trials used synthetic code and discarded every proposal. Service latency and local load varied between runs. Six samples per configuration limit conclusions about model quality. Coding defaults remain unchanged.
+
 ## AI Coding P2 — 2026-12-21
 
 The owner authorized [draft quality P2](ai-coding-analysis.md#p2--chất-lượng-bản-sửa) and chose manual approval with warnings for new TypeScript errors. The analyzer compares symbols and diagnostics in memory. Developers can attach selected error codes and draft positions to a refinement. Structured Edit supports up to four checked static attributes in one file with a single approval and undo. [ADR 0070](adr/0070-draft-quality.md) records the analysis limits and privacy rules. Controlled Claude and Codex timings do not establish a benefit for changing the coding defaults. Live task evaluation remains pending authorization. P3–P5 and Business step Chat remain deferred. No package was published.
@@ -53,7 +142,7 @@ Local verification passed lint, typecheck, both playground builds and packaging 
 
 ## Inspector display language and technical information — 2026-12-21
 
-The [workspace IDE](inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) shortens verified JSX locations and groups technical metadata in a disclosure. Vietnamese and Japanese display labels retain the same underlying confidence codes and evidence. The business diagram layout and AI routing are unchanged.
+The [workspace IDE](inspector-ui.md#vị-trí-jsx-và-chẩn-đoán) shortens verified JSX locations and groups technical metadata in a disclosure. Vietnamese and Japanese display labels retain the same underlying confidence codes and evidence. The business diagram layout and AI routing are unchanged.
 
 ## Contextual Overview — 2026-12-21
 

@@ -32,7 +32,9 @@ Khi chọn cùng một nhãn tiếng Nhật, popup thu gọn, **Tổng quan** v�
 
 Trong **Nghiệp vụ**, sơ đồ mở trước và tự căn theo chiều rộng cửa sổ. Chọn một bước để đối chiếu mã nguồn bên cạnh sơ đồ hoặc bên dưới khi cửa sổ hẹp. Khi thu phóng hoặc đổi ngôn ngữ giao diện, Inspector giữ bước đang xem nếu vẫn khớp với mã nguồn. Kéo thanh chia để chỉnh kích thước, nhấn **Esc** để đóng khung mã. Phần giải thích AI bên dưới mặc định thu gọn và nhớ lựa chọn đóng hoặc mở trong phiên của tab trình duyệt.
 
-Trong IDE, bấm tên file để mở vị trí JSX hoặc mở [Thông tin kỹ thuật](docs/inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) để xem đường dẫn đầy đủ trong dự án và trạng thái bộ nhớ đệm. Đổi ngôn ngữ giao diện vẫn giữ nguyên mã nguồn và bộ lọc đang chọn.
+Trong **[Mã nguồn](docs/inspector-ui.md#mã-nguồn)**, Inspector hiện cả component và tô sáng phần tử đang chọn. **Vị trí liên quan** liệt kê nguồn nội dung, điều kiện, hàm xử lý, lời gọi API và những chỗ chưa xác định, mỗi mục một dòng. Bấm một dòng để đọc code tại đó, hoặc bấm tên có gạch chân để đi tới khai báo. Với nút dùng chung như `Button`, Inspector chỉ tới handler và điều kiện ở nơi gọi. Alias trong Vite hoặc tsconfig được đọc tự động theo [quy tắc nhận alias](docs/static-analysis.md#aliases-and-project-scope).
+
+Trong IDE, bấm tên file để mở vị trí JSX hoặc mở [Chẩn đoán](docs/inspector-ui.md#vị-trí-jsx-và-chẩn-đoán) để xem đường dẫn đầy đủ trong dự án và trạng thái bộ nhớ đệm. Đổi ngôn ngữ giao diện vẫn giữ nguyên mã nguồn và bộ lọc đang chọn.
 
 Trong workspace, mở **Cài đặt → Nhà cung cấp theo tác vụ** để chọn CLI cho dịch, phân tích và chat. Khi bật [Tự chuyển](docs/configuration.md#ai-providers), inspector thông báo bên nhận tiếp theo và lý do chuyển. Mỗi lượt sửa mã giữ nguyên nhà cung cấp và model đã chọn.
 
@@ -93,11 +95,11 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 
 ### Truy vết một thao tác trong bản workspace
 
-Dùng beta.9 để thử các bước sau trong playground React hoặc Next.js.
+Thử các bước sau trong playground Next.js. Playground React dùng context cho thao tác duyệt, nên Inspector chỉ theo được tới `handleApprove`. Xem [giới hạn của playground React](docs/playgrounds.md#react-playground).
 
-1. Trong playground, chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Nghiệp vụ** và **Mã nguồn**.
+1. Chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Nghiệp vụ** và **Mã nguồn**.
 2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
-3. Đóng inspector, bấm duyệt trong ứng dụng demo và kiểm tra POST ở Network. Trên Next.js, mở thêm `/orders/42` để so sánh tiêu đề phía server với nút trong `OrderClient.tsx`.
+3. Đóng inspector, bấm duyệt trong ứng dụng demo và kiểm tra POST ở Network. Mở thêm `/orders/42` để so sánh tiêu đề phía server với nút trong `OrderClient.tsx`.
 
 Có thể làm các bước này khi tắt AI. Xem [kết quả kiểm chứng bằng Codex](docs/beta9-codex-validation.md) và [cách chạy E2E với tài khoản thật](docs/testing.md#kiểm-tra-bằng-codex-thật). Các lượt gọi thật gửi trích đoạn mã được phép và câu hỏi tới Codex, có dùng hạn mức của tài khoản.
 
@@ -111,11 +113,11 @@ Sau khi cài dependencies, đăng nhập Claude Code và chạy lệnh sau từ 
 DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react
 ```
 
-Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ**. Chọn **Mã nguồn**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chọn **Song song** để so sánh hai bản và dùng **Yêu cầu chỉnh sửa thêm** để tinh chỉnh ngay dưới diff. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
+Dùng **Alt+Click** vào nút **保存** trong **要素検証ラボ** (trang **検証ラボ** của playground React). Chọn **Mã nguồn**, bấm **Sửa với AI · JSX**, nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”, rồi nhấn **Xem diff**. Popup mở tại chỗ. Chọn **Song song** để so sánh hai bản và dùng **Yêu cầu chỉnh sửa thêm** để tinh chỉnh ngay dưới diff. Chỉ **Áp dụng** mới ghi file. Để thử lại từ đầu, nhấn **Hoàn tác** trên thông báo sau khi giao diện cập nhật.
 
 Để sửa riêng tiêu đề một card, rê chuột lên **注文総数** rồi chọn **Sửa với AI → Phạm vi sửa → Giá trị prop · title**. Kiểm tra nơi gọi trước khi gửi để tránh đổi JSX dùng chung cho nhiều card.
 
-**Biểu mẫu trong beta.9.** Chọn nhãn hoặc khung bao quanh ô nhập ở `OrderFilters` hoặc `OrderDrawer`. Dùng **Phạm vi sửa → JSX đang chọn** để sửa khung, hoặc **Định nghĩa component** để sửa cả hàm. Cảnh báo mã dùng chung vẫn cho phép xem diff. Khi thiếu mã tham khảo, Inspector tự chuyển về **Đoạn đang chọn** và báo lý do. Vùng có mật khẩu hoặc dữ liệu riêng tư vẫn bị chặn.
+**Biểu mẫu trong beta.9.** Chọn nhãn hoặc khung bao quanh ô nhập ở `OrderToolbar` hoặc `OrderEditForm` của bản React, `OrderFilters` hoặc `OrderDrawer` của bản Next.js. Dùng **Phạm vi sửa → JSX đang chọn** để sửa khung, hoặc **Định nghĩa component** để sửa cả hàm. Cảnh báo mã dùng chung vẫn cho phép xem diff. Khi thiếu mã tham khảo, Inspector tự chuyển về **Đoạn đang chọn** và báo lý do. Vùng có mật khẩu hoặc dữ liệu riêng tư vẫn bị chặn.
 
 Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save-local-codex-settings), [chạy với cả hai CLI hoặc Next.js](docs/playgrounds.md#review-a-source-edit) và [giới hạn hoàn tác](docs/inspector-ui.md#sửa-với-ai).
 
@@ -134,7 +136,7 @@ Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save
 
 Trong workspace, Inspector mở trực tiếp giao diện lập trình viên. Kéo **DA** hoặc dùng phím mũi tên để chuyển góc. Nhấp phải vào nút để ẩn và dùng Tab đến nút để hiện lại. Bản npm beta.10 vẫn dùng nút nổi và bộ chọn vai trò cũ.
 
-Giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, vào popup rồi chọn **Ghim**. Xem [điều kiện khóa nút](docs/inspector-ui.md#kiểm-tra-nút-duyệt-trên-react-playground) và **Luồng nghiệp vụ**. Tìm `POST /api/react-orders` trong **Ảnh hưởng API**. Ba công cụ này dùng được khi tắt AI. Xem thêm [từ điển dự án](docs/configuration.md#project-glossary).
+Trên playground Next.js, giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, vào popup rồi chọn **Ghim**. Xem [điều kiện khóa nút](docs/inspector-ui.md#kiểm-tra-nút-duyệt-trên-playground-nextjs) và **Luồng nghiệp vụ**. Tìm `POST /api/next-orders` trong **Ảnh hưởng API**. Ba công cụ này dùng được khi tắt AI. Xem thêm [từ điển dự án](docs/configuration.md#project-glossary).
 
 **VERIFIED** là có bằng chứng nguồn, không chứng minh code đã thực thi. **INFERRED** là diễn giải có giới hạn; **UNKNOWN** là chưa đủ bằng chứng. Xem [hướng dẫn inspector](docs/inspector-ui.md) cho phím tắt, bản dịch, theme, quyền riêng tư và giới hạn mapping.
 

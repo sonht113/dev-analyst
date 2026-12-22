@@ -56,7 +56,36 @@ Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JS
 
 ## Mã nguồn
 
-Tab **Mã nguồn** hiển thị thông tin kỹ thuật từ AST như component, props, quan hệ JSX, điều kiện, hàm xử lý và lời gọi API. Dùng bộ lọc độ tin cậy và bấm liên kết file để xem bằng chứng. Trong giao diện classic, phần giải thích AI và thông tin AST vẫn nằm ở hai mục riêng bên trong **Bằng chứng và chi tiết mã nguồn**.
+Alt + Click một phần tử rồi chọn **Mã nguồn**. Trong bố cục IDE, khung đọc hiện cả component chứa phần tử và tô sáng phần tử đang chọn. Trong lúc chờ, khung hiện thẻ mở JSX. Nếu component có vùng riêng tư, giá trị nhập viết sẵn hoặc quá dài, khung hiện phần bao quanh lớn nhất được phép và ghi rõ lý do. Xem [ADR 0076](adr/0076-component-listing.md). Mở tiêu đề khung để xem đường dẫn và tọa độ đầy đủ.
+
+1. Chọn một dòng trong **Vị trí liên quan** để xem điều kiện, hàm xử lý hoặc lời gọi API. Ví dụ, trên nút duyệt đơn của playground Next.js, chọn điều kiện về vai trò để xem biểu thức `canApprove` trong `page.tsx`. Vị trí trong cùng component được cuộn tới và tô sáng ngay trong khung. Vị trí ở file khác mở đoạn mã riêng. Chọn dòng **Phần tử** để về phần tử ban đầu. Các nhánh mô tả khả năng theo mã nguồn, không xác nhận nhánh nào đã chạy.
+2. Bật **Ngắt dòng**, sao chép mã gốc hoặc chọn **Tập trung đọc** để ẩn danh sách. **Trở lại danh sách** đưa focus về mục đã chọn. Khi bảng rộng từ 760 px, kéo thanh chia hoặc chọn thanh bằng Tab rồi dùng ← và → để đổi độ rộng.
+3. Với đoạn bị cắt, chọn **Xem cả khối** để đọc phần còn lại của khối đã kiểm tra. Nếu chưa có đoạn chứa đúng vị trí, Inspector giữ tọa độ. Dùng nút mở editor khi được phép. Có thể mở **Bằng chứng tại vị trí này** để xem thêm thông tin về mục đang chọn.
+4. Dòng **Nội dung** chỉ tới biểu thức tạo ra nội dung hiển thị. Dòng **Chưa xác định** đánh dấu chỗ phân tích tĩnh chưa trả lời được, ví dụ `{...rest}`. Chọn dòng này để xem lý do ngay dưới khung mã. Khi có hơn bốn dòng như vậy, Inspector gom chúng thành một nhóm đóng sẵn.
+5. Mở **Chẩn đoán** ở cuối tab khi cần báo lỗi phân tích. Mục này gồm trạng thái phân tích, bộ nhớ đệm, thông tin DOM và danh sách phát hiện thô, mỗi phát hiện một dòng. Có thể lọc theo độ tin cậy và chọn liên kết file để đọc đoạn đó trong khung mã. Phân tích từng file có thể dừng ở prop trong khi **Vị trí liên quan** theo được nơi truyền prop.
+
+Tab này có một nút mở editor và một nút sửa cho vị trí đang chọn. Nhãn nút sửa ghi rõ đích, ví dụ **Sửa với AI · JSX** hoặc **Sửa với AI · Button.tsx:24**. Nếu vị trí đang chọn không có đích sửa riêng, nút sửa phần tử. Form sửa được thu gọn cho đến khi bạn bấm nút hoặc vào từ Quick Edit. Đọc mã không đổi đích hoặc bản nháp Quick Edit. Thao tác đọc không tự gọi AI, chạy hàm ứng dụng hay mở editor. Trong giao diện classic, phần giải thích AI và thông tin AST vẫn nằm ở hai mục riêng bên trong **Bằng chứng và chi tiết mã nguồn**.
+
+### Đi tới khai báo và quay lại
+
+- **Đi theo mã** bằng cách bấm tên có gạch chân dạng chấm hoặc dùng Tab và Enter. Nút **Danh sách khai báo** liệt kê các đích trong đoạn. Với nút duyệt đơn, chọn `onApprove` để đến `onApprove={approve}`, sau đó chọn `approve`, `execute` và `saveOrder` để xem lời gọi API trong `orders.ts`.
+- **Chọn nơi gọi** khi thấy tên có gạch chân đôi. Inspector liệt kê các ứng viên `INFERRED` để bạn chọn. Đối chiếu file, dòng và cột. Nếu thiếu bằng chứng, Inspector giữ nguyên đoạn hiện tại. Một tên không có liên kết có thể nằm ngoài phạm vi đã phân tích.
+- **Quay lại** và **Tiến tới** khôi phục dòng, vị trí cuộn và focus. Hai lời gọi cùng trỏ đến một khai báo vẫn có thể là hai bước riêng. Bấm một tên trên thanh lịch sử để về thẳng vị trí đó. Đi theo hướng mới sau khi quay lại sẽ bỏ các bước phía trước. Inspector giữ tối đa 30 vị trí trong phiên và xóa lịch sử khi thay phần tử hoặc nguồn hết hiệu lực.
+- **Tìm trong đoạn mã** bằng kính lúp hoặc Ctrl + F (macOS dùng ⌘ + F) khi focus trong khung đọc. Tìm chuỗi chính xác, phân biệt hoa thường. Enter tới kết quả sau, Shift + Enter về kết quả trước, Escape đóng tìm kiếm. Với đoạn bị cắt, mở **Xem cả khối** nếu có để tìm rộng hơn. Kết quả bằng 0 chỉ áp dụng cho phần đang hiển thị.
+
+Khi mở trang dev ngay sau khi lưu file, DevAnalyst có thể chờ tối đa 300 ms để Vite hoặc Next.js cập nhật mã phía trình duyệt. Trang đang mở vẫn dùng HMR bình thường. Xem [phạm vi đồng bộ](adr/0075-navigation-after-save.md).
+
+Nếu vừa lưu file và Inspector báo mã đã thay đổi hoặc `SOURCE_MAPPING_UNAVAILABLE`, hãy đợi trang cập nhật rồi chọn lại phần tử. Mở lại tab Mã nguồn trên cùng lượt kiểm tra vẫn dùng lựa chọn cũ. Nếu vẫn thiếu bằng chứng, tải lại trang dev và kiểm tra lại.
+
+### Xem toàn file
+
+Chỉ bật [`source.fullFile`](configuration.md#full-file-preview) trên trang phát triển đáng tin cậy. Mọi script trên trang có thể quan sát mã gốc, kể cả comment. Quyền này mặc định tắt và độc lập với AI và Quick Edit.
+
+Chọn **Xem toàn file** ở đoạn JSX, bước cùng file hoặc khai báo đã xác minh. Inspector giữ dòng đang chọn và chuyển phạm vi tìm kiếm sang file đang mở. Chọn **Về đoạn mã** để quay lại. Đổi tab hoặc vị trí sẽ đóng bản toàn file. Lịch sử chỉ đưa về đoạn đã xem.
+
+Trong bản toàn file, các tên đã xác minh ở đoạn gốc vẫn bấm được khi vị trí khớp. Với file trên 65.536 ký tự hoặc hơn 2.000 dòng, khung dùng văn bản đơn sắc. Nếu vượt 2.000 dòng, khung đánh số từng dòng quanh vị trí chọn (tối đa 300 dòng mỗi phía) và đánh số theo nhóm ở xa hơn. Tìm kiếm vẫn xét toàn bộ nội dung.
+
+Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256 KiB. Nếu file có vùng riêng tư, có dấu hiệu chứa bí mật, thuộc phía máy chủ hoặc không thể kiểm tra trọn vẹn, Inspector từ chối và giữ đoạn còn hiệu lực. Dùng **Mở trong editor** khi cần xem thêm.
 
 ## Sửa cục bộ
 
@@ -74,7 +103,7 @@ Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh 
 
 Khi có ô **Yêu cầu chỉnh sửa thêm**, bạn có thể chọn tối đa bốn lỗi trong vùng nháp từ danh sách 12 lỗi mới đầu tiên. Chỉ khi gửi yêu cầu thì mã lỗi và vị trí trong nháp của các mục đã chọn mới được đính kèm. Thông báo gốc của TypeScript được giữ trong worker. Mỗi lần chuyển sang bản nháp mới hoặc khôi phục bản cũ, bạn cần chọn lại.
 
-**Trong workspace sau beta.10**, mở trực tiếp **Sửa với AI** từ popup gọn sẽ chuẩn bị mã nguồn trước. Để yêu cầu giải thích, mở **Nghiệp vụ → Giải thích nghiệp vụ (AI)** hoặc bấm **Giải thích với AI** nếu mục đã mở. Trong giao diện classic, dùng nút **Giải thích với AI**. Dịch nhãn theo cấu hình vẫn hoạt động độc lập.
+**Trong workspace sau beta.10**, mở trực tiếp **Sửa với AI** từ popup gọn sẽ chuẩn bị mã nguồn trước. Để yêu cầu giải thích, mở **Nghiệp vụ → Giải thích nghiệp vụ (AI)** hoặc bấm **Giải thích với AI** nếu mục đã mở. Trong giao diện classic, dùng nút **Giải thích với AI**. Quick Edit dùng từ điển, bản dịch đã lưu và kết quả màn hình có sẵn. Khi thiếu bản dịch cho nhãn khớp mã nguồn, chọn **Tổng quan → Dịch với AI** hoặc nút **Dịch với AI** ở phần bản dịch trong giao diện classic. Thao tác này gửi riêng nhãn từ mã nguồn được phép tới nhà cung cấp dịch. Yêu cầu giải thích và yêu cầu dịch độc lập với nhau. Alt + Click và dịch tự động khi mở trang theo `ai.autoTranslate` vẫn hoạt động như trước.
 
 Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
 
@@ -105,7 +134,7 @@ Giữ phần tử đang chọn đến khi duyệt. Mỗi lần chọn có tối 
 
 ## Thao tác với inspector
 
-Playground hiện là dashboard quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Counter/保存 nằm trong một khu vực lab nhỏ để so sánh mapping/HMR. Xem [hành trình thử nghiệm](playgrounds.md).
+Hai playground quản lý **36 đơn hàng giả lập**: KPI, tìm kiếm/lọc/sắp xếp/phân trang, chọn nhiều/phê duyệt, form chi tiết, CSV và API error/retry. Bản React chia thành nhiều trang và có thêm khách hàng, tồn kho, cài đặt. Counter/保存 nằm trong khu vực lab nhỏ để so sánh mapping/HMR, ở trang **検証ラボ** của bản React. Xem [hành trình thử nghiệm](playgrounds.md).
 
 | Thao tác                                               | Kết quả                                                                                                                                                                |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,13 +164,13 @@ Popup giữ vị trí khi cuộn trang và tự điều chỉnh để nằm tron
 
 Ô **Dịch sang / Translate to** ở đầu popup chọn ngôn ngữ dịch text tiếng Nhật: tiếng Việt (mặc định) hoặc tiếng Anh. Lựa chọn được lưu trong browser và không phụ thuộc ngôn ngữ giao diện. Khi AI bật, đổi ngôn ngữ sẽ dịch lại màn hình đang mở; mỗi ngôn ngữ có cache riêng ([ADR 0029](adr/0029-translation-language.md)).
 
-Trong IDE, popup thu gọn, **Tổng quan**, **Nghiệp vụ** và danh sách văn bản của component dùng chung bản dịch khi nhãn nguồn và ngôn ngữ đích khớp. Từ điển dự án được ưu tiên. Khi AI tắt, Inspector vẫn dùng được bản dịch màn hình đã lưu. Nếu thiếu bản dịch, **Tổng quan** cho biết AI đang tắt và sơ đồ hiện nhãn gốc. Chuyển tab hoặc mở **原文** không gọi thêm AI. Khi có thông tin về nhà cung cấp và model của bản dịch, xem **Thông tin kỹ thuật**.
+Trong IDE, popup thu gọn, **Tổng quan**, **Nghiệp vụ** và danh sách văn bản của component dùng chung bản dịch khi nhãn nguồn và ngôn ngữ đích khớp. Từ điển dự án được ưu tiên. Khi AI tắt, Inspector vẫn dùng được bản dịch màn hình đã lưu. Nếu thiếu bản dịch, **Tổng quan** cho biết AI đang tắt và sơ đồ hiện nhãn gốc. Chuyển tab hoặc mở **原文** không gọi thêm AI. Khi có thông tin về nhà cung cấp và model của bản dịch, xem **Chẩn đoán**.
 
-### Vị trí JSX và thông tin kỹ thuật
+### Vị trí JSX và chẩn đoán
 
 Trong bản workspace, tiêu đề IDE hiển thị tên file, dòng và cột, ví dụ `BulkActions.tsx:20:7`. Dấu kiểm cạnh **Đã xác minh** áp dụng cho vị trí JSX của phần tử. Bấm tên file để mở đúng vị trí trong [trình soạn thảo đã cấu hình](configuration.md#setup-vs-code-cursor-hoặc-zed). Liên kết bằng chứng ở tab **Mã nguồn** vẫn mở đoạn mã ngay trong inspector.
 
-Mở **Thông tin kỹ thuật** bằng chuột, Enter hoặc Space để xem đường dẫn trong dự án, thời điểm đối chiếu JSX, nguồn bản dịch, trạng thái phân tích và bộ nhớ đệm. Nhóm này mặc định đóng khi chọn phần tử mới. Cảnh báo dữ liệu cũ, thiếu bằng chứng hoặc lỗi phân tích vẫn hiện khi nhóm đang đóng.
+Mở **Chẩn đoán** bằng chuột, Enter hoặc Space để xem đường dẫn trong dự án, thời điểm đối chiếu JSX, nguồn bản dịch, trạng thái phân tích và bộ nhớ đệm. Nhóm này mặc định đóng khi chọn phần tử mới. Cảnh báo dữ liệu cũ, thiếu bằng chứng hoặc lỗi phân tích vẫn hiện khi nhóm đang đóng.
 
 | Tiếng Việt    | Tiếng Nhật | Mã trong dữ liệu sao chép | Ý nghĩa                                                                          |
 | ------------- | ---------- | ------------------------- | -------------------------------------------------------------------------------- |
@@ -193,9 +222,11 @@ Dùng **Alt + Hover** trên phần còn hiện của màn hình. Di chuột vào
 - **Luồng nghiệp vụ** tóm tắt điều kiện, thao tác, kết quả sau khi xử lý, nhánh lỗi và phần xử lý chung. Mở **Chi tiết kỹ thuật** để xem handler, hàm gọi tiếp, payload và điều hướng. Mở mục thao tác tiếp nối để xem bước xác nhận riêng. `VERIFIED` chỉ xác nhận bằng chứng tĩnh, `INFERRED` là liên hệ suy ra và `UNKNOWN` là phần chưa xác định. Bấm vị trí nguồn để yêu cầu mở editor theo cấu hình.
 - **Ảnh hưởng API** lọc cục bộ theo phương thức hoặc đường dẫn, ví dụ `PATCH /api/orders/:id`. Nhóm **Thao tác có thể gọi API** giúp kiểm tra cách gửi yêu cầu. Nhóm **Nơi có thể dùng dữ liệu** giúp kiểm tra phần hiển thị khi dữ liệu phản hồi thay đổi. Thành phần trong nhóm sau có thể chỉ nhận dữ liệu qua props hoặc state. Mở danh sách file để xem phạm vi và thời điểm phân tích. Kết quả dựa vào các lượt phân tích gần đây của tab, kể cả file import. Mở thêm màn hình liên quan rồi tra lại nếu cần. Không có kết quả chưa đủ để kết luận API không được dùng.
 
-### Kiểm tra nút duyệt trên React playground
+### Kiểm tra nút duyệt trên playground Next.js
 
-Với quyền reviewer và chưa chọn đơn, dùng **Alt+Click** để ghim nút duyệt hàng loạt. Trong **Tổng quan**, kiểm tra trạng thái **Đang khóa** và bốn điều kiện trong `App.tsx`. Tài khoản phải có quyền reviewer, có ít nhất một đơn được chọn, tất cả đơn đã chọn đều chờ duyệt và không có thao tác đang xử lý. Chọn đơn chờ duyệt #42 rồi bỏ chọn. Trạng thái chuyển sang **Đang bật** rồi trở về **Đang khóa**. Điều kiện trong mã vẫn là `disabled={!canApprove}`. **Luồng xử lý** dẫn từ `onApprove` đến `saveOrder`. Để kiểm tra ảnh hưởng của API, tìm `POST /api/react-orders` trong **Ảnh hưởng API**.
+Bài này dùng bản Next.js. Ở bản React, nút duyệt dùng `Button` chung. Inspector dẫn đến `handleApprove` và các điều kiện trong mã gọi nút, nhưng [chưa lần tiếp được đến API](playgrounds.md#react-playground) vì hàm duyệt lấy từ context.
+
+Với quyền reviewer và chưa chọn đơn, dùng **Alt+Click** để ghim nút duyệt hàng loạt. Trong **Tổng quan**, kiểm tra trạng thái **Đang khóa** và bốn điều kiện trong `page.tsx`. Tài khoản phải có quyền reviewer, có ít nhất một đơn được chọn, tất cả đơn đã chọn đều chờ duyệt và không có thao tác đang xử lý. Chọn đơn chờ duyệt #42 rồi bỏ chọn. Trạng thái chuyển sang **Đang bật** rồi trở về **Đang khóa**. Điều kiện trong mã vẫn là `disabled={!canApprove}`. **Luồng xử lý** dẫn từ `onApprove` đến `saveOrder`. Để kiểm tra ảnh hưởng của API, tìm `POST /api/next-orders` trong **Ảnh hưởng API**.
 
 Có thể thêm [từ điển dự án](configuration.md#project-glossary) để dịch thuật ngữ khi AI tắt.
 
