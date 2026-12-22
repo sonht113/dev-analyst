@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanalyst/ai';
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
-import { flowContext, snippetFrames } from './flow-context.js';
+import { createSourceLinks } from './source-links.js';
+import { sourceValidator } from './validate-sources.js';
+import { fileView, offered, type FileViewPolicy, type FileGrant } from './file-view.js';
+import { anchors, componentContext, flowContext, snippetFrames } from './flow-context.js';
 import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@devanalyst/cache';
 import {
   DevAnalystError,
   type ClientEvent,
+  type ComponentFlow,
   type ComponentText,
   type ComponentControl,
   type ComponentItem,
@@ -30,6 +34,7 @@ import {
   exploreComponent,
   indexComponents,
   orderedScreenTexts,
+  placements,
   type ComponentIndex,
 } from './screen-view.js';
 
@@ -45,6 +50,8 @@ interface Page {
   readonly files: Set<string>;
   /** Files in the order their first element appears on the page; the order the screen shows them. */
   readonly order: Map<string, number>;
+  /** When the last batch of the index arrived. */
+  indexedAt: number;
   texts: readonly ComponentText[];
   timer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -92,6 +99,7 @@ const fatal = new Set([
  * their source. Hover only reads what is prepared here and never starts a translation.
  */
 export function createScreenService(options: {
+  readonly fileSelection?: NonNullable<FileViewPolicy['fileSelection']>;
   readonly access?: Promise<WorkspaceAccess>;
   readonly glossary?: Lookup;
   readonly workspaceRoot: string;
@@ -123,6 +131,9 @@ export function createScreenService(options: {
       id: string;
       run: Run;
       items: ComponentItem[];
+      grant?: FileGrant;
+      navigation: ReturnType<typeof createSourceLinks>;
+      revision: Request['revision'];
       controls: ComponentControl[];
       route: string;
       key: string;
@@ -166,6 +177,7 @@ export function createScreenService(options: {
       request.explore !== 'controls' ||
       !view ||
       view.id !== step.snapshot ||
+      view.revision !== request.revision ||
       view.key !== componentKey(request.component) ||
       view.route !== JSON.stringify(request.route) ||
       !runs.includes(view.run)
@@ -180,21 +192,125 @@ export function createScreenService(options: {
     const job: { next?: Request } = {};
     previews.set(client, job);
     try {
-      const snippets = await flowContext(
-        await options.access,
-        view.run.result,
-        view.items,
-        step,
-        options.maxMessageBytes - 700,
-      );
+      const { result } = view.run;
+      const definition =
+        step.group === 'definition' ? view.navigation.lookup(step.item, step.index) : undefined;
       const current = () => !stopped && views.get(client) === view && runs.includes(view.run);
+      const item = view.items[step.item];
+      const target = definition?.target ?? anchors(item, step)[0];
+      // Only the live expanded selection can request its component. The browser sends no range.
+      const selection =
+        step.group === 'component' && step.inspection
+          ? options.fileSelection?.(client, step.inspection, request.route)
+          : undefined;
+      if (
+        step.group === 'component' &&
+        (!selection ||
+          selection.revision !== request.revision ||
+          selection.revision !== result.hashes[selection.source.file])
+      )
+        return reply([]);
+      const verified =
+        item?.kind === 'control' &&
+        !item.related &&
+        target &&
+        (definition
+          ? view.navigation.verified(step.item, step.index)
+          : target.file === item.source.file) &&
+        (!selection ||
+          (selection.source.file === target.file &&
+            selection.source.start?.line === target.start?.line &&
+            selection.source.start?.column === target.start?.column));
+      if (step.file) {
+        if (
+          !verified ||
+          !(await fileView(
+            options,
+            client,
+            request,
+            step,
+            result,
+            item.source,
+            target,
+            view,
+            () => current() && !job.next,
+            (payload) =>
+              options.sendComponent(client, {
+                requestId,
+                error: null,
+                completion: 'complete',
+                limited: false,
+                candidates: 0,
+                items: [],
+                ...payload,
+              }),
+          ))
+        )
+          reply([]);
+        return;
+      }
+      delete view.grant;
+      if (step.group === 'definition') {
+        if (
+          !definition ||
+          !(await sourceValidator(options.workspaceRoot, options.access)(
+            result.hashes,
+            result.missing,
+            result.sourceAliases,
+          )) ||
+          !current()
+        )
+          return reply([]);
+        if (job.next) return;
+      }
+      const snippets = selection
+        ? await componentContext(await options.access, result, selection.source)
+        : await flowContext(
+            await options.access,
+            result,
+            view.items,
+            step,
+            options.maxMessageBytes - 700,
+            definition,
+          );
+      if (!current() || job.next || selection?.signal.aborted) return reply([]);
+      let remaining =
+        options.maxMessageBytes -
+        800 -
+        (step.expand === undefined
+          ? Buffer.byteLength(JSON.stringify(snippets))
+          : Buffer.byteLength(JSON.stringify({ ...snippets[0], code: '' })));
+      // Every frame still needs room for code beside the links.
+      if (selection) remaining = Math.min(remaining, Math.floor(options.maxMessageBytes / 2));
+      if (
+        verified &&
+        snippets[0]?.source.file === target.file &&
+        offered(options, target.file, result) &&
+        remaining >= 24
+      ) {
+        snippets[0].canViewFile = true;
+        remaining -= 24;
+      }
+      for (const snippet of snippets) {
+        const links = view.navigation.links(
+          step.item,
+          snippet.source,
+          remaining - 32,
+          !!verified && snippet.source.file === target.file,
+          selection?.source.start?.line,
+        );
+        if (links.length) {
+          snippet.links = links;
+          remaining -= Buffer.byteLength(JSON.stringify(links)) + 12;
+        }
+      }
       if (step.expand === undefined || !snippets[0]) {
-        if (!job.next) reply(current() ? snippets : []);
+        reply(snippets);
         return;
       }
       for (const frame of snippetFrames(snippets[0], options.maxMessageBytes - 700)) {
         if (job.next || stopped) return;
-        if (!current()) return reply([]);
+        if (!current() || selection?.signal.aborted) return reply([]);
         reply([frame.snippet], frame.reset, frame.last);
         if (!frame.last) await new Promise((resolve) => setImmediate(resolve));
       }
@@ -348,11 +464,19 @@ export function createScreenService(options: {
   // A shared run can cover a common widget and unrelated roots opened by another tab.
   const available = (client: string, item: Run, files: ReadonlySet<string>) =>
     history.get(client)?.has(item) || item.roots.every((file) => files.has(file));
-  const covering = (client: string, files: ReadonlySet<string>): Run | undefined => {
-    const needed = [...files];
+  /** Files on the screen, then loaded pages that only compose others and so never appear there. */
+  const rootsOf = (files: Iterable<string>): Set<string> =>
+    new Set([...new Set([...files, ...options.mapping.composers()])].slice(0, maxRoots));
+  /** A root that could not be read stays missing; asking for it again would repeat the analysis. */
+  const considered = (item: Run, file: string) =>
+    file in item.result.hashes || item.roots.includes(file);
+  const covering = (client: string, page: ReadonlySet<string>): Run | undefined => {
+    const needed = rootsOf(page);
     return runs.find(
       (item) =>
-        available(client, item, files) && needed.every((file) => file in item.result.hashes),
+        available(client, item, needed) &&
+        [...page].every((file) => file in item.result.hashes) &&
+        [...needed].every((file) => considered(item, file)),
     );
   };
 
@@ -691,7 +815,7 @@ export function createScreenService(options: {
 
   // --- Screens ------------------------------------------------------------------------------
   async function prepare(client: string, page: Page): Promise<void> {
-    const prepared = covering(client, page.files) ?? (await run([...page.files]));
+    const prepared = covering(client, page.files) ?? (await run([...rootsOf(page.files)]));
     if (!prepared || stopped || pages.get(client) !== page) return;
     rememberRun(client, prepared);
     const roots = [...prepared.index.values()].filter((flow) =>
@@ -737,6 +861,36 @@ export function createScreenService(options: {
           failures.delete(id);
   }
 
+  /** Tabs that never send an index, for example because page analysis is turned off. */
+  const unindexed = new Set<string>();
+  /**
+   * A selection right after a screen opens can arrive before the index of that screen. Wait for it
+   * only while pages that share a component are still indistinguishable, and never for long.
+   */
+  async function settle(
+    client: string,
+    index: ComponentIndex,
+    flow: ComponentFlow,
+    request: Request,
+    current: () => boolean,
+  ): Promise<void> {
+    const started = Date.now();
+    const page = () => pages.get(client);
+    const undecided = () => {
+      const files = page()?.files;
+      const { sites, matched } = placements(flow, request, files && { index, files });
+      return matched && new Set(sites.map((site) => componentKey(site.parent))).size > 1;
+    };
+    while (current() && undecided()) {
+      const now = Date.now(),
+        indexed = page()?.indexedAt;
+      // Batches follow each other every 200 ms, so a longer pause means that all have arrived.
+      if (indexed ? now - started > 2000 || now - indexed > 500 : unindexed.has(client)) return;
+      if (!indexed && now - started > 700) unindexed.add(client);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  }
+
   async function describe(client: string, request: Request): Promise<void> {
     const { component, revision, ancestors } = request;
     const current = () => !stopped && latest.get(client) === request.requestId;
@@ -771,11 +925,13 @@ export function createScreenService(options: {
           (flow) =>
             flow.reference.file === component.file && flow.reference.name === component.name,
         ));
-    const roots = new Set([...files, ...(pages.get(client)?.files ?? [])]);
+    const composers = options.mapping.composers();
+    const roots = rootsOf([...files, ...(pages.get(client)?.files ?? [])]);
     let selected = runs.find(
       (item) =>
         available(client, item, roots) &&
         files.every((file) => file in item.result.hashes) &&
+        composers.every((file) => !roots.has(file) || considered(item, file)) &&
         find(item),
     );
     const reused = !!selected;
@@ -791,6 +947,9 @@ export function createScreenService(options: {
       return;
     }
     rememberRun(client, selected);
+    await settle(client, selected.index, flow, request, current);
+    if (!current()) return;
+    const onPage = pages.get(client)?.files;
     const view = request.explore
       ? exploreComponent(
           selected,
@@ -798,15 +957,38 @@ export function createScreenService(options: {
           flow,
           request,
           reused,
+          onPage,
         )
-      : describeComponent(selected.index, flow, request);
+      : describeComponent(selected.index, flow, request, onPage);
     const { completion } = selected.result;
     let reset = true;
     const delivered = view.items.filter(
       (item) => Buffer.byteLength(JSON.stringify(item)) + 1 <= options.maxMessageBytes - 700,
     );
     if (request.explore === 'controls' && current()) {
+      const navigation = createSourceLinks(
+        selected.result,
+        flow,
+        request,
+        onPage && { index: selected.index, files: onPage },
+      );
+      for (const [index, item] of delivered.entries()) {
+        if (item.kind !== 'control' || item.related) continue;
+        const links = navigation.links(
+          index,
+          item.source,
+          options.maxMessageBytes - 750 - Buffer.byteLength(JSON.stringify(item)),
+        );
+        if (links.length) delivered[index] = { ...item, links };
+        if (
+          offered(options, item.source.file, selected.result) &&
+          Buffer.byteLength(JSON.stringify(delivered[index])) + 25 <= options.maxMessageBytes - 700
+        )
+          delivered[index] = { ...item, ...(links.length ? { links } : {}), canViewFile: true };
+      }
       views.set(client, {
+        navigation,
+        revision,
         id: request.requestId,
         run: selected,
         items: delivered,
@@ -917,6 +1099,7 @@ export function createScreenService(options: {
       ]);
       const routerFile = options.mapping.routeRoot();
       if (routerFile) files.add(routerFile);
+      for (const file of options.mapping.composers()) if (files.size < maxRoots) files.add(file);
       // A previous screen may mount the same widget under a different parent.
       const current =
         runs.find(
@@ -930,7 +1113,13 @@ export function createScreenService(options: {
         parents.some((p) => current.result.hashes[p.file] !== options.mapping.revision(p.file))
       )
         return;
-      const action = actionSources(current.result, current.index, site.source, placement);
+      const action = actionSources(
+        current.result,
+        current.index,
+        site.source,
+        placement,
+        pages.get(client)?.files,
+      );
       return action && { ...action, result: current.result };
     },
     translateText(
@@ -947,10 +1136,19 @@ export function createScreenService(options: {
         // A hover on this route can arrive before its first batched page index.
         // Only leaving the route or a newer hover supersedes that request.
         clearTimeout(page?.timer);
-        page = { id: pageId, files: new Set(), order: new Map(), texts: [], timer: undefined };
+        page = {
+          id: pageId,
+          files: new Set(),
+          order: new Map(),
+          indexedAt: 0,
+          texts: [],
+          timer: undefined,
+        };
         pages.set(client, page);
         renew();
       }
+      page.indexedAt = Date.now();
+      unindexed.delete(client);
       const before = page.files.size;
       for (const element of elements)
         if (page.files.size < maxRoots) {
@@ -1005,6 +1203,7 @@ export function createScreenService(options: {
       leave(client);
       draftsStarted.delete(client);
       history.delete(client);
+      unindexed.delete(client);
       languages.delete(client);
       runtimeCalls.delete(client);
     },

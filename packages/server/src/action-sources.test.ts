@@ -105,7 +105,7 @@ it('matches the guarded menu and route without borrowing a different action', as
 });
 
 it('enforces file grants, revision checks and cancellation independently of source editing', async () => {
-  const select = await project('apps/playground-react', ['App']);
+  const select = await project('tests/fixtures/react-orders', ['App']);
   const { read, code, policy, sources } = select('BulkActions', 'Home', 'onApprove');
   expect(policy.ai.editSource).toBe(false);
   const approval = await code();

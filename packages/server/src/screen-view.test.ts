@@ -7,6 +7,7 @@ import {
   indexComponents,
   orderedScreenTexts,
   screenTexts,
+  selectUsage,
 } from './screen-view.js';
 
 const reference = (name: string, line = name.charCodeAt(0)) => ({
@@ -176,4 +177,89 @@ it('withholds items that look like secrets', () => {
   const view = describeComponent(index(value), value, { ancestors: [], instance: null });
   expect(view.items.some((item) => item.kind === 'text')).toBe(false);
   expect(view.limited).toBe(true);
+});
+
+/** One place written by `parent`, shown inside the element of `host`. */
+const place = (
+  parent: string,
+  host: string,
+  label: string,
+  change: Partial<ComponentUsage> = {},
+): ComponentUsage => ({
+  parent: reference(parent),
+  single: true,
+  hosts: { components: [reference(host)], open: false, reordered: false },
+  data: [{ kind: 'data', name: label, steps: [], apis: [], updates: [] }],
+  conditions: [],
+  actions: [],
+  ...change,
+});
+const inside = (host: string, position = 0, total = 1) => ({
+  ancestors: [reference(host)],
+  instance: { index: position, total },
+});
+const chosen = (...input: Parameters<typeof selectUsage>) => {
+  const { usage, candidates } = selectUsage(...input);
+  return usage?.data[0]?.name ?? candidates;
+};
+
+it('finds a place through the component that received it as children', () => {
+  const button = flow('Button', [], {
+    usages: [
+      place('Page', 'Header', 'csv'),
+      place('Page', 'Header', 'sync'),
+      place('Row', 'Row', 'edit'),
+    ],
+  });
+  expect(chosen(button, inside('Header', 1, 2))).toBe('sync');
+  expect(chosen(button, inside('Row'))).toBe('edit');
+  // One of two is hidden, or a prop decides the order: position no longer proves the place.
+  expect(chosen(button, inside('Header', 0, 1))).toBe(2);
+  const reordered = { components: [reference('Header')], open: false, reordered: true };
+  expect(
+    chosen(
+      flow('Button', [], {
+        usages: [place('Page', 'Header', 'a', { hosts: reordered }), place('Page', 'Header', 'b')],
+      }),
+      inside('Header', 0, 2),
+    ),
+  ).toBe(2);
+});
+
+it('does not claim a place that the document contradicts', () => {
+  const button = flow('Button', [], { usages: [place('Page', 'Header', 'csv')] });
+  expect(chosen(button, inside('Dialog'))).toBe(2);
+  // A portal or a library leaves the path open, so the only known place stays possible.
+  const open = { components: [], open: true, reordered: false };
+  expect(
+    chosen(
+      flow('Button', [], { usages: [place('Page', 'Header', 'csv', { hosts: open })] }),
+      inside('Dialog'),
+    ),
+  ).toBe('csv');
+  expect(chosen(button, { ancestors: [], instance: null })).toBe('csv');
+});
+
+it('tells pages with the same header apart only by elements that prove one of them', () => {
+  const button = flow('Button', [], {
+    usages: [place('Orders', 'Header', 'csv'), place('Dash', 'Header', 'sync')],
+  });
+  const components = index(
+    button,
+    flow('Header', [], { anchored: true }),
+    flow('Orders', ['Header', 'Table']),
+    flow('Dash', ['Header', 'Chart']),
+    flow('Table', [], { anchored: true }),
+    flow('Chart', [], { anchored: true }),
+  );
+  const on = (...names: string[]) => ({
+    index: components,
+    files: new Set(names.map((name) => `src/${name}.tsx`)),
+  });
+  expect(chosen(button, inside('Header'))).toBe(2);
+  expect(chosen(button, inside('Header'), on('Button', 'Header', 'Table'))).toBe('csv');
+  expect(chosen(button, inside('Header'), on('Button', 'Header', 'Chart'))).toBe('sync');
+  // Nothing indexed yet, or both seen since the screen opened.
+  expect(chosen(button, inside('Header'), on('Button', 'Header'))).toBe(2);
+  expect(chosen(button, inside('Header'), on('Header', 'Table', 'Chart'))).toBe(2);
 });

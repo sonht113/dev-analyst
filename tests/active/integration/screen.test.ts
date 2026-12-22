@@ -1,11 +1,13 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
+import { createWorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import { analyzeScreen, createWorkerAnalyzer, screenLimits } from '@devanalyst/analyzer';
 import {
+  componentRequestSchema,
   componentUpdateSchema,
   configSchema,
   runtimeTranslationSchema,
@@ -17,6 +19,7 @@ import {
   type ScreenTranslation,
 } from '@devanalyst/core';
 import { createViteAnalysisCache } from '../../../packages/server/src/cache.js';
+import { createSourceMapping } from '../../../packages/server/src/mapping.js';
 import { createScreenService } from '../../../packages/server/src/screen.js';
 import { claudeFixture } from '../helpers/claude-fixture.js';
 
@@ -60,8 +63,10 @@ function session(
   ai: Record<string, unknown> = {},
   maxMessageBytes = 16384,
   glossary?: (text: string) => string | null,
+  selection?: NonNullable<Parameters<typeof createScreenService>[0]['fileSelection']>,
 ) {
   const config = configSchema.parse({
+    ...(selection ? { source: { fullFile: [file] } } : {}),
     ai: { enabled: true, permittedPaths: ['src/**'], timeoutMs: 8000, ...ai },
   });
   const persistence = createViteAnalysisCache({
@@ -78,13 +83,18 @@ function session(
     failures: string[] = [];
   const size = (payload: unknown) =>
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(maxMessageBytes - 200);
+  const access = createWorkspaceAccess(f.root, config.source);
+  const mapping = createSourceMapping(access, '/__devanalyst/mapping-runtime.js');
   const service = createScreenService({
+    access,
     workspaceRoot: f.root,
     config,
     ...(glossary ? { glossary } : {}),
-    mapping: { revision: (path: string) => f.revisions.get(path) ?? null } as Parameters<
-      typeof createScreenService
-    >[0]['mapping'],
+    ...(selection ? { fileSelection: selection } : {}),
+    mapping: {
+      ...mapping,
+      revision: (path: string) => f.revisions.get(path) ?? null,
+    },
     analyze: createWorkerAnalyzer({ workspaceRoot: f.root, source: config.source }).analyzeScreen,
     persistence,
     claude: { executable: f.executable },
@@ -113,6 +123,8 @@ function session(
     kind: 'button',
   });
   return {
+    config,
+    mapping,
     service,
     stop,
     translations,
@@ -488,4 +500,303 @@ it('does not send what is not Japanese, already prepared from source, or looks l
     state: 'SKIPPED',
   });
   expect(await f.inferences()).toHaveLength(before);
+});
+
+it('binds definition ordinals to the delivered client, route, item and revision before reading', async () => {
+  const f = await project();
+  await f.edit(
+    file,
+    `import {Child} from './Child';
+ export function App(){
+   function start(){return 42}
+   return <main><button onClick={start}>Open</button><Child/></main>
+ }`,
+  );
+  const current = session(f, { enabled: false });
+  const { items, last } = await current.describe('App', file, 2, 2, undefined, 'controls');
+  const item = items.findIndex((i) => i.kind === 'control' && i.links?.length);
+  const control = items[item];
+  if (!last || control?.kind !== 'control' || !control.links?.[0]) throw Error('missing link');
+  const step = {
+    snapshot: last.requestId,
+    group: 'definition' as const,
+    item,
+    index: control.links[0].index,
+  };
+  async function navigate(change: Partial<typeof step> = {}, client = 'browser', pathname = '/') {
+    const requestId = randomUUID();
+    current.service.request(client, {
+      requestId,
+      step: { ...step, ...change },
+      component: { name: 'App', file, start: { line: 2, column: 2 } },
+      revision: f.revisions.get(file) ?? null,
+      ancestors: [],
+      instance: null,
+      route: { pathname, hashPath: null },
+      explore: 'controls',
+    });
+    const response = () => current.components.find((c) => c.requestId === requestId);
+    await expect.poll(() => response()?.state).toMatch(/READY|FAILED/);
+    return response()?.snippets;
+  }
+  expect((await navigate())?.[0]?.code).toBe('function start(){return 42}');
+  expect(await navigate({}, 'second')).toEqual([]);
+  expect(await navigate({}, 'browser', '/other')).toEqual([]);
+  expect(await navigate({ item: item + 1 })).toEqual([]);
+  expect(await navigate({ index: 511 })).toEqual([]);
+  expect(await navigate({ snapshot: randomUUID() })).toEqual([]);
+  await f.edit(child, childCode + '\n');
+  expect(await navigate()).toEqual([]);
+  current.service.invalidate(child);
+  expect(await navigate()).toEqual([]);
+  expect(await f.inferences()).toHaveLength(0);
+});
+
+it('binds one-shot file grants to the active selection and revalidates permission and dependencies', async () => {
+  const f = await project();
+  const code =
+    `import {Child} from './Child';
+export function App(){
+  function start(){return 42}
+  return <main><button onClick={start}>Open</button><Child/></main>
+}
+// ` + '注文🍀'.repeat(2000);
+  await f.edit(file, code);
+  const inspection = randomUUID();
+  let signal = new AbortController().signal;
+  const current = session(f, { enabled: false }, 4096, undefined, (_client, id) =>
+    id === inspection
+      ? {
+          signal,
+          revision: sha(code),
+          source: { file, start: { line: 4, column: 16 }, end: null },
+        }
+      : undefined,
+  );
+  await current.mapping.transform(code, join(f.root, file));
+  const { items, last } = await current.describe('App', file, 2, 1, undefined, 'controls');
+  const item = items.findIndex((i) => i.kind === 'control' && i.canViewFile);
+  const control = items[item];
+  if (!last || control?.kind !== 'control' || !control.links?.[0]) throw Error('missing control');
+  const step = { snapshot: last.requestId, item, group: 'opening' as const, index: 0 };
+  const component = { name: 'App', file, start: { line: 2, column: 1 } };
+  const base = {
+    component,
+    revision: sha(code),
+    ancestors: [],
+    instance: null,
+    explore: 'controls' as const,
+  };
+  async function ask(
+    grant?: string,
+    client = 'browser',
+    pathname = '/',
+    change: Record<string, unknown> = {},
+  ) {
+    const requestId = randomUUID();
+    const req = componentRequestSchema.parse({
+      ...base,
+      requestId,
+      step: { ...step, file: { inspection, grant }, ...change },
+    });
+    current.service.request(client, { ...req, route: { pathname, hashPath: null } });
+    const frames = () => current.components.filter((x) => x.requestId === requestId);
+    await expect.poll(() => frames().at(-1)?.state, { interval: 10 }).toMatch(/READY|FAILED/);
+    return frames();
+  }
+  async function issue() {
+    const response = await ask();
+    expect(response).toHaveLength(1);
+    expect(response[0]?.snippets).toBeUndefined();
+    const id = response[0]?.fileGrant?.id;
+    if (!id) throw Error('missing grant');
+    return id;
+  }
+  const denied = [expect.objectContaining({ state: 'FAILED', snippets: [] })];
+  const id = await issue();
+  expect(await ask(id, 'foreign')).toEqual(denied);
+  expect(await ask(id, 'browser', '/other')).toEqual(denied);
+  expect(await ask(id, 'browser', '/', { snapshot: randomUUID() })).toEqual(denied);
+  const frames = await ask(id);
+  expect(frames.length).toBeGreaterThan(1);
+  expect(frames.map((x) => x.snippets?.[0]?.code).join('')).toBe(code);
+  frames.forEach((frame, i) =>
+    expect(frame.filePart).toEqual({
+      id,
+      revision: sha(code),
+      bytes: Buffer.byteLength(code),
+      part: i + 1,
+      total: frames.length,
+    }),
+  );
+  expect(await ask(id)).toEqual(denied);
+  expect(
+    await ask(await issue(), 'browser', '/', {
+      group: 'definition',
+      index: control.links[0].index,
+    }),
+  ).toEqual(denied);
+  const old = await issue();
+  signal = new AbortController().signal;
+  expect(await ask(old)).toEqual(denied);
+  const expired = await issue();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11000);
+  try {
+    expect(await ask(expired)).toEqual(denied);
+  } finally {
+    clock.mockRestore();
+  }
+  const revoke = await issue();
+  current.config.source.fullFile = [];
+  expect(await ask(revoke)).toEqual(denied);
+  expect(await ask()).toEqual(denied);
+  current.config.source.fullFile = [file];
+  const stale = await issue();
+  await f.edit(child, childCode + '\n');
+  expect(await ask(stale)).toEqual(denied);
+  expect(await f.inferences()).toEqual([]);
+});
+
+it('accepts only explicit frontend names and file ordinals without client ranges', () => {
+  for (const value of [
+    'src/**',
+    'src/**/*.tsx',
+    '/App.tsx',
+    '../App.tsx',
+    'src/App.ts',
+    'src/.env',
+    'src/../App.jsx',
+  ])
+    expect(configSchema.safeParse({ source: { fullFile: [value] } }).success).toBe(false);
+  const step = {
+    group: 'opening',
+    item: 1,
+    index: 0,
+    snapshot: randomUUID(),
+    file: { inspection: randomUUID() },
+  };
+  const schema = componentRequestSchema.shape.step;
+  expect(schema.safeParse(step).success).toBe(true);
+  for (const change of [
+    { file: undefined },
+    { index: 1 },
+    { expand: 0 },
+    { file: { ...step.file, path: file } },
+    { offset: 2 },
+  ])
+    expect(schema.safeParse({ ...step, ...change }).success).toBe(false);
+});
+
+it('returns the enclosing component only to the live selection and narrows blocked blocks', async () => {
+  const f = await project();
+  const filler = '  // 注文🍀' + 'x'.repeat(60) + '\n';
+  const code = `import {Child} from './Child';
+export function Outer(){
+  function Nested(){return <i>nested</i>}
+  return <main><h1>Title</h1><Nested/><Child/></main>
+}
+export const Form = () => (
+  <section>
+    <header><h2>Form</h2><small>note</small></header>
+    <input type="password" />
+  </section>
+);
+export const Long = () => {
+${filler.repeat(120)}  return <p>long</p>;
+};
+export const Status = () => <label><em>State</em><select><option value="open">Open</option></select></label>;
+`;
+  await f.edit(file, code);
+  const at = (text: string) => {
+    const before = code.slice(0, code.indexOf(text)).split('\n');
+    return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 };
+  };
+  const inspection = randomUUID();
+  let start = at('<h1>');
+  const controller = new AbortController();
+  const current = session(f, { enabled: false }, 4096, undefined, (client, id, route) =>
+    client === 'browser' && id === inspection && route.pathname === '/'
+      ? { signal: controller.signal, revision: sha(code), source: { file, start, end: null } }
+      : undefined,
+  );
+  await current.mapping.transform(code, join(f.root, file));
+  const { items, last } = await current.describe('Outer', file, 2, 1, undefined, 'controls');
+  if (!last) throw Error('missing controls');
+  async function read(change: Record<string, unknown> = {}, client = 'browser', pathname = '/') {
+    const requestId = randomUUID();
+    const request = componentRequestSchema.parse({
+      requestId,
+      component: { name: 'Outer', file, start: { line: 2, column: 1 } },
+      revision: sha(code),
+      ancestors: [],
+      instance: null,
+      explore: 'controls',
+      step: {
+        snapshot: last?.requestId,
+        item: items.length,
+        group: 'component',
+        index: 0,
+        expand: 0,
+        inspection,
+        ...change,
+      },
+    });
+    current.service.request(client, { ...request, route: { pathname, hashPath: null } });
+    const frames = () => current.components.filter((x) => x.requestId === requestId);
+    await expect.poll(() => frames().at(-1)?.state, { interval: 10 }).toMatch(/READY|FAILED/);
+    const first = frames()[0]?.snippets?.[0];
+    return {
+      first,
+      frames: frames().length,
+      code: frames()
+        .map((x) => x.snippets?.[0]?.code ?? '')
+        .join(''),
+    };
+  }
+  const outer = await read();
+  expect(outer.code).toMatch(/^export function Outer[\s\S]*<\/main>\n\}$/);
+  expect(outer.first).toMatchObject({ scope: 'component', selection: { file, start } });
+  expect(outer.first?.canViewFile).toBeUndefined();
+  start = at('<i>');
+  expect((await read()).code).toBe('function Nested(){return <i>nested</i>}');
+  start = at('<p>');
+  const long = await read();
+  expect(long.frames).toBeGreaterThan(1);
+  expect(long.code).toContain('export const Long');
+  expect(long.code.split('\n')).toHaveLength(123);
+  // A password field and a literal option value block the component, not its clean parts.
+  start = at('<h2>');
+  expect(await read()).toMatchObject({
+    code: '<header><h2>Form</h2><small>note</small></header>',
+    first: { scope: 'element' },
+  });
+  start = at('<em>');
+  expect((await read()).code).toBe('<em>State</em>');
+  start = at('<h1>');
+  expect((await read({}, 'other')).code).toBe('');
+  expect((await read({}, 'browser', '/other')).code).toBe('');
+  expect((await read({ inspection: randomUUID() })).code).toBe('');
+  expect((await read({ snapshot: randomUUID() })).code).toBe('');
+  controller.abort();
+  expect((await read()).code).toBe('');
+  expect(await f.inferences()).toEqual([]);
+  const schema = componentRequestSchema.shape.step;
+  const step = {
+    group: 'component',
+    item: 0,
+    index: 0,
+    expand: 0,
+    inspection,
+    snapshot: inspection,
+  };
+  expect(schema.safeParse(step).success).toBe(true);
+  for (const change of [
+    { inspection: undefined },
+    { expand: undefined },
+    { index: 1 },
+    { file: { inspection } },
+    { group: 'action' },
+    { source: file },
+  ])
+    expect(schema.safeParse({ ...step, ...change }).success).toBe(false);
 });
