@@ -220,7 +220,12 @@ async function digest(text: string): Promise<string> {
 
 export function createInspectionClient(options: {
   send: (
-    type: 'inspector.request' | 'inspector.explain' | 'inspector.ask' | 'inspector.cancel',
+    type:
+      | 'inspector.request'
+      | 'inspector.explain'
+      | 'inspector.translate'
+      | 'inspector.ask'
+      | 'inspector.cancel',
     payload: unknown,
   ) => boolean;
   route: () => RoutePayload;
@@ -285,6 +290,18 @@ export function createInspectionClient(options: {
           item.group === 'purpose' && item.confidence !== 'UNKNOWN' && item.cacheStatus !== 'stale',
       );
       return item ? { ...item, destination: lane.destination } : undefined;
+    },
+    translateSource() {
+      if (
+        accepting &&
+        expandedSelection &&
+        current?.translation.error === 'TRANSLATION_DEFERRED' &&
+        current.translation.state === 'NOT_ANALYZED'
+      )
+        options.send('inspector.translate', {
+          requestId: current.requestId,
+          route: options.route(),
+        });
     },
     explain() {
       if (accepting && expandedSelection && current?.ai.error === 'EXPLAIN_DEFERRED')
@@ -446,15 +463,20 @@ export function createInspectionClient(options: {
     },
     preparedTranslation(screen: TranslationSnapshot): PreparedTranslation | null {
       const lane = current?.translation;
+      const deferred = lane?.state === 'NOT_ANALYZED' && lane.error === 'TRANSLATION_DEFERRED';
       if (
         !selectedDigests ||
         !accepting ||
         !lane ||
         screen.language !== selectedDigests.language ||
         (!['QUEUED', 'ANALYZING', 'READY', 'FAILED'].includes(lane.state) &&
+          !deferred &&
           !(lane.state === 'NOT_ANALYZED' && lane.error === 'AI_DISABLED')) ||
         (lane.state === 'READY' && lane.cache === 'stale') ||
-        (lane.error !== null && lane.error !== 'NO_STATIC_TEXT' && !lane.error.startsWith('AI_'))
+        (!deferred &&
+          lane.error !== null &&
+          lane.error !== 'NO_STATIC_TEXT' &&
+          !lane.error.startsWith('AI_'))
       )
         return null;
       const { whole, fragments } = selectedDigests;

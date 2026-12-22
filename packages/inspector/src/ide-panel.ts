@@ -1,7 +1,8 @@
 import type { SourceReference } from '@devanalyst/core';
 import { setIcon, type createInspectionPanel } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
-import { createBusinessFlow, createActionEvidence } from './business-flow.js';
+import { createBusinessFlow } from './business-flow.js';
+import { createSourcePanel } from './source-panel.js';
 import { createIdeWindow } from './ide-window.js';
 import { ideStyles } from './ide-styles.js';
 
@@ -44,7 +45,10 @@ export function createIdePanel(
   const top = make(panel, 'div', 'ide-top');
   const title = make(top, 'button', 'ide-title');
   title.type = 'button';
-  const frame = createIdeWindow(panel, title, notice, (width) => flow.resize(width));
+  const frame = createIdeWindow(panel, title, notice, (width) => {
+    flow.resize(width);
+    reader.resize(width);
+  });
   const layout = make(top, 'div', 'ide-layout');
   const nav = make(panel, 'div', 'ide-tabs');
   const footer = make(panel, 'div', 'ide-footer');
@@ -66,6 +70,7 @@ export function createIdePanel(
   function show(tab: Tab) {
     scrollByTab.set(current, body.scrollTop);
     if (tab !== 'settings') last = tab;
+    if (current === 'source' && tab !== 'source') reader.invalidate();
     current = tab;
     if (tab === 'source') content.technical.open = true;
     if (tab === 'settings') content.more.open = true;
@@ -137,7 +142,8 @@ export function createIdePanel(
       notice();
     }
   });
-  const evidence = createActionEvidence(content.technical, content.openEvidence);
+  const reader = createSourcePanel(content, previewStep, notice);
+  content.onReadFinding(reader.readFinding);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
   actions.insertBefore(prefs, close);
@@ -187,6 +193,7 @@ export function createIdePanel(
         content.technical.open = current === 'source';
         content.more.open = current === 'settings';
       } else {
+        reader.reset();
         frame.stop();
         frame.restore();
         body.prepend(header);
@@ -206,6 +213,8 @@ export function createIdePanel(
     if (selected !== previous) {
       previous = selected;
       scrollByTab.clear();
+      reader.reset();
+      reader.standard();
       flow.reset();
       flow.section.open = true;
       body.scrollTop = 0;
@@ -240,6 +249,8 @@ export function createIdePanel(
     update,
     edit() {
       show('source');
+      reader.quick();
+      body.scrollTop = 0;
     },
     showSource(ref: SourceReference | null) {
       source = ref;
@@ -267,7 +278,9 @@ export function createIdePanel(
       return active;
     },
     flow,
-    evidence,
+    evidence: reader.render,
+    escapeReader: reader.escape,
+    checkReader: reader.checkSession,
     get sourceTab() {
       return active && current === 'source';
     },
@@ -305,6 +318,8 @@ export function createIdePanel(
     },
     close() {
       compactSettings.hidden = true;
+      reader.reset();
+      reader.standard();
       flow.reset();
       scrollByTab.clear();
       if (active) tools.append(toggle);

@@ -64,6 +64,7 @@ export interface ElementInspectorOptions {
     target: ComponentTarget | null,
     deferExplanation?: boolean,
   ) => void;
+  readonly onTranslateSource?: () => void;
   readonly onExplain?: () => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
   readonly cachedPurpose?: (
@@ -323,7 +324,7 @@ export function startElementInspector(
     #panel .finding-sections h3{color:var(--accent);font-size:13px}
     .finding-sections [data-origin=ai] .finding{border-inline-start:3px solid var(--accent)}
     .finding-group h4{font-size:12px;margin:12px 0 6px}
-    #panel .translate-runtime{margin-top:8px;color:var(--accent)}
+    #panel .translate-runtime,#panel .translate-source{margin-top:8px;color:var(--accent)}
     .confidence{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:1px 6px;margin:4px;font-size:10px;font-weight:650}.verified{color:#047857}.inferred{color:#a16207}.unknown{color:#64748b}
     .finding{padding:8px;border:1px solid #8190a555;border-radius:7px;margin:8px 0;overflow-wrap:anywhere}.finding-time,.cache-chip,.source-notice,.empty-evidence{font-size:11px;opacity:.85}
     .source-code{font:11.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-line);padding:8px 10px;margin:6px 0;max-height:240px;overflow:auto;border-radius:8px;scrollbar-width:thin}
@@ -747,14 +748,9 @@ export function startElementInspector(
       };
     },
     ...(options.onReviewEdit ? { reviewEdit: options.onReviewEdit } : {}),
-    ...(options.onExplain
-      ? {
-          explain: () => {
-            deferExplanation = false;
-            options.onExplain?.();
-          },
-        }
-      : {}),
+    // Keep direct Quick Edit active through language changes and reinspection.
+    ...(options.onExplain ? { explain: options.onExplain } : {}),
+    ...(options.onTranslateSource ? { translateSource: options.onTranslateSource } : {}),
     ...(options.onAsk ? { ask: options.onAsk } : {}),
   });
   const components = options.components;
@@ -1448,6 +1444,7 @@ export function startElementInspector(
         deferExplanation,
       );
     const inspection = options.getInspection?.() ?? null;
+    if (ide?.active && !ide.sourceTab) ide.checkReader(inspection);
     let prepared: PreparedTranslation | null = null;
     if (
       detailed &&
@@ -1985,6 +1982,11 @@ export function startElementInspector(
       'input,textarea,select,[contenteditable]:not([contenteditable="false"])',
     );
     if (surface.querySelector('.edit-dialog:modal')) return;
+    if (event.key === 'Escape' && ide?.sourceTab && isOwned && ide.escapeReader()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     // Let open inspector controls handle Escape before dismissing the whole inspector.
     if (event.key === 'Escape' && isOwned && element?.closest('.edit-source,.business-index[open]'))
       return;

@@ -101,6 +101,21 @@ const source = (value: unknown): boolean =>
   file(value['file']) &&
   (value['start'] === null || position(value['start'])) &&
   (value['end'] === null || position(value['end']));
+const sourceLinks = (value: unknown) =>
+  value === undefined ||
+  list(
+    value,
+    128,
+    (link) =>
+      record(link) &&
+      count(link['row'], 262144) &&
+      count(link['column'], 262144) &&
+      count(link['length'], 160) &&
+      link['length'] !== 0 &&
+      count(link['index'], 511) &&
+      ['prop', 'local', 'function', 'import'].includes(String(link['kind'])) &&
+      (link['candidate'] === undefined || source(link['candidate'])),
+  );
 const reference = (value: unknown): boolean =>
   record(value) && text(value['name'], 160) && file(value['file']) && position(value['start']);
 const step = (value: unknown): boolean =>
@@ -203,6 +218,8 @@ function item(value: unknown): value is ComponentItem {
         reference(value['owner']) &&
         text(value['label'], 160) &&
         source(value['source']) &&
+        (value['canViewFile'] === undefined || value['canViewFile'] === true) &&
+        sourceLinks(value['links']) &&
         (value['bindings'] === undefined ||
           list(
             value['bindings'],
@@ -272,6 +289,26 @@ function item(value: unknown): value is ComponentItem {
       return false;
   }
 }
+function validGrant(value: unknown) {
+  return (
+    record(value) &&
+    typeof value['id'] === 'string' &&
+    /^[a-f0-9-]{36}$/.test(value['id']) &&
+    digest(value['revision'])
+  );
+}
+function validPart(value: unknown) {
+  return (
+    record(value) &&
+    validGrant(value) &&
+    count(value['part'], 256) &&
+    count(value['total'], 256) &&
+    count(value['bytes'], 262144) &&
+    !!value['part'] &&
+    !!value['total'] &&
+    !!value['bytes']
+  );
+}
 export function isComponentUpdate(value: unknown): value is ComponentUpdate {
   return (
     record(value) &&
@@ -284,6 +321,8 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
     typeof value['reset'] === 'boolean' &&
     count(value['candidates'], 999) &&
     list(value['items'], 32, item) &&
+    (value['fileGrant'] === undefined || validGrant(value['fileGrant'])) &&
+    (value['filePart'] === undefined || validPart(value['filePart'])) &&
     (value['snippets'] === undefined ||
       list(
         value['snippets'],
@@ -291,6 +330,12 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
         (snippet) =>
           record(snippet) &&
           source(snippet['source']) &&
+          (snippet['canViewFile'] === undefined || snippet['canViewFile'] === true) &&
+          sourceLinks(snippet['links']) &&
+          (snippet['selection'] === undefined || source(snippet['selection'])) &&
+          (snippet['scope'] === undefined ||
+            snippet['scope'] === 'component' ||
+            snippet['scope'] === 'element') &&
           (snippet['totalLines'] === undefined ||
             (count(snippet['totalLines'], 262145) && snippet['totalLines'] !== 0)) &&
           text(snippet['code'], 4096) &&
@@ -341,7 +386,7 @@ export function componentChain(element: Element): ComponentBoundary[] {
   }
   return chain;
 }
-/** Position among equal components under one parent, which lets Node pick the exact JSX place. */
+/** Position among equal components directly under one parent, so Node can pick the JSX place. */
 function instanceOf(
   chain: readonly ComponentBoundary[],
   index: number,
@@ -358,6 +403,9 @@ function instanceOf(
     const element = node as Element;
     if (resolveComponentId(element) !== own.component.id) continue;
     if (resolveComponentBoundary(element)?.element !== element) continue;
+    // The same component mounted deeper, by a table or a dialog in between, is not a sibling.
+    const above = element.parentElement;
+    if (above && resolveComponentBoundary(above)?.element !== parent.element) continue;
     if (element === own.element) position = total;
     total++;
   }
@@ -483,26 +531,116 @@ export function createComponentClient(options: {
     describe(target: ComponentTarget): void {
       describe(target);
     },
-    previewStep(step: NonNullable<ComponentRequest['step']>): Promise<Snippets> {
+    previewStep(
+      step: NonNullable<ComponentRequest['step']>,
+      signal?: AbortSignal,
+    ): Promise<Snippets> {
       preview?.finish([]);
       return new Promise((resolve) => {
         if (
           !controls ||
           current?.state !== 'READY' ||
           current.requestId !== step.snapshot ||
+          signal?.aborted ||
           stopped
         )
           return resolve([]);
-        const id = crypto.randomUUID();
-        const timer = setTimeout(() => finish([]), 5000);
+        let id = crypto.randomUUID();
+        const target = controls,
+          route = options.route();
+        const timer = setTimeout(() => finish([]), step.file ? 10000 : 5000);
+        let grant: ComponentUpdate['fileGrant'],
+          previous: ComponentUpdate['filePart'],
+          bytes = 0;
+        const abort = () => finish([]);
+        signal?.addEventListener('abort', abort, { once: true });
+        function sendFile(key: string, cancel = false) {
+          return (
+            step.file &&
+            options.send('component.request', {
+              ...target,
+              requestId: cancel ? crypto.randomUUID() : id,
+              route,
+              step: {
+                ...step,
+                file: {
+                  inspection: step.file.inspection,
+                  grant: key,
+                  ...(cancel ? { cancel: true } : {}),
+                },
+              },
+            })
+          );
+        }
         function finish(snippets: Snippets) {
           clearTimeout(timer);
-          if (preview?.id === id) preview = null;
+          signal?.removeEventListener('abort', abort);
+          if (preview?.id !== id) return;
+          preview = null;
+          if (!snippets.length && grant && (!previous || previous.part !== previous.total))
+            sendFile(grant.id, true);
           resolve(snippets);
         }
         let block: Snippets[number] | undefined;
         function accept(update: ComponentUpdate) {
-          if (update.state === 'FAILED') return finish([]);
+          if (update.state === 'FAILED' || update.error || update.items.length) return finish([]);
+          if (step.file) {
+            if (!crypto.subtle) return finish([]);
+            if (!grant) {
+              if (
+                !update.fileGrant ||
+                update.filePart ||
+                update.snippets ||
+                update.state !== 'READY' ||
+                !update.reset
+              )
+                return finish([]);
+              grant = update.fileGrant;
+              id = crypto.randomUUID();
+              preview = { id, finish, accept };
+              if (!sendFile(grant.id)) finish([]);
+              return;
+            }
+            const meta = update.filePart,
+              piece = update.snippets?.[0];
+            if (
+              !meta ||
+              update.fileGrant ||
+              !piece ||
+              update.snippets?.length !== 1 ||
+              piece.source.start?.line !== 1 ||
+              piece.source.start.column !== 1 ||
+              !piece.source.end ||
+              meta.id !== grant.id ||
+              meta.revision !== grant.revision ||
+              meta.part !== (previous?.part ?? 0) + 1 ||
+              meta.part > meta.total ||
+              update.reset !== !previous ||
+              (update.state === 'READY') !== (meta.part === meta.total) ||
+              (previous && (previous.total !== meta.total || previous.bytes !== meta.bytes)) ||
+              (block && JSON.stringify(block.source) !== JSON.stringify(piece.source))
+            )
+              return finish([]);
+            previous = meta;
+            bytes += new TextEncoder().encode(piece.code).length;
+            if (bytes > meta.bytes) return finish([]);
+            block = { source: piece.source, code: (block?.code ?? '') + piece.code };
+            if (update.state === 'READY') {
+              if (bytes !== meta.bytes) return finish([]);
+              const complete = block;
+              void crypto.subtle
+                .digest('SHA-256', new TextEncoder().encode(complete.code))
+                .then((hash) => {
+                  const hex = Array.from(new Uint8Array(hash), (byte) =>
+                    byte.toString(16).padStart(2, '0'),
+                  ).join('');
+                  finish(hex === meta.revision ? [complete] : []);
+                })
+                .catch(() => finish([]));
+            }
+            return;
+          }
+          if (update.filePart || update.fileGrant) return finish([]);
           if (step.expand === undefined)
             return finish(update.state === 'READY' ? (update.snippets ?? []) : []);
           const part = update.snippets?.[0];
@@ -516,7 +654,7 @@ export function createComponentClient(options: {
             return finish([]);
           const code = (block?.code ?? '') + part.code;
           if (code.length > 256 * 1024) return finish([]);
-          block = { code, source: part.source };
+          block = { ...(block ?? part), code };
           if (update.state === 'READY') finish([block]);
         }
         preview = { id, finish, accept };
