@@ -17,8 +17,9 @@ let stage = 'setup';
 try {
   const api = ja ? 'mockApi' : 'demoApi';
   const apiFile = ja ? 'mock-api.ts' : 'demo-api.ts';
-  for (const f of ['package.json', 'index.html', 'src', apiFile, 'tsconfig.json'])
-    await cp(join(base, f), join(root, f), { recursive: true });
+  const content = ja ? base : resolve('tests/fixtures/react-orders');
+  for (const f of ['package.json', 'index.html', 'src', apiFile, ...(ja ? ['tsconfig.json'] : [])])
+    await cp(join(content, f), join(root, f), { recursive: true });
   if (!ja)
     await writeFile(
       join(root, 'tsconfig.json'),
