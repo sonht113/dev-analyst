@@ -4,6 +4,7 @@ import { claudeFixture } from '../active/helpers/claude-fixture.js';
 import { registerNextCodex } from './next-codex.live.js';
 import { stopChild } from '../active/helpers/child.js';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve, join } from 'node:path';
@@ -22,15 +23,32 @@ async function freePort() {
   await new Promise<void>((done) => server.close(() => done()));
   return address.port;
 }
-async function fixture(framework: 'react' | 'next', bundler = 'turbopack', configuration?: string) {
+async function fixture(
+  framework: 'react' | 'next',
+  bundler = 'turbopack',
+  configuration?: string,
+  playground = false,
+  /** Changes the copied project before its server starts. */
+  prepare?: (root: string) => Promise<void>,
+) {
   const base = resolve('apps/playground-' + framework),
     root = await mkdtemp(join(base, '.devanalyst-framework-'));
   const port = await freePort();
+  // The React journeys assert exact source lines, so they use a frozen copy of a small app.
+  // The temporary root stays in the workspace app, where its dependencies resolve.
+  const content =
+    framework === 'react' && !playground ? resolve('tests/fixtures/react-orders') : base;
   const files =
     framework === 'react'
-      ? ['src', 'index.html', 'vite.config.ts', 'demo-api.ts', 'package.json']
+      ? [
+          'src',
+          'index.html',
+          'vite.config.ts',
+          playground ? 'server' : 'demo-api.ts',
+          'package.json',
+        ]
       : ['app', 'next.config.ts', 'dev.mjs', 'package.json'];
-  for (const file of files) await cp(join(base, file), join(root, file), { recursive: true });
+  for (const file of files) await cp(join(content, file), join(root, file), { recursive: true });
   await writeFile(
     join(root, 'tsconfig.json'),
     JSON.stringify({
@@ -49,6 +67,7 @@ async function fixture(framework: 'react' | 'next', bundler = 'turbopack', confi
     }),
   );
   if (configuration) await writeFile(join(root, 'devanalyst.config.ts'), configuration);
+  await prepare?.(root);
   const windows = process.platform === 'win32';
   const args =
     framework === 'next'
@@ -830,7 +849,7 @@ for (const bundler of ['webpack', 'turbopack']) {
       const app = await fixture(
         'next',
         bundler,
-        "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+        "export default {source:{include:['app/**'],fullFile:['app/components/InspectorLab.tsx']}, inspector:{layout:'ide'},ai:{enabled:false}}",
       );
       try {
         await page.goto(app.url);
@@ -847,6 +866,35 @@ for (const bundler of ['webpack', 'turbopack']) {
         await expect(card.locator('.quick-title')).toContainText('カウント');
         await expect(card.locator('.quick-impact')).toContainText('count > 3');
         await expect(card.locator('.quick-summary')).not.toContainText('/api/next-orders');
+        await page.keyboard.press('Escape');
+        await select(page, '#save');
+        await card.locator('.ide-tabs [data-icon=source]').click();
+        const reader = card.locator('.src-reader');
+        await expect(reader.locator('pre')).toContainText('<button');
+        const whole = reader.locator('.src-whole');
+        await whole.press('Enter');
+        await expect(whole).toHaveAttribute('aria-pressed', 'true');
+        await expect(reader.locator('pre')).toContainText('import { useState }');
+        await whole.press('Enter');
+        await expect(reader.locator('pre')).not.toContainText('import { useState }');
+        await expect(reader.locator('pre')).toContainText('export function InspectorLab');
+        // Diagnostics stay closed, and what could not be resolved is a position like any other.
+        await expect(card.locator('.technical-info')).not.toHaveAttribute('open');
+        await expect(card.locator('.raw-findings')).toBeHidden();
+        await reader
+          .locator('.src-symbol')
+          .filter({ hasText: /^save$/ })
+          .press('Enter');
+        await reader
+          .locator('.src-symbol')
+          .filter({ hasText: /^probeOrders$/ })
+          .press('Enter');
+        await expect(reader.locator('pre')).toContainText('/api/next-orders');
+        await reader.locator('.src-nav > button').first().click();
+        await expect(reader.locator('pre')).toContainText('function save');
+        await card.locator('.src-row[data-kind=api]').first().press('Enter');
+        await expect(reader).toHaveAttribute('data-state', 'ready');
+        await expect(reader.locator('pre')).toContainText('/api/next-orders');
         await page.keyboard.press('Escape');
       } finally {
         await app.close();
@@ -868,6 +916,7 @@ for (const bundler of ['webpack', 'turbopack']) {
         await select(page, '#save');
         const panel = page.locator('devanalyst-inspector #panel');
         await panel.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+        await panel.locator('button[aria-controls=devanalyst-edit-source]').click();
         const composer = panel.locator('.edit-source');
         const picker = composer.locator('.edit-picker select');
         await expect(picker).toBeVisible({ timeout: 15000 });
@@ -909,6 +958,7 @@ for (const bundler of ['webpack', 'turbopack']) {
         await select(page, '#save');
         const panel = page.locator('devanalyst-inspector #panel');
         await panel.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+        await panel.locator('button[aria-controls=devanalyst-edit-source]').click();
         await panel.locator('.edit-source textarea').fill('Change 保存 to 確認');
         await panel.getByRole('button', { name: 'Review diff' }).click();
         const tab = page.frameLocator('devanalyst-inspector .edit-dialog iframe');
@@ -992,6 +1042,12 @@ test('react Vite: selected call sites agree across Source and Business after par
     await expect(evidence).toContainText('src/App.tsx');
     await expect(evidence).toContainText('src/Action.tsx');
     await expect(evidence).not.toContainText(no);
+    const reader = card.locator('.src-reader');
+    await reader.locator('.src-symbol').filter({ hasText: /^run$/ }).press('Enter');
+    await expect(reader.locator('pre')).toContainText('go={');
+    await reader.locator('.src-symbol').first().press('Enter');
+    await expect(reader.locator('pre')).toContainText(yes);
+    await expect(reader.locator('pre')).not.toContainText(no);
     await card.locator('.ide-tabs [data-icon=business]').click();
     await expect(card.locator('.business-diagram')).toContainText(yes);
     await expect(card.locator('.business-diagram')).not.toContainText(no);
@@ -1047,6 +1103,17 @@ test('react Vite: selected call sites agree across Source and Business after par
     const section = card.locator(tab === 'source' ? '.action-evidence' : '.business-flow');
     await expect(section).toContainText('UNKNOWN');
     await expect(section).not.toContainText(/\/(left|updated)/);
+    if (tab === 'source') {
+      const reader = card.locator('.src-reader');
+      const candidate = reader.getByRole('link', { name: / · run$/ });
+      await expect(candidate).toHaveCSS('text-decoration-style', 'double');
+      await candidate.press('Enter');
+      await expect(reader.locator('pre')).toContainText('<button');
+      const choices = reader.locator('.src-choices button').filter({ hasText: 'INFERRED · run' });
+      await expect(choices).toHaveCount(2);
+      await choices.last().press('Enter');
+      await expect(reader.locator('pre')).toContainText('go={second}');
+    }
   }
 });
 
@@ -1072,6 +1139,7 @@ test('react Vite: approval guards, selected row and renamed Lab counter remain s
   };
   await inspect('#save');
   await expect(source).toContainText('attempts < 5');
+  await expect(source.locator('.src-whole')).toBeHidden();
   await expect(source).toContainText('attempts > 3');
   await expect(source).toContainText("action: 'refresh'");
   await expect(source).not.toContainText('saveOrder');
@@ -1098,9 +1166,870 @@ test('react Vite: approval guards, selected row and renamed Lab counter remain s
   ])
     await expect(source).toContainText(text);
   await expect(source).not.toContainText('probeOrders');
+  const reader = source.locator('.src-reader');
+  await expect(reader.locator('pre')).toContainText('disabled={!canApprove}');
+  const link = (name: string) => reader.locator('.src-symbol').filter({ hasText: name }).first();
+  const back = reader.locator('.src-nav > button').first();
+  const forward = reader.locator('.src-nav > button').nth(1);
+  const pre = reader.locator('pre');
+  await expect(back).toBeDisabled();
+  const symbol = link('canApprove');
+  await expect(symbol).toBeVisible({ timeout: 15000 });
+  const bounds = await symbol.boundingBox();
+  if (!bounds) throw new Error('Missing source token');
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(bounds.x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 2, y, { steps: 8 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('canApprov');
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await expect(back).toBeDisabled();
+  await expect(symbol).toHaveAttribute('tabindex', '0');
+  await link('canApprove').press('Enter');
+  await expect(pre).toHaveText('canApprove={canApprove}');
+  await link('canApprove').click();
+  await expect(pre).toContainText('const canApprove');
+  await reader.locator('.src-nav nav button').first().click();
+  await expect(link('canApprove')).toBeFocused();
+  await link('onApprove').click();
+  await expect(pre).toHaveText('onApprove={approve}');
+  await expect(forward).toBeDisabled();
+  await link('approve').click();
+  await expect(pre).toContainText('function approve');
+  await link('execute').press('Enter');
+  await expect(pre).toContainText('function execute');
+  await pre.press('Control+f');
+  const search = reader.locator('.src-search input');
+  await expect(search).toBeFocused();
+  await search.fill('setError(');
+  await expect(reader.locator('output')).toHaveText('1 / 2');
+  await search.press('Enter');
+  await expect(reader.locator('output')).toHaveText('2 / 2');
+  await expect(reader.locator('.src-hit')).not.toHaveCount(0);
+  await search.press('Shift+Enter');
+  await expect(reader.locator('output')).toHaveText('1 / 2');
+  await search.fill('not-in-this-snippet');
+  await expect(reader.locator('output')).toHaveText('0 / 0');
+  await search.press('Escape');
+  await expect(search).toBeHidden();
+  await expect(card).toBeVisible();
+  await link('saveOrder').focus();
+  const offset = await pre.evaluate((el) => {
+    el.scrollTop = 54;
+    return el.scrollTop;
+  });
+  expect(offset).toBeGreaterThan(0);
+  await page.keyboard.press('Enter');
+  await expect(pre).toContainText('/api/react-orders');
+  await expect(reader.locator('.src-path')).toContainText('orders.ts');
+  await back.click();
+  await expect(link('saveOrder')).toBeFocused();
+  await expect.poll(() => pre.evaluate((el) => el.scrollTop)).toBe(offset);
+  await back.click();
+  await expect(link('execute')).toBeFocused();
+  await forward.click();
+  await expect(pre).toContainText('function execute');
+  await card.locator('.ide-tabs [data-icon=business]').click();
+  await card.locator('.ide-tabs [data-icon=source]').click();
+  await expect(pre).toContainText('function execute');
+  await forward.click();
+  await expect(pre).toContainText('/api/react-orders');
+  await source.locator('.src-row[data-kind=hop]').first().click();
+  await expect(pre).toHaveText('onApprove={approve}');
+  const locked = source.locator('.src-row[data-kind=disabled]');
+  await expect(locked).toHaveCount(4);
+  await expect(locked.first()).toBeInViewport();
+  await locked.first().press('Enter');
+  await expect(reader.locator('[data-selected]').first()).toContainText("role === 'reviewer'");
+  await expect(reader.locator('pre')).toContainText("order.status === 'pending'");
+  await expect(reader.locator('.src-path')).toContainText('App.tsx');
+  await reader.locator('.src-wrap').click();
+  await expect(reader.locator('pre')).toHaveCSS('white-space', 'pre');
+  await reader.locator('.src-focus').click();
+  await expect(source.locator('.src-index')).toBeHidden();
+  await reader.locator('.src-focus').press('Enter');
+  await expect(locked.first()).toBeFocused();
+  await card.locator('.ide-top [data-icon=maximize]').click();
+  const handle = source.getByRole('separator');
+  await expect(handle).toHaveAttribute('aria-orientation', 'vertical');
+  const width = () => source.locator('.src-index').evaluate((el) => el.clientWidth);
+  const initial = await width();
+  await handle.press('ArrowRight');
+  expect(await width()).toBeGreaterThan(initial);
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('Missing source divider');
+  await page.mouse.move(box.x + 5, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 90, box.y + 10);
+  await page.mouse.up();
+  expect(await width()).toBeLessThan(initial);
+  await expect(locked.first()).toHaveAttribute('aria-pressed', 'true');
+  await card.locator('.ide-top [data-icon=restore]').click();
+  await expect(handle).toBeHidden();
+  await source.locator('.src-row[data-kind=api]').first().click();
+  await expect(reader.locator('pre')).toContainText('/api/react-orders');
+  await expect(reader.locator('.src-path')).toContainText('orders.ts');
   await expect(page.getByLabel('注文を選択: 42', { exact: true })).toBeChecked();
 });
 
 // Real inference is opt-in and stays outside the offline regression suite.
 if (process.env['DEVANALYST_LIVE_NEXT_CODEX'] === '1')
   registerNextCodex((bundler, config) => fixture('next', bundler, config));
+
+test('react Vite: IDE source history expires on parent HMR in both foreground and background', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const parent = (n: number) => `import {Action} from './Action';
+export default function App(){
+ function send(){return fetch('/endpoint-${n}')}
+ return <main><Action run={send}/></main>
+}`;
+  await writeFile(
+    join(app.root, 'src/Action.tsx'),
+    "export function Action({run}){return <button title='🧾 保存 run' id='navigate' onClick={run}>Go</button>}",
+  );
+  await writeFile(join(app.root, 'src/App.tsx'), parent(0));
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#navigate');
+  const card = page.locator('devanalyst-inspector #panel'),
+    reader = card.locator('.src-reader');
+  const tab = (key: string) => card.locator('.ide-tabs [data-icon=' + key + ']').click();
+  await tab('source');
+  for (let n = 0; n < 2; n++) {
+    const link = reader.locator('.src-symbol').filter({ hasText: /^run$/ });
+    await expect(link).toHaveCount(1, { timeout: 15000 });
+    await expect(reader.locator('.src-nav > button').first()).toBeDisabled();
+    await reader.locator('.src-nav [data-icon=definitions]').click();
+    await reader.locator('.src-choices button').filter({ hasText: 'run' }).press('Enter');
+    await expect(reader.locator('pre')).toHaveText('run={send}');
+    await reader.locator('.src-symbol').press('Enter');
+    await expect(reader.locator('pre')).toContainText('/endpoint-' + n);
+    if (n === 1) await tab('business');
+    await writeFile(join(app.root, 'src/App.tsx'), parent(n + 1));
+    await expect(reader.locator('pre').filter({ hasText: '/endpoint-' + n })).toHaveCount(0, {
+      timeout: 15000,
+    });
+    if (n === 1) await tab('source');
+    await expect(card.locator('.src-index')).toContainText('/endpoint-' + (n + 1), {
+      timeout: 15000,
+    });
+    await expect(reader.locator('pre')).toContainText('<button');
+    await expect(reader.locator('.src-nav > button').first()).toBeDisabled();
+  }
+});
+
+test('react Vite: IDE full file opens only on explicit action, keeps the line and clears on tab change', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {source:{fullFile:['src/components/InspectorLab.tsx']},inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const lab = join(app.root, 'src/components/InspectorLab.tsx');
+  await writeFile(
+    lab,
+    (await readFile(lab, 'utf8')) +
+      '\n' +
+      ('// 注文🍀' + 'x'.repeat(28) + '\n').repeat(2400) +
+      '// endOfLab\n',
+  );
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#save');
+  const card = page.locator('devanalyst-inspector #panel');
+  const source = card.locator('.ide-tabs [data-icon=source]');
+  await source.click();
+  const reader = card.locator('.src-reader'),
+    whole = reader.locator('.src-whole'),
+    pre = reader.locator('pre');
+  await expect(whole).toBeVisible({ timeout: 12000 });
+  const selected = pre.locator('[data-selected]').first();
+  const line = await selected.getAttribute('data-line');
+  await whole.evaluate((el) => {
+    if (el instanceof HTMLButtonElement) el.click();
+  });
+  await expect(whole).toHaveAttribute('aria-pressed', 'false');
+  await expect(pre).not.toContainText('endOfLab');
+  await whole.click();
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
+  await expect(pre).toContainText('endOfLab');
+  for (const offset of [-2, -1, 1, 2])
+    await expect(pre.locator('[data-line="' + (Number(line) + offset) + '"]')).toHaveCount(1);
+  expect(await pre.locator('.code-line').count()).toBeLessThanOrEqual(2000);
+  await expect(selected.locator('.src-symbol').filter({ hasText: /^save$/ })).toHaveCount(1);
+  await expect(selected).toHaveAttribute('data-line', String(line));
+  await pre.press('Control+f');
+  await reader.locator('.src-search input').fill('endOfLab');
+  await expect(reader.locator('.src-search output')).toHaveText('1 / 1');
+  await whole.click();
+  await expect(pre).not.toContainText('endOfLab');
+  await expect(selected).toHaveAttribute('data-line', String(line));
+  await expect(reader.locator('.src-search output')).toHaveText('0 / 0');
+  await whole.click();
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
+  await card.locator('.ide-tabs [data-icon=business]').click();
+  await source.click();
+  await expect(pre).not.toContainText('endOfLab');
+});
+
+test('react Vite: IDE source shows the whole component and moves within it', async ({ page }) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const steps: string[] = [];
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      const group = /"group":"(\w+)"/.exec(String(payload))?.[1];
+      if (group) steps.push(group);
+    }),
+  );
+  await page.goto(app.url);
+  await connected(page);
+  const card = page.locator('devanalyst-inspector #panel');
+  const tab = (key: string) => card.locator('.ide-tabs [data-icon=' + key + ']').click();
+  const reader = card.locator('.src-reader'),
+    pre = reader.locator('pre'),
+    marked = pre.locator('[data-selected]');
+  // A static element has no related action, so its component is the only context.
+  await select(page, 'h1');
+  expect(steps).toEqual([]);
+  await tab('source');
+  await expect(pre).toContainText('export function PageHeading');
+  await expect(pre).toContainText('exportOrders(orders)');
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toContainText('</h1>');
+  await expect(marked).toBeInViewport();
+  await expect(card.locator('.edit-source')).toBeHidden();
+  expect(steps).toEqual(['component']);
+  await page.keyboard.press('Escape');
+
+  steps.length = 0;
+  await select(page, '#save');
+  await tab('source');
+  await expect(pre).toContainText('export function InspectorLab');
+  await expect(marked).toHaveCount(3);
+  await card.locator('.src-row[data-kind=visible]').first().click();
+  await expect(marked).toContainText('count < 5');
+  await expect(pre).toContainText('export function InspectorLab');
+  await card.locator('.src-row[data-kind=hop]').first().click();
+  await expect(marked.first()).toContainText('function save');
+  // Everything above was already on screen. Only another file needs a request.
+  expect(steps).toEqual(['component']);
+  await card.locator('.src-row[data-kind=api]').first().click();
+  await expect(reader.locator('.src-path')).toContainText('orders.ts');
+  await expect(pre).not.toContainText('export function InspectorLab');
+  await reader.locator('.src-nav > button').first().click();
+  await expect(marked.first()).toContainText('function save');
+  await expect(pre).toContainText('export function InspectorLab');
+  expect(steps).toEqual(['component', 'effect']);
+  await page.keyboard.press('Escape');
+
+  // Literal option values keep the filter form out. Its clean title is still readable.
+  await select(page, '.toolbar-title h2');
+  await tab('source');
+  await expect(reader.locator('.src-message')).not.toBeEmpty();
+  await expect(pre).toContainText('toolbar-title');
+  await expect(pre).not.toContainText(/<option|export function/);
+});
+
+test('React playground: every page, lazy route and order workflow works', async ({ page }) => {
+  test.setTimeout(60000);
+  const app = await fixture('react', undefined, 'export default {ai:{enabled:false}}', true);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const nav = page.getByRole('navigation', { name: 'ワークスペース内の移動' });
+  const visit = async (link: string, heading: string) => {
+    await nav.getByRole('link', { name: link }).click();
+    await expect(page.locator('h1')).toHaveText(heading);
+  };
+  await page.goto(app.url);
+  await expect(page.locator('h1')).toHaveText('ダッシュボード');
+  await expect(page.locator('.queue-item')).toHaveCount(5);
+
+  await visit('注文', '注文管理センター');
+  const row = page.getByTestId('order-row-42');
+  const approve = page.getByRole('button', { name: '選択した注文を承認' });
+  await expect(approve).toBeDisabled();
+  await page.getByLabel('注文を選択: 42').check();
+  await approve.click();
+  await expect(row.locator('.status')).toHaveText('承認済み');
+  await expect(page.locator('.toast')).toContainText('1件の注文を承認しました。');
+  await page.getByLabel('注文を検索').fill('該当なし');
+  await page.getByRole('button', { name: '絞り込みを解除' }).click();
+  await page.getByLabel('注文を選択: 45').check();
+  await page.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '注文をキャンセル' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('order-row-45').locator('.status')).toHaveText('キャンセル済み');
+
+  await page.goto(app.url + '/orders/47');
+  await page.getByLabel('数量').fill('0');
+  await expect(page.getByRole('button', { name: '変更を保存' })).toBeDisabled();
+  await page.getByLabel('数量').fill('3');
+  await page.getByRole('button', { name: '変更を保存' }).click();
+  await expect(page.locator('h1')).toHaveText('注文管理センター');
+  await expect(page.getByTestId('order-row-47')).toContainText('3 点');
+
+  await visit('顧客', '顧客');
+  await page.getByRole('link', { name: '青空ストア' }).click();
+  await expect(page.getByRole('table', { name: '顧客の注文履歴' }).locator('tbody tr')).toHaveCount(
+    6,
+  );
+  await page.goBack();
+  await expect(page.locator('h1')).toHaveText('顧客');
+
+  await visit('在庫', '在庫');
+  const product = page.getByTestId('product-p-03');
+  await product.getByRole('button', { name: '在庫を補充' }).click();
+  await dialog.getByRole('button', { name: '補充する' }).click();
+  await expect(product).toContainText('在庫 10 / 40');
+
+  await visit('設定', '設定');
+  await page.getByLabel('デモの権限').selectOption('viewer');
+  await expect(page.getByRole('button', { name: 'デモをリセット' })).toBeDisabled();
+  await page.getByRole('switch', { name: 'APIエラーを再現' }).click();
+  await visit('ダッシュボード', 'ダッシュボード');
+  await page.getByRole('button', { name: 'データを同期' }).click();
+  await expect(page.getByRole('alert', { name: 'デモAPIエラー' })).toContainText('503');
+
+  await visit('検証ラボ', '検証ラボ');
+  await expect(page.locator('[data-pattern]')).toHaveCount(7);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of [
+    '/',
+    '/orders',
+    '/orders/47',
+    '/customers',
+    '/inventory',
+    '/settings',
+    '/lab',
+  ]) {
+    await page.goto(app.url + path);
+    await expect(page.locator('h1')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      path,
+    ).toBeLessThanOrEqual(0);
+  }
+  await page.goto(app.url + '/missing');
+  await expect(page.getByText('ページが見つかりません').last()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('React playground: the inspector follows aliases, barrels, hooks and wrapped components', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'vi'},ai:{enabled:false}}",
+    true,
+  );
+  const panel = page.locator('devanalyst-inspector #panel');
+  const pre = panel.locator('.src-reader pre');
+  const source = () => panel.locator('.ide-tabs [data-icon=source]').click();
+  await page.goto(app.url + '/orders');
+  await connected(page);
+  // The value and the change cross the shared input, the toolbar, the board and a hook.
+  await select(page, '.search input');
+  const summary = panel.locator('.selection-overview');
+  for (const step of ['SearchInput.tsx', 'OrderToolbar.tsx', 'OrderBoard.tsx'])
+    await expect(summary).toContainText(step);
+  await expect(summary).toContainText('useOrderSelection.ts');
+  await page.keyboard.press('Escape');
+
+  await select(page, '[data-testid=order-row-42] .customer strong');
+  await source();
+  await expect(pre).toContainText('export const OrderRow = memo(function OrderRow');
+  await page.keyboard.press('Escape');
+
+  await page.goto(app.url + '/lab');
+  await connected(page);
+  for (const [sample, declaration] of [
+    ['memo', 'export const MemoArrow = memo('],
+    ['forward-ref', 'const RefButton = forwardRef<'],
+    ['class', 'export class ClassCounter extends Component'],
+    ['switch', 'export function SwitchView()'],
+  ] as const) {
+    await select(page, `[data-sample=${sample}]`);
+    await source();
+    await expect(pre).toContainText(declaration);
+    await page.keyboard.press('Escape');
+  }
+  // The private sibling blocks the component listing and never reaches the page.
+  await select(page, '[data-sample=private-parent] span');
+  await source();
+  await expect(panel.locator('.src-message')).not.toBeEmpty();
+  await expect(pre).toContainText('公開テキスト');
+  await expect(panel).not.toContainText('この領域は検査から除外されます');
+  await page.keyboard.press('Escape');
+  await select(page, '#save');
+  await source();
+  await expect(panel.locator('.src-row', { hasText: 'fetchOrders' })).toContainText('api.ts');
+});
+
+/** Overview of a selected element: status, conditions, handler and flow. */
+const summaryOf = (page: Page) => page.locator('devanalyst-inspector #panel .selection-overview');
+
+test('React playground: a shared button shows the handler and conditions of its caller', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'vi'},ai:{enabled:false}}",
+    true,
+  );
+  const summary = summaryOf(page);
+  const check = async (
+    selector: string,
+    expected: readonly string[],
+    absent: readonly string[],
+  ) => {
+    await select(page, selector);
+    for (const text of expected) await expect(summary).toContainText(text, { timeout: 15000 });
+    for (const text of absent) await expect(summary).not.toContainText(text);
+    await page.keyboard.press('Escape');
+  };
+  await page.goto(app.url + '/');
+  await connected(page);
+  await check('.page-heading button', ['reload', 'DashboardPage.tsx'], ['OrdersPage.tsx']);
+  // Both pages hand buttons to the same header and stay loaded after this navigation.
+  await page.locator('nav a[href="/orders"]').click();
+  await expect(page.locator('h1')).toHaveText('注文管理センター');
+  await expect(page.getByTestId('order-row-42')).toBeVisible();
+  await check(
+    '.page-heading button:nth-of-type(1)',
+    ['exportOrders', 'OrdersPage.tsx', 'csv.ts'],
+    ['DashboardPage.tsx'],
+  );
+  await check(
+    '.page-heading button:nth-of-type(2)',
+    ['reload', 'OrdersPage.tsx'],
+    ['exportOrders'],
+  );
+  await select(page, '.page-heading button:nth-of-type(1)');
+  const card = page.locator('devanalyst-inspector #panel');
+  await card.locator('.ide-tabs [data-icon=source]').click();
+  // The file analysis adds its content source and open points to the caller's conditions.
+  const disabled = card.locator('.src-row[data-kind=disabled]');
+  await expect(disabled).toHaveText([/loading/, /saving/], { timeout: 15000 });
+  await expect(card.locator('.src-row[data-kind=value]')).toContainText('children');
+  await expect(card.locator('.technical-details .finding')).toHaveCount(0);
+  const open = card.locator('.src-row[data-kind=unknown]').filter({ hasText: '{...rest}' });
+  await open.press('Enter');
+  const reader = card.locator('.src-reader');
+  await expect(reader.locator('[data-selected]')).toContainText('{...rest}');
+  await expect(reader.locator('.src-message')).toContainText('Chưa xác định tên và giá trị');
+  const diagnostics = card.locator('.technical-info');
+  await expect(diagnostics).toHaveCount(1);
+  await expect(diagnostics).not.toHaveAttribute('open');
+  await diagnostics.locator(':scope > summary').press('Enter');
+  await expect(diagnostics.locator('.raw-findings li').first()).toBeVisible();
+  await diagnostics.locator('.raw-findings [data-group=disabled] a').press('Enter');
+  await expect(reader.locator('[data-selected]')).toContainText('disabled={disabled || busy}');
+  await page.keyboard.press('Escape');
+  await check('[data-testid=order-row-42] button', ['onEdit(order)', 'OrderRow.tsx'], ['handle']);
+  await page.getByLabel('注文を選択: 42').check();
+  await check('.bulk button:nth-of-type(1)', ['handleApprove', 'BulkActions.tsx'], ['handleShip']);
+  await check(
+    '.bulk button:nth-of-type(3)',
+    ['confirmation.open', 'BulkActions.tsx'],
+    ['handleApprove'],
+  );
+});
+
+for (const [framework, bundler] of [
+  ['react', undefined],
+  ['next', 'turbopack'],
+] as const)
+  test(`${framework}: imports through tsconfig paths need no DevAnalyst alias`, async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const source = framework === 'react' ? 'src' : 'app';
+    const app = await fixture(
+      framework,
+      bundler,
+      "export default {inspector:{layout:'ide',language:'vi'},ai:{enabled:false}}",
+      false,
+      async (root) => {
+        const tsconfig = join(root, 'tsconfig.json');
+        const parsed = JSON.parse(await readFile(tsconfig, 'utf8')) as {
+          compilerOptions: Record<string, unknown>;
+        };
+        parsed.compilerOptions['paths'] = { '~/*': [`./${source}/*`] };
+        await writeFile(tsconfig, JSON.stringify(parsed));
+        if (framework === 'react') {
+          const config = join(root, 'vite.config.ts');
+          const code = await readFile(config, 'utf8');
+          await writeFile(
+            config,
+            code.replace('defineConfig({', 'defineConfig({ resolve: { tsconfigPaths: true },'),
+          );
+        } else {
+          // The playground selects another tsconfig; this project keeps the default one.
+          const config = join(root, 'next.config.ts');
+          const code = await readFile(config, 'utf8');
+          await writeFile(config, code.replace(/ {2}typescript: .*\n/, ''));
+        }
+        await writeFile(
+          join(root, source, 'components/ActionButton.tsx'),
+          `import type { ComponentProps } from 'react';
+export function ActionButton({ children, ...rest }: ComponentProps<'button'>) {
+  return <button {...rest}>{children}</button>;
+}
+`,
+        );
+        const bulk = join(root, source, 'components/BulkActions.tsx');
+        const code = await readFile(bulk, 'utf8');
+        await writeFile(
+          bulk,
+          "import { ActionButton } from '~/components/ActionButton';\n" +
+            code.replaceAll('<button', '<ActionButton').replaceAll('</button>', '</ActionButton>'),
+        );
+      },
+    );
+    await page.goto(app.url);
+    await connected(page);
+    await page.getByRole('checkbox', { name: '注文を選択: 42' }).check();
+    await select(page, '.bulk button');
+    const summary = summaryOf(page);
+    await expect(summary).toContainText('onApprove', { timeout: 30000 });
+    await expect(summary).toContainText('BulkActions.tsx');
+    // The callback continues through the page to the request it sends.
+    await expect(summary).toContainText('POST');
+  });
+
+test('react Vite: IDE full file refuses a private tail before sending any part', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {source:{fullFile:['src/components/InspectorLab.tsx']},inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const lab = join(app.root, 'src/components/InspectorLab.tsx');
+  await writeFile(
+    lab,
+    (await readFile(lab, 'utf8')) +
+      '\n// ' +
+      'x'.repeat(14000) +
+      '\n// data-private doNotDiscloseThisTail\n',
+  );
+  let grants = 0,
+    parts = 0;
+  page.on('websocket', (socket) =>
+    socket.on('framereceived', ({ payload }) => {
+      const data = String(payload);
+      if (data.includes('"fileGrant"')) grants++;
+      if (data.includes('"filePart"') || data.includes('doNotDiscloseThisTail')) parts++;
+    }),
+  );
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#save');
+  const card = page.locator('devanalyst-inspector #panel');
+  await card.locator('.ide-tabs [data-icon=source]').click();
+  const reader = card.locator('.src-reader');
+  await reader.locator('.src-whole').click();
+  await expect(reader).toHaveAttribute('data-state', 'unavailable');
+  await expect(reader.locator('pre')).toContainText('<button');
+  expect(grants).toBe(1);
+  expect(parts).toBe(0);
+});
+
+test('react Vite: IDE full file follows a verified import with independent file permission', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {source:{fullFile:['src/components/TestProbe.tsx']},inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const lab = join(app.root, 'src/components/InspectorLab.tsx');
+  await writeFile(
+    join(app.root, 'src/components/TestProbe.tsx'),
+    `export function probeOrders(){return Promise.resolve()}
+export function ProbeBadge(){return <span>Probe badge</span>}`,
+  );
+  await writeFile(
+    lab,
+    (await readFile(lab, 'utf8')).replace('../services/orders.js', './TestProbe.js'),
+  );
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#save');
+  const card = page.locator('devanalyst-inspector #panel');
+  await card.locator('.ide-tabs [data-icon=source]').click();
+  const reader = card.locator('.src-reader'),
+    whole = reader.locator('.src-whole'),
+    pre = reader.locator('pre');
+  await reader
+    .locator('.src-symbol')
+    .filter({ hasText: /^save$/ })
+    .press('Enter');
+  await expect(pre).toContainText('function save');
+  await expect(whole).toBeHidden();
+  await reader
+    .locator('.src-symbol')
+    .filter({ hasText: /^probeOrders$/ })
+    .press('Enter');
+  await expect(pre).toContainText('function probeOrders');
+  await expect(pre).not.toContainText('Probe badge');
+  await whole.click();
+  await expect(pre).toContainText('Probe badge');
+  await reader.locator('.src-nav > button').first().click();
+  await expect(pre).toContainText('function save');
+  await expect(whole).toBeHidden();
+  await expect(pre).not.toContainText('Probe badge');
+});
+
+test('react Vite: IDE reader fits each panel width and remains keyboard accessible in all locales', async ({
+  page,
+}, info) => {
+  test.setTimeout(120000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+  );
+  const card = page.locator('devanalyst-inspector #panel');
+  const source = card.locator('.ide-tabs [data-icon=source]');
+  const reader = card.locator('.src-reader');
+  const go = reader.getByRole('link', { name: / · save$/ });
+  const search = reader.getByRole('textbox');
+  const tabTo = async (selector: string) => {
+    for (let n = 0; n < 40; n++) {
+      if (
+        await card.evaluate(
+          (el, selector) =>
+            el.getRootNode() instanceof ShadowRoot &&
+            el.matches(':focus-within') &&
+            !!el.querySelector(selector + ':focus-visible'),
+          selector,
+        )
+      )
+        return;
+      await page.keyboard.press('Tab');
+    }
+    throw Error('Unreachable keyboard control ' + selector);
+  };
+  for (const language of ['en', 'vi', 'ja']) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(app.url);
+    await page.evaluate(
+      (language) =>
+        localStorage.setItem(
+          'devanalyst.display.v1',
+          JSON.stringify({ language, theme: 'system' }),
+        ),
+      language,
+    );
+    await page.reload();
+    await connected(page);
+    await page.locator('#save').focus();
+    await page.keyboard.press('Alt+Shift+KeyI');
+    await page.keyboard.press('Enter');
+    await expect(card).toBeVisible();
+    await tabTo('.ide-tabs [data-icon=source]');
+    await page.keyboard.press('Enter');
+    await expect(go).toBeVisible({ timeout: 15000 });
+    await expect(go).toHaveCSS('text-decoration-style', 'dotted');
+    await tabTo('.src-reader .src-symbol');
+    await expect(reader.locator('.src-symbol:focus-visible')).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Control+f');
+    await expect(search).toBeFocused();
+    await expect(search).toHaveAccessibleName(
+      /Find in snippet|Tìm trong đoạn mã|表示中のコードを検索/,
+    );
+    await page.keyboard.type('save');
+    await expect(reader.locator('output')).toHaveText('1 / 3');
+    await page.keyboard.press('Escape');
+    await expect(reader.locator('pre')).toBeFocused();
+    await expect(card).toBeVisible();
+    // The search moved to its first match. The selected position restores the marked element.
+    await card.locator('.src-row[data-kind=jsx]').press('Enter');
+    await expect(reader.locator('pre [data-selected]').first()).toBeInViewport();
+    await card.locator('.ide-top [data-icon=maximize]').press('Enter');
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [320, 375, 540, 760, 1100]) {
+        await page.setViewportSize({ width: width + 16, height: 740 });
+        await expect
+          .poll(() => card.evaluate((el) => el.getBoundingClientRect().width))
+          .toBe(width);
+        await expect(source).toHaveAttribute('aria-pressed', 'true');
+        await expect(
+          reader.getByRole('button', { name: /Wrap lines|Ngắt dòng|折り返し/ }),
+        ).toBeInViewport();
+        await expect(reader.locator('pre [data-selected]').first()).toBeInViewport();
+        const problems = await card.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          const elements = el.querySelectorAll<HTMLElement>(
+            '.src-bar button,.src-nav button,.src-row,.src-code,.src-reader,.src-heading',
+          );
+          return Array.from(elements)
+            .filter((node) => {
+              const box = node.getBoundingClientRect();
+              return box.width > 0 && (box.left < bounds.left - 1 || box.right > bounds.right + 1);
+            })
+            .map((node) => node.className);
+        });
+        expect(problems, language + ' ' + theme + ' ' + width).toEqual([]);
+        if (theme === 'dark' && (width === 320 || width === 760))
+          await card.screenshot({ path: info.outputPath(language + '-' + width + '.png') });
+      }
+    }
+    await go.press('Enter');
+    await expect(reader.locator('[data-selected]').first()).toContainText('function save');
+    await expect(reader.locator('pre')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#save')).toBeFocused();
+  }
+});
+
+for (const bundler of ['webpack', 'turbopack']) {
+  test(
+    'next ' +
+      bundler +
+      ': IDE follows the approval prop to its client API and invalidates a changed parent',
+    async ({ page }) => {
+      test.setTimeout(100000);
+      const app = await fixture(
+        'next',
+        bundler,
+        "export default {source:{include:['app/**']},inspector:{layout:'ide'},ai:{enabled:false}}",
+      );
+      await page.goto(app.url);
+      await connected(page);
+      await page.getByLabel('ステータスで絞り込み', { exact: true }).selectOption('pending');
+      await page.getByLabel('注文を選択: 42', { exact: true }).check();
+      const card = page.locator('devanalyst-inspector #panel'),
+        reader = card.locator('.src-reader'),
+        pre = reader.locator('pre');
+      const calls: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/next-orders')
+          calls.push(request.method());
+      });
+      const inspect = async () => {
+        await select(page, '.bulk button');
+        await card.locator('.ide-tabs [data-icon=source]').click();
+        await expect(pre).toContainText('disabled={!canApprove}', { timeout: 15000 });
+        await reader.getByRole('link', { name: / · onApprove$/ }).press('Enter');
+      };
+      await inspect();
+      await expect(pre).toHaveText('onApprove={approve}');
+      for (const token of ['approve', 'execute', 'saveOrder']) {
+        await reader
+          .getByRole('link', { name: new RegExp(' · ' + token + '$') })
+          .first()
+          .press('Enter');
+        await expect(pre).toContainText('function ' + token);
+      }
+      await expect(pre).toContainText('/api/next-orders');
+      await expect(reader.locator('.src-path code')).toContainText('app/services/orders.ts:');
+      const parent = join(app.root, 'app/page.tsx');
+      await writeFile(
+        parent,
+        (await readFile(parent, 'utf8'))
+          .replace('function approve()', 'function reviewOrders()')
+          .replace('onApprove={approve}', 'onApprove={reviewOrders}'),
+      );
+      await expect(reader).not.toContainText('/api/next-orders', { timeout: 20000 });
+      await page.keyboard.press('Escape');
+      await inspect();
+      await expect(pre).toHaveText('onApprove={reviewOrders}');
+      await expect(reader.getByRole('link', { name: / · approve$/ })).toHaveCount(0);
+      expect(calls).toEqual([]);
+    },
+  );
+}
+
+for (const bundler of ['Vite', 'webpack', 'turbopack']) {
+  const framework = bundler === 'Vite' ? 'react' : 'next';
+  test(
+    framework + ' ' + bundler + ': immediate navigation after save reads the freshly compiled JSX',
+    async ({ browser }) => {
+      test.setTimeout(90000);
+      const app = await fixture(
+        framework,
+        bundler,
+        "export default {inspector:{layout:'ide'},ai:{enabled:false},cache:{enabled:false}}",
+      );
+      const file = join(
+        app.root,
+        framework === 'react' ? 'src' : 'app',
+        'components/InspectorLab.tsx',
+      );
+      const original = await readFile(file, 'utf8');
+      for (const title of ['first-save', 'other-save', 'final-save']) {
+        // Use a fresh client so it cannot rely on receiving an earlier HMR broadcast.
+        const code = original.replace('id="save"', 'id="save" title="' + title + '"');
+        const revision = createHash('sha256').update(code).digest('hex');
+        await writeFile(file, code);
+        const page = await browser.newPage();
+        try {
+          await page.goto(app.url);
+          await connected(page);
+          if (title === 'final-save') await page.locator('#counter').click();
+          const mapping = await select(page, '#save');
+          expect(mapping).toMatchObject({ status: 'VERIFIED', revision });
+          await expect(page.locator('#save')).toHaveAttribute('title', title);
+          const panel = page.locator('devanalyst-inspector #panel');
+          await panel.locator('.ide-tabs [data-icon=source]').click();
+          await expect(panel.locator('.src-reader pre')).toContainText('title="' + title + '"', {
+            timeout: 15000,
+          });
+          await expect
+            .poll(() =>
+              page.evaluate(
+                () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.revision,
+              ),
+            )
+            .toBe(revision);
+          if (title === 'final-save') {
+            const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+            const next = code.replace(title, 'after-hmr');
+            await writeFile(file, next);
+            await expect(page.locator('#save')).toHaveAttribute('title', 'after-hmr', {
+              timeout: 20000,
+            });
+            await expect(panel.locator('.src-reader')).not.toContainText(title);
+            await expect(page.locator('#counter')).toContainText('1');
+            expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+            await page.keyboard.press('Escape');
+            expect(await select(page, '#save')).toMatchObject({
+              revision: createHash('sha256').update(next).digest('hex'),
+            });
+            await panel.locator('.ide-tabs [data-icon=source]').click();
+            await expect(panel.locator('.src-reader pre')).toContainText('title="after-hmr"', {
+              timeout: 15000,
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    },
+  );
+}

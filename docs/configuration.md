@@ -86,7 +86,7 @@ Thứ tự áp dụng:
 safe defaults → file base → environments[mode] → inline integration config
 ```
 
-Objects merge theo section, arrays replace. Inline `bridge` options ưu tiên hơn `config.bridge`. Low-level analyzer limits tường minh ưu tiên hơn depth profile.
+Objects merge theo section, arrays replace. Inline `bridge` options ưu tiên hơn `config.bridge`. Low-level analyzer limits tường minh ưu tiên hơn depth profile. Alias của Vite và tsconfig được [tự nhận](static-analysis.md#aliases-and-project-scope), không cần khai báo lại.
 
 React/Vite dùng **Vite mode**. Ví dụ chạy playground React với environment `testing`:
 
@@ -226,7 +226,7 @@ export default defineConfig({
 });
 ```
 
-`ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to use AI only for explicit selection. The target language, Vietnamese or English, is chosen in the popup and is not a configuration option.
+`ai.autoTranslate` defaults to `true` and applies only when `ai.enabled` is true: opening a screen sends the Japanese texts of its permitted source files for translation. Set it to `false` to skip automatic screen translation. Ordinary expanded inspection can still request translation of a selected source label. [Direct Quick Edit](inspector-ui.md#sửa-với-ai) reuses local translations and waits for **Translate with AI** before sending a missing label. The target language, Vietnamese or English, is chosen in the popup and is not a configuration option.
 
 `ai.translateRuntimeText` defaults to `false` and applies only when `ai.enabled` is true. When on, an eligible Japanese text without a prepared translation gets a **Translate this text** button in Overview. Pressing it sends the selected visible text of up to 200 characters to the configured AI provider. The answer appears in the same translation box. Private elements, editable fields, excluded routes and text that looks like a secret are skipped. Results stay in memory. Each browser connection allows one request at a time and up to 20 new provider requests per minute. See [ADR 0044](adr/0044-runtime-translation-button.md).
 
@@ -268,6 +268,21 @@ providers: {
 A provider's `models` overrides individual tasks. Claude also accepts `ai.models` as a fallback and uses the legacy `preanalysis.claude.model` when set. An explicit explanation model supplies unset chat and QA models, and for Claude also the unset coding model. Codex retains `ai.providers.codex.codingModel` as its legacy edit override and `ai.providers.codex.model` as its general fallback. DevAnalyst passes models explicitly and runs Codex with `--ignore-user-config`.
 
 The source editor uses the coding default for the provider you select. You can override that model for a review. A review in progress stays pinned to its submitted model. Models come from project defaults and built-in presets. Account availability and costs depend on the CLI provider. See [ADR 0062](adr/0062-task-model-settings.md).
+
+## Full file preview
+
+In the unpublished workspace, **View full file** is off by default. Enable it only on a trusted development page. Scripts on that page can observe the entire original file including comments and code omitted by the bundler. Review each file yourself. Automatic filters cannot detect every secret.
+
+```ts
+export default {
+  inspector: { layout: 'ide' },
+  source: { include: ['src/**'], fullFile: ['src/features/lab/ui/InspectorLab.tsx'] },
+};
+```
+
+Merge these settings into the existing configuration and restart the development server. For the Next.js playground use `app/**` and `app/components/InspectorLab.tsx`. List up to 64 exact workspace-relative JSX or TSX filenames. Inclusion rules, exclusions, canonical paths and client mapping still apply. This grants neither AI access nor write permission. Choose a mapped control and open Source. Use **View full file** to search the entire file, then **Back to snippet** to return to the selection.
+
+Remove the entry or set `fullFile: []`, restart the server and reload the page to revoke access. Previously delivered content cannot be recalled. See [ADR 0074](adr/0074-source-file-view.md) for denial conditions and transfer limits.
 
 ## Local literal edits
 
@@ -321,6 +336,7 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `source.exclude`             | `[]` plus mandatory exclusions        | Up to 100 custom file globs; shared mapping, source reads, analysis, cache validation and editor access policy                                                                                                        |
 | `routes.exclude`             | `[]`                                  | Up to 100 pathname patterns, each up to 512 characters; `*` stays within a segment, `**` crosses segments; literal other characters. Matches pathname or hash-route pathname; no queries/fragments/control characters |
 | `analysis.depth`             | `'standard'`                          | `shallow`, `standard`, `deep`: deterministic maximum graph depth 4, 12, 24; other bounded analyzer budgets remain in force                                                                                            |
+| `source.fullFile`            | omitted (off)                         | Up to 64 exact workspace-relative JSX or TSX files for [full file preview](#full-file-preview)                                                                                                                        |
 | `source.editLiterals`        | `false`                               | Allow reviewed local JSX literal changes independently of AI in the workspace                                                                                                                                         |
 | `ai.enabled`                 | `false`                               | Explicit consent; enabling requires nonempty `ai.permittedPaths`                                                                                                                                                      |
 | `ai.provider`                | `'claude-code'`                       | Single provider, `'claude-code'` or `'codex'`. See [AI providers](#ai-providers).                                                                                                                                     |

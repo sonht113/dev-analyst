@@ -6,6 +6,23 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ## [Unreleased]
 
+### Added
+
+- Tab Mã nguồn hiện cả component chứa phần tử. Bấm tên hàm để tới khai báo, quay lại vị trí cũ, tìm trong đoạn mã và xem toàn file khi được cấp quyền.
+- Tự nhận alias từ Vite hoặc tsconfig, nên phần lớn dự án không cần khai báo lại trong cấu hình DevAnalyst.
+- Với component dùng chung như Button, Inspector chỉ tới handler, nhãn và điều kiện khóa ở nơi gọi.
+
+### Changed
+
+- Tab Mã nguồn gộp các mục kỹ thuật thành một mục Chẩn đoán đóng sẵn. Nguồn nội dung và chỗ chưa xác định trở thành dòng trong Vị trí liên quan. Một nút mở editor và một nút sửa áp dụng cho vị trí đang chọn.
+- Quick Edit chỉ dịch nhãn còn thiếu khi người dùng yêu cầu.
+- Playground React được tổ chức lại theo các lớp app, pages, features, entities và shared.
+
+### Fixed
+
+- Phân tích phần tử giữ lại các file gần nhất và báo kết quả một phần khi dự án vượt giới hạn 64 file, thay vì trả về rỗng.
+- Đồng bộ mã phía trình duyệt khi mở lại trang dev ngay sau khi lưu file.
+
 ## [0.1.0-beta.10] - 2026-12-20
 
 ### Changed

@@ -23,7 +23,9 @@ function stats(values: number[]) {
 async function screens() {
   const { source } = configSchema.parse({ source: { include: ['src/**'] } });
   for (const entry of ['App', 'pages/ProductListPage', 'pages/CartPage']) {
-    const workspaceRoot = resolve(entry === 'App' ? 'apps/playground-react' : 'examples/react-ja');
+    const workspaceRoot = resolve(
+      entry === 'App' ? 'tests/fixtures/react-orders' : 'examples/react-ja',
+    );
     const times: number[] = [];
     for (let i = 0; i < samples + 3; i++) {
       const result = await analyzeScreen(
@@ -335,7 +337,9 @@ async function browserRun() {
   const root = await mkdtemp(join(base, '.devanalyst-e2e-benchmark-'));
   try {
     for (const name of ['src', 'index.html', 'vite.config.ts', 'demo-api.ts', 'package.json'])
-      await cp(join(base, name), join(root, name), { recursive: true });
+      await cp(join(resolve('tests/fixtures/react-orders'), name), join(root, name), {
+        recursive: true,
+      });
     await writeFile(
       join(root, 'devanalyst.config.ts'),
       'export default ' +

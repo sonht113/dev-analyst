@@ -23,6 +23,8 @@ export type {
   StaticAnalysisFinding,
   StaticAnalysisDetail,
 } from '@devanalyst/core';
+export { mergeProjectPaths, readTsconfigPaths, workspaceTarget } from './project-paths.js';
+export type { ProjectPaths } from './project-paths.js';
 export { createWorkerAnalyzer } from './worker.js';
 export { createPageOrchestrator } from './preanalysis.js';
 export type { PageOrchestratorOptions, PageAnalysisSnapshot } from './preanalysis.js';
@@ -35,6 +37,7 @@ export type { FrameworkAdapter } from './framework-adapter.js';
 export type { SourceInspectionOrigin } from './source-inspection.js';
 
 export { analyzeScreen, componentKey, screenLimits } from './component-flow.js';
+export { maxUsages } from './component-trace.js';
 export { jsxLiteralRange } from './edit-ranges.js';
 export type { DraftCheck } from './draft-check.js';
 export type { EditLookup, EditRanges } from './edit-ranges.js';

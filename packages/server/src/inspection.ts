@@ -50,7 +50,9 @@ interface FollowUp {
   readonly questionId: string;
   readonly controller: AbortController;
 }
+type DeferredLane = 'ai' | 'translation';
 interface Session {
+  fileReady?: boolean;
   request: Request;
   controller: AbortController;
   routeKey: string;
@@ -59,7 +61,7 @@ interface Session {
   /** In-memory only; never logged or persisted. Cleared with the selection. */
   history: { readonly question: string; readonly answer: string }[];
   asked: number;
-  explain?: () => Promise<void>;
+  deferred: Partial<Record<DeferredLane, () => Promise<void>>>;
   edit?: {
     key: string;
     targets: Map<string, SourceReference>;
@@ -390,7 +392,7 @@ export function createInspectionService(options: {
       cacheStatus: finding.cacheStatus,
     };
   }
-  async function translation(client: string, session: Session): Promise<void> {
+  async function translation(client: string, session: Session, explicit = false): Promise<void> {
     const request = session.request,
       origin = options.mapping.inspect(request.element),
       variants = origin?.variants;
@@ -502,6 +504,13 @@ export function createInspectionService(options: {
       send(client, session, 'translation', 'NOT_ANALYZED', [], {
         error: translator ? 'EXPAND_TO_TRANSLATE' : 'AI_DISABLED',
       });
+      return;
+    }
+    // Quick Edit can use every local answer above. Recheck mapping, source and cache
+    // on demand instead of retaining an old literal or a cache generation.
+    if (request.deferExplanation && !explicit) {
+      session.deferred.translation = () => translation(client, session, true);
+      send(client, session, 'translation', 'NOT_ANALYZED', [], { error: 'TRANSLATION_DEFERRED' });
       return;
     }
     send(client, session, 'translation', 'ANALYZING');
@@ -758,6 +767,9 @@ export function createInspectionService(options: {
         alreadyCached || result.findings.some((finding) => finding.cacheStatus === 'fresh')
           ? 'fresh'
           : 'miss';
+    session.fileReady =
+      request.mode === 'expanded' &&
+      result.sourceHashes[site.source.file] === request.element.revision;
     if (request.mode === 'expanded' && (localEditing || aiEditing)) {
       const targets = new Map<string, SourceReference>([['element', site.source]]);
       for (const item of selected.items) {
@@ -935,7 +947,7 @@ export function createInspectionService(options: {
       }
     };
     if (request.deferExplanation && session.edit) {
-      session.explain = explain;
+      session.deferred.ai = explain;
       send(client, session, 'ai', 'NOT_ANALYZED', [], { error: 'EXPLAIN_DEFERRED' });
       return;
     }
@@ -1042,6 +1054,24 @@ export function createInspectionService(options: {
     active.delete(client);
   }
   return {
+    fileSelection(
+      client: string,
+      id: string,
+      route: Request['route'],
+    ): { source: SourceReference; revision: string; signal: AbortSignal } | undefined {
+      const session = active.get(client);
+      if (
+        !session?.fileReady ||
+        session.request.requestId !== id ||
+        session.routeKey !== routeKey(route) ||
+        session.controller.signal.aborted
+      )
+        return;
+      const { element } = session.request;
+      const site = options.mapping.resolve(element);
+      if (!site || options.mapping.inspect(element)?.private !== false) return;
+      return { source: site.source, revision: element.revision, signal: session.controller.signal };
+    },
     request(client: string, request: Request): void {
       cancel(client);
       if (stopped) return;
@@ -1052,6 +1082,7 @@ export function createInspectionService(options: {
         followup: null,
         history: [],
         asked: 0,
+        deferred: {},
       };
       active.set(client, session);
       if (active.size > 32) {
@@ -1078,24 +1109,28 @@ export function createInspectionService(options: {
         });
       jobs.add(run);
     },
-    explain(client: string, input: Extract<ClientEvent, { type: 'inspector.explain' }>['payload']) {
+    resume(
+      client: string,
+      lane: DeferredLane,
+      input: Extract<ClientEvent, { type: 'inspector.explain' | 'inspector.translate' }>['payload'],
+    ) {
       const session = active.get(client);
       if (
-        !session?.explain ||
+        !session?.deferred[lane] ||
         session.request.requestId !== input.requestId ||
         session.routeKey !== routeKey(input.route) ||
         !options.mapping.resolve(session.request.element)
       )
         return;
-      const run = session.explain;
-      delete session.explain;
-      send(client, session, 'ai', 'QUEUED');
+      const run = session.deferred[lane];
+      delete session.deferred[lane];
+      send(client, session, lane, 'QUEUED');
       const timeout = setTimeout(() => {
         if (active.get(client) === session) cancel(client, true);
       }, options.config.ai.timeoutMs + 10000);
       const job = run()
         .catch(() => {
-          send(client, session, 'ai', 'FAILED', [], { error: 'INSPECTOR_UNAVAILABLE' });
+          send(client, session, lane, 'FAILED', [], { error: 'INSPECTOR_UNAVAILABLE' });
         })
         .finally(() => {
           clearTimeout(timeout);

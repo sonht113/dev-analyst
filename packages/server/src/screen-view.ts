@@ -1,4 +1,4 @@
-import { componentKey } from '@devanalyst/analyzer';
+import { componentKey, maxUsages } from '@devanalyst/analyzer';
 import { isSafeCacheContent } from '@devanalyst/cache';
 import type {
   ComponentFlow,
@@ -96,36 +96,106 @@ export function orderedScreenTexts(
   return [...texts.values()];
 }
 
+/** What the open screen shows about the components that could have mounted something. */
+export interface ScreenEvidence {
+  readonly index: ComponentIndex;
+  /** Files with an element on the screen since it opened. */
+  readonly files: ReadonlySet<string>;
+}
+type Placement = Pick<ComponentRequest, 'ancestors' | 'instance'>;
+
 /**
- * Chooses the place that mounted the hovered instance. Source order equals mounted order only when
- * every place renders exactly once; otherwise the ambiguity is reported instead of guessed.
+ * Several pages can hand a button to the same header. A page is ruled out when an element that it
+ * always renders never appeared, and the last one left is accepted only when something that no other
+ * page mounts did appear. Missing proof keeps every place, so the answer stays ambiguous.
  */
+function onScreen(sites: readonly ComponentUsage[], evidence: ScreenEvidence | undefined) {
+  const parents = new Map(sites.map((site) => [componentKey(site.parent), site.parent]));
+  if (parents.size < 2 || !evidence) return sites;
+  const { index, files } = evidence;
+  const always = (key: string) =>
+    (index.get(key)?.children ?? []).flatMap((child) =>
+      child.reference && child.relation.type === 'always' ? [child.reference] : [],
+    );
+  const absent = (key: string) =>
+    !!index.get(key)?.anchored && !files.has(parents.get(key)?.file ?? '');
+  const left = [...parents.keys()].filter(
+    (key) =>
+      !absent(key) &&
+      !always(key).some(
+        (child) => index.get(componentKey(child))?.anchored && !files.has(child.file),
+      ),
+  );
+  const only = left[0];
+  if (!only || left.length !== 1) return sites;
+  const elsewhere = new Set(
+    [...parents.keys()]
+      .filter((key) => key !== only)
+      .flatMap((key) => (index.get(key)?.children ?? []).map((child) => child.reference?.file)),
+  );
+  const proven =
+    (index.get(only)?.anchored && files.has(parents.get(only)?.file ?? '')) ||
+    always(only).some((child) => files.has(child.file) && !elsewhere.has(child.file));
+  return proven ? sites.filter((site) => componentKey(site.parent) === only) : sites;
+}
+/**
+ * JSX places that agree with the document around the selected instance. `matched` is false when the
+ * document names no place; `refuted` means that it contradicts every known one.
+ */
+export function placements(
+  flow: ComponentFlow,
+  request: Placement,
+  evidence?: ScreenEvidence,
+): {
+  readonly sites: readonly ComponentUsage[];
+  readonly matched: boolean;
+  readonly refuted: boolean;
+} {
+  const { usages } = flow;
+  const around = request.ancestors[0];
+  if (!around) return { sites: usages, matched: false, refuted: false };
+  const key = componentKey(around);
+  const matched = usages.filter((usage) =>
+    (usage.hosts?.components ?? [usage.parent]).some((host) => componentKey(host) === key),
+  );
+  if (matched.length) return { sites: onScreen(matched, evidence), matched: true, refuted: false };
+  const possible = usages.filter((usage) => usage.hosts?.open !== false);
+  return possible.length || !usages.length
+    ? { sites: possible, matched: false, refuted: false }
+    : { sites: usages, matched: false, refuted: true };
+}
+/** Source order equals mounted order only when every place of one parent renders exactly once. */
+export function exactSite(
+  sites: readonly ComponentUsage[],
+  instance: ComponentRequest['instance'],
+): ComponentUsage | undefined {
+  const parent = sites[0] && componentKey(sites[0].parent);
+  return instance?.total === sites.length &&
+    sites.every(
+      (site) => site.single && !site.hosts?.reordered && componentKey(site.parent) === parent,
+    )
+    ? sites[instance.index]
+    : undefined;
+}
+/** Chooses the place that mounted the hovered instance, or reports the ambiguity. */
 export function selectUsage(
   flow: ComponentFlow,
-  request: Pick<ComponentRequest, 'ancestors' | 'instance'>,
+  request: Placement,
+  evidence?: ScreenEvidence,
 ): { readonly usage: ComponentUsage | null; readonly candidates: number } {
-  const parent = request.ancestors[0];
-  const same = parent
-    ? flow.usages.filter((usage) => componentKey(usage.parent) === componentKey(parent))
-    : [];
-  const usages = same.length ? same : flow.usages;
-  const first = usages[0];
+  const { sites, matched, refuted } = placements(flow, request, evidence);
+  // Every known place is contradicted, so at least one more exists outside the analyzed source.
+  if (refuted) return { usage: null, candidates: sites.length + 1 };
+  const first = sites[0];
   if (!first) return { usage: null, candidates: 0 };
-  if (usages.length === 1) return { usage: first, candidates: 1 };
+  if (sites.length === 1) return { usage: first, candidates: 1 };
   const facts = ({ data, conditions, actions, controls }: ComponentUsage) =>
     JSON.stringify([data, conditions, actions, controls]);
   const expected = facts(first);
-  if (usages.every((usage) => usage === first || facts(usage) === expected))
+  if (sites.every((usage) => usage === first || facts(usage) === expected))
     return { usage: first, candidates: 1 };
-  if (
-    same.length &&
-    request.instance?.total === usages.length &&
-    usages.every((usage) => usage.single)
-  ) {
-    const exact = usages[request.instance.index];
-    if (exact) return { usage: exact, candidates: 1 };
-  }
-  return { usage: null, candidates: usages.length };
+  const exact = matched ? exactSite(sites, request.instance) : undefined;
+  return exact ? { usage: exact, candidates: 1 } : { usage: null, candidates: sites.length };
 }
 
 export interface ComponentView {
@@ -167,9 +237,10 @@ function componentTree(index: ComponentIndex, flow: ComponentFlow) {
 export function describeComponent(
   index: ComponentIndex,
   flow: ComponentFlow,
-  request: Pick<ComponentRequest, 'ancestors' | 'instance'>,
+  request: Placement,
+  files?: ReadonlySet<string>,
 ): ComponentView {
-  const { usage, candidates } = selectUsage(flow, request);
+  const { usage, candidates } = selectUsage(flow, request, files && { index, files });
   const { nodes, limited: treeLimited } = componentTree(index, flow);
   const texts = screenTexts(index, [flow]);
   const limited = treeLimited || texts.length > maxTexts;
@@ -207,8 +278,13 @@ export function exploreComponent(
   flow: ComponentFlow,
   request: ComponentRequest,
   reused: boolean,
+  files?: ReadonlySet<string>,
 ): ComponentView {
-  const { usage, candidates } = selectUsage(flow, request);
+  const { usage, candidates } = selectUsage(
+    flow,
+    request,
+    files && { index: current.index, files },
+  );
   const items: ComponentItem[] = [];
   const seen = new Set<string>();
   let limited = false;
@@ -260,7 +336,7 @@ export function exploreComponent(
             site.controlsLimited ||
             site.actions.length >= 24 ||
             site.data.length >= 12 ||
-            component.usages.length >= 12
+            component.usages.length >= maxUsages
           )
             limited = true;
           for (const action of site.actions) {
@@ -322,7 +398,7 @@ export function exploreComponent(
         for (const site of sites.length ? sites : [child]) {
           if (
             site.controlsLimited ||
-            child.usages.length >= 12 ||
+            child.usages.length >= maxUsages ||
             site.actions.some((a) => a.limited)
           )
             limited = true;

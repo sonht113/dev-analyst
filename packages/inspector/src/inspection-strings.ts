@@ -7,7 +7,7 @@ import type {
 } from '@devanalyst/core';
 export type DisplayLanguage = 'en' | 'vi' | 'ja';
 const en = {
-  technicalInfo: 'Technical information',
+  technicalInfo: 'Diagnostics',
   jsxOrigin: 'JSX origin',
   jsxVerified: 'Verified',
   unknownComponent: 'Component unavailable',
@@ -250,6 +250,7 @@ const en = {
   preparingBusiness: 'Analyzing source code…',
   analyzingBusiness: 'AI is analyzing the business logic…',
   technicalAnalysis: 'Technical details (AST)',
+  rawFindings: 'Raw findings (AST)',
   purpose: 'Components, props and JSX relationships',
   noMatches: 'No findings match the filters.',
   visibility: 'Visibility conditions',
@@ -323,7 +324,7 @@ const en = {
 };
 export type Label = keyof typeof en;
 const vi: Record<Label, string> = {
-  technicalInfo: 'Thông tin kỹ thuật',
+  technicalInfo: 'Chẩn đoán',
   jsxOrigin: 'Vị trí JSX',
   jsxVerified: 'Đã xác minh',
   unknownComponent: 'Chưa xác định component',
@@ -566,6 +567,7 @@ const vi: Record<Label, string> = {
   preparingBusiness: 'Đang phân tích mã nguồn…',
   analyzingBusiness: 'AI đang phân tích nghiệp vụ…',
   technicalAnalysis: 'Thông tin kỹ thuật (AST)',
+  rawFindings: 'Phát hiện thô (AST)',
   purpose: 'Component, props và quan hệ JSX',
   noMatches: 'Không có kết quả khớp với bộ lọc.',
   visibility: 'Điều kiện hiển thị',
@@ -638,7 +640,7 @@ const vi: Record<Label, string> = {
   followupRejected: 'Câu hỏi bị từ chối: có thể chứa thông tin bí mật hoặc vượt giới hạn AI.',
 };
 const ja: Record<Label, string> = {
-  technicalInfo: '技術情報',
+  technicalInfo: '診断',
   jsxOrigin: 'JSX の位置',
   jsxVerified: '確認済み',
   unknownComponent: 'コンポーネント不明',
@@ -879,6 +881,7 @@ const ja: Record<Label, string> = {
   preparingBusiness: 'ソースコードを解析しています…',
   analyzingBusiness: 'AI が業務ロジックを分析しています…',
   technicalAnalysis: '技術情報（AST）',
+  rawFindings: '検出結果の一覧（AST）',
   purpose: 'コンポーネント、props、JSX の関係',
   noMatches: 'フィルターに一致する結果はありません。',
   visibility: '表示条件',

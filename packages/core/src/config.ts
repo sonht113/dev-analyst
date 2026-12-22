@@ -144,6 +144,16 @@ export const configSchema = z
       .optional(),
     source: z
       .strictObject({
+        fullFile: z
+          .array(
+            workspacePathSchema.refine(
+              (path) =>
+                /^[\p{L}\p{N}_ .@/-]+\.[jt]sx$/u.test(path) &&
+                path.split('/').every((part) => part && part !== '.' && part !== '..'),
+            ),
+          )
+          .max(64)
+          .optional(),
         editLiterals: z.boolean().default(false).optional(),
         include: z.array(workspacePathSchema).min(1).max(100).default(['src/**']),
         exclude: z

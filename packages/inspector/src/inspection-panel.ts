@@ -124,6 +124,10 @@ export function factText(item: Pick<InspectorItem, 'group' | 'title'>): string {
   return clip(title, 48);
 }
 const ICONS = {
+  find: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
+  definitions: 'M4 5h13M4 10h10M4 15h5M13 20l7-7M14 13h6v6',
+  editor: 'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',
+  focusCode: 'M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6',
   file: 'M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5',
   move: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
   pin: 'M9 3h6l-1 7 3 3v2H7v-2l3-3zM12 15v6',
@@ -172,6 +176,7 @@ export function createInspectionPanel(
     translation: TranslationLanguage;
     /** The developer chose another target language for Japanese texts. */
     translate: (language: TranslationLanguage) => void;
+    translateSource?: () => void;
     translateRuntime?: (metadata: ElementMetadata) => void;
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
@@ -347,6 +352,13 @@ export function createInspectionPanel(
   translationStatus.className = 'cache-chip';
   translationStatus.dataset['testid'] = 'translation-status';
   translationStatus.setAttribute('aria-live', 'polite');
+  const translateSource = make('button', translationSection);
+  translateSource.type = 'button';
+  translateSource.className = 'translate-source';
+  translateSource.hidden = true;
+  translateSource.addEventListener('click', (event) => {
+    if (event.isTrusted && !translateSource.hidden) options.translateSource?.();
+  });
   const translateRuntime = make('button', translationSection);
   translateRuntime.type = 'button';
   translateRuntime.className = 'translate-runtime';
@@ -533,6 +545,8 @@ export function createInspectionPanel(
   composer.className = 'edit-source';
   composer.id = 'devanalyst-edit-source';
   editElement.setAttribute('aria-controls', composer.id);
+  /** The IDE has one edit button. Null means it edits the selected element. */
+  let position: { id: string; source: SourceReference } | null = null;
   const editHeader = make('div', composer);
   editHeader.className = 'edit-header';
   const location = make('strong', editHeader);
@@ -596,7 +610,7 @@ export function createInspectionPanel(
   const reviewPopup = createEditReview(options.surface, composer, instruction, notice);
   // Only mapped ranges in the current selection can own drafts. Never persist instructions.
   const drafts = new Map<string, string>();
-  let editTarget: string | null = 'element';
+  let editTarget: string | null = options.ide ? null : 'element';
   let draftRange = '';
   function smartContext() {
     const t = editCopy[language];
@@ -725,7 +739,7 @@ export function createInspectionPanel(
     else if (scopeSelect.value === 'element' && metadata?.mapping.status === 'VERIFIED')
       editAt(editElement, 'element', metadata.mapping.source);
   });
-  function resetEdits() {
+  function resetEdits(keepOpen = false) {
     targets = [];
     callers = [];
     renderCount = undefined;
@@ -736,7 +750,8 @@ export function createInspectionPanel(
     instruction.value = '';
     literal.value = '';
     method.replaceChildren();
-    editTarget = 'element';
+    // The IDE keeps its height for code. The editor opens from its button or Quick Edit.
+    editTarget = options.ide && !keepOpen && !focusEdit ? null : 'element';
     coding?.reset();
   }
   function updateCoding() {
@@ -767,6 +782,7 @@ export function createInspectionPanel(
     editTarget = null;
     composer.hidden = true;
     editElement.hidden = false;
+    editTrigger();
     if (trigger instanceof HTMLButtonElement) trigger.focus();
   }
   editClose.addEventListener('click', closeEdit);
@@ -786,7 +802,8 @@ export function createInspectionPanel(
     updateCoding();
     if (button.nextElementSibling !== composer) button.after(composer);
     button.setAttribute('aria-expanded', 'true');
-    editElement.hidden = button === editElement;
+    if (options.ide) editTrigger();
+    else editElement.hidden = button === editElement;
     renderPicker();
     if (focusEdit) {
       focusEdit = false;
@@ -804,9 +821,29 @@ export function createInspectionPanel(
         source.start?.column,
     );
   }
+  function editTrigger() {
+    if (!options.ide) return;
+    const open = position
+      ? editTarget === position.id
+      : editTarget === 'element' || targets.some((item) => item.id === editTarget);
+    const editable = coding && options.reviewEdit && snapshot?.canEdit;
+    editElement.hidden = !editable || metadata?.mapping.status !== 'VERIFIED' || open;
+    editElement.setAttribute('aria-expanded', String(open));
+    set(
+      editElement,
+      localOnly
+        ? editCopy[language].local
+        : label(language, 'editSource') +
+            ' · ' +
+            (position
+              ? (position.source.file.split('/').at(-1) ?? '') + ':' + position.source.start?.line
+              : 'JSX'),
+    );
+  }
   editElement.addEventListener('click', () => {
     if (metadata?.mapping.status === 'VERIFIED') {
-      editAt(editElement, 'element', metadata.mapping.source);
+      if (position) editAt(editElement, position.id, position.source);
+      else editAt(editElement, 'element', metadata.mapping.source);
       instruction.focus();
     }
   });
@@ -844,7 +881,11 @@ export function createInspectionPanel(
       submitEdit();
     }
   });
-  const filters = make('div', technical);
+  // The IDE keeps the raw findings with the other diagnostics, for reports about the analysis.
+  const raw = info && make('section', info);
+  if (raw) raw.className = 'raw-facts';
+  const rawHeading = raw && make('h4', raw);
+  const filters = make('div', raw ?? technical);
   filters.className = 'inspection-filters';
   const search = make('input', filters);
   search.type = 'search';
@@ -854,14 +895,14 @@ export function createInspectionPanel(
     const option = make('option', confidence);
     option.value = value;
   }
-  const cards = make('div', technical);
+  const cards = make('div', raw ?? technical);
   cards.className = 'finding-sections';
   const empty = make('p', deep);
   empty.className = 'empty-evidence';
   details.append(more);
   search.addEventListener('input', renderItems);
   confidence.addEventListener('change', renderItems);
-  const metadataDetails = make('details', technical);
+  const metadataDetails = make('details', raw ?? technical);
   metadataDetails.className = 'advanced-metadata';
   const metadataSummary = make('summary', metadataDetails),
     metadataText = make('pre', metadataDetails);
@@ -949,6 +990,7 @@ export function createInspectionPanel(
   }
   function status(lane: InspectionLane | undefined): string {
     if (lane?.error === 'EXPLAIN_DEFERRED') return explainLabel();
+    if (lane?.error === 'TRANSLATION_DEFERRED') return route('translate').text;
     if (lane?.error === 'ROUTE_EXCLUDED') return label(language, 'routeExcluded');
     if (!lane) return label(language, 'waiting');
     if (lane.error === 'NO_STATIC_TEXT') return label(language, 'noStaticText');
@@ -975,11 +1017,13 @@ export function createInspectionPanel(
     unpainted.delete(pre);
     pre.hidden = false;
   }
+  let readFinding: ((ref: SourceReference, code: string, detail: string) => boolean) | undefined;
   function evidence(
     container: HTMLElement,
     reference: SourceReference,
     code: string,
     id: string,
+    detail = '',
   ): void {
     const link = make('a', container);
     link.href = '#devanalyst-evidence-' + id;
@@ -990,7 +1034,8 @@ export function createInspectionPanel(
       : label(language, 'unknown');
     link.textContent = `${reference.file}:${position}`;
     link.title = label(language, 'evidence');
-    link.setAttribute('aria-expanded', 'false');
+    const inReader = options.ide && id.startsWith('ast-');
+    if (!inReader) link.setAttribute('aria-expanded', 'false');
     const pre = make('pre', container);
     pre.id = 'devanalyst-evidence-' + id;
     pre.className = 'source-code';
@@ -1001,14 +1046,15 @@ export function createInspectionPanel(
       unpainted.set(pre, () =>
         paintCopyableBlock(pre, [{ code, line: reference.start?.line ?? null }], language),
       );
-    link.setAttribute('aria-controls', pre.id);
+    link.setAttribute('aria-controls', inReader ? 'src-code' : pre.id);
     link.addEventListener('click', (event) => {
       event.preventDefault();
+      if (inReader && readFinding?.(reference, code, detail)) return;
       if (pre.hidden) reveal(pre);
       else pre.hidden = true;
       link.setAttribute('aria-expanded', String(!pre.hidden));
     });
-    if (options.openSource && reference.start) {
+    if (options.openSource && reference.start && !inReader) {
       const editor = make('button', container);
       editor.type = 'button';
       editor.textContent = label(language, 'openEditor');
@@ -1171,6 +1217,7 @@ export function createInspectionPanel(
   function renderFindingSection(origin: 'ai' | 'ast', items: readonly InspectorItem[]): void {
     if (origin === 'ai' && options.ide) return renderBusinessExplanation(items);
     if (!items.length) return;
+    if (options.ide) return renderRawFindings(items);
     const container = make('section', cards);
     container.dataset['origin'] = origin;
     make('h3', container).textContent = label(
@@ -1201,22 +1248,68 @@ export function createInspectionPanel(
       renderFindings(section, groupItems, origin);
     }
   }
+  function matches(item: InspectorItem) {
+    return (
+      (confidence.value === 'all' || item.confidence === confidence.value) &&
+      (!['handler', 'call'].includes(item.group) ||
+        !search.value ||
+        `${item.title} ${item.description} ${item.evidence?.source.file ?? ''} ${item.trace.map((source) => source.file).join(' ')}`
+          .toLocaleLowerCase()
+          .includes(search.value.toLocaleLowerCase()))
+    );
+  }
+  function findingStamp(item: InspectorItem) {
+    return `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)}`;
+  }
+  /** One line per finding. Cache state and time are written once unless a finding differs. */
+  function renderRawFindings(items: readonly InspectorItem[]) {
+    const shared = items[0] ? findingStamp(items[0]) : '';
+    const time = make('p', cards);
+    time.className = 'finding-time';
+    time.textContent = `${shared} · ${label(language, 'terms')}`;
+    const selected = items.filter(matches);
+    if (!selected.length) {
+      const missing = make('p', cards);
+      missing.className = 'empty-evidence';
+      missing.textContent = label(language, 'noMatches');
+      return;
+    }
+    const list = make('ul', cards);
+    list.className = 'raw-findings';
+    list.dataset['origin'] = 'ast';
+    for (const item of selected) {
+      const row = make('li', list);
+      row.dataset['group'] = item.group;
+      const badge = make('span', row);
+      badge.className = 'confidence ' + item.confidence.toLowerCase();
+      badge.textContent = confidenceText(language, item.confidence);
+      const title = findingTitle(language, item);
+      const name = make('code', row);
+      name.textContent = title;
+      const kind = label(language, item.group);
+      const detail = [
+        kind,
+        confidenceText(language, item.confidence),
+        title,
+        sourceDescription(language, item),
+      ].join(' · ');
+      row.title = detail;
+      if (item.evidence)
+        evidence(row, item.evidence.source, item.evidence.code, 'ast-' + item.id, detail);
+      const stamp = findingStamp(item);
+      if (stamp !== shared) make('small', row).textContent = stamp;
+      if (item.trace.length > 1)
+        make('small', row).textContent = item.trace
+          .map((source) => source.file + (source.start ? ':' + source.start.line : ''))
+          .join(' → ');
+    }
+  }
   function renderFindings(
     section: HTMLElement,
     items: readonly InspectorItem[],
     origin: 'ai' | 'ast',
   ): void {
-    const selected = items.filter(
-      (item) =>
-        ((origin === 'ai' && options.ide) ||
-          confidence.value === 'all' ||
-          item.confidence === confidence.value) &&
-        (!['handler', 'call'].includes(item.group) ||
-          !search.value ||
-          `${item.title} ${item.description} ${item.evidence?.source.file ?? ''} ${item.trace.map((source) => source.file).join(' ')}`
-            .toLocaleLowerCase()
-            .includes(search.value.toLocaleLowerCase())),
-    );
+    const selected = items.filter((item) => (origin === 'ai' && options.ide) || matches(item));
     if (!selected.length) {
       const missing = make('p', section);
       missing.className = 'empty-evidence';
@@ -1258,7 +1351,7 @@ export function createInspectionPanel(
       }
       const time = make('small', article);
       time.className = 'finding-time';
-      time.textContent = `${cacheText(language, item.cacheStatus)} · ${new Date(item.analyzedAt).toLocaleTimeString(language)} · ${label(language, 'terms')}`;
+      time.textContent = `${findingStamp(item)} · ${label(language, 'terms')}`;
     }
   }
   function renderItems(): void {
@@ -1294,6 +1387,7 @@ export function createInspectionPanel(
       if (!coding) set(review, label(language, 'reviewEdit'));
       if (editTarget === 'element') editAt(editElement, editTarget, metadata.mapping.source);
       else if (scopeChoice) editAt(editElement, scopeChoice.id, scopeChoice.source);
+      editTrigger();
     }
     cards.replaceChildren();
     const aiItems = snapshot?.ai.items ?? [];
@@ -1502,6 +1596,7 @@ export function createInspectionPanel(
           : '',
       );
     }
+    if (rawHeading) set(rawHeading, label(language, 'rawFindings'));
     set(technicalHeading, label(language, 'technical'));
     setIcon(openOrigin, 'source', label(language, 'openSource'));
     editorNotice.setAttribute('aria-label', label(language, 'editorNavigation'));
@@ -1534,6 +1629,17 @@ export function createInspectionPanel(
     const translated = translatedText();
     const state = source || translationBlocked() ? undefined : runtime?.state;
     const lane = snapshot?.translation;
+    translateSource.hidden =
+      !expanded ||
+      !options.translateSource ||
+      translationBlocked() ||
+      lane?.state !== 'NOT_ANALYZED' ||
+      lane.error !== 'TRANSLATION_DEFERRED' ||
+      (!!translated && !prepared?.partial);
+    set(
+      translateSource,
+      language === 'vi' ? 'Dịch với AI' : language === 'ja' ? 'AI で翻訳' : 'Translate with AI',
+    );
     const canRequest =
       expanded &&
       !!options.translateRuntime &&
@@ -1669,6 +1775,7 @@ export function createInspectionPanel(
       coding?.compact();
       technical.open = true;
       focusEdit = true;
+      editTarget ??= 'element';
       if (metadata?.mapping.status === 'VERIFIED' && snapshot?.canEdit)
         editAt(editElement, 'element', metadata.mapping.source);
       else technical.focus();
@@ -1696,7 +1803,8 @@ export function createInspectionPanel(
       compactSource = nextSource;
       boundary = nextBoundary;
       const element = next?.mapping.status === 'VERIFIED' ? next.mapping.elementId : '';
-      if (element !== selectedElement) {
+      const sameElement = element === selectedElement;
+      if (!sameElement) {
         editorFeedback = null;
         editorRequest++;
         if (info) info.open = false;
@@ -1711,7 +1819,8 @@ export function createInspectionPanel(
         selectedElement = element;
       }
       if (snapshot?.requestId !== nextSnapshot?.requestId || !nextSnapshot?.canEdit) {
-        resetEdits();
+        // A new revision of the same element must not close an editor in use.
+        resetEdits(sameElement && editTarget !== null);
       }
       snapshot = nextSnapshot;
       runtime =
@@ -1784,6 +1893,15 @@ export function createInspectionPanel(
     businessSection,
     openEvidence: options.openSource ? open : undefined,
     technical,
+    editElement,
+    editPosition(next: typeof position) {
+      // Local edits choose their target in the form.
+      position = localOnly ? null : next;
+      editTrigger();
+    },
+    onReadFinding(read: NonNullable<typeof readFinding>) {
+      readFinding = read;
+    },
     targetRow,
     followup,
     component,

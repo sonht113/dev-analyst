@@ -51,6 +51,22 @@ const options = {
 };
 ```
 
+The integrations detect project aliases at startup, so most projects need no DevAnalyst setting:
+
+| Integration   | Detected                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| React + Vite  | `resolve.alias` entries inside the workspace. tsconfig paths when `resolve.tsconfigPaths` or a plugin enables them |
+| Next.js       | `paths` and `baseUrl` from the project's `tsconfig.json` or `jsconfig.json`                                        |
+| CLI `analyze` | `paths` and `baseUrl` from the same files                                                                          |
+
+Add an explicit option for a general regular expression, a custom resolver, an alias that exists only in webpack or Turbopack settings, or a Next.js project that sets `typescript.tsconfigPath`. Explicit options win over detected ones:
+
+```ts
+devanalyst({ preanalysis: { analyzer: { aliases: { '@ui': 'packages/ui' } } } });
+```
+
+Restart the server after changing tsconfig paths. Aliases that point outside `workspaceRoot` stay unresolved. See [ADR 0077](adr/0077-project-aliases-and-shared-components.md).
+
 Do not pass an executable Vite configuration as a tsconfig. Named package config extensions and node_modules implementation reads are excluded. Local workspace sources need explicit permission. Parent-to-child callback candidates are available only if parent modules are among the loaded entry/import graph; a selected child file alone does not reveal every parent instance.
 
 ## Completion, limits and uncertainty
@@ -69,4 +85,4 @@ Phase 08 adds `missingDependencies` for authorized unresolved candidates and `so
 
 In a screen analysis, the supported pattern is an object destructured from React `useContext` or a single-return hook around it. The analyzer matches the React context symbol to one provider in the analyzed files. It can follow a literal value object or a `useMemo` returning one, a member that directly dispatches a literal action, and a reducer starting with a switch on the second parameter's `type`. The match is **INFERRED**. The actual mounted provider, stock check, branch execution and resulting state are unobserved. Multiple providers, dynamic action types and overwritten properties leave the call unresolved. Following callbacks is bounded by depth and invocation count.
 
-Source shows up to eight intermediate references per effect. For a state setter, up to three `useMemo` declarations with that state in an explicit dependency array may appear alongside the setter. They describe dependencies only. A direct child button with literal `type="submit"` and no separate action can reference its form's submit handler. External form owners and dynamic submit types are outside this rule.
+Source shows up to eight intermediate references per effect. For a state setter, up to three `useMemo` declarations with that state in an explicit dependency array may appear alongside the setter. They describe dependencies only. A direct child button with literal `type="submit"` and no separate action can reference its form's submit handler. A shared button takes the type and the form from the place that mounts it. External form owners and dynamic submit types are outside this rule.

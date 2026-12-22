@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import {
   createLogger,
@@ -175,6 +176,51 @@ describe('real Vite JSX provenance transforms', () => {
       const { server, plugin } = await start(options);
       expect((await transformed(server)).code).not.toContain('registerSourceModule');
       expect(plugin.api.getMappingDiagnostics()).toEqual([]);
+    },
+  );
+  it.each(['react-vite', 'next-react'] as const)(
+    'holds an immediate %s navigation until native invalidation or client recompilation',
+    async (framework) => {
+      const root = await directory();
+      const file = 'src/App.tsx';
+      const id = join(root, file);
+      const first = 'export function App(){return <button title="old"/>}';
+      const second = first.replace('old', 'next');
+      const hash = (code: string) => createHash('sha256').update(code).digest('hex');
+      const mapping = createSourceMapping(
+        createWorkspaceAccess(root, defineConfig({}).source),
+        '/__devanalyst/mapping-runtime.js',
+        undefined,
+        framework,
+      );
+      try {
+        await writeFile(id, first);
+        expect(await mapping.transform(first, id)).not.toBeNull();
+        // A late notification for an already compiled revision must retain its guard.
+        mapping.invalidate(file, hash(first));
+        await writeFile(id, second);
+        const pending = mapping.beforeDocument();
+        expect(pending).toBeDefined();
+        let resumed = false;
+        void pending?.then(() => {
+          resumed = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        expect(resumed).toBe(false);
+        mapping.invalidate(file, hash(second));
+        expect(mapping.revision(file)).toBeNull();
+        if (framework === 'next-react') {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          expect(resumed).toBe(false);
+          expect(await mapping.transform(second, id)).not.toBeNull();
+        }
+        await pending;
+        expect(resumed).toBe(true);
+        if (framework === 'react-vite') expect(await mapping.transform(second, id)).not.toBeNull();
+        expect(mapping.revision(file)).toBe(hash(second));
+      } finally {
+        mapping.stop();
+      }
     },
   );
   it('does not instrument SSR modules', async () => {

@@ -84,6 +84,19 @@ describe('event contracts', () => {
     ).toBe(false);
   });
 
+  it('accepts only a selection id and route for on-demand source translation', () => {
+    const payload = { requestId: envelope.id, route: { pathname: '/orders' } };
+    const event = { ...envelope, type: 'inspector.translate', payload };
+    expect(clientEventSchema.parse(event)).toEqual(event);
+    for (const invalid of [
+      { ...payload, text: 'private' },
+      { ...payload, file: 'src/App.tsx' },
+      { ...payload, requestId: 'old' },
+      { ...payload, route: { pathname: '/orders?filter=1' } },
+    ])
+      expect(clientEventSchema.safeParse({ ...event, payload: invalid }).success).toBe(false);
+  });
+
   it('accepts bounded follow-up questions and rejects extra runtime payloads', () => {
     const payload = {
       requestId: envelope.id,
@@ -141,4 +154,35 @@ describe('event contracts', () => {
         serverEventSchema.safeParse({ ...envelope, type: 'inspector.update', payload }).success,
       ).toBe(false);
   });
+});
+
+it('accepts only ordinal navigation and rejects free-form targets or invalid combinations', () => {
+  const step = { snapshot: envelope.id, group: 'definition', item: 0, index: 511 };
+  const parse = (change: Record<string, unknown>) =>
+    clientEventSchema.safeParse({
+      ...envelope,
+      type: 'component.request',
+      payload: {
+        requestId: envelope.id,
+        component: { name: 'App', file: 'src/App.tsx', start: { line: 1, column: 1 } },
+        route: { pathname: '/', hashPath: null },
+        revision: null,
+        instance: null,
+        ancestors: [],
+        explore: 'controls',
+        step: { ...step, ...change },
+      },
+    }).success;
+  expect(parse({})).toBe(true);
+  for (const invalid of [
+    { index: 512 },
+    { index: -1 },
+    { expand: 1 },
+    { via: 0 },
+    { group: 'effect' },
+    { file: 'src/App.tsx' },
+    { symbol: 'run' },
+    { offset: 2 },
+  ])
+    expect(parse(invalid)).toBe(false);
 });

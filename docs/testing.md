@@ -1,8 +1,30 @@
 # DevAnalyst testing and acceptance
 
+## IDE source reader
+
+After rebuilding the packages, run `pnpm exec vitest run packages/server/src/navigation-sync.test.ts tests/active/integration/mapping.test.ts` and `pnpm test:e2e --workers=1 --grep 'immediate navigation after save|source edits that fail to compile|IDE source history|follows the approval prop'`. The immediate navigation scenario changes the button title, opens a fresh client without a sleep and checks the mounted title, both revisions and displayed JSX. Exercise both Next.js bundlers. Keep tests for a failed compilation and recovery on the same live document.
+
+For [navigation during saves](adr/0075-navigation-after-save.md), record the elapsed time from completing the write to seeing the matching JSX as well as the time from pointer down to the same frame. The latter misses time spent loading the document. Include the initial compilation and record any missing or mismatched revision separately.
+
+Run `pnpm check` first, then `pnpm test:e2e`. For a focused repeat after the build, run `pnpm test:e2e --workers=1 --grep 'selected call sites agree|fits each panel width|follows the approval prop|IDE localizes source|IDE full file|IDE source history|approval guards'`. The width test covers 320, 375, 540, 760 and 1100 CSS pixels in light and dark themes across English, Vietnamese and Japanese. Check actual browser zoom at 200% separately. Follow Save to its handler, find `probeOrders`, dismiss search, follow the link and verify the highlighted API statement is visible. Accessible names and keyboard checks do not establish screen reader usability.
+
+For the [stage 5 comparison](source-mini-ide-plan.md#kết-quả-đợt-5), run one server and one benchmark at a time. Use identical playground copies, browser version and viewport. Separate already analyzed JSX from first selection after changing the source revision. Record misses separately and use nearest-rank p50 and p95 on successful trials. Keep the two Next.js bundlers separate.
+
+For observation with users, alternate which build each participant sees first. At a 540 px panel width, select pending order 42 and inspect the bulk approval button. Ask the reader to identify the role condition, locate the function issuing the request and return to the original JSX. Record time per task, outcome, wrong choices, scrolls and points of confusion, including tasks that cannot be completed. Keep human observations separate from automated timings.
+
+Run `pnpm test` for the source model, preview validation, production exclusions and bridge tests. After building, run `pnpm exec playwright test tests/e2e/analysis-ui.spec.ts tests/e2e/frameworks.spec.ts --grep 'IDE|Business tab|selected call sites|approval guards|real mapping|server output stays|Quick edit'` for a focused Chromium check. Include both Next.js bundlers. Verify the selected JSX, guard, handler and API locations, unavailable evidence, keyboard and pointer resizing, rapid selection, expansion and Quick Edit isolation. The [measurement notes](source-mini-ide-plan.md#kết-quả-đợt-02) distinguish cached rendering from explicit preview work.
+
+For the [component listing](adr/0076-component-listing.md), run `pnpm exec vitest run tests/active/integration/screen.test.ts -t 'enclosing component'` and `pnpm exec playwright test tests/e2e/frameworks.spec.ts --grep 'whole component|fits each panel'`. They cover a static element, nested components, streamed listings, blocked blocks, foreign clients and routes, an ended selection, movement within one component without another request, and the marked element after resizing.
+
+The [navigation contract](adr/0073-source-navigation.md) is covered by analyzer, event, history and screen service tests. Run `pnpm exec playwright test tests/e2e/frameworks.spec.ts --grep 'IDE source history|approval guards|selected call sites|compact IDE hover'` to exercise the three-file approval path, prop aliases, ambiguous mounts, keyboard navigation, scrolling, local search, history branching, HMR on either tab and both Next.js clients. The HMR fixture mounts the child under a mapped parent element so that the parent file is in the inspected graph.
+
+Run `pnpm exec playwright test tests/e2e/frameworks.spec.ts --grep 'IDE full file|compact IDE hover|approval guards'` to check the [file preview](adr/0074-source-file-view.md) with both Next.js bundlers and Vite. Cover the default-off state, trusted activation, multi-frame Unicode, return to the selected line, local search, tab changes and a private marker after a long public prefix. The last case must deliver zero code frames. Screen integration tests cover expiry, replay, client, route, snapshot, selection, dependency changes and revocation. Client tests reject corrupt, incomplete or reordered transfers.
+
+## Inspector regression coverage
+
 The shared translation test in `analysis-ui.spec.ts` prepares a screen with a controlled CLI and restarts Vite with AI disabled. It compares the compact preview, Overview and Business, toggles the original by keyboard, switches to a target without cached results and back, and checks the active step, zoom, source pane and inference count. Unit tests cover glossary precedence, provider resets, stale frames, source invalidation and language isolation.
 
-The [localized inspector](inspector-ui.md#vị-trí-jsx-và-thông-tin-kỹ-thuật) tests switch display language during an active selection. They verify the JSX file link, translated labels and fixed notes, keyboard disclosure, selection reset, stable filter values, provider call count and narrow viewport layout. Unit tests cover unknown states, unchanged expressions and editor messages.
+The [localized inspector](inspector-ui.md#vị-trí-jsx-và-chẩn-đoán) tests switch display language during an active selection. They verify the JSX file link, translated labels and fixed notes, keyboard disclosure, selection reset, stable filter values, provider call count and narrow viewport layout. Unit tests cover unknown states, unchanged expressions and editor messages.
 
 [Overview](adr/0067-contextual-overview.md) tests cover exact JSX matches, field bindings and exclusions. The browser fixtures exercise redaction, navigation, keyboard disclosures, translation deduplication and mock provider counts. React playground checks cover both directions of the pinned state change, a narrow viewport, row filtering, slicing and option sources. Next.js fixtures check selected API evidence under webpack and Turbopack.
 
@@ -28,6 +50,8 @@ The script creates a temporary profile, dummy file login and empty project. It r
 For a candidate release, update the platform list locally, review the CLI options and stream events, and run this check and the sandbox regression suite before retaining it. Keep unsupported versions rejected. Record model checks separately since the local fixture cannot establish real account access. See [ADR 0050](adr/0050-codex-diagnostics.md).
 
 ## Reviewed source edits
+
+Run `pnpm test:e2e --grep "Quick edit"` for [on-demand translation](adr/0071-quick-edit-translation.md). Count provider calls starting before the compact popup opens. With an uncached source label, coding must be the first inference. Check keyboard activation, translation without Explain, memory reuse and persistent reuse after restart. Verify that prepared screen labels are usable while selected translation is deferred.
 
 For [coding P2](adr/0070-draft-quality.md), run `pnpm test` and `pnpm test:e2e --grep "Draft checks|Structured Edit"`. Cover a new and a resolved error at equal totals, an unchanged error shifted between two edits, unsupported dependencies, stale revisions, overlapping spans and mismatched IDs. Check that approval stays available with new errors. Compare fixture stdin with the single selected numeric hint, restore the earlier draft and verify that selections reset. Check approval and undo of two attributes together.
 
@@ -227,6 +251,8 @@ Next upstream declarations currently require scoped `skipLibCheck` in the Next p
 ## Interactive hover and commerce follow-up
 
 `inspector.spec.ts` verifies slow gap transfer with stable source/runtime identity, internal scrolling, native text selection, pointer/focus hold, pinning and Escape focus recovery. The AI-enabled mock fixture in `analysis-ui.spec.ts` proves panel entry/focus/scroll do not dispatch inference. Existing ordinary host click/unpin/privacy/HMR/teardown gates remain required.
+
+The React + Vite journeys in `frameworks.spec.ts` copy the frozen app in `tests/fixtures/react-orders`, so their line numbers and the benchmark stay comparable. The two `React playground` journeys copy `apps/playground-react`. They cover each route, lazy pages, order and stock commands, permissions, simulated failure and mobile width, then inspect sources through aliases, barrels, hooks and wrapped components.
 
 Three `frameworks.spec.ts` commerce journeys exercise the actual React Vite middleware and Next Webpack/Turbopack route handlers: filter/pagination, role guards, pending-only edits/approval, 400/409/413/503 responses, retry, CSV contents and mobile layout. The production suites copy the new host API files and retain injection/endpoint exclusion checks. See [follow-up validation](hover-playground-validation.md) for final counts, observations and limitations. Do not run the full E2E/native server suites concurrently with unit integration polling or lint fixture walking.
 

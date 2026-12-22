@@ -12,11 +12,13 @@ Use the [source tools and API impact guide](https://sonht113.github.io/dev-analy
 
 Version 0.1.0-beta.10 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
-The workspace IDE shows the JSX file name, line and column. Open **Technical information** for the full workspace path, time and cache details. Changing display language preserves identifiers, evidence, AI output and the selected confidence filter.
+The workspace IDE shows the JSX file name, line and column. Open **Diagnostics** for the full workspace path, time and cache details. Changing display language preserves identifiers, evidence, AI output and the selected confidence filter.
 
 The compact preview, **Overview** and **Business** share matching source translations for the selected target language, including cached screen results when AI is off. Use **原文** beside a translated action to reveal its original Japanese label. The source pane stays open.
 
 In the workspace IDE, **Overview** shows the selected element’s source conditions, possible actions and observed control state before the tree. Ordinary fields can show static JSX bindings while their values remain private. Expand the tree, other translations or source evidence for more detail. Drag the title bar to move a minimized popup. Each highlighted source block has a copy button that preserves indentation and omits line numbers.
+
+In the workspace IDE, **Source** lists the whole component and marks the selected element. **Related locations** has one row for each content source, condition, handler, request and unresolved point. Select a row to read its code, or follow an underlined name to its definition. The editor and edit buttons apply to the selected row. For a shared component such as `Button`, the rows come from its caller when the call site is verified. **Diagnostics** also holds the raw findings and DOM metadata. See the [Source guide](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#mã-nguồn).
 
 When source editing is enabled, choose a target in the compact popup’s edit flow. For a single card title, check the caller’s static prop before changing shared JSX. Verify inferred locations and compare drafts before approving a change.
 

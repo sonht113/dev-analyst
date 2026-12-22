@@ -479,6 +479,29 @@ describe('component flow analysis', () => {
   });
 });
 
+it('lists wrapped components from their whole declaration', async () => {
+  const code = `import {forwardRef,memo} from 'react';
+export const Label = memo(({text}:{text:string}) => <b>{text}</b>);
+const Input = forwardRef<HTMLButtonElement>((_props, ref) => <button ref={ref}>開く</button>);
+const First = memo(() => <i>一</i>), Second = memo(() => <i>二</i>);
+export default function App(){return <main><Label text="名前"/><Input/><First/><Second/></main>;}
+`;
+  const { result } = await analyze({ 'src/App.tsx': code });
+  const lines = code.split('\n');
+  const listed = (result.componentScopes?.['src/App.tsx'] ?? []).map(({ component, complete }) => {
+    const { start, end } = component;
+    if (!start || !end) throw new Error('Missing range');
+    expect(start.line).toBe(end.line);
+    expect(complete).toBe(true);
+    return (lines[start.line - 1] ?? '').slice(start.column - 1, end.column - 1);
+  });
+  expect(listed).toContain(lines[1]);
+  expect(listed).toContain(lines[2]);
+  // A shared statement would include the neighbouring component.
+  expect(listed).toContain('First = memo(() => <i>一</i>)');
+  expect(listed).toContain('Second = memo(() => <i>二</i>)');
+});
+
 describe('context callback evidence', () => {
   const fixture = (extra = '', kind = "'plus'") => ({
     'src/App.tsx': `import {createContext,useContext,useReducer,useMemo} from 'react';
@@ -521,4 +544,47 @@ describe('context callback evidence', () => {
     });
     expect(flow('App').actions[0]?.effects[0]?.type).toBe('unknown');
   });
+});
+
+it('resolves shadowed functions and imported aliases at exact UTF-16 token spans, excluding text and comments', async () => {
+  const file = 'src/App.tsx';
+  const lines = [
+    "import {post as send} from './service';",
+    'function save(){return 1}',
+    'export function App(){',
+    "\tfunction save(){ /* send() */ return send('send 🧾') }",
+    '\treturn <button title="🧾 保存 save" onClick={save}>save</button>',
+    '}',
+  ];
+  const { result } = await analyze({
+    [file]: lines.join('\r\n'),
+    'src/service.ts': 'export function post(){return 1}',
+  });
+  const edges = result.definitions?.[file] ?? [];
+  expect(edges).toHaveLength(2);
+  const local = edges.find((e) => e.kind === 'function');
+  expect(local?.token.start).toEqual({
+    line: 5,
+    column: (lines[4]?.lastIndexOf('save}') ?? -1) + 1,
+  });
+  expect(local?.target.start?.line).toBe(4);
+  const imported = edges.find((e) => e.kind === 'import');
+  expect(imported?.token.start).toEqual({
+    line: 4,
+    column: (lines[3]?.indexOf("send('") ?? -1) + 1,
+  });
+  expect(imported?.target.file).toBe('src/service.ts');
+  expect(imported?.target.start?.column).toBe(17);
+});
+it('keeps cycles finite and omits overridden props and private opening tokens', async () => {
+  const { result } = await analyze({
+    'src/App.tsx': `function Button({go}){return <button onClick={go}/>}
+    function a(){b()} function b(){a()}
+    export function App({other}){return <main><Button go={a} {...other}/>
+      <button onClick={b}/><div data-private><button onClick={a}/></div></main>}`,
+  });
+  const edges = result.definitions?.['src/App.tsx'] ?? [];
+  expect(edges.filter((e) => e.kind === 'prop')).toHaveLength(0);
+  expect(edges.filter((e) => e.token.start?.line === 2)).toHaveLength(2);
+  expect(edges.filter((e) => e.token.start?.line === 4)).toHaveLength(1);
 });

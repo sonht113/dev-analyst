@@ -7,14 +7,17 @@ import type {
   ComponentUpdate,
   ScreenAnalysisResult,
   SourceReference,
+  SourceDefinition,
 } from '@devanalyst/core';
 
 type Step = NonNullable<ComponentRequest['step']>;
 type Snippets = NonNullable<ComponentUpdate['snippets']>;
 
-function anchors(item: ComponentItem | undefined, step: Step): SourceReference[] {
+export function anchors(item: ComponentItem | undefined, step: Step): SourceReference[] {
   if (!item || (item.kind !== 'action' && item.kind !== 'control')) return [];
   if (item.kind === 'control' && item.related) return [];
+  if (step.group === 'opening' || step.group === 'component')
+    return item.kind === 'control' && !step.index ? [item.source] : [];
   const action = item.kind === 'action' ? item : item.action;
   if (!action) return [];
   if (step.group === 'action') {
@@ -29,8 +32,13 @@ function anchors(item: ComponentItem | undefined, step: Step): SourceReference[]
   }
   if (step.group === 'effect') {
     const effect = action.effects[step.index];
+    if (step.via !== undefined) {
+      const hop = effect?.via?.[step.via];
+      return hop ? [hop.source] : [];
+    }
     return effect ? [effect.source, ...(effect.via ?? []).map((hop) => hop.source).reverse()] : [];
   }
+  if (step.group === 'definition') return [];
   const gate = item.kind === 'control' && item[step.group][step.index];
   return gate ? [gate.source] : [];
 }
@@ -47,6 +55,7 @@ function safeBlock(lines: string[], range: SourceReference) {
   const code = block.join('\n');
   if (
     !isSafeCacheContent(code) ||
+    /['"]use server['"]/.test(code) ||
     /\bcontentEditable\b|\btype\s*=\s*\{?\s*['"]password['"]/i.test(code) ||
     (/<\s*(?:input|textarea|select|option)\b/i.test(code) &&
       /\b(?:defaultValue|value)\s*=\s*\{?\s*['"\x60]/i.test(code))
@@ -62,15 +71,24 @@ export async function flowContext(
   items: readonly ComponentItem[],
   step: Step,
   budget: number,
+  definition?: SourceDefinition,
 ): Promise<Snippets> {
   const snippets: Snippets = [];
   const files = new Map<string, string[]>();
   const visited = new Set<string>();
-  const refs = anchors(items[step.item], step);
+  const refs =
+    step.group === 'definition'
+      ? definition
+        ? [definition.target]
+        : []
+      : anchors(items[step.item], step);
   for (const ref of refs) {
     if (snippets.length === 3 || visited.size >= 6) break;
     if (ref !== refs[0] && !snippets.length) break;
-    const ranges = result.flowRanges?.[JSON.stringify(ref)];
+    const ranges =
+      step.group === 'definition' && definition
+        ? { scope: definition.scope }
+        : result.flowRanges?.[JSON.stringify(ref)];
     const range = ranges?.scope;
     if (!range?.start || !range.end || !ref.start || range.file !== ref.file) continue;
     const key = JSON.stringify(range);
@@ -116,12 +134,19 @@ export async function flowContext(
         source.end = { line: source.start.line, column: startColumn + code.length };
       }
       const clipped = code.length < full.code.length;
-      const snippet = { code, source, ...(clipped ? { totalLines: full.block.length } : {}) };
+      const snippet = {
+        code,
+        source,
+        ...(definition ? { selection: ref } : {}),
+        ...(clipped ? { totalLines: full.block.length } : {}),
+      };
       const size = Buffer.byteLength(JSON.stringify(snippet)) + 1;
       if (code && code.length <= 4096 && size <= budget) {
         // Reconstruct the same visible order, including skips for privacy and frame size.
         if (step.expand === snippets.length)
-          return clipped ? [{ source: full.source, code: full.code }] : [];
+          return clipped
+            ? [{ source: full.source, code: full.code, ...(definition ? { selection: ref } : {}) }]
+            : [];
         snippets.push(snippet);
         budget -= size;
         break;
@@ -134,9 +159,62 @@ export async function flowContext(
   return step.expand === undefined ? snippets : [];
 }
 
+function contains(range: SourceReference, point: SourceReference['start']) {
+  const { start, end } = range;
+  return (
+    !!start &&
+    !!end &&
+    !!point &&
+    (point.line > start.line || (point.line === start.line && point.column >= start.column)) &&
+    (point.line < end.line || (point.line === end.line && point.column < end.column))
+  );
+}
+
+/**
+ * The component around the live selection. When the whole component cannot be shown,
+ * fall back to the widest enclosing element that passes the same checks.
+ */
+export async function componentContext(
+  workspace: Pick<WorkspaceAccess, 'readSource'>,
+  result: Pick<ScreenAnalysisResult, 'componentScopes' | 'hashes'>,
+  selected: SourceReference,
+): Promise<Snippets> {
+  const { file, start } = selected;
+  // Nested components start later than the component that declares them.
+  const owner = result.componentScopes?.[file]
+    ?.filter((entry) => contains(entry.component, start))
+    .sort(
+      (a, b) =>
+        (b.component.start?.line ?? 0) - (a.component.start?.line ?? 0) ||
+        (b.component.start?.column ?? 0) - (a.component.start?.column ?? 0),
+    )[0];
+  if (!owner || !start || !result.hashes[file]) return [];
+  const elements = owner.elements.filter((range) => contains(range, start));
+  const element = elements.find(
+    (range) => range.start?.line === start.line && range.start.column === start.column,
+  );
+  const text = await workspace.readSource(file);
+  if (createHash('sha256').update(text).digest('hex') !== result.hashes[file]) return [];
+  const lines = text.split(/\r\n?|\n|\u2028|\u2029/);
+  for (const range of [...(owner.complete ? [owner.component] : []), ...elements]) {
+    const block = safeBlock(lines, range);
+    if (!block?.code || block.code.length > 65536 || block.block.length > 2000) continue;
+    return [
+      {
+        source: range,
+        code: block.code,
+        selection: element ?? selected,
+        scope: range === owner.component ? 'component' : 'element',
+      },
+    ];
+  }
+  return [];
+}
+
 /** A full block may span several bridge messages. Keep every fragment within both limits. */
-export function* snippetFrames({ source, code }: Snippets[number], budget: number) {
-  const available = budget - Buffer.byteLength(JSON.stringify({ source, code: '' })) - 1;
+export function* snippetFrames({ source, code, ...metadata }: Snippets[number], budget: number) {
+  const available =
+    budget - Buffer.byteLength(JSON.stringify({ source, code: '', ...metadata })) - 1;
   for (let offset = 0; offset < code.length;) {
     let length = Math.min(4096, available, code.length - offset);
     while (
@@ -148,7 +226,7 @@ export function* snippetFrames({ source, code }: Snippets[number], budget: numbe
     if (length <= 0) throw new Error('Source frame too small');
     const part = code.slice(offset, offset + length);
     yield {
-      snippet: { source, code: part },
+      snippet: { source, code: part, ...(offset === 0 ? metadata : {}) },
       reset: offset === 0,
       last: offset + length === code.length,
     };

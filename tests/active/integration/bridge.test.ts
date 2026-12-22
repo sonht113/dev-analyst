@@ -652,6 +652,29 @@ describe('real Vite and authenticated bridge', () => {
   });
 
   it.each([
+    ...[
+      { index: 512 },
+      { index: -1 },
+      { offset: 1 },
+      { file: { inspection: randomUUID(), path: 'src/Other.tsx' } },
+    ].map((change) =>
+      JSON.stringify({
+        version: 1,
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        type: 'component.request',
+        payload: {
+          requestId: randomUUID(),
+          route: { pathname: '/' },
+          component: { file: 'src/App.tsx', name: 'App', start: { line: 1, column: 1 } },
+          ancestors: [],
+          revision: null,
+          instance: null,
+          explore: 'controls',
+          step: { snapshot: randomUUID(), item: 0, group: 'definition', index: 1, ...change },
+        },
+      }),
+    ),
     'not-json',
     JSON.stringify({ version: 2, type: 'route.changed' }),
     JSON.stringify({

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { collectDefinitions } from './source-definitions.js';
 import type {
   ComponentAction,
   ComponentControl,
@@ -37,11 +38,13 @@ import {
   elementLabel,
   isJapanese,
   isPrivateElement,
+  privateAncestor,
   sourceTexts,
   textDigest,
   type SourceText,
 } from './component-text.js';
-import { clip, codeOf, ComponentTracer, type Usage } from './component-trace.js';
+import { HostResolver } from './component-hosts.js';
+import { clip, codeOf, ComponentTracer, maxUsages, type Usage } from './component-trace.js';
 
 /** One screen reads more files than one element, so it has its own larger, still bounded, limits. */
 export const screenLimits = {
@@ -190,12 +193,6 @@ function fieldBindings(opening: Opening, tracer: ComponentTracer, usage: Usage |
   return bindings;
 }
 
-function privateAncestor(node: ts.Node) {
-  for (let current: ts.Node | undefined = node; current; current = current.parent)
-    if (isPrivateElement(current)) return true;
-  return false;
-}
-
 /** A narrowly supported React Router group with one literal child and a local guard. */
 function guardedRoute(usage: Usage, component: ComponentInfo) {
   const element = usage.element;
@@ -256,6 +253,7 @@ function guardedRoute(usage: Usage, component: ComponentInfo) {
 
 class ScreenDescriber {
   private readonly tracer: ComponentTracer;
+  private readonly hosts: HostResolver;
   private readonly guardCache = new Map<
     ts.Node,
     { owner: ComponentInfo; guards: readonly Guard[] }
@@ -263,6 +261,60 @@ class ScreenDescriber {
   private readonly guardedChildren = new Map<ComponentInfo, Opening[]>();
   readonly excerpts: Record<string, SourceReference[]> = {};
   readonly flowRanges: Record<string, { scope: SourceReference; handler?: SourceReference }> = {};
+  private readonly roots = new Set<ts.Node>();
+  definitions() {
+    // Controls and their previews keep priority within the shared budget.
+    for (const component of this.tracer.components.slice(0, maxComponents))
+      this.roots.add(component.node);
+    return collectDefinitions(this.tracer, this.roots, privateAncestor);
+  }
+  readonly componentScopes: Record<
+    string,
+    { component: SourceReference; complete: boolean; elements: SourceReference[] }[]
+  > = {};
+  private scoped = 0;
+  /** Coordinates only. A block holding a private element is never offered as a whole. */
+  private scope(component: ComponentInfo): void {
+    if (this.scoped >= 8192) return;
+    let node: ts.Node = component.node;
+    while (
+      ts.isParenthesizedExpression(node.parent) ||
+      ts.isAsExpression(node.parent) ||
+      ts.isSatisfiesExpression(node.parent) ||
+      ts.isCallExpression(node.parent)
+    )
+      node = node.parent;
+    if (ts.isExportAssignment(node.parent)) node = node.parent;
+    // A wrapped component, such as `const Row = memo(() => ...)`, is already its declaration.
+    else if (ts.isVariableDeclaration(node.parent)) node = node.parent;
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isVariableDeclarationList(node.parent) &&
+      node.parent.declarations.length === 1 &&
+      ts.isVariableStatement(node.parent.parent)
+    )
+      node = node.parent.parent;
+    if (privateAncestor(node)) return;
+    const elements: SourceReference[] = [];
+    const visit = (current: ts.Node): boolean => {
+      this.model.budget.check();
+      if (isPrivateElement(current)) return false;
+      const at = elements.length;
+      let clean = true;
+      const element = ts.isJsxElement(current) || ts.isJsxSelfClosingElement(current);
+      // Reserve the outer position before visiting the elements inside it.
+      if (element) elements.push(sourceOf(current));
+      ts.forEachChild(current, (child) => {
+        if (!visit(child)) clean = false;
+      });
+      if (element && !clean) elements.splice(at, 1);
+      return clean;
+    };
+    const complete = visit(node);
+    this.scoped += elements.length + 1;
+    const range = sourceOf(node);
+    (this.componentScopes[range.file] ??= []).push({ component: range, complete, elements });
+  }
   private readonly previewed = new Set<ts.Node>();
   private preview(anchor: ts.Node, kind: 'handler' | 'gate' | 'hook' = 'handler'): void {
     if (this.previewed.size >= 2048 || this.previewed.has(anchor)) return;
@@ -310,6 +362,8 @@ class ScreenDescriber {
       kind === 'handler' && (ts.isCaseClause(scope) || ts.isDefaultClause(scope))
         ? this.enclosingFunction(scope)
         : null;
+    this.roots.add(scope);
+    if (handler) this.roots.add(handler);
     this.flowRanges[JSON.stringify(sourceOf(anchor))] = {
       scope: sourceOf(scope),
       ...(handler ? { handler: sourceOf(handler) } : {}),
@@ -329,13 +383,15 @@ class ScreenDescriber {
   }
   constructor(private readonly model: SemanticModel) {
     this.tracer = new ComponentTracer(model);
+    this.hosts = new HostResolver(model, this.tracer);
   }
   /** Emits components one by one, so a reached time limit keeps the ones already described. */
   describe(emit: (flow: ComponentFlow) => void): void {
     for (const component of this.tracer.components.slice(0, maxComponents)) {
+      this.scope(component);
       const parameter = component.fn?.parameters[0]?.name;
       if (parameter && ts.isObjectBindingPattern(parameter)) {
-        for (const site of (this.tracer.usages.get(component) ?? []).slice(0, 12)) {
+        for (const site of (this.tracer.usages.get(component) ?? []).slice(0, maxUsages)) {
           if (
             site.parent.fn?.parameters[0]?.name &&
             ts.isObjectBindingPattern(site.parent.fn.parameters[0].name)
@@ -348,15 +404,17 @@ class ScreenDescriber {
       const { children, routed } = this.children(component);
       emit({
         reference: this.tracer.referenceOf(component),
+        ...(this.anchored(component) ? { anchored: true as const } : {}),
         texts: this.texts(component, usages),
         children,
         routed,
         ...this.facts(component, null),
-        usages: usages.slice(0, 12).map((usage) => ({
+        usages: usages.map((usage) => ({
           parent: this.tracer.referenceOf(usage.parent),
           mount: sourceOf(usage.element),
           ...(privateAncestor(usage.element) ? { private: true as const } : {}),
           ...guardedRoute(usage, component),
+          hosts: this.hosts.of(usage),
           single: this.guards(usage.element, usage.parent).length === 0,
           ...this.facts(component, usage),
         })),
@@ -370,6 +428,29 @@ class ScreenDescriber {
       conditions: this.conditions(component, usage, filters),
       ...this.actions(component, usage),
     };
+  }
+  /** False whenever a component could be mounted without leaving a trace in the document. */
+  private anchored(component: ComponentInfo): boolean {
+    const element = (value: ts.Node): boolean => {
+      const node = unwrap(value);
+      if (ts.isConditionalExpression(node))
+        return element(node.whenTrue) && element(node.whenFalse);
+      if (ts.isJsxFragment(node)) return node.children.some(element);
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      if (!ts.isJsxOpeningElement(opening) && !ts.isJsxSelfClosingElement(opening)) return false;
+      return /^[a-z][\w-]*$/.test(textOf(opening.tagName));
+    };
+    const body = component.fn?.body;
+    if (!body) return false;
+    if (!ts.isBlock(body)) return element(body);
+    const returned: boolean[] = [];
+    const visit = (node: ts.Node): void => {
+      if (isFunction(node)) return;
+      if (ts.isReturnStatement(node)) returned.push(!!node.expression && element(node.expression));
+      else ts.forEachChild(node, visit);
+    };
+    visit(body);
+    return returned.length > 0 && returned.every(Boolean);
   }
   /** Visits a component's own source, excluding components declared inside it. */
   private own(component: ComponentInfo, visit: (node: ts.Node) => boolean | void): void {
@@ -876,7 +957,7 @@ class ScreenDescriber {
           if (guard.branch !== 'each' && !inherited.has(JSON.stringify(guard.source)))
             add(
               'part',
-              this.partName(opening),
+              this.partName(opening, usage),
               guard.branch,
               guard.expression,
               guard.text,
@@ -884,9 +965,9 @@ class ScreenDescriber {
               usage,
               opening,
             );
-        for (const attribute of opening.attributes.properties) {
-          if (!ts.isJsxAttribute(attribute)) continue;
-          const name = attributeName(attribute);
+        for (const [name, { attribute, site }] of this.tracer.attributesOf(opening, usage)) {
+          // The condition belongs to the caller when the attribute arrived through a spread.
+          const owner = site ? this.tracer.usageOf(site.parent, null) : usage;
           const value =
             attribute.initializer && ts.isJsxExpression(attribute.initializer)
               ? attribute.initializer.expression
@@ -899,23 +980,23 @@ class ScreenDescriber {
           if (!child && ['disabled', 'aria-disabled', 'readOnly'].includes(name))
             add(
               'disabled',
-              this.partName(opening),
+              this.partName(opening, usage),
               'when',
               value,
               codeOf(value, 320),
               sourceOf(attribute),
-              usage,
+              owner,
               opening,
             );
           if (name === 'hidden')
             add(
               'part',
-              this.partName(opening),
+              this.partName(opening, usage),
               'unless',
               value,
               codeOf(value, 320),
               sourceOf(attribute),
-              usage,
+              owner,
               opening,
             );
         }
@@ -1021,10 +1102,21 @@ class ScreenDescriber {
       if (ts.isJsxElement(parent)) return parent.openingElement;
     return null;
   }
-  private partName(opening: Opening): string {
+  private partName(opening: Opening, usage: Usage | null): string {
     const tag = codeOf(opening.tagName, 60),
-      label = elementLabel(opening);
+      label = this.labelOf(opening, usage);
     return label ? `<${tag}> ${label}` : `<${tag}>`;
+  }
+  /** Label written on the element, or by the caller whose attributes or children it shows. */
+  private labelOf(opening: Opening, usage: Usage | null, depth = 0): string | null {
+    if (depth > 4 || isPrivateElement(opening)) return null;
+    const follow = (site: Usage | null | undefined) =>
+      site ? this.labelOf(site.element, this.tracer.usageOf(site.parent, null), depth + 1) : null;
+    return (
+      follow(this.tracer.attributesOf(opening, usage).get('aria-label')?.site) ??
+      elementLabel(opening) ??
+      follow(this.tracer.childrenOf(opening, usage))
+    );
   }
 
   /** Resolve only literal alternatives, including labels passed at this component's JSX site. */
@@ -1032,7 +1124,6 @@ class ScreenDescriber {
     opening: Opening,
     usage: Usage | null,
   ): Pick<ComponentAction, 'dynamicLabel'> {
-    if (!ts.isJsxOpeningElement(opening)) return {};
     const choices = new Set<string>();
     const collect = (expression: ts.Node, depth: number, owner: Usage | null): void => {
       if (depth > 8 || choices.size >= 8) return;
@@ -1049,8 +1140,14 @@ class ScreenDescriber {
         if (passed) collect(passed.expression, depth + 1, null);
       }
     };
-    for (const child of opening.parent.children)
-      if (ts.isJsxExpression(child) && child.expression) collect(child.expression, 0, usage);
+    const gather = (target: Opening, owner: Usage | null) => {
+      if (!ts.isJsxOpeningElement(target)) return;
+      for (const child of target.parent.children)
+        if (ts.isJsxExpression(child) && child.expression) collect(child.expression, 0, owner);
+    };
+    gather(opening, usage);
+    const shown = choices.size ? null : this.tracer.childrenOf(opening, usage);
+    if (shown) gather(shown.element, this.tracer.usageOf(shown.parent, null));
     const start = sourceOf(opening).start;
     return start && choices.size ? { dynamicLabel: { start, choices: [...choices] } } : {};
   }
@@ -1062,7 +1159,61 @@ class ScreenDescriber {
       const state = expr && this.tracer.stateForValue(expr, site);
       return state ? { stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))) } : {};
     };
-    const collect = (node: Opening, owner: ComponentInfo, site: Usage | null) => {
+    /** The blocker as the caller wrote it; false when the caller leaves the flag off. */
+    const passed = (node: ts.Node, site: Usage | null, depth: number): boolean => {
+      const prop = this.tracer.propOf(node);
+      const caller = prop ? this.tracer.usageOf(prop.component, site) : null;
+      if (!prop || !caller || depth > 4 || privateAncestor(caller.element)) return false;
+      const given = caller.props.get(prop.name);
+      if (!given)
+        return (
+          !this.tracer.defaultOf(node) &&
+          caller.element.attributes.properties.every(
+            (item) => ts.isJsxAttribute(item) && attributeName(item) !== prop.name,
+          )
+        );
+      const { expression, attribute } = given;
+      if (unwrap(expression).kind === ts.SyntaxKind.FalseKeyword) return true;
+      const above = this.tracer.usageOf(caller.parent, null);
+      if (passed(expression, above, depth + 1) || blockers(expression, above, depth + 1))
+        return true;
+      this.preview(attribute, 'gate');
+      disabled.push({
+        expression: codeOf(expression, 300),
+        source: sourceOf(attribute),
+        notes: this.notes(expression, above),
+        ...dependency(expression, above),
+      });
+      return true;
+    };
+    // A restriction of the form !canApprove, where canApprove = a && b, has two independently
+    // testable blockers. Keep each declaration's own location.
+    const blockers = (expr: ts.Node, site: Usage | null, depth: number): boolean => {
+      const operands: { node: ts.Node; site: Usage | null }[] = [];
+      const parts = this.parts(expr, site, operands);
+      if (!parts || (parts.operator === 'all') !== parts.negated) return false;
+      const value = codeOf(expr, 300);
+      for (const operand of operands) {
+        // `disabled || busy` of a shared button says nothing; what this caller passed does.
+        if (!parts.negated && passed(operand.node, operand.site, depth)) continue;
+        this.preview(operand.node, 'gate');
+        const condition = codeOf(operand.node, 300);
+        let parent = operand.node;
+        while (ts.isBinaryExpression(parent.parent) || ts.isParenthesizedExpression(parent.parent))
+          parent = parent.parent;
+        if (ts.isVariableDeclaration(parent.parent)) this.link(operand.node, parent.parent);
+        const notes = this.notes(operand.node, operand.site);
+        if (!value.includes(condition)) notes.unshift(value);
+        disabled.push({
+          expression: parts.negated ? '!(' + condition + ')' : condition,
+          source: sourceOf(operand.node),
+          notes: notes.slice(0, 3),
+          ...dependency(operand.node, operand.site),
+        });
+      }
+      return true;
+    };
+    const collect = (node: Opening, owner: ComponentInfo, current: Usage | null) => {
       for (const guard of [...this.guards(node, owner)].reverse()) {
         if (guard.branch === 'each') continue;
         if (guard.expression) this.preview(guard.expression, 'gate');
@@ -1076,14 +1227,16 @@ class ScreenDescriber {
         visible.push({
           expression: guardText(guard.text, guard.branch === 'unless'),
           source: guard.source,
-          notes: this.notes(guard.expression, site),
-          ...dependency(guard.expression, site),
+          notes: this.notes(guard.expression, current),
+          ...dependency(guard.expression, current),
         });
       }
       for (let parent: Opening | null = node; parent; parent = this.parentElement(parent, owner)) {
-        for (const attr of parent.attributes.properties) {
-          if (!ts.isJsxAttribute(attr)) continue;
-          const name = attributeName(attr);
+        const attributes = this.tracer.attributesOf(parent, parent === opening ? usage : null);
+        for (const [name, { attribute: attr, site: caller }] of attributes) {
+          // Only the selected element is known to show what its caller spread into it.
+          if (caller && parent !== opening) continue;
+          const site = caller ? this.tracer.usageOf(caller.parent, null) : current;
           const hidden = name === 'hidden';
           if (
             !hidden &&
@@ -1104,38 +1257,7 @@ class ScreenDescriber {
             : name === 'aria-disabled' && attr.initializer?.getText().slice(1, -1) === 'false'
               ? 'false'
               : 'true';
-          // A restriction of the form !canApprove, where canApprove = a && b,
-          // has two independently testable blockers. Keep each declaration's own location.
-          if (!hidden && expr) {
-            const operands: { node: ts.Node; site: Usage | null }[] = [];
-            const parts = this.parts(expr, site, operands);
-            if (
-              parts &&
-              ((parts.operator === 'all' && parts.negated) ||
-                (parts.operator === 'any' && !parts.negated))
-            ) {
-              for (const operand of operands) {
-                this.preview(operand.node, 'gate');
-                const condition = codeOf(operand.node, 300);
-                let parent = operand.node;
-                while (
-                  ts.isBinaryExpression(parent.parent) ||
-                  ts.isParenthesizedExpression(parent.parent)
-                )
-                  parent = parent.parent;
-                if (ts.isVariableDeclaration(parent.parent)) this.link(operand.node, parent.parent);
-                const notes = this.notes(operand.node, operand.site);
-                if (!value.includes(condition)) notes.unshift(value);
-                disabled.push({
-                  expression: parts.negated ? '!(' + condition + ')' : condition,
-                  source: sourceOf(operand.node),
-                  notes: notes.slice(0, 3),
-                  ...dependency(operand.node, operand.site),
-                });
-              }
-              continue;
-            }
-          }
+          if (!hidden && expr && blockers(expr, site, 0)) continue;
           this.preview(attr, 'gate');
           (hidden ? visible : disabled).push({
             expression: hidden ? guardText(value, true) : value,
@@ -1181,6 +1303,7 @@ class ScreenDescriber {
         ts.forEachChild(node, lookup);
       };
       lookup(opening.attributes);
+      this.roots.add(opening);
       this.link(opening, component.fn?.parameters[0]?.name, ...declarations);
       if (visible.length > 12 || disabled.length > 8) controlsLimited = true;
       const bindings = fieldBindings(opening, this.tracer, usage);
@@ -1190,7 +1313,9 @@ class ScreenDescriber {
         owner: this.tracer.referenceOf(component),
         source: sourceOf(opening),
         label: clip(
-          action?.label ?? action?.dynamicLabel?.choices.join(' / ') ?? this.partName(opening),
+          action?.label ??
+            action?.dynamicLabel?.choices.join(' / ') ??
+            this.partName(opening, usage),
           160,
         ),
         visible: visible.slice(0, 12),
@@ -1231,13 +1356,12 @@ class ScreenDescriber {
           if (this.guards(node, component).some((g) => g.branch !== 'each')) control(node);
           return;
         }
-        const label = elementLabel(node);
+        const label = this.labelOf(node, usage);
         const dynamic = label ? {} : this.dynamicLabel(node, usage);
         const before = controls.length;
         let navigates = false;
-        for (const attribute of node.attributes.properties) {
-          if (!ts.isJsxAttribute(attribute) || !attribute.initializer) continue;
-          const name = attributeName(attribute);
+        for (const [name, { attribute }] of this.tracer.attributesOf(node, usage)) {
+          if (!attribute.initializer) continue;
           const value = ts.isJsxExpression(attribute.initializer)
             ? attribute.initializer.expression
             : attribute.initializer;
@@ -1314,6 +1438,11 @@ class ScreenDescriber {
           const submit = parent && forms.get(parent);
           if (submit) control(node, { ...submit, label, ...dynamic });
         }
+        // A shared button takes `type="submit"` and its form from the place that mounts it.
+        if (tag === 'button' && controls.length === before) {
+          const submit = this.callerSubmit(node, component, usage);
+          if (submit) add({ ...submit, label, ...dynamic }, node);
+        }
         if (
           controls.length === before &&
           (/^(button|input|select|textarea)$/.test(tag) ||
@@ -1353,6 +1482,56 @@ class ScreenDescriber {
     });
     for (const item of automatic.slice(0, 6)) add(item);
     return { actions: result, controls, controlsLimited };
+  }
+  private callerSubmit(
+    opening: Opening,
+    component: ComponentInfo,
+    usage: Usage | null,
+  ): Omit<ComponentAction, 'label'> | null {
+    const site = this.tracer.usageOf(component, usage);
+    const attributes = this.tracer.attributesOf(opening, usage);
+    const type = attributes.get('type');
+    if (!site || !type?.attribute.initializer || attributes.has('form')) return null;
+    if (privateAncestor(site.element)) return null;
+    const { initializer } = type.attribute;
+    const value = ts.isJsxExpression(initializer) ? initializer.expression : initializer;
+    const prop = value && !type.site ? this.tracer.propOf(value) : null;
+    const passed = prop?.component === component ? site.props.get(prop.name)?.expression : value;
+    if (!passed || literal(passed) !== 'submit') return null;
+    const formAround = (start: Opening, owner: ComponentInfo) => {
+      // An analyzed component in between could hold a form of its own.
+      for (
+        let node = this.parentElement(start, owner);
+        node;
+        node = this.parentElement(node, owner)
+      ) {
+        const tag = textOf(node.tagName);
+        if (tag === 'form' || !/^[a-z]/.test(tag)) return node;
+      }
+      return null;
+    };
+    if (formAround(opening, component)) return null;
+    const form = formAround(site.element, site.parent);
+    if (!form || textOf(form.tagName) !== 'form') return null;
+    if (form.attributes.properties.some(ts.isJsxSpreadAttribute)) return null;
+    for (const attribute of form.attributes.properties) {
+      if (!ts.isJsxAttribute(attribute) || attributeName(attribute) !== 'onSubmit') continue;
+      const handler =
+        attribute.initializer && ts.isJsxExpression(attribute.initializer)
+          ? attribute.initializer.expression
+          : undefined;
+      if (!handler) return null;
+      this.preview(attribute);
+      return {
+        kind: 'action',
+        event: 'onSubmit',
+        target: 'form',
+        handler: codeOf(handler, 200),
+        ...this.effects(handler, this.tracer.usageOf(site.parent, null), component),
+        source: sourceOf(attribute),
+      };
+    }
+    return null;
   }
   /** Ordered source effects of one handler, followed through local calls and parent callbacks. */
   private effects(
@@ -1460,7 +1639,14 @@ class ScreenDescriber {
       const trail: ts.Node[] = [];
       const resolved = this.tracer.callable(expression, usage, 0, trail);
       for (const step of trail) {
-        if (ts.isJsxAttribute(step.parent)) this.link(step, step.parent);
+        if (ts.isJsxAttribute(step.parent)) {
+          this.link(step, step.parent);
+          if (this.previewed.size < 2048 && !this.previewed.has(step) && !privateAncestor(step)) {
+            this.previewed.add(step);
+            this.flowRanges[JSON.stringify(sourceOf(step))] = { scope: sourceOf(step.parent) };
+            this.roots.add(step.parent);
+          }
+        }
         if (ts.isCallExpression(step.parent) && ts.isVariableDeclaration(step.parent.parent))
           this.link(step, step.parent.parent);
       }
@@ -1949,6 +2135,8 @@ export async function analyzeScreen(
   const components: ComponentFlow[] = [];
   let excerpts: ScreenAnalysisResult['excerpts'],
     flowRanges: ScreenAnalysisResult['flowRanges'],
+    definitions: ScreenAnalysisResult['definitions'],
+    componentScopes: ScreenAnalysisResult['componentScopes'],
     sourceAliases: ScreenAnalysisResult['sourceAliases'];
   try {
     const project = await loadProject(
@@ -1970,7 +2158,9 @@ export async function analyzeScreen(
     sourceAliases = project.sourceAliases;
     excerpts = describer.excerpts;
     flowRanges = describer.flowRanges;
+    componentScopes = describer.componentScopes;
     describer.describe((flow) => components.push(flow));
+    definitions = describer.definitions();
     if (new Set(model.components.values()).size > maxComponents) completion = 'partial';
   } catch (error: unknown) {
     if (!(error instanceof AnalysisStop)) throw error;
@@ -1982,6 +2172,8 @@ export async function analyzeScreen(
     components,
     ...(excerpts ? { excerpts } : {}),
     ...(flowRanges ? { flowRanges } : {}),
+    ...(definitions ? { definitions } : {}),
+    ...(componentScopes ? { componentScopes } : {}),
     ...(sourceAliases ? { sourceAliases } : {}),
     hashes,
     missing,

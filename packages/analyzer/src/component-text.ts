@@ -95,6 +95,11 @@ export function isPrivateElement(node: ts.Node): boolean {
     );
   });
 }
+export function privateAncestor(node: ts.Node): boolean {
+  for (let current: ts.Node | undefined = node; current; current = current.parent)
+    if (isPrivateElement(current)) return true;
+  return false;
+}
 function hasJsx(node: ts.Node): boolean {
   if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))
     return true;

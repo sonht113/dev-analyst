@@ -42,7 +42,12 @@ function fixture() {
   const language: { current: 'vi' | 'en' } = { current: 'vi' };
   const send = vi.fn<
       (
-        type: 'inspector.request' | 'inspector.explain' | 'inspector.ask' | 'inspector.cancel',
+        type:
+          | 'inspector.request'
+          | 'inspector.explain'
+          | 'inspector.translate'
+          | 'inspector.ask'
+          | 'inspector.cancel',
         payload: unknown,
       ) => boolean
     >(() => true),
@@ -317,6 +322,28 @@ it('normalizes question text without accepting control characters', () => {
   expect(normalizeQuestion('x\u007f')).toBeNull();
 });
 
+it('dispatches only deferred source translation for the current expanded selection', async () => {
+  const { client, send, update } = fixture();
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  send.mockClear();
+  client.translateSource();
+  expect(send).not.toHaveBeenCalled();
+  const deferred = { ...update, state: 'NOT_ANALYZED', error: 'TRANSLATION_DEFERRED', items: [] };
+  client.accept(deferred);
+  client.translateSource();
+  expect(send).toHaveBeenCalledWith('inspector.translate', {
+    requestId: update.requestId,
+    route: { pathname: '/orders' },
+  });
+  client.accept(update);
+  client.translateSource();
+  client.invalidate();
+  client.accept(deferred);
+  client.translateSource();
+  expect(send).toHaveBeenCalledTimes(1);
+  client.stop();
+});
+
 it('uses only current screen translations after a safe selection, including late batches', async () => {
   const { client, update, send } = fixture();
   await vi.waitFor(() => expect(send).toHaveBeenCalled());
@@ -348,6 +375,8 @@ it('uses only current screen translations after a safe selection, including late
   client.accept({ ...missing, state: 'NOT_ANALYZED', error: 'AI_DISABLED' });
   expect(client.preparedTranslation(screen)).toMatchObject({ text: 'Lưu lại', partial: false });
   expect(client.preparedTranslation({ ...screen, language: 'en' })).toBeNull();
+  client.accept({ ...missing, state: 'NOT_ANALYZED', error: 'TRANSLATION_DEFERRED' });
+  expect(client.preparedTranslation(screen)).toMatchObject({ text: 'Lưu lại', partial: false });
   client.accept({ ...missing, state: 'NOT_ANALYZED', error: 'EXPAND_TO_TRANSLATE' });
   expect(client.preparedTranslation(screen)).toBeNull();
   for (const error of ['PRIVATE_CONTEXT', 'ROUTE_EXCLUDED', 'SOURCE_CHANGED']) {

@@ -122,6 +122,8 @@ export type {
   ComponentUpdate,
   ComponentUsage,
   ScreenAnalysisResult,
+  SourceLink,
+  SourceDefinition,
   RuntimeTranslation,
   ScreenTranslation,
   TranslationLanguage,

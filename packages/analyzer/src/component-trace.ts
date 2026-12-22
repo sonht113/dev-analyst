@@ -4,7 +4,7 @@ import type { ComponentInfo, SemanticModel } from './semantic.js';
 import { requestOf } from './extract.js';
 import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
 import { ContextReducers } from './context-reducer.js';
-import { attributeName } from './component-text.js';
+import { attributeName, isPrivateElement, privateAncestor } from './component-text.js';
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
 /** One JSX place that renders a component, with the props it passes. */
@@ -14,6 +14,11 @@ export interface Usage {
   readonly element: Opening;
   readonly props: ReadonlyMap<string, { expression: ts.Expression; attribute: ts.JsxAttribute }>;
 }
+/**
+ * JSX places kept for one component. A shared button or field is mounted in many places; reaching the
+ * limit means some of them are unknown.
+ */
+export const maxUsages = 64;
 interface StateInfo {
   readonly name: string;
   readonly declaration: ts.VariableDeclaration;
@@ -188,7 +193,7 @@ export class ComponentTracer {
         }
         if (component && parent) {
           const list = this.usages.get(component) ?? [];
-          if (list.length < 32) list.push({ component, parent, element: node, props });
+          if (list.length < maxUsages) list.push({ component, parent, element: node, props });
           this.usages.set(component, list);
         }
       }
@@ -262,14 +267,127 @@ export class ComponentTracer {
     }
     if (!ts.isIdentifier(node)) return null;
     const binding = this.model.symbol(node)?.declarations?.find(ts.isBindingElement);
-    if (!binding || !ts.isParameter(binding.parent.parent)) return null;
-    const component = this.parameterOwner(binding.parent.parent);
+    if (!binding || binding.dotDotDotToken) return null;
+    let holder: ts.Node = binding.parent.parent;
+    // `const { title } = props;` reads the same prop as a destructured parameter.
+    if (
+      ts.isVariableDeclaration(holder) &&
+      ts.isObjectBindingPattern(binding.parent) &&
+      holder.initializer &&
+      this.model.constant(holder)
+    ) {
+      const source = unwrap(holder.initializer);
+      const parameter = ts.isIdentifier(source)
+        ? this.model.symbol(source)?.declarations?.find(ts.isParameter)
+        : undefined;
+      if (parameter && ts.isIdentifier(parameter.name)) holder = parameter;
+    }
+    if (!ts.isParameter(holder)) return null;
+    const component = this.parameterOwner(holder);
     return component ? { component, name: textOf(binding.propertyName ?? binding.name) } : null;
+  }
+  /** Default that applies when a caller leaves the prop out, unless it is `false` like no default. */
+  defaultOf(expression: ts.Node): ts.Expression | null {
+    const node = unwrap(expression);
+    const binding = ts.isIdentifier(node)
+      ? this.model.symbol(node)?.declarations?.find(ts.isBindingElement)
+      : undefined;
+    const value = binding?.initializer;
+    return value && unwrap(value).kind !== ts.SyntaxKind.FalseKeyword ? value : null;
   }
   private parameterOwner(parameter: ts.ParameterDeclaration): ComponentInfo | null {
     const fn = parameter.parent;
     if (!isFunction(fn) || fn.parameters[0] !== parameter) return null;
     return this.model.components.get(fn) ?? null;
+  }
+  /** Component whose remaining props an expression holds: `...rest`, `props`, or `rest` taken from it. */
+  private restOf(
+    expression: ts.Expression,
+  ): { readonly component: ComponentInfo; readonly taken: ReadonlySet<string> } | null {
+    const node = unwrap(expression);
+    const symbol = ts.isIdentifier(node) ? this.model.symbol(node) : undefined;
+    const declaration = symbol?.declarations?.[0];
+    if (!symbol || !declaration || this.model.mutated.has(symbol)) return null;
+    if (ts.isParameter(declaration)) {
+      const component = ts.isIdentifier(declaration.name) ? this.parameterOwner(declaration) : null;
+      return component ? { component, taken: new Set() } : null;
+    }
+    if (!ts.isBindingElement(declaration) || !declaration.dotDotDotToken) return null;
+    const pattern = declaration.parent;
+    const holder = pattern.parent;
+    if (!ts.isObjectBindingPattern(pattern)) return null;
+    const outer = ts.isParameter(holder)
+      ? { component: this.parameterOwner(holder), taken: new Set<string>() }
+      : ts.isVariableDeclaration(holder) && holder.initializer && this.model.constant(holder)
+        ? this.restOf(holder.initializer)
+        : null;
+    if (!outer?.component) return null;
+    const taken = new Set(outer.taken);
+    for (const element of pattern.elements)
+      if (element !== declaration) taken.add(textOf(element.propertyName ?? element.name));
+    return { component: outer.component, taken };
+  }
+  /** Whether spreading an expression hands on this prop of the component. */
+  spreads(expression: ts.Expression, component: ComponentInfo, name: string): boolean {
+    const rest = this.restOf(expression);
+    return rest?.component === component && !rest.taken.has(name);
+  }
+  /**
+   * Attributes that reach a JSX element, in the order React applies them. `{...rest}` of the
+   * component's own props continues with the place that mounts it, so a shared button shows what its
+   * caller passed. An unknown spread, a private caller or several possible callers add nothing.
+   */
+  attributesOf(
+    opening: Opening,
+    selected: Usage | null,
+    depth = 0,
+  ): ReadonlyMap<string, { readonly attribute: ts.JsxAttribute; readonly site: Usage | null }> {
+    const found = new Map<string, { attribute: ts.JsxAttribute; site: Usage | null }>();
+    for (const item of opening.attributes.properties) {
+      if (ts.isJsxAttribute(item)) {
+        const name = attributeName(item);
+        found.delete(name);
+        found.set(name, { attribute: item, site: null });
+        continue;
+      }
+      const rest = depth < 4 ? this.restOf(item.expression) : null;
+      const site = rest ? this.usageOf(rest.component, selected) : null;
+      if (!rest || !site) {
+        // What a caller wrote before its own unknown spread may never arrive.
+        if (depth) found.clear();
+        continue;
+      }
+      if (privateAncestor(site.element)) continue;
+      const passed = this.attributesOf(site.element, this.usageOf(site.parent, null), depth + 1);
+      for (const [name, value] of passed) {
+        if (rest.taken.has(name) || name === 'key' || name === 'ref') continue;
+        found.delete(name);
+        found.set(name, { attribute: value.attribute, site: value.site ?? site });
+      }
+    }
+    return found;
+  }
+  /** The place whose JSX children an element shows through `{children}` or a spread of its props. */
+  childrenOf(opening: Opening, selected: Usage | null): Usage | null {
+    const { parent } = opening;
+    let component: ComponentInfo | null = null;
+    const visit = (node: ts.JsxChild, depth: number): void => {
+      if (component || depth > 3) return;
+      if (ts.isJsxExpression(node) && node.expression) {
+        const prop = this.propOf(node.expression);
+        if (prop?.name === 'children') component = prop.component;
+      } else if ((ts.isJsxElement(node) && !isPrivateElement(node)) || ts.isJsxFragment(node))
+        for (const child of node.children) visit(child, depth + 1);
+    };
+    if (ts.isJsxOpeningElement(opening) && ts.isJsxElement(parent))
+      for (const child of parent.children) visit(child, 0);
+    else
+      for (const item of opening.attributes.properties) {
+        const rest = ts.isJsxSpreadAttribute(item) ? this.restOf(item.expression) : null;
+        if (rest && !rest.taken.has('children')) component = rest.component;
+      }
+    const site = component ? this.usageOf(component, selected) : null;
+    return site && !privateAncestor(site.element) ? site : null;
   }
   usageOf(component: ComponentInfo, selected: Usage | null): Usage | null {
     if (selected?.component === component) return selected;

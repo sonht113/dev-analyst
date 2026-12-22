@@ -5,6 +5,7 @@ import {
   type MappingDiagnostic,
   type SourceInspectionOrigin,
 } from '@devanalyst/analyzer';
+import { createNavigationSync, fileStamp } from './navigation-sync.js';
 import type { WorkspaceAccess } from './workspace.js';
 
 export interface SourceMappingDiagnostic {
@@ -28,6 +29,7 @@ export function createSourceMapping(
     undefined,
   framework: FrameworkId = 'react-vite',
 ) {
+  const navigation = createNavigationSync(access);
   const adapter = createFrameworkAdapter(framework);
   const diagnostics = new Map<string, SourceMappingDiagnostic>();
   let stopped = false;
@@ -35,12 +37,15 @@ export function createSourceMapping(
   const manifests = new Map<string, SourceModuleManifest>();
   // Router components can own no host elements, so the DOM index alone misses them.
   const routers = new Set<string>();
+  // Pages often only compose components. They mount what the screen shows but own none of it.
+  const composers = new Set<string>();
   const revisions = new Map<string, { moduleId: string; revision: string }>();
   function invalidate(file: string, observedRevision?: string): void {
     const current = revisions.get(file);
     if (observedRevision && current?.revision === observedRevision) return;
     manifests.delete(file);
     routers.delete(file);
+    composers.delete(file);
     inspectionOrigins.delete(file);
     if (current && !stopped) onInvalidate({ ...current });
   }
@@ -50,11 +55,23 @@ export function createSourceMapping(
     diagnostics.set(value.file, value);
   }
   return {
-    invalidate,
+    beforeDocument: navigation.beforeDocument,
+    invalidate(file: string, observedRevision?: string) {
+      // Vite invalidates its graph on the watcher event and may transform
+      // lazily on the next GET. Next recompiles client modules separately.
+      if (
+        !observedRevision ||
+        (framework === 'react-vite' && observedRevision !== revisions.get(file)?.revision)
+      )
+        navigation.release(file);
+      invalidate(file, observedRevision);
+    },
     routeRoot() {
       const file = routers.size === 1 ? routers.values().next().value : undefined;
       return file && manifests.has(file) ? file : undefined;
     },
+    /** Loaded modules that mount components without an element of their own. */
+    composers: (): readonly string[] => [...composers],
     resolve(element: PageElement) {
       const manifest = manifests.get(element.file);
       return manifest?.revision === element.revision
@@ -79,6 +96,17 @@ export function createSourceMapping(
     revision(file: string): string | null {
       return manifests.get(file)?.revision ?? null;
     },
+    publicModule(file: string, revision: string) {
+      const manifest = manifests.get(file),
+        origins = inspectionOrigins.get(file);
+      return (
+        manifest?.revision === revision &&
+        manifest.sites.length > 0 &&
+        diagnostics.get(file)?.skipped.length === 0 &&
+        origins?.length === manifest.sites.length &&
+        origins.every((origin) => !origin.private)
+      );
+    },
     inspect(element: PageElement) {
       return manifests.get(element.file)?.revision === element.revision
         ? inspectionOrigins.get(element.file)?.find((origin) => origin.siteId === element.elementId)
@@ -88,10 +116,12 @@ export function createSourceMapping(
       structuredClone([...diagnostics.values()]),
     stop: () => {
       stopped = true;
+      navigation.stop();
       diagnostics.clear();
       revisions.clear();
       manifests.clear();
       routers.clear();
+      composers.clear();
       inspectionOrigins.clear();
     },
     async transform(code: string, id: string) {
@@ -113,7 +143,10 @@ export function createSourceMapping(
         return null;
       };
       let original: string;
+      let stamp: string | null;
       try {
+        // Stamp first. A write between the two reads must look changed, never current.
+        stamp = await fileStamp(id);
         original = await workspace.readSource(file);
       } catch {
         return fail('SOURCE_READ_FAILED');
@@ -128,6 +161,9 @@ export function createSourceMapping(
         manifests.delete(file);
         routers.delete(file);
         if (/<Routes[\s>]/.test(code) && /<Route\s/.test(code)) routers.add(file);
+        composers.delete(file);
+        if (!result.manifest.sites.length && /<\/[A-Z]|<[A-Z][^<>]*\/>/.test(code))
+          composers.add(file);
         let count = [...manifests.values()].reduce(
           (sum, manifest) => sum + manifest.sites.length,
           0,
@@ -154,6 +190,8 @@ export function createSourceMapping(
           skipped: result.diagnostics,
           durationMs: performance.now() - started,
         });
+        if (result.map) navigation.track(file, id, stamp);
+        else navigation.release(file);
         return result.map ? { code: result.code, map: result.map } : null;
       } catch {
         return fail('TRANSFORM_FAILED');

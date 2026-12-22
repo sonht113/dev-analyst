@@ -486,9 +486,16 @@ export function createDevelopmentIntegration(
               items: [],
               observedAt: new Date().toISOString(),
             });
-      } else if (event.event.type === 'inspector.explain') {
+      } else if (
+        event.event.type === 'inspector.explain' ||
+        event.event.type === 'inspector.translate'
+      ) {
         if (!routeExcluded(configuration.data, event.event.payload.route))
-          inspection?.explain(event.clientId, event.event.payload);
+          inspection?.resume(
+            event.clientId,
+            event.event.type === 'inspector.explain' ? 'ai' : 'translation',
+            event.event.payload,
+          );
       } else inspection?.cancel(event.clientId, event.event.payload.requestId);
     }
     if (event.type === 'disconnected') {
@@ -704,6 +711,7 @@ export function createDevelopmentIntegration(
       source: configuration.data.source,
     });
     screen = createScreenService({
+      fileSelection: (client, id, route) => inspection?.fileSelection(client, id, route),
       access,
       glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
@@ -911,6 +919,9 @@ export function createDevelopmentIntegration(
     'overview-tree.js': '@devanalyst/inspector/overview-tree',
     'compact-view.js': '@devanalyst/inspector/compact-view',
     'business-flow.js': '@devanalyst/inspector/business-flow',
+    'source-model.js': '@devanalyst/inspector/source-model',
+    'source-navigation.js': '@devanalyst/inspector/source-navigation',
+    'source-panel.js': '@devanalyst/inspector/source-panel',
     'ide-panel.js': '@devanalyst/inspector/ide-panel',
     'ide-styles.js': '@devanalyst/inspector/ide-styles',
     'ide-window.js': '@devanalyst/inspector/ide-window',
@@ -948,6 +959,29 @@ export function createDevelopmentIntegration(
       return;
     }
     if (!url.pathname.startsWith(namespace)) {
+      if (
+        request.method === 'GET' &&
+        request.headers['sec-fetch-dest'] === 'document' &&
+        state === 'ready' &&
+        trustedRequest(request, server)
+      ) {
+        const sync = mapping.service?.beforeDocument();
+        if (sync) {
+          const resume = () => {
+            if (!response.destroyed) next();
+          };
+          void sync.then(resume, () => {
+            report(
+              new DevAnalystError(
+                'WORKSPACE_ACCESS_DENIED',
+                'Could not check mapped files before navigation. The host page will load normally.',
+              ),
+            );
+            resume();
+          });
+          return;
+        }
+      }
       next();
       return;
     }

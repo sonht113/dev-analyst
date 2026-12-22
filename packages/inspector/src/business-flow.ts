@@ -191,11 +191,12 @@ function button(
 
 type Snippet = NonNullable<ComponentUpdate['snippets']>[number];
 
-function showStepCode(
+export function showStepCode(
   content: HTMLElement,
   language: DisplayLanguage,
   ref: SourceReference | undefined,
   { source, code }: Snippet,
+  verbatim = false,
 ) {
   content.replaceChildren();
   const pre = make(content, 'pre', 'source-code');
@@ -208,18 +209,39 @@ function showStepCode(
     pre.classList.add('numbered');
     const chunk = (from: number, to: number) => {
       if (to > from)
-        make(pre, 'span', 'code-line', lines.slice(from, to).join('\n')).dataset['line'] = String(
-          first + from,
-        );
+        make(
+          pre,
+          'span',
+          'code-line',
+          lines.slice(from, to).join('\n') + (to < lines.length ? '\n' : ''),
+        ).dataset['line'] = String(first + from);
     };
-    chunk(0, focus);
-    chunk(focus, after);
-    chunk(after, lines.length);
+    // Keep a numbered window at the selection even when a file has hundreds
+    // of thousands of short lines. Split at both ends of the highlight.
+    const stride = lines.length <= 2000 ? 1 : Math.ceil(lines.length / 1200);
+    const beforeWindow = Math.max(0, focus - 300);
+    const afterWindow = Math.min(lines.length, focus + 301);
+    const boundaries = [beforeWindow, focus, Math.max(focus + 1, after), afterWindow, lines.length];
+    let from = 0;
+    for (const boundary of boundaries.sort((a, b) => a - b)) {
+      while (from < Math.min(boundary, lines.length)) {
+        const size = from >= beforeWindow && from < afterWindow ? 1 : stride;
+        const to = Math.min(boundary, from + size, lines.length);
+        chunk(from, to);
+        from = to;
+      }
+    }
     attachCopyButton(pre, () => code, language);
   } else {
     paintCopyableBlock(
       pre,
-      [{ line: source.start?.line ?? null, code, verbatim: source.start?.column === 1 }],
+      [
+        {
+          line: source.start?.line ?? null,
+          code,
+          verbatim: verbatim || source.start?.column === 1,
+        },
+      ],
       language,
     );
   }
@@ -375,24 +397,28 @@ export function diagramShare(value: number) {
 }
 
 // The same handle follows the current action. Measure the Inspector, not the browser window.
-function createDivider(section: HTMLElement, notice?: () => void) {
+export function createDivider(section: HTMLElement, notice?: () => void, source = false) {
+  const min = source ? 25 : minShare;
+  const max = source ? 52 : maxShare;
   const handle = document.createElement('div');
-  handle.className = 'business-divider';
+  handle.className = source ? 'src-divider' : 'business-divider';
   handle.tabIndex = 0;
   handle.setAttribute('role', 'separator');
-  handle.setAttribute('aria-controls', 'business-viewport');
-  handle.setAttribute('aria-valuemin', String(minShare));
-  handle.setAttribute('aria-valuemax', String(maxShare));
-  const storageKey = (wide: boolean) => 'devanalyst.business.split.' + (wide ? 'columns' : 'rows');
+  handle.setAttribute('aria-controls', source ? 'src-locations' : 'business-viewport');
+  handle.setAttribute('aria-valuemin', String(min));
+  handle.setAttribute('aria-valuemax', String(max));
+  const storageKey = (wide: boolean) =>
+    (source ? 'devanalyst.source.split.' : 'devanalyst.business.split.') +
+    (wide ? 'columns' : 'rows');
   function read(wide: boolean) {
     try {
       const raw = sessionStorage.getItem(storageKey(wide));
       const value = Number(raw);
-      if (raw && Number.isInteger(value) && value >= minShare && value <= maxShare) return value;
+      if (raw && Number.isInteger(value) && value >= min && value <= max) return value;
     } catch {
       notice?.();
     }
-    return 45;
+    return source ? 33 : 45;
   }
   const shares = { columns: read(true), rows: read(false) };
   let columns = false;
@@ -402,7 +428,7 @@ function createDivider(section: HTMLElement, notice?: () => void) {
     handle.setAttribute('aria-orientation', columns ? 'vertical' : 'horizontal');
     handle.setAttribute('aria-valuenow', String(share()));
     handle.setAttribute('aria-valuetext', share() + '%');
-    section.style.setProperty('--diagram-share', String(share()));
+    section.style.setProperty(source ? '--src-share' : '--diagram-share', String(share()));
   }
   function save() {
     try {
@@ -412,7 +438,9 @@ function createDivider(section: HTMLElement, notice?: () => void) {
     }
   }
   function set(value: number) {
-    shares[columns ? 'columns' : 'rows'] = diagramShare(value);
+    shares[columns ? 'columns' : 'rows'] = source
+      ? Math.min(max, Math.max(min, Math.round(value)))
+      : diagramShare(value);
     paint();
   }
   function stop() {
@@ -447,8 +475,8 @@ function createDivider(section: HTMLElement, notice?: () => void) {
     const larger = columns ? 'ArrowRight' : 'ArrowDown';
     if (event.key === smaller) set(share() - 5);
     else if (event.key === larger) set(share() + 5);
-    else if (event.key === 'Home') set(minShare);
-    else if (event.key === 'End') set(maxShare);
+    else if (event.key === 'Home') set(min);
+    else if (event.key === 'End') set(max);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -458,7 +486,7 @@ function createDivider(section: HTMLElement, notice?: () => void) {
   return {
     handle,
     resize(width: number) {
-      const wide = width >= 820;
+      const wide = width >= (source ? 760 : 820);
       if (columns === wide) return;
       stop();
       columns = wide;
@@ -1200,130 +1228,4 @@ export function createBusinessFlow(
     );
   }
   return { update, reset, section, closeProof, resize };
-}
-
-/** Keep the file-local findings below the separate, call-site scoped action path. */
-export function createActionEvidence(
-  parent: HTMLElement,
-  open: ((source: SourceReference) => Promise<void>) | undefined,
-) {
-  const root = make(parent, 'section', 'action-evidence');
-  parent.querySelector('.inspection-filters')?.before(root);
-  let stamp = '';
-  return (
-    language: DisplayLanguage,
-    metadata: ElementMetadata | null,
-    snapshot: ComponentSnapshot | null,
-    inspection: InspectionSnapshot | null,
-  ) => {
-    const mapping = metadata?.mapping;
-    const stale = inspection?.analysis.state === 'STALE';
-    const key = [
-      language,
-      mapping?.status === 'VERIFIED' && mapping.elementId,
-      metadata?.redacted,
-      snapshot?.requestId,
-      snapshot?.version,
-      stale,
-    ].join('|');
-    if (key === stamp) return;
-    stamp = key;
-    root.replaceChildren();
-    root.hidden = true;
-    if (
-      stale ||
-      metadata?.redacted ||
-      mapping?.status !== 'VERIFIED' ||
-      snapshot?.state !== 'READY'
-    )
-      return;
-    const flows = businessFlows(snapshot.items, mapping.source, false);
-    if (!flows.length) return;
-    root.hidden = false;
-    const { t } = words(language);
-    make(root, 'h3', '', t('Đường gọi trong mã', 'Static call path', 'ソース上の呼び出し経路'));
-    if (snapshot.candidates > 1)
-      make(
-        root,
-        'p',
-        'section-note',
-        label(language, 'ambiguousPlace').replace('{count}', String(snapshot.candidates)),
-      );
-    if (snapshot.limited || snapshot.completion === 'partial')
-      make(root, 'p', 'section-note', label(language, 'partialAnalysis'));
-    const row = (name: string, source: SourceReference) => {
-      const line = make(root, 'div', 'flow-step');
-      make(line, 'code', '', name);
-      const ref =
-        source.file + (source.start ? ':' + source.start.line + ':' + source.start.column : '');
-      if (open && source.start) {
-        const link = make(line, 'button', 'source-link', ref);
-        link.type = 'button';
-        link.addEventListener('click', () => void open(source));
-      } else make(line, 'div', 'section-note', ref);
-    };
-    const scope = snapshot.items.find((item) => item.kind === 'scope');
-    make(
-      root,
-      'p',
-      'section-note',
-      [
-        label(language, 'sourceOnly'),
-        scope && label(language, scope.reused ? 'fresh' : 'miss'),
-        scope && new Date(scope.observedAt).toLocaleTimeString(language),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    );
-    for (const { action, control } of flows) {
-      for (const kind of ['visible', 'disabled'] as const) {
-        for (const gate of control?.[kind] ?? []) {
-          const title =
-            kind === 'visible'
-              ? t('Hiển thị khi', 'Shown when', '表示条件')
-              : t('Bị khóa khi', 'Disabled when', '無効条件');
-          row([title, gate.expression, ...gate.notes].join(' · '), gate.source);
-        }
-      }
-      row(
-        [control?.owner.name, action.event, action.handler, action.when]
-          .filter(Boolean)
-          .join(' · '),
-        action.source,
-      );
-      const seen = new Set<string>();
-      for (const effect of action.effects) {
-        for (const step of effect.via ?? []) {
-          const id = JSON.stringify(step.source);
-          if (!seen.has(id)) row(step.name, step.source);
-          seen.add(id);
-        }
-        row(
-          [
-            effect.inferred
-              ? label(language, 'inferred')
-              : effect.type === 'unknown' || effect.type === 'call'
-                ? label(language, 'unknown')
-                : label(language, phases[effect.moment]),
-            effect.when,
-            effect.text,
-            effect.payload,
-            ...effect.affects,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-          effect.source,
-        );
-        for (const item of effect.derived ?? [])
-          row(t('Phụ thuộc', 'Depends on state', '依存関係') + ' · ' + item.name, item.source);
-      }
-      if (!action.effects.length || action.limited)
-        make(
-          root,
-          'p',
-          'section-note',
-          label(language, 'unknown') + ' · ' + label(language, 'partialAnalysis'),
-        );
-    }
-  };
 }

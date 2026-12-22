@@ -100,6 +100,21 @@
       "import": "./dist/business-flow.js",
       "default": "./dist/business-flow.js"
     },
+    "./source-model": {
+      "types": "./dist/source-model.d.ts",
+      "import": "./dist/source-model.js",
+      "default": "./dist/source-model.js"
+    },
+    "./source-navigation": {
+      "types": "./dist/source-navigation.d.ts",
+      "import": "./dist/source-navigation.js",
+      "default": "./dist/source-navigation.js"
+    },
+    "./source-panel": {
+      "types": "./dist/source-panel.d.ts",
+      "import": "./dist/source-panel.js",
+      "default": "./dist/source-panel.js"
+    },
     "./ide-panel": {
       "types": "./dist/ide-panel.d.ts",
       "import": "./dist/ide-panel.js",

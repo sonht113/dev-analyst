@@ -270,7 +270,7 @@ npm view @devanalyst/next-plugin dist-tags`,
       {
         id: 'truy-vet-thao-tac',
         title: 'Truy vết nút duyệt đơn trong beta.9',
-        body: `<p>Ví dụ này dùng beta.9 trong <a href="${upstream('docs/playgrounds.md')}">playground React hoặc Next.js</a>. Bạn có thể làm bài kiểm tra này khi tắt AI.</p><p><a class="try-link" href="{{base}}guide/lab/">Thử ngay trên ví dụ tương tác →</a></p>
+        body: `<p>Ví dụ này dùng <a href="${upstream('docs/playgrounds.md')}">playground Next.js</a>. Bạn có thể làm bài kiểm tra này khi tắt AI.</p><p><a class="try-link" href="{{base}}guide/lab/">Thử ngay trên ví dụ tương tác →</a></p>
         <ol>
           <li>Chọn một đơn đang chờ duyệt. Dùng <kbd>Alt</kbd> + click vào nút duyệt hàng loạt. Mở <strong>Nghiệp vụ</strong> và <strong>Mã nguồn</strong> để đối chiếu cùng vị trí JSX.</li>
           <li>Kiểm tra bốn điều kiện bật nút. Người dùng có quyền <code>reviewer</code>, đã chọn ít nhất một đơn, mọi đơn đã chọn đều <code>pending</code> và ứng dụng không bận.</li>
@@ -309,7 +309,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       {
         id: 'sua-bieu-mau',
         title: 'Sửa biểu mẫu trong beta.9',
-        body: `<p>Thử trên playground React + Vite hoặc Next.js của repository. Trong bảng đơn hàng, mở chi tiết một đơn rồi dùng <kbd>Alt</kbd> + click vào nhãn số lượng hoặc ghi chú trong <code>OrderDrawer</code>. Chọn nhãn hoặc khung bao quanh ô nhập.</p>
+        body: `<p>Thử trên playground React + Vite hoặc Next.js của repository. Trong bảng đơn hàng, mở chi tiết một đơn rồi dùng <kbd>Alt</kbd> + click vào nhãn số lượng hoặc ghi chú trong <code>OrderEditForm</code> (React) hoặc <code>OrderDrawer</code> (Next.js). Chọn nhãn hoặc khung bao quanh ô nhập.</p>
         <ol>
           <li>Mở <strong>Mã nguồn</strong>. Trong <strong>Phạm vi sửa</strong>, chọn <strong>JSX đang chọn</strong> để sửa nhãn hoặc <strong>Định nghĩa component</strong> để sửa cả hàm dùng chung.</li>
           <li>Trong <strong>Ngữ cảnh</strong>, chọn <strong>Component</strong> để AI đọc thêm định nghĩa mà vẫn chỉ sửa vùng đích. Nếu không có mã tham khảo phù hợp, Inspector thông báo và ghi nhớ lựa chọn <strong>Đoạn đang chọn</strong>.</li>
@@ -342,12 +342,12 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       {
         id: 'dieu-kien',
         title: 'Tìm dòng quyết định',
-        body: `<p>Trong playground React, dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">選択した注文を承認</span> rồi mở <strong>Mã nguồn</strong>. Trong <code>BulkActions.tsx</code>, thuộc tính <code>disabled={!canApprove}</code> dẫn bạn về <code>App.tsx</code>.</p>`,
+        body: `<p>Trong playground Next.js, dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">選択した注文を承認</span> rồi mở <strong>Mã nguồn</strong>. Trong <code>BulkActions.tsx</code>, thuộc tính <code>disabled={!canApprove}</code> dẫn bạn về <code>page.tsx</code>.</p>`,
       },
       {
         id: 'luong-goi',
         title: 'Kiểm tra luồng gọi',
-        body: `<p>Chọn <strong>Luồng gọi</strong> trong ví dụ và <a href="{{base}}guide/inspector/#truy-vet-thao-tac">đối chiếu với Inspector</a>. Để xác minh yêu cầu thật, đóng Inspector, mở Network và duyệt đơn trong playground. Kiểm tra <code>POST /api/react-orders</code>.</p>`,
+        body: `<p>Chọn <strong>Luồng gọi</strong> trong ví dụ và <a href="{{base}}guide/inspector/#truy-vet-thao-tac">đối chiếu với Inspector</a>. Để xác minh yêu cầu thật, đóng Inspector, mở Network và duyệt đơn trong playground. Kiểm tra <code>POST /api/next-orders</code>.</p>`,
       },
       {
         id: 'thu-diff',
@@ -368,7 +368,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         title: 'Vì sao nút bị ẩn hoặc khóa?',
         body: `<p>Trong workspace, Inspector mở trực tiếp các công cụ lập trình viên. Các mục Ẩn / khóa, Luồng nghiệp vụ và Ảnh hưởng API hoạt động khi AI tắt. Kéo nút DA hoặc dùng phím mũi tên để chuyển góc. Nhấp phải để ẩn, dùng Tab đến nút để hiện lại.</p>
         <ol>
-          <li>Trong <a href="${upstream('docs/playgrounds.md')}">React playground</a>, tìm khu vực duyệt hàng loạt có nút <span lang="ja">選択した注文を承認</span>.</li>
+          <li>Trong <a href="${upstream('docs/playgrounds.md')}">playground Next.js</a>, tìm khu vực duyệt hàng loạt có nút <span lang="ja">選択した注文を承認</span>.</li>
           <li>Giữ <kbd>Alt</kbd> và rê chuột lên khu vực đó. Di chuột vào popup, chọn <strong>Ghim</strong>.</li>
           <li>Mở <strong>Ẩn / khóa</strong>. Kiểm tra vai trò của tài khoản, số đơn được chọn, trạng thái từng đơn và thao tác đang xử lý.</li>
         </ol>
@@ -393,7 +393,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         title: 'Đọc luồng nghiệp vụ',
         body: `<p>Trong <strong>Luồng nghiệp vụ</strong>, mở thao tác duyệt đơn để xem điều gì có thể xảy ra sau khi bấm nút.</p>
         <table><thead><tr><th scope="col">Thời điểm</th><th scope="col">Điểm cần kiểm tra</th></tr></thead><tbody>
-        <tr><th scope="row">Khi bấm duyệt</th><td>Yêu cầu <code>POST /api/react-orders</code> gửi đúng các đơn đã chọn.</td></tr>
+        <tr><th scope="row">Khi bấm duyệt</th><td>Yêu cầu <code>POST /api/next-orders</code> gửi đúng các đơn đã chọn.</td></tr>
         <tr><th scope="row">Khi xử lý thành công</th><td>Danh sách đơn và thông báo được cập nhật, các mục đã chọn được bỏ chọn.</td></tr>
         <tr><th scope="row">Khi có lỗi</th><td>Ứng dụng ghi nhận lỗi. Dùng chế độ mô phỏng lỗi của playground để thử nhánh này.</td></tr>
         <tr><th scope="row">Sau cả hai nhánh</th><td>Trạng thái đang xử lý được giải phóng.</td></tr>
@@ -403,7 +403,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       {
         id: 'anh-huong-api',
         title: 'API thay đổi thì cần kiểm thử lại ở đâu?',
-        body: `<p>Mở <strong>Ảnh hưởng API</strong> và nhập <code>POST /api/react-orders</code>. Nếu thay đổi cách gửi dữ liệu, hãy bắt đầu từ nhóm thao tác. Nếu cấu trúc phản hồi đổi, kiểm tra thêm nhóm hiển thị.</p>
+        body: `<p>Mở <strong>Ảnh hưởng API</strong> và nhập <code>POST /api/next-orders</code>. Nếu thay đổi cách gửi dữ liệu, hãy bắt đầu từ nhóm thao tác. Nếu cấu trúc phản hồi đổi, kiểm tra thêm nhóm hiển thị.</p>
         <ul><li><strong>Thao tác có thể gọi API</strong> liệt kê các handler có tham chiếu tới API, điều kiện gọi và vị trí nguồn.</li>
         <li><strong>Nơi có thể dùng dữ liệu</strong> liệt kê các component có thể nhận kết quả qua props hoặc state, kể cả khi chúng không tự gọi API.</li></ul>
         <p>Với đường dẫn động, thử mẫu <code>PATCH /api/orders/:id</code>. Bộ lọc chạy tại trình duyệt. Mở <strong>File đã phân tích</strong> để kiểm tra phạm vi và thời điểm phân tích.</p>

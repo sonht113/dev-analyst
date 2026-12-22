@@ -4,18 +4,18 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Cài đặt và sử dụng
 
-| Hướng dẫn                                                                      | Nội dung                                                                 |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| [Cài vào ứng dụng](frameworks.md)                                              | Packages, phiên bản, React/Vite, Next App Router, gỡ cài đặt và giới hạn |
-| [Inspector](inspector-ui.md)                                                   | Hover, chọn phần tử, source, bản dịch, confidence, theme và privacy      |
-| [Sửa với AI](inspector-ui.md#sửa-với-ai)                                       | Duyệt diff từ beta.8, sửa biểu mẫu và tự chuyển ngữ cảnh trong beta.9    |
-| [Thử sửa biểu mẫu](playgrounds.md#edit-a-form-in-the-beta9-workspace)          | Chọn JSX hoặc định nghĩa component, kiểm tra quyền và mã tham khảo       |
-| [Kiểm tra nút duyệt](inspector-ui.md#kiểm-tra-nút-duyệt-trên-react-playground) | Điều kiện ẩn và khóa, luồng nghiệp vụ và ảnh hưởng API                   |
-| [Từ điển dự án](configuration.md#project-glossary)                             | Thuật ngữ Nhật sang tiếng Việt hoặc tiếng Anh khi AI tắt                 |
-| [Cấu hình, CLI và editor](configuration.md)                                    | File/mode config, source paths, options, diagnostics, VS Code/Cursor/Zed |
-| [Claude Code](claude-code.md) và [Codex](configuration.md#ai-providers)        | Bật AI, consent, thời điểm truyền dữ liệu, readiness và provider API     |
-| [Xử lý lỗi](troubleshooting.md)                                                | Triệu chứng, kiểm tra và recovery                                        |
-| [Trạng thái phát hành](releasing.md#npm-scope-migration)                       | Chuyển 9 package sang `@devanalyst/*` và lịch sử các bản npm             |
+| Hướng dẫn                                                                       | Nội dung                                                                 |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [Cài vào ứng dụng](frameworks.md)                                               | Packages, phiên bản, React/Vite, Next App Router, gỡ cài đặt và giới hạn |
+| [Inspector](inspector-ui.md)                                                    | Hover, chọn phần tử, source, bản dịch, confidence, theme và privacy      |
+| [Sửa với AI](inspector-ui.md#sửa-với-ai)                                        | Duyệt diff từ beta.8, sửa biểu mẫu và tự chuyển ngữ cảnh trong beta.9    |
+| [Thử sửa biểu mẫu](playgrounds.md#edit-a-form-in-the-beta9-workspace)           | Chọn JSX hoặc định nghĩa component, kiểm tra quyền và mã tham khảo       |
+| [Kiểm tra nút duyệt](inspector-ui.md#kiểm-tra-nút-duyệt-trên-playground-nextjs) | Điều kiện ẩn và khóa, luồng nghiệp vụ và ảnh hưởng API                   |
+| [Từ điển dự án](configuration.md#project-glossary)                              | Thuật ngữ Nhật sang tiếng Việt hoặc tiếng Anh khi AI tắt                 |
+| [Cấu hình, CLI và editor](configuration.md)                                     | File/mode config, source paths, options, diagnostics, VS Code/Cursor/Zed |
+| [Claude Code](claude-code.md) và [Codex](configuration.md#ai-providers)         | Bật AI, consent, thời điểm truyền dữ liệu, readiness và provider API     |
+| [Xử lý lỗi](troubleshooting.md)                                                 | Triệu chứng, kiểm tra và recovery                                        |
+| [Trạng thái phát hành](releasing.md#npm-scope-migration)                        | Chuyển 9 package sang `@devanalyst/*` và lịch sử các bản npm             |
 
 ## Chạy thử và phát triển
 
@@ -45,6 +45,7 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 - [Hiệu năng beta.9](beta9-performance.md) đo lần mở đầu, nhiều tab và cập nhật chỉ mục sau khi lưu file trên React + Vite.
 - [Master plan phân tích nghiệp vụ](master-plan.md) trình bày hướng Hybrid, phạm vi từ phần tử đến ứng dụng, Record thủ công và đề xuất nghiệm thu beta.9.
 - [Progress](progress.md): trạng thái tính năng và các mục còn lại.
+- [Mini IDE cho tab Mã nguồn](source-mini-ide-plan.md) ghi lại đợt 0–5, cách điều hướng giữa các hàm, quyền xem toàn file và số đo trên playground.
 - [Kế hoạch cải tiến popup diff](diff-review-plan.md) mô tả Side by side và chat để tinh chỉnh đề xuất.
 - [Implementation plan](implementation-plan.md): 18 capability requirements và Definition of Done.
 - [Project constitution](project-constitution.md): identity, engineering, privacy và phase discipline.

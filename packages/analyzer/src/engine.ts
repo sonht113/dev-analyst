@@ -58,7 +58,11 @@ export function createStaticAnalyzer(input: StaticAnalyzerOptions): StaticCodeAn
       completion: StaticAnalysisResult['completion'] = 'complete';
     try {
       budget.check();
-      const project = await loadProject(options, parsedSources.data, budget, diagnostic);
+      // A project larger than the limits keeps the sources nearest to the request; the diagnostic
+      // still marks the result as partial.
+      const project = await loadProject(options, parsedSources.data, budget, diagnostic, {
+        partial: true,
+      });
       hashes = project.hashes;
       dependencyHashes = project.dependencyHashes;
       missingDependencies = project.missingDependencies;

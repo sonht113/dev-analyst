@@ -7,7 +7,20 @@ const enabled = provider === '1' || provider === 'auto' || provider === 'codex';
 const model = env['DEVANALYST_CODEX_MODEL'];
 
 export default defineConfig({
-  source: { include: ['src/**'] },
+  source: {
+    include: ['src/**'],
+    editLiterals: env['DEVANALYST_EDIT_LITERALS'] === '1',
+    // Exposes whole files to page scripts, so list only synthetic demo sources.
+    ...(env['DEVANALYST_FULL_FILE'] === '1'
+      ? {
+          fullFile: [
+            'src/features/orders/ui/OrderBoard.tsx',
+            'src/features/lab/ui/InspectorLab.tsx',
+            'src/features/orders/ui/BulkActions.tsx',
+          ],
+        }
+      : {}),
+  },
   analysis: { depth: 'standard' },
   inspector: { language: 'vi', layout: 'ide', theme: 'dark' },
   // Only "auto" grants both CLIs access to permitted evidence and screen texts.

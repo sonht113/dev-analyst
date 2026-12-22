@@ -120,6 +120,7 @@ it('rejects unknown step ordinals before reading and rejects stale or protected 
     '<div data-private/>',
     '<div contentEditable/>',
     '<input value="sensitive"/>',
+    'async function run(){ "use server"; }',
   ]) {
     expect(await preview(protectedLine + '\n'.repeat(50) + '  send()', 51).get()).toEqual([]);
   }

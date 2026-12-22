@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { bridgeOptionsSchema, configSchema, DevAnalystError } from '@devanalyst/core';
 import { createAIRouter } from '@devanalyst/ai';
+import { mergeProjectPaths, readTsconfigPaths } from '@devanalyst/analyzer';
+import { viteAliasPaths } from './aliases.js';
 import {
   createDevelopmentIntegration,
   loadConfiguration,
@@ -147,9 +149,24 @@ export function devanalyst(options: ViteIntegrationOptions = {}): DevAnalystPlug
               'INVALID_CONFIG',
               'Invalid bridge options. Use host 127.0.0.1 and a port from 0 to 65535.',
             );
+          const explicit = options.preanalysis?.analyzer;
+          const workspaceRoot = resolve(config.root, loaded.workspaceRoot);
+          const paths = mergeProjectPaths(
+            { ...explicit?.compilerOptions, aliases: explicit?.aliases },
+            {
+              // Vite follows tsconfig paths only when it, or a plugin, was asked to.
+              ...(!explicit?.tsconfig &&
+              (('tsconfigPaths' in config.resolve && config.resolve.tsconfigPaths === true) ||
+                config.plugins.some((entry) => /ts-?config-paths|ts-paths/.test(entry.name)))
+                ? readTsconfigPaths(config.root, workspaceRoot)
+                : {}),
+              ...viteAliasPaths(config.resolve.alias, config.root, workspaceRoot),
+            },
+          );
           const analyzer = {
-            ...options.preanalysis?.analyzer,
-            limits: { ...analysisLimits(loaded), ...options.preanalysis?.analyzer?.limits },
+            ...explicit,
+            compilerOptions: { ...explicit?.compilerOptions, paths },
+            limits: { ...analysisLimits(loaded), ...explicit?.limits },
           };
           resolvedOptions = {
             ...options,

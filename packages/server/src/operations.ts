@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createClaudeCodeProvider, createAIRouter } from '@devanalyst/ai';
-import { createWorkerAnalyzer, createWorkspaceAccess } from '@devanalyst/analyzer';
+import {
+  createWorkerAnalyzer,
+  createWorkspaceAccess,
+  readTsconfigPaths,
+} from '@devanalyst/analyzer';
 import { openPersistentCache } from '@devanalyst/cache';
 import { DevAnalystError } from '@devanalyst/core';
 import { loadConfiguration, analysisLimits } from './configuration.js';
@@ -53,6 +57,14 @@ export async function analyzeSource(root: string, mode: string, file: string) {
   const workers = createWorkerAnalyzer({
     workspaceRoot: resolve(root, config.workspaceRoot),
     source: config.source,
+    // No bundler runs here, so imports resolve the way the project's own type check resolves them.
+    compilerOptions: {
+      paths: Object.fromEntries(
+        Object.entries(readTsconfigPaths(root, resolve(root, config.workspaceRoot))).map(
+          ([pattern, targets]) => [pattern, [...targets]],
+        ),
+      ),
+    },
     limits: analysisLimits(config),
   });
   try {

@@ -1,4 +1,4 @@
-import { componentKey } from '@devanalyst/analyzer';
+import { componentKey, maxUsages } from '@devanalyst/analyzer';
 import type {
   ComponentControl,
   ComponentRequest,
@@ -6,7 +6,7 @@ import type {
   ScreenAnalysisResult,
   SourceReference,
 } from '@devanalyst/core';
-import { selectUsage, type ComponentIndex } from './screen-view.js';
+import { exactSite, placements, selectUsage, type ComponentIndex } from './screen-view.js';
 
 type Placement = Pick<ComponentRequest, 'ancestors' | 'instance'>;
 const sameStart = (a: SourceReference, b: SourceReference) =>
@@ -31,6 +31,7 @@ export function actionSources(
   index: ComponentIndex,
   selected: SourceReference,
   placement: Placement,
+  files?: ReadonlySet<string>,
 ) {
   const flows = result.components.filter(
     (flow) =>
@@ -39,28 +40,17 @@ export function actionSources(
   );
   const flow = flows[0];
   if (!flow || flows.length !== 1) return;
-  const parent = placement.ancestors[0];
-  const siblings = parent
-    ? flow.usages.filter((u) => componentKey(u.parent) === componentKey(parent))
-    : [];
-  const { usage: matched, candidates } = selectUsage(flow, placement);
+  const evidence = files && { index, files };
+  const place = placements(flow, placement, evidence);
+  const siblings = place.matched ? place.sites : [];
+  const { usage: matched, candidates } = selectUsage(flow, placement, evidence);
   // The component view may collapse equal facts. An AI excerpt still needs an exact mount.
   const repeated = siblings.length > 1;
-  if (
-    repeated &&
-    (placement.instance?.total !== siblings.length || siblings.some((u) => !u.single))
-  )
-    return;
-  const usage = repeated && placement.instance ? siblings[placement.instance.index] : matched;
+  const usage = repeated ? exactSite(siblings, placement.instance) : matched;
   if (repeated && !usage) return;
-  if (candidates > 1 || flow.usages.length >= 12) return;
+  if (candidates > 1 || flow.usages.length >= maxUsages) return;
   if (usage && (!usage.mount || usage.private)) return;
-  if (
-    usage &&
-    flow.usages.length > 1 &&
-    (!parent || componentKey(parent) !== componentKey(usage.parent))
-  )
-    return;
+  if (usage && flow.usages.length > 1 && !place.matched) return;
   const controls = (usage ?? flow).controls?.filter((c) => sameStart(c.source, selected));
   const control = controls?.[0];
   if (!control?.action || controls?.length !== 1) return;

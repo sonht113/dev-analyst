@@ -284,3 +284,113 @@ it.each([
 ])('matches rendered text %s in %s', (source, rendered, expected) => {
   expect(isRendered(source, rendered)).toBe(expected);
 });
+
+it('shows a file only after the ordered, bounded, digest-matched final part', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  function request() {
+    const data = send.mock.calls.at(-1)?.[1];
+    if (!data || typeof data !== 'object') throw Error('missing request');
+    return String(Reflect.get(data, 'requestId'));
+  }
+  const source = text.source;
+  const revision = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  for (const scenario of ['ok', 'hash', 'revision', 'order', 'grant', 'size', 'count', 'cancel']) {
+    const signal = new AbortController();
+    const result = client.previewStep(
+      {
+        snapshot: id(),
+        item: 0,
+        group: 'opening',
+        index: 0,
+        file: { inspection: crypto.randomUUID() },
+      },
+      signal.signal,
+    );
+    const fileGrant = { id: crypto.randomUUID(), revision };
+    client.accept(update(request(), { items: [], fileGrant }));
+    const transfer = request();
+    const meta = { ...fileGrant, part: 1, total: 2, bytes: 3 };
+    client.accept(
+      update(transfer, {
+        items: [],
+        state: 'ANALYZING',
+        filePart: meta,
+        snippets: [{ source, code: 'a' }],
+      }),
+    );
+    if (scenario === 'cancel') signal.abort();
+    client.accept(
+      update(transfer, {
+        items: [],
+        reset: false,
+        filePart: {
+          id: scenario === 'grant' ? crypto.randomUUID() : meta.id,
+          revision: scenario === 'revision' ? 'a'.repeat(64) : meta.revision,
+          part: scenario === 'order' ? 1 : 2,
+          total: scenario === 'count' ? 3 : 2,
+          bytes: scenario === 'size' ? 2 : 3,
+        },
+        snippets: [{ source, code: scenario === 'hash' ? 'bx' : 'bc' }],
+      }),
+    );
+    expect(await result, scenario).toEqual(scenario === 'ok' ? [{ source, code: 'abc' }] : []);
+  }
+  expect(JSON.stringify(client.getSnapshot())).not.toContain('"abc"');
+});
+
+it('abandons a file with no final frame and ignores it if it arrives during the next preview', async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, send, id } = setup();
+    client.describe({ ...target('App'), explore: 'controls' });
+    client.accept(update(id()));
+    function requestId() {
+      const request = send.mock.calls.at(-1)?.[1];
+      if (!request || typeof request !== 'object') throw Error('Missing request');
+      return String(Reflect.get(request, 'requestId'));
+    }
+    const step = { snapshot: id(), item: 0, index: 0 };
+    const pending = client.previewStep({
+      ...step,
+      group: 'opening',
+      file: { inspection: crypto.randomUUID() },
+    });
+    const fileGrant = {
+      id: crypto.randomUUID(),
+      revision: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    };
+    client.accept(update(requestId(), { items: [], fileGrant }));
+    const transfer = requestId();
+    const part = { ...fileGrant, total: 2, bytes: 3 };
+    client.accept(
+      update(transfer, {
+        state: 'ANALYZING',
+        items: [],
+        filePart: { ...part, part: 1 },
+        snippets: [{ source: text.source, code: 'a' }],
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(10001);
+    expect(await pending).toEqual([]);
+    expect(send.mock.calls.at(-1)?.[1]).toMatchObject({
+      step: { file: { grant: fileGrant.id, cancel: true } },
+    });
+    const next = client.previewStep({ ...step, group: 'action' });
+    client.accept(
+      update(transfer, {
+        reset: false,
+        items: [],
+        filePart: { ...part, part: 2 },
+        snippets: [{ source: text.source, code: 'bc' }],
+      }),
+    );
+    const snippets = [{ source: text.source, code: 'save()' }];
+    client.accept(update(requestId(), { items: [], snippets }));
+    expect(await next).toEqual(snippets);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

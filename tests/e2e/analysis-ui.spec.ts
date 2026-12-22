@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@devanalyst/vite-plugin';
@@ -27,6 +27,13 @@ const externalHandler=globalThis.unresolvedHandler;`;
 const state = (page: Page) =>
   page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection ?? null);
 const panel = (page: Page) => page.locator('devanalyst-inspector #panel');
+/** The IDE keeps the source editor closed until it is asked for. */
+async function editor(card: Locator) {
+  await card
+    .locator('.technical-details > button[aria-controls=devanalyst-edit-source]')
+    .click({ timeout: 10000 });
+  await expect(card.locator('.edit-source')).toBeVisible();
+}
 async function open(page: Page, selector = '#save') {
   await page.locator(selector).click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
   await expect.poll(() => state(page)).not.toBeNull();
@@ -803,6 +810,23 @@ test('IDE localizes source evidence and keeps full details without changing the 
   await server.close();
   try {
     await start('standard', undefined, 'ide');
+    const sideEffects: string[] = [];
+    page.on('websocket', (socket) =>
+      socket.on('framesent', ({ payload }) => {
+        const type = String(payload).match(
+          /"type":"(editor\.open|edit\.context|inspector\.(?:explain|ask|translate))"/,
+        )?.[1];
+        if (type) sideEffects.push(type);
+      }),
+    );
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        path.startsWith('/api/') ||
+        (request.method() === 'POST' && path.startsWith('/__devanalyst/'))
+      )
+        sideEffects.push('request');
+    });
     await page.goto(url);
     await expect
       .poll(
@@ -818,6 +842,8 @@ test('IDE localizes source evidence and keeps full details without changing the 
       info = card.locator('.technical-info');
     const before = await inferenceCount();
     const current = await state(page);
+    const original = await readFile(join(root, 'src/App.tsx'), 'utf8');
+    sideEffects.length = 0;
     await expect(hint.locator('button')).toHaveText(/^App\.tsx:\d+:\d+$/);
     await expect(hint.locator('button')).toHaveAttribute('title', /src\/App\.tsx:\d+:\d+/);
     await expect(hint).not.toContainText('src/');
@@ -834,14 +860,37 @@ test('IDE localizes source evidence and keeps full details without changing the 
     }
     await expect(card.locator('#status')).not.toContainText('Lỗi bridge');
     await expect(card.locator('.selection-overview')).toContainText('/api/orders');
-    await expect(info.locator('summary')).toHaveText('Thông tin kỹ thuật');
-    await info.locator('summary').press('Enter');
-    await expect(info.locator('code')).toHaveText(/^src\/App\.tsx:\d+:\d+$/);
+    const infoSummary = info.locator(':scope > summary');
+    await expect(infoSummary).toHaveText('Chẩn đoán');
+    await infoSummary.press('Enter');
+    await expect(info.locator('.raw-facts')).toBeHidden();
+    await expect(info.locator(':scope > code')).toHaveText(/^src\/App\.tsx:\d+:\d+$/);
     await expect(info).toContainText('Vị trí JSX');
     await expect(info.locator('[data-testid=analysis-status]')).toBeInViewport();
-    await expect(info).not.toContainText(/VERIFIED|INFERRED|UNKNOWN|Cached/);
+    for (const line of await info.locator(':scope > p').all())
+      await expect(line).not.toContainText(/VERIFIED|INFERRED|UNKNOWN|Cached/);
     await card.screenshot({ path: testInfo.outputPath('localized-info.png') });
     await card.locator('.ide-tabs [data-icon=source]').click();
+    const reader = card.locator('.src-reader');
+    const marked = reader.locator('[data-selected]');
+    await marked.getByRole('link', { name: / · save$/ }).press('Enter');
+    await expect(marked.first()).toContainText('function save');
+    await page.keyboard.press('Control+f');
+    await reader.getByRole('textbox').fill('postOrder');
+    await expect(reader.locator('output')).toHaveText('1 / 1');
+    await page.keyboard.press('Escape');
+    await card.locator('.ide-top [data-icon=maximize]').press('Enter');
+    await reader.getByRole('button', { name: 'Quay lại', exact: true }).press('Enter');
+    await expect(reader.locator('pre')).toContainText('id="save"');
+    await card.locator('.ide-top [data-icon=restore]').press('Enter');
+    await expect(info).toHaveAttribute('open');
+    // Raw findings carry no actions of their own. The selected position has one of each.
+    await expect(info.locator('.raw-findings li').first()).toBeVisible();
+    await expect(info.locator('.raw-findings button')).toHaveCount(0);
+    await expect(card.locator('.src-editor')).toHaveCount(1);
+    await info.locator('.raw-findings [data-group=handler] a.source-link').first().click();
+    await expect(reader.locator('pre')).toBeFocused();
+    await expect(reader.locator('pre')).toContainText('save');
     const filter = card.locator('.inspection-filters select');
     await expect(filter.locator('option')).toHaveText([
       'Tất cả phát hiện',
@@ -861,17 +910,19 @@ test('IDE localizes source evidence and keeps full details without changing the 
     await expect(filter).toHaveValue('VERIFIED');
     await expect(
       card.locator('.finding-sections [data-origin=ast] [data-group=handler]'),
-    ).toContainText('このハンドラー');
+    ).toHaveAttribute('title', /このハンドラー/);
     await card.screenshot({ path: testInfo.outputPath('localized-source.png') });
     await expect(filter.locator('option')).toHaveText(['すべての結果', '確認済み', '推定', '不明']);
     await expect(hint).toContainText('確認済み');
     await card.locator('.ide-tabs [data-icon=overview]').click();
     await expect(info).toHaveAttribute('open');
-    await info.locator('summary').press('Space');
+    await infoSummary.press('Space');
     await expect(info).not.toHaveAttribute('open');
     expect((await state(page))?.requestId).toBe(current?.requestId);
     expect(await inferenceCount()).toBe(before);
-    await info.locator('summary').press('Enter');
+    expect(sideEffects).toEqual([]);
+    expect(await readFile(join(root, 'src/App.tsx'), 'utf8')).toBe(original);
+    await infoSummary.press('Enter');
     await page.keyboard.press('Escape');
     await open(page, '#metric');
     await expect(info).not.toHaveAttribute('open');
@@ -1371,7 +1422,27 @@ ${('  // ' + 'finish request '.repeat(6) + '\n').repeat(24)} }
     await card.locator('.ide-tabs [data-icon=source]').click();
     await expect(pane).toBeHidden();
     await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
-    await expect(card.locator('.technical-details [data-origin=ast]')).toBeVisible();
+    const reader = card.locator('.src-reader');
+    const sourceApi = card.locator('.src-row[data-kind=api]').first();
+    await expect(reader.locator('pre')).toContainText('<main');
+    await sourceApi.press('Enter');
+    await expect(reader.locator('[data-selected]').first()).toHaveAttribute('data-line', '31');
+    const expandSource = reader.getByRole('button', { name: /Show full block/ });
+    await expandSource.click();
+    await expect(reader.locator('.src-more')).toHaveAttribute('aria-expanded', 'true');
+    await expect(reader.locator('pre')).toContainText('async function send');
+    await expect(reader.locator('pre')).not.toContainText(/Cancel|PRIVATE_ON_CLICK/);
+    await reader.locator('.src-more').press('Enter');
+    await expect(reader.locator('.code-line')).toHaveCount(32);
+    // A late preview must never replace a new JSX selection.
+    await card.locator('.src-index').evaluate((index) => {
+      index.querySelector<HTMLButtonElement>('button[data-kind=api]')?.click();
+      index.querySelector<HTMLButtonElement>('button[data-kind=jsx]')?.click();
+    });
+    await expect(reader.locator('pre')).toContainText('<main');
+    await card.locator('.technical-info > summary').click();
+    await expect(card.locator('.technical-info [data-origin=ast]')).toBeVisible();
+    await expect(card.locator('.technical-details [data-origin=ast]')).toHaveCount(0);
     expect(await inferenceCount()).toBe(before);
     await page.keyboard.press('Escape');
     await page.reload();
@@ -1497,6 +1568,7 @@ test('IDE ignores a legacy Tester preference, resizes, docks, restores preferenc
     await expect(card.locator('.followup-answer').first()).toBeVisible({ timeout: 15000 });
     await expect(card.locator('.followup-turn .ai-message')).toHaveCount(0);
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await card.locator('.technical-info > summary').click();
     await expect(card.locator('.inspection-filters input')).toBeVisible();
     await icon('left').click();
     expect((await box()).x).toBe(8);
@@ -1871,6 +1943,100 @@ test('runtime text is sent only by the translate button and the answer stays wit
   }
 });
 
+for (const layout of ['ide', 'classic'] as const) {
+  test(
+    'Quick edit ' +
+      layout +
+      ' defers a translation miss until requested and reuses the source cache',
+    async ({ page }) => {
+      test.setTimeout(50000);
+      await server.close();
+      const file = join(root, 'src/App.tsx');
+      const original = await readFile(file, 'utf8');
+      const text = 'Run action ' + layout;
+      const source =
+        'export default function App(){const busy=false,visible=true;return <><button id="act" disabled={busy}>' +
+        text +
+        '</button><button id="save">保存</button></>}';
+      try {
+        await writeFile(file, source);
+        await start('standard', undefined, layout, false, true);
+        const card = panel(page);
+        const action = card.getByRole('button', { name: 'Translate with AI', exact: true });
+        const result = card.locator('[data-testid=translation-text]');
+        async function quick(selector = '#act') {
+          await page.goto(url);
+          await expect
+            .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+            .toBe('connected');
+          await page.locator(selector).hover();
+          await expect(card.locator('.quick-edit')).toBeVisible({ timeout: 10000 });
+          const box = await card.boundingBox();
+          if (!box) throw new Error('Missing compact panel');
+          await page.mouse.move(box.x + 12, box.y + 12);
+          await card.locator('.quick-edit').click();
+          await expect(card.locator('.edit-source textarea')).toBeVisible();
+          await expect.poll(async () => (await state(page))?.ai.error).toBe('EXPLAIN_DEFERRED');
+        }
+        const overview = async () => {
+          if (layout === 'ide') await card.locator('.ide-tabs [data-icon=overview]').click();
+        };
+        const before = await inferenceCount();
+        await quick();
+        await expect
+          .poll(async () => (await state(page))?.translation.error)
+          .toBe('TRANSLATION_DEFERRED');
+        expect(await inferenceCount()).toBe(before);
+        const input = card.locator('.edit-source textarea');
+        await input.fill('Disable when !visible too');
+        await expect(
+          card.locator('.edit-source').getByRole('button', { name: 'Review diff' }),
+        ).toBeEnabled();
+        await input.press('Enter');
+        const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+        await expect(frame.locator('.inline .new').first()).toContainText('!visible', {
+          timeout: 12000,
+        });
+        await frame.getByRole('button', { name: 'Reject' }).press('Enter');
+        await expect(page.locator('devanalyst-inspector .edit-dialog:modal')).toBeHidden();
+        expect(await inferenceCount()).toBe(before + 1);
+        await overview();
+        await expect(action).toBeVisible();
+        await action.evaluate((node) => node.dispatchEvent(new MouseEvent('click')));
+        await expect(action).toBeVisible();
+        await action.press('Enter');
+        await expect(result).toHaveText('VI ' + text, { timeout: 10000 });
+        await expect(action).toBeHidden();
+        expect((await state(page))?.ai.error).toBe('EXPLAIN_DEFERRED');
+        expect(await inferenceCount()).toBe(before + 2);
+        if (layout === 'ide') {
+          await server.close();
+          await start('standard', undefined, layout, false, true);
+        }
+        await quick();
+        await overview();
+        await expect(result).toHaveText('VI ' + text);
+        await expect.poll(async () => (await state(page))?.translation.cache).toBe('fresh');
+        await expect(action).toBeHidden();
+        expect(await inferenceCount()).toBe(before + 2);
+        await quick('#save');
+        await overview();
+        await expect(result).toHaveText('Lưu');
+        await expect
+          .poll(async () => (await state(page))?.translation.items[0]?.description)
+          .toBe('Lưu');
+        await expect(action).toBeHidden();
+        expect(await inferenceCount()).toBe(before + 2);
+        expect(await readFile(file, 'utf8')).toBe(source);
+      } finally {
+        await server.close();
+        await writeFile(file, original);
+        await start();
+      }
+    },
+  );
+}
+
 test('Quick edit defers Explain and preserves an oversized refinement without spending another AI request', async ({
   page,
 }) => {
@@ -1949,6 +2115,7 @@ test('Quick edit local permission with AI off reviews one quoted value and undoe
     await open(page);
     const card = panel(page);
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     const composer = card.locator('.edit-source');
     const menu = composer.locator('.edit-picker select');
     await expect(menu).toBeVisible({ timeout: 10000 });
@@ -1980,6 +2147,8 @@ test('Quick edit local permission with AI off reviews one quoted value and undoe
     await page.keyboard.press('Escape');
     await open(page, 'main button:nth-child(2)');
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await expect(composer).toBeHidden();
+    await editor(card);
     await expect(composer.locator('.edit-picker')).toBeHidden();
     await expect(composer.getByRole('button', { name: 'Review local diff' })).toBeDisabled();
     expect(await cli.calls()).toEqual(before);
@@ -2008,6 +2177,7 @@ test('Draft checks warn without blocking approval and send only selected numeric
     await open(page);
     const card = panel(page);
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     const composer = card.locator('.edit-source');
     await composer.locator('textarea').fill('Introduce two errors');
     await composer.getByRole('button', { name: 'Review diff' }).click();
@@ -2074,6 +2244,7 @@ test('Structured Edit reviews only the selected attributes and applies and undoe
     await open(page);
     const card = panel(page);
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     const composer = card.locator('.edit-source');
     const menu = composer.locator('.edit-picker select');
     await expect(menu).toBeVisible({ timeout: 10000 });
@@ -2146,6 +2317,7 @@ test('Quick edit keeps local values out of AI even with both permissions enabled
       await open(page);
       const card = panel(page);
       await card.locator('.ide-tabs [data-icon=source]').click();
+      await editor(card);
       const composer = card.locator('.edit-source');
       const menu = composer.locator('.edit-picker select');
       await expect(menu).toBeVisible({ timeout: 10000 });
@@ -2333,6 +2505,7 @@ test('editing a filter toolbar previews its JSX without runtime values and keeps
     const review = composer.getByRole('button', { name: 'Review diff' });
     await open(page, '#blocked');
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     await expect(composer).toContainText('Source policy blocks this range');
     await expect(composer.locator('.edit-impact')).toBeHidden();
     await expect(review).toBeDisabled();
@@ -2340,6 +2513,7 @@ test('editing a filter toolbar previews its JSX without runtime values and keeps
     await page.locator('#toolbar input').fill('RUNTIME_FILTER_SENTINEL');
     await open(page, '#toolbar');
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     await expect(review).toBeEnabled({ timeout: 10000 });
     await composer.locator('.coding-preview > summary').click();
     await expect(composer.locator('.coding-preview pre').first()).toHaveText(toolbar);
@@ -2402,6 +2576,7 @@ test('form definitions support reviewed edits and missing related code falls bac
     await open(page, '#order-form');
     const card = panel(page);
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     const composer = card.locator('.edit-source');
     const review = composer.getByRole('button', { name: 'Review diff' });
     await expect(review).toBeEnabled({ timeout: 10000 });
@@ -2502,6 +2677,7 @@ test('task models apply across tabs, reach the chat CLI and reset to project def
     await panel(other).locator('.ide-prefs').click();
     await expect(panel(other).locator('select[data-task=chat]:visible')).toHaveValue('opus');
     await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
     const edit = card.locator('.edit-source');
     await expect(edit.getByLabel('Provider', { exact: true })).toHaveValue('codex');
     await expect(edit.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
@@ -2587,6 +2763,7 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await open(page);
     const card = panel(page);
     await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+    await editor(card);
     const composer = card.locator('.edit-source');
     await expect(composer).toBeVisible();
     await expect(card.locator('.technical-details [data-origin=ai]')).toHaveCount(0);
@@ -2595,9 +2772,11 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await expect(ai.locator('h3')).toBeVisible();
     await expect(ai.getByRole('button', { name: 'Edit with AI' })).toHaveCount(0);
     await card.locator('.ide-tabs [data-icon=source]').click();
-    const disabled = card.locator('[data-origin=ast] [data-group=disabled] .finding').first();
-    await disabled.getByRole('button', { name: 'Edit with AI' }).first().click();
-    await expect(disabled.locator('.edit-source textarea')).toBeFocused();
+    await card.locator('.src-row[data-kind=disabled]').first().click();
+    const edit = card.locator('.technical-details > button[aria-controls=devanalyst-edit-source]');
+    await expect(edit).toHaveText(/^Edit with AI · App\.tsx:\d+$/);
+    await edit.click();
+    await expect(composer.locator('textarea')).toBeFocused();
     const dialog = page.locator('devanalyst-inspector .edit-dialog:modal');
     const toast = page.frameLocator('devanalyst-inspector .edit-dialog.toast iframe');
     const progress = composer.locator('.edit-progress');
@@ -2677,13 +2856,14 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await reference.uncheck();
     await expect(composer.getByRole('button', { name: 'Review diff' })).toBeDisabled();
     await reference.check();
+    const priorCalls = (await cli.calls()).length;
     const rejected = await review('Disable when !visible too');
     await expect(rejected.locator('.summary small')).toContainText(
       'claude · opus · high · component',
     );
-    const invocation = (await cli.calls()).find((call) =>
-      call.input?.includes('Disable when !visible too'),
-    );
+    const invocation = (await cli.calls())
+      .slice(priorCalls)
+      .find((call) => call.input?.includes('Disable when !visible too'));
     expect(invocation?.args).toContain('opus');
     expect(invocation?.args).toContain('high');
     expect(JSON.parse(invocation?.input ?? 'null')).toMatchObject({
@@ -2729,6 +2909,7 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
     await toast.getByRole('button', { name: 'Close' }).press('Enter');
     expect(await (await attempt(decision.origin)).text()).toContain('session expired');
     expect(await readFile(file, 'utf8')).toBe(original);
+    await card.locator('.src-row[data-kind=jsx]').click();
     await card.getByRole('button', { name: 'Edit with AI · JSX' }).click();
     await scope.selectOption('related');
     await expect(composer.locator('.coding-preview')).toContainText('src/service.ts');
@@ -2891,6 +3072,7 @@ test('AI source edit requires isolated approval, applies only the selected JSX a
       .toBe('connected');
     await open(page);
     await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
+    await editor(card);
     await expect(model).toHaveValue('opus');
     await expect(effort).toHaveValue('high');
     await expect(scope).toHaveValue('related');
@@ -2922,17 +3104,29 @@ for (const layout of ['ide', 'classic'] as const) {
         const composer = card.locator('.edit-source');
         const input = composer.locator('textarea');
         const close = composer.getByRole('button', { name: 'Close AI editor' });
+        const ide = layout === 'ide';
         const jsx = card.getByRole('button', { name: 'Edit with AI · JSX' });
-        const trigger = card
-          .locator('[data-group=disabled] .finding')
-          .first()
-          .getByRole('button', { name: 'Edit with AI', exact: true })
-          .first();
+        // The IDE has one button that follows the selected position.
+        const trigger = ide
+          ? card.getByRole('button', { name: /^Edit with AI · App\.tsx:\d+$/ })
+          : card
+              .locator('[data-group=disabled] .finding')
+              .first()
+              .getByRole('button', { name: 'Edit with AI', exact: true })
+              .first();
+        async function position(kind: 'jsx' | 'disabled') {
+          if (ide)
+            await card
+              .locator('.src-row[data-kind=' + kind + ']')
+              .first()
+              .click();
+        }
         async function selectSource() {
           await open(page);
-          if (layout === 'ide')
+          if (ide) {
             await card.locator('.ide-tabs button').filter({ hasText: 'Source' }).click();
-          else {
+            await editor(card);
+          } else {
             const details = card.locator('.technical-details');
             if (!(await details.evaluate((node) => node.hasAttribute('open'))))
               await details.locator(':scope > summary').click();
@@ -2941,15 +3135,34 @@ for (const layout of ['ide', 'classic'] as const) {
         }
         await selectSource();
         await input.fill('JSX draft');
+        if (ide) {
+          await expect(jsx).toBeHidden();
+          await position('disabled');
+          await expect(input).toHaveValue('JSX draft');
+          await expect(composer.locator('.edit-picker select')).toHaveValue('element');
+          await expect(trigger).toBeVisible();
+          await position('jsx');
+          await expect(jsx).toBeHidden();
+        }
         await close.click();
         await expect(composer).toBeHidden();
         await expect(jsx).toBeFocused();
         await expect(jsx).toHaveAttribute('aria-expanded', 'false');
+        await position('disabled');
+        if (ide)
+          await expect(
+            card.locator('button[aria-controls=devanalyst-edit-source]:visible'),
+          ).toHaveCount(1);
         await trigger.click();
         await expect(input).toHaveValue('');
         await input.fill('Condition draft');
-        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        await trigger.click();
+        if (ide) {
+          await expect(trigger).toBeHidden();
+          await close.click();
+        } else {
+          await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+          await trigger.click();
+        }
         await expect(composer).toBeHidden();
         await expect(trigger).toBeFocused();
         await trigger.press('Enter');
@@ -2960,8 +3173,10 @@ for (const layout of ['ide', 'classic'] as const) {
         await expect(card).toBeVisible();
         await expect(composer).toBeHidden();
         await expect(trigger).toBeFocused();
+        await position('jsx');
         await jsx.click();
         await expect(input).toHaveValue('JSX draft');
+        await position('disabled');
         await trigger.click();
         await expect(input).toHaveValue('Condition draft');
         await expect(composer.getByRole('button', { name: 'Review diff' })).toBeEnabled();
@@ -2977,6 +3192,7 @@ for (const layout of ['ide', 'classic'] as const) {
         await expect(card).toBeHidden();
         await selectSource();
         await expect(input).toHaveValue('');
+        await position('disabled');
         await trigger.click();
         await expect(input).toHaveValue('');
       } finally {
