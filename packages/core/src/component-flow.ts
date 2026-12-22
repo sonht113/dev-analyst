@@ -182,8 +182,29 @@ const gateSchema = z.strictObject({
   notes: z.array(code).max(3),
   stateKey: digest.optional(),
 });
+// Zero-based UTF-16 positions relative to the delivered opening or snippet. A
+// candidate is disclosed only when a prop needs an explicit call-site choice.
+const linkSchema = z.strictObject({
+  row: z.number().int().min(0).max(262144),
+  column: z.number().int().min(0).max(262144),
+  length: z.number().int().positive().max(160),
+  index: z.number().int().min(0).max(511),
+  kind: z.enum(['local', 'function', 'import', 'prop']),
+  candidate: sourceReferenceSchema.optional(),
+});
+export type SourceLink = z.infer<typeof linkSchema>;
+export interface SourceDefinition {
+  readonly token: SourceReference;
+  readonly target: SourceReference;
+  readonly scope: SourceReference;
+  readonly kind: SourceLink['kind'];
+  readonly site?: { owner: ComponentReference; mount: SourceReference; ambiguous: boolean };
+}
+const links = z.array(linkSchema).max(128).optional();
 const controlSchema = z.strictObject({
   kind: z.literal('control'),
+  canViewFile: z.literal(true).optional(),
+  links,
   /** Static JSX bindings and constraints, never field contents. */
   bindings: z
     .array(z.strictObject({ name: label, expression: code, source: sourceReferenceSchema }))
@@ -247,11 +268,40 @@ export const componentRequestSchema = z.strictObject({
     .strictObject({
       snapshot: z.uuid(),
       item: z.number().int().min(0).max(499),
-      group: z.enum(['visible', 'disabled', 'action', 'effect']),
-      index: z.number().int().min(0).max(11),
+      group: z.enum([
+        'visible',
+        'disabled',
+        'action',
+        'effect',
+        'definition',
+        'opening',
+        'component',
+      ]),
+      /** Live expanded selection whose enclosing component is requested. */
+      inspection: z.uuid().optional(),
+      file: z
+        .strictObject({
+          inspection: z.uuid(),
+          grant: z.uuid().optional(),
+          cancel: z.literal(true).optional(),
+        })
+        .optional(),
+      index: z.number().int().min(0).max(511),
+      /** Explicit call-site ordinal within a delivered effect. */
+      via: z.number().int().min(0).max(7).optional(),
       /** Ordinal of a truncated block in the preview, including related handlers. */
       expand: z.number().int().min(0).max(2).optional(),
     })
+    .refine(
+      (step) =>
+        (!step.file || (step.expand === undefined && (!step.file.cancel || !!step.file.grant))) &&
+        (step.group !== 'opening' || (!!step.file && step.index === 0)) &&
+        (step.group === 'component'
+          ? !!step.inspection && !step.file && step.index === 0 && step.expand === 0
+          : !step.inspection) &&
+        (step.via === undefined || step.group === 'effect') &&
+        (step.group === 'definition' ? !step.expand : step.index <= 11),
+    )
     .optional(),
   /** One explicit rewrite of a server-generated case. No user-entered result travels. */
   qa: z
@@ -287,11 +337,26 @@ export const componentUpdateSchema = z.strictObject({
   candidates: z.number().int().min(0).max(999),
   reset: z.boolean(),
   items: z.array(componentItemSchema).max(32),
+  fileGrant: z.strictObject({ id: z.uuid(), revision: digest }).optional(),
+  filePart: z
+    .strictObject({
+      id: z.uuid(),
+      revision: digest,
+      part: z.number().int().min(1).max(256),
+      total: z.number().int().min(1).max(256),
+      bytes: z.number().int().min(1).max(262144),
+    })
+    .optional(),
   snippets: z
     .array(
       z.strictObject({
         source: sourceReferenceSchema,
         code: z.string().min(1).max(4096),
+        links,
+        canViewFile: z.literal(true).optional(),
+        selection: sourceReferenceSchema.optional(),
+        /** How much of the component the privacy and size checks allowed. */
+        scope: z.enum(['component', 'element']).optional(),
         totalLines: z.number().int().positive().max(262145).optional(),
       }),
     )
@@ -354,6 +419,15 @@ export interface ComponentUsage {
   readonly controls?: readonly ComponentControl[];
   readonly controlsLimited?: boolean;
   readonly parent: ComponentReference;
+  /**
+   * Components whose own element can directly surround this one in the document. `open` means that
+   * the path left the analyzed source; `reordered` means that source order is not mounted order.
+   */
+  readonly hosts?: {
+    readonly components: readonly ComponentReference[];
+    readonly open: boolean;
+    readonly reordered: boolean;
+  };
   /** Rendered exactly once where it is written, so source order equals mounted order. */
   readonly single: boolean;
   readonly data: readonly ComponentData[];
@@ -363,6 +437,8 @@ export interface ComponentUsage {
 export interface ComponentFlow {
   readonly controls?: readonly ComponentControl[];
   readonly controlsLimited?: boolean;
+  /** Every result of the component starts with an element of its own, so it shows when mounted. */
+  readonly anchored?: true;
   readonly reference: ComponentReference;
   readonly texts: readonly ComponentText[];
   readonly children: readonly Omit<ComponentNode, 'kind' | 'depth'>[];
@@ -376,9 +452,23 @@ export interface ComponentFlow {
   readonly routed: readonly string[];
 }
 export interface ScreenAnalysisResult {
+  /** Node-only edges from uses to declarations, indexed by source file. */
+  readonly definitions?: Readonly<Record<string, readonly SourceDefinition[]>>;
   /** Node-only enclosing blocks for local diagram previews, separate from provider evidence. */
   readonly flowRanges?: Readonly<
     Record<string, { scope: SourceReference; handler?: SourceReference }>
+  >;
+  /** Node-only component and JSX ranges by file. Blocks with private elements are left out. */
+  readonly componentScopes?: Readonly<
+    Record<
+      string,
+      readonly {
+        readonly component: SourceReference;
+        readonly complete: boolean;
+        /** Enclosing elements come before the elements inside them. */
+        readonly elements: readonly SourceReference[];
+      }[]
+    >
   >;
   /** Node-only source ranges linked to gates, callbacks and state transitions. */
   readonly excerpts?: Readonly<Record<string, readonly SourceReference[]>>;

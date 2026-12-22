@@ -3,8 +3,8 @@ import ts from 'typescript';
 import { z } from 'zod';
 import type { EditOption, SourceReference } from '@devanalyst/core';
 import { AnalysisBudget, type ResolvedAnalyzerOptions } from './analysis-options.js';
-import { isPrivateElement } from './component-text.js';
-import { ComponentTracer, type Usage } from './component-trace.js';
+import { isPrivateElement, privateAncestor } from './component-text.js';
+import { ComponentTracer, maxUsages, type Usage } from './component-trace.js';
 import { hasSyntaxErrors } from './instrumentation.js';
 import { loadProject } from './project.js';
 import { SemanticModel } from './semantic.js';
@@ -48,12 +48,6 @@ function siteAt(model: SemanticModel, source: SourceReference) {
   return visit(file);
 }
 
-function privateAncestor(node: ts.Node) {
-  for (let current: ts.Node | undefined = node; current; current = current.parent) {
-    if (isPrivateElement(current)) return true;
-  }
-  return false;
-}
 function supportsLiteral(opening: ts.JsxOpeningLikeElement) {
   const tag = opening.tagName.getText();
   const attrs = opening.attributes.properties;
@@ -159,7 +153,7 @@ function attribute(usage: Usage, name: string) {
 // supporting evidence only, even when the JSX declarations themselves are unambiguous.
 function chooseUsage(usages: Usage[], names: Set<string>, lookup: EditLookup) {
   if (usages.length === 1) return usages[0];
-  if (usages.length >= 32) return;
+  if (usages.length >= maxUsages) return;
   const { instance, digest } = lookup;
   const direct = usages.map(({ element }) =>
     ts.isJsxOpeningElement(element) ? element.parent : element,
