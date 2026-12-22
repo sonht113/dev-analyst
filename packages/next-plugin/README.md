@@ -47,6 +47,8 @@ Use the [source tools and API impact guide](https://sonht113.github.io/dev-analy
 
 Version 0.1.0-beta.10 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
+In the workspace after beta.10, the plugin reads `compilerOptions.paths` from the project tsconfig, so imports such as `@/components` need no DevAnalyst setting. Aliases that exist only in webpack or Turbopack settings, or a custom `typescript.tsconfigPath`, still need an explicit alias. See [aliases and project scope](https://github.com/sonht113/dev-analyst/blob/master/docs/static-analysis.md#aliases-and-project-scope).
+
 For a client JSX element under `app/`, enable `ai.editSource` with AI consent and allow its file in both `source.include` and `ai.permittedPaths`. Review the diff before applying it. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 
 Documentation: [setup](https://github.com/sonht113/dev-analyst#readme), [framework support](https://github.com/sonht113/dev-analyst/blob/master/docs/frameworks.md), [configuration](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md), [Claude provider](https://github.com/sonht113/dev-analyst/blob/master/docs/claude-code.md).

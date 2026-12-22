@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import console from 'node:console';
 import { watch } from 'chokidar';
 import { browserRule, type LoaderRule } from './turbopack.js';
-import { createWorkspaceAccess } from '@devanalyst/analyzer';
+import { createWorkspaceAccess, mergeProjectPaths, readTsconfigPaths } from '@devanalyst/analyzer';
 import { DevAnalystError, configSchema } from '@devanalyst/core';
 import {
   createDevelopmentIntegration,
@@ -219,6 +219,12 @@ export async function startNextDevelopment(
         'The private Next compiler channel is unavailable; use native macOS/Linux and restart. The host application remains available.',
       );
     }
+  const explicit = options.preanalysis?.analyzer;
+  // Next resolves imports through the project's own tsconfig or jsconfig without a bundler alias.
+  const paths = mergeProjectPaths(
+    { ...explicit?.compilerOptions, aliases: explicit?.aliases },
+    explicit?.tsconfig ? {} : readTsconfigPaths(root, workspaceRoot),
+  );
   const integration = createDevelopmentIntegration(
     {
       root,
@@ -248,8 +254,9 @@ export async function startNextDevelopment(
       preanalysis: {
         ...options.preanalysis,
         analyzer: {
-          ...options.preanalysis?.analyzer,
-          limits: { ...analysisLimits(config), ...options.preanalysis?.analyzer?.limits },
+          ...explicit,
+          compilerOptions: { ...explicit?.compilerOptions, paths },
+          limits: { ...analysisLimits(config), ...explicit?.limits },
         },
       },
     },
