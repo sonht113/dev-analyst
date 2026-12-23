@@ -31,7 +31,7 @@ export async function loadProject(
   budget: AnalysisBudget,
   diagnostic: (value: AnalysisDiagnostic) => void,
   /** Screen analysis keeps the sources nearest to its roots when a size limit is reached. */
-  mode: { readonly partial?: boolean } = {},
+  mode: { readonly partial?: boolean; readonly strictNullChecks?: boolean } = {},
 ): Promise<StaticProject> {
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source).catch(
     (cause: unknown) => {
@@ -282,6 +282,7 @@ export async function loadProject(
     allowJs: true,
     checkJs: false,
     noLib: true,
+    ...(mode.strictNullChecks ? { strictNullChecks: true } : {}),
     jsx: ts.JsxEmit.Preserve,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
