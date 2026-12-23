@@ -426,10 +426,14 @@ it('returns the same screen from the worker as in process', async () => {
   expect(remote.hashes).toEqual(local.hashes);
 });
 
-it('survives cancelling an analysis while its worker is still loading', async () => {
-  const f = await project();
-  // Node aborted the whole process here, so the check needs a process of its own.
-  const script = `
+// Each delay starts a fresh Node worker and loads TypeScript before termination.
+const cancellationTimeout = process.platform === 'win32' ? 90_000 : 30_000;
+it(
+  'survives cancelling an analysis while its worker is still loading',
+  async () => {
+    const f = await project();
+    // Node aborted the whole process here, so the check needs a process of its own.
+    const script = `
     const { createWorkerAnalyzer } = await import(${JSON.stringify(pathToFileURL(resolve('packages/analyzer/dist/index.js')).href)});
     let cancelled = 0;
     for (let delay = 0; delay < 200; delay += 8) {
@@ -437,22 +441,29 @@ it('survives cancelling an analysis while its worker is still loading', async ()
       const controller = new AbortController();
       const work = analyzer
         .analyzeScreen([{ file: 'src/App.tsx', start: null, end: null }], controller.signal)
-        .catch(() => cancelled++);
+        .catch(error => {
+          if (error.code !== 'CANCELLED') throw error;
+          cancelled++;
+        });
       await new Promise((done) => setTimeout(done, delay));
       controller.abort();
       await work;
       await analyzer.close();
     }
     if (!cancelled) throw new Error('Nothing was cancelled');`;
-  const exit = await new Promise((done, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-      stdio: 'ignore',
+    const exit = await new Promise((done, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: cancellationTimeout - 3000,
+      });
+      child.once('error', reject);
+      child.once('exit', (code, signal) => done(code ?? signal));
     });
-    child.once('error', reject);
-    child.once('exit', (code, signal) => done(code ?? signal));
-  });
-  expect(exit).toBe(0);
-}, 30000);
+    expect(exit).toBe(0);
+  },
+  cancellationTimeout,
+);
 
 it('translates a selected text that is not in the source only when allowed, and keeps it in memory', async () => {
   const f = await project();

@@ -7,18 +7,10 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { readWorkspaces } from './check-boundaries.mjs';
+import { pnpm, pnpmArgs } from './pnpm-command.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workspaces = await readWorkspaces(root);
-// pnpm sets npm_execpath when it runs a package script. Use the native binary or
-// Node entry point to avoid invoking a Windows .cmd shim through a shell.
-const scriptRunner = process.env['npm_execpath'];
-const pnpmEntry =
-  scriptRunner && /(?:^|[\\/])pnpm(?:\.(?:[cm]?js|exe))?$/i.test(scriptRunner)
-    ? scriptRunner
-    : 'pnpm';
-const pnpmScript = /\.[cm]?js$/i.test(pnpmEntry) ? pnpmEntry : null;
-const pnpm = pnpmScript ? process.execPath : pnpmEntry;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function record(value) {
@@ -59,15 +51,11 @@ for (const { directory, manifest } of workspaces) {
   assert.equal(privateImport.status, 0, `${manifest.name}: private source import was not blocked`);
   const destination = await mkdtemp(resolve(tmpdir(), 'devanalyst-pack-'));
   try {
-    const packed = spawnSync(
-      pnpm,
-      [...(pnpmScript ? [pnpmScript] : []), 'pack', '--pack-destination', destination],
-      {
-        cwd: directory,
-        encoding: 'utf8',
-        shell: false,
-      },
-    );
+    const packed = spawnSync(pnpm, [...pnpmArgs, 'pack', '--pack-destination', destination], {
+      cwd: directory,
+      encoding: 'utf8',
+      shell: false,
+    });
     assert.equal(
       packed.status,
       0,

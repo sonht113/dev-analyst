@@ -5,6 +5,7 @@ import { access, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { readWorkspaces } from './check-boundaries.mjs';
+import { pnpm, pnpmArgs } from './pnpm-command.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const packages = (await readWorkspaces(root)).filter(({ manifest }) =>
@@ -15,7 +16,7 @@ for (const target of packages) {
   for (const workspace of packages) {
     await rm(resolve(workspace.directory, 'dist'), { recursive: true, force: true });
   }
-  const result = spawnSync('pnpm', ['--filter', target.manifest.name, 'build'], {
+  const result = spawnSync(pnpm, [...pnpmArgs, '--filter', target.manifest.name, 'build'], {
     cwd: root,
     encoding: 'utf8',
     shell: false,
@@ -30,7 +31,7 @@ for (const target of packages) {
   console.log(`${target.manifest.name}: independently builds from clean package outputs`);
 }
 
-const restore = spawnSync('pnpm', ['build:packages'], {
+const restore = spawnSync(pnpm, [...pnpmArgs, 'build:packages'], {
   cwd: root,
   encoding: 'utf8',
   shell: false,

@@ -63,11 +63,12 @@ it('leaves out what it cannot translate and keeps the first matching entry', asy
   ).toEqual({ '@': ['src'], '@/*': ['src/*'] });
 });
 
-it('accepts a workspace opened through a symbolic link', async () => {
+it('accepts a workspace opened through a directory link', async () => {
   const root = await project();
-  const link = join(await realpath(tmpdir()), `devanalyst-link-${process.pid}`);
-  roots.push(link);
-  await symlink(root, link);
+  const parent = await mkdtemp(join(tmpdir(), 'devanalyst-link-'));
+  roots.unshift(parent);
+  const link = join(parent, 'workspace');
+  await symlink(root, link, process.platform === 'win32' ? 'junction' : 'dir');
   const expected = { '@': ['app/src'], '@/*': ['app/src/*'] };
   expect(viteAliasPaths([{ find: '@', replacement: join(root, 'app/src') }], link, link)).toEqual(
     expected,
