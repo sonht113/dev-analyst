@@ -1541,7 +1541,7 @@ test('IDE ignores a legacy Tester preference, resizes, docks, restores preferenc
     await expect(role('Developer')).toHaveCount(0);
     await expect(icon('right')).toHaveAttribute('aria-pressed', 'true');
     await icon('float').click();
-    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'Tests', 'AI Chat']);
     await expect(card.locator('[data-result=qa]')).toBeHidden();
     await expect(card.locator('.flow-summary')).toContainText('save');
     const before = await box();
@@ -1557,7 +1557,7 @@ test('IDE ignores a legacy Tester preference, resizes, docks, restores preferenc
     await expect(card.getByRole('button', { name: 'Reset window layout' })).toBeVisible();
     await expect(card.getByLabel('Translate to', { exact: true })).toBeVisible();
     await icon('settings').click();
-    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'Tests', 'AI Chat']);
     await icon('chat').click();
     const question = card.locator('.followup textarea');
     await expect(question).toBeVisible();
@@ -1611,7 +1611,7 @@ test('IDE ignores a legacy Tester preference, resizes, docks, restores preferenc
       .toBe('connected');
     await page.locator('#save').click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
     await expect(card).toHaveAttribute('data-tab', 'overview');
-    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'AI Chat']);
+    await expect(tabs).toHaveText(['Overview', 'Business', 'Source', 'Tests', 'AI Chat']);
     expect(await page.evaluate(() => localStorage.getItem('devanalyst.ide.v1'))).not.toContain(
       'tester',
     );

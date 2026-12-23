@@ -124,6 +124,7 @@ export function factText(item: Pick<InspectorItem, 'group' | 'title'>): string {
   return clip(title, 48);
 }
 const ICONS = {
+  tests: 'M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8',
   find: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
   definitions: 'M4 5h13M4 10h10M4 15h5M13 20l7-7M14 13h6v6',
   editor: 'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',

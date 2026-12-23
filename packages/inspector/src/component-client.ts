@@ -1,6 +1,8 @@
 import { glossaryTranslation } from './glossary.js';
 import { validDestination } from './model-settings.js';
 import type {
+  TestReport,
+  TestDraftIntent,
   ComponentItem,
   ComponentRequest,
   QaDraft,
@@ -309,6 +311,144 @@ function validPart(value: unknown) {
     !!value['bytes']
   );
 }
+function validPlan(value: unknown): boolean {
+  const scalar = (v: unknown) =>
+    v === null || typeof v === 'boolean' || Number.isFinite(v) || text(v, 160);
+  let nodes = 0;
+  function shape(v: unknown, depth = 0): boolean {
+    if (!record(v) || depth > 8 || ++nodes > 80) return false;
+    switch (v['kind']) {
+      case 'array':
+        return shape(v['item'], depth + 1);
+      case 'record':
+        return (
+          record(v['fields']) &&
+          Object.entries(v['fields']).every(([k, s]) => k.length <= 64 && shape(s, depth + 1))
+        );
+      case 'enum':
+        return list(v['values'], 16, scalar);
+      case 'number':
+      case 'string':
+      case 'boolean':
+      case 'null':
+        return true;
+      default:
+        return false;
+    }
+  }
+  return (
+    record(value) &&
+    typeof value['partial'] === 'boolean' &&
+    count(value['omitted'], 100000) &&
+    list(value['parameters'], 8, (p) => record(p) && text(p['name'], 64) && shape(p['shape'])) &&
+    list(value['returns'], 4, (k) => ['number', 'boolean', 'string', 'null'].includes(String(k))) &&
+    list(value['rules'], 16, (r) => record(r) && source(r['source']) && text(r['text'], 180)) &&
+    list(
+      value['cases'],
+      12,
+      (c) =>
+        record(c) &&
+        count(c['rule'], 15) &&
+        text(c['input'], 4096) &&
+        ['base', 'branch', 'boundary', 'empty', 'single', 'mixed', 'uniform'].includes(
+          String(c['kind']),
+        ) &&
+        (c['expected'] === undefined || scalar(c['expected'])),
+    )
+  );
+}
+function validReport(value: unknown): boolean {
+  const uuid = (v: unknown) => typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v);
+  const runnerFile = (f: unknown) =>
+    record(f) && file(f['file']) && list(f['runners'], 2, (r) => r === 'vitest' || r === 'jest');
+  return (
+    record(value) &&
+    (value['graph'] === undefined || digest(value['graph'])) &&
+    (value['generation'] === undefined || typeof value['generation'] === 'boolean') &&
+    (value['draft'] === undefined || validDraft(value['draft'])) &&
+    (value['review'] === undefined ||
+      (record(value['review']) &&
+        uuid(value['review']['target']) &&
+        validPlan(value['review']['plan']))) &&
+    uuid(value['snapshot']) &&
+    uuid(value['inspection']) &&
+    digest(value['revision']) &&
+    text(value['observedAt'], 32) &&
+    Number.isFinite(Date.parse(value['observedAt'])) &&
+    typeof value['limited'] === 'boolean' &&
+    list(
+      value['context'],
+      4,
+      (entry) => record(entry) && source(entry['source']) && text(entry['code'], 320),
+    ) &&
+    list(value['candidates'], 8, source) &&
+    list(
+      value['targets'],
+      8,
+      (t) =>
+        record(t) &&
+        uuid(t['id']) &&
+        digest(t['revision']) &&
+        text(t['name'], 160) &&
+        source(t['source']) &&
+        list(t['via'], 8, source) &&
+        Array.isArray(t['via']) &&
+        t['via'].length > 0 &&
+        ['unit', 'component', 'hook', 'dependency', 'unknown'].includes(String(t['kind'])) &&
+        [
+          'standalone',
+          'local',
+          'hook',
+          'async',
+          'effects',
+          'types',
+          'unresolved',
+          'limit',
+        ].includes(String(t['reason'])) &&
+        (t['preview'] === undefined || text(t['preview'], 640)) &&
+        list(t['manifests'], 2, runnerFile) &&
+        list(
+          t['tests'],
+          4,
+          (f) =>
+            record(f) &&
+            runnerFile(f) &&
+            ['file', 'import', 'call'].includes(String(f['reference'])),
+        ),
+    )
+  );
+}
+function validDraft(d: unknown) {
+  if (
+    !record(d) ||
+    !text(d['target'], 36) ||
+    !text(d['grant'], 36) ||
+    !file(d['file']) ||
+    !record(d['destination']) ||
+    !text(d['destination']['model'], 160) ||
+    !['claude', 'codex'].includes(String(d['destination']['provider']))
+  )
+    return false;
+  if (d['stage'] === 'preview')
+    return (
+      text(d['payload'], 16000) &&
+      count(d['bytes'], 16000) &&
+      new TextEncoder().encode(d['payload']).length === d['bytes']
+    );
+  return (
+    d['stage'] === 'ready' &&
+    (d['actions'] === undefined ||
+      (record(d['actions']) &&
+        count(d['actions']['port'], 65535) &&
+        !!d['actions']['port'] &&
+        typeof d['actions']['write'] === 'boolean' &&
+        (d['actions']['merge'] === undefined || typeof d['actions']['merge'] === 'boolean') &&
+        typeof d['actions']['run'] === 'boolean')) &&
+    text(d['code'], 32768) &&
+    !!d['code'] &&
+    list(d['lines'], 12, (l) => record(l) && text(l['id'], 7) && count(l['line'], 90))
+  );
+}
 export function isComponentUpdate(value: unknown): value is ComponentUpdate {
   return (
     record(value) &&
@@ -321,6 +461,7 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
     typeof value['reset'] === 'boolean' &&
     count(value['candidates'], 999) &&
     list(value['items'], 32, item) &&
+    (value['tests'] === undefined || validReport(value['tests'])) &&
     (value['fileGrant'] === undefined || validGrant(value['fileGrant'])) &&
     (value['filePart'] === undefined || validPart(value['filePart'])) &&
     (value['snippets'] === undefined ||
@@ -450,7 +591,9 @@ export function createComponentClient(options: {
     accept: (update: ComponentUpdate) => void;
   } | null = null;
   let pending: { id: string; finish: (draft: QaDraft | null, code: string) => void } | null = null;
+  let tests: { id: string; finish: (report?: TestReport, error?: string) => void } | undefined;
   function clearRequest(): void {
+    tests?.finish();
     preview?.finish([]);
     pending?.finish(null, 'SOURCE_CHANGED');
     controls = null;
@@ -479,6 +622,7 @@ export function createComponentClient(options: {
     const failed = current?.error === 'BRIDGE_DISCONNECTED';
     // The render loop repeats this call; a refused send is retried at most once a second.
     if (signature === key && !(failed && Date.now() - attempted >= 1000)) return;
+    tests?.finish();
     clearTimeout(deadline);
     preview?.finish([]);
     pending?.finish(null, 'SOURCE_CHANGED');
@@ -530,6 +674,72 @@ export function createComponentClient(options: {
   return {
     describe(target: ComponentTarget): void {
       describe(target);
+    },
+    testTargets(
+      snapshot: string,
+      inspection: string,
+      target?: string,
+      draft?: { intent: TestDraftIntent; signal: AbortSignal; failed: (error: string) => void },
+    ): Promise<TestReport | undefined> {
+      tests?.finish();
+      return new Promise((resolve) => {
+        if (stopped || !controls || current?.state !== 'READY' || current.requestId !== snapshot)
+          return resolve(undefined);
+        const id = crypto.randomUUID();
+        const route = options.route(),
+          origin = controls;
+        const abort = () => {
+          if (tests?.id !== id) return;
+          if (draft && target)
+            options.send('component.request', {
+              ...origin,
+              requestId: crypto.randomUUID(),
+              route,
+              tests: { snapshot, inspection, target, draft: { action: 'cancel', requestId: id } },
+            });
+          finish(undefined, 'CANCELLED');
+        };
+        const timer = setTimeout(
+          () => {
+            if (draft) abort();
+            else finish();
+          },
+          draft ? 125000 : 15000,
+        );
+        function finish(report?: TestReport, error?: string) {
+          if (tests?.id !== id) return;
+          draft?.signal.removeEventListener('abort', abort);
+          if (error) draft?.failed(error);
+          clearTimeout(timer);
+          tests = undefined;
+          resolve(
+            report &&
+              report.snapshot === snapshot &&
+              report.inspection === inspection &&
+              (draft ? report.draft?.target : report.review?.target) === target &&
+              controls?.revision === report.revision
+              ? report
+              : undefined,
+          );
+        }
+        tests = { id, finish };
+        if (draft?.signal.aborted) return finish();
+        draft?.signal.addEventListener('abort', abort, { once: true });
+        if (
+          !options.send('component.request', {
+            ...controls,
+            requestId: id,
+            route: options.route(),
+            tests: {
+              snapshot,
+              inspection,
+              ...(target ? { target } : {}),
+              ...(draft ? { draft: draft.intent } : {}),
+            },
+          })
+        )
+          finish();
+      });
     },
     previewStep(
       step: NonNullable<ComponentRequest['step']>,
@@ -697,6 +907,14 @@ export function createComponentClient(options: {
     },
     accept(input: unknown): boolean {
       if (!isComponentUpdate(input)) return false;
+      if (tests?.id === input.requestId) {
+        tests.finish(
+          input.state === 'READY' && !input.error && !input.items.length ? input.tests : undefined,
+          input.error ?? undefined,
+        );
+        return true;
+      }
+      if (input.tests) return false;
       if (preview?.id === input.requestId) {
         preview.accept(input);
         return true;

@@ -110,6 +110,26 @@
       "import": "./dist/source-navigation.js",
       "default": "./dist/source-navigation.js"
     },
+    "./scenario-panel": {
+      "types": "./dist/scenario-panel.d.ts",
+      "import": "./dist/scenario-panel.js",
+      "default": "./dist/scenario-panel.js"
+    },
+    "./test-review": {
+      "types": "./dist/test-review.d.ts",
+      "import": "./dist/test-review.js",
+      "default": "./dist/test-review.js"
+    },
+    "./test-draft-panel": {
+      "types": "./dist/test-draft-panel.d.ts",
+      "import": "./dist/test-draft-panel.js",
+      "default": "./dist/test-draft-panel.js"
+    },
+    "./tests-panel": {
+      "types": "./dist/tests-panel.d.ts",
+      "import": "./dist/tests-panel.js",
+      "default": "./dist/tests-panel.js"
+    },
     "./source-panel": {
       "types": "./dist/source-panel.d.ts",
       "import": "./dist/source-panel.js",

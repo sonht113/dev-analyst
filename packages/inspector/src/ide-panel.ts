@@ -3,10 +3,11 @@ import { setIcon, type createInspectionPanel } from './inspection-panel.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import { createBusinessFlow } from './business-flow.js';
 import { createSourcePanel } from './source-panel.js';
+import { createTestsPanel } from './tests-panel.js';
 import { createIdeWindow } from './ide-window.js';
 import { ideStyles } from './ide-styles.js';
 
-type Tab = 'overview' | 'business' | 'source' | 'chat' | 'settings';
+type Tab = 'overview' | 'business' | 'source' | 'tests' | 'chat' | 'settings';
 type Icon = Parameters<typeof setIcon>[1];
 
 export function createIdePanel(
@@ -27,6 +28,7 @@ export function createIdePanel(
   render: () => void,
   notice: () => void,
   previewStep?: Parameters<typeof createBusinessFlow>[3],
+  testTargets?: Parameters<typeof createTestsPanel>[1],
 ) {
   const { header, actions, close, aiLine, providerControls, tools, toggle } = elements;
   function make<K extends keyof HTMLElementTagNameMap>(
@@ -71,6 +73,7 @@ export function createIdePanel(
     scrollByTab.set(current, body.scrollTop);
     if (tab !== 'settings') last = tab;
     if (current === 'source' && tab !== 'source') reader.invalidate();
+    if (current === 'tests' && tab !== 'tests') tests.leave();
     current = tab;
     if (tab === 'source') content.technical.open = true;
     if (tab === 'settings') content.more.open = true;
@@ -143,6 +146,7 @@ export function createIdePanel(
     }
   });
   const reader = createSourcePanel(content, previewStep, notice);
+  const tests = createTestsPanel(body, testTargets, content.openEvidence);
   content.onReadFinding(reader.readFinding);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';
@@ -159,6 +163,7 @@ export function createIdePanel(
       ['overview', 'ideOverview'],
       ['business', 'ideBusiness'],
       ['source', 'ideSource'],
+      ['tests', 'ideTests'],
       ['chat', 'ideChat'],
     ] as const
   ).map(([key, name]) => {
@@ -204,6 +209,7 @@ export function createIdePanel(
       }
     }
     content.business.hidden = !active || current !== 'business';
+    tests.section.hidden = !active || current !== 'tests';
     if (!active) return;
     if (toggle.parentElement !== footer) footer.append(toggle);
     if (selected !== previous && frame.state === 'min') frame.restore();
@@ -212,6 +218,7 @@ export function createIdePanel(
     frame.handles(t('ideResize'));
     if (selected !== previous) {
       previous = selected;
+      tests.reset();
       scrollByTab.clear();
       reader.reset();
       reader.standard();
@@ -278,6 +285,10 @@ export function createIdePanel(
       return active;
     },
     flow,
+    tests,
+    get testsTab() {
+      return active && current === 'tests';
+    },
     evidence: reader.render,
     escapeReader: reader.escape,
     checkReader: reader.checkSession,
@@ -317,6 +328,7 @@ export function createIdePanel(
       if (current === 'source') content.technical.open = true;
     },
     close() {
+      tests.reset();
       compactSettings.hidden = true;
       reader.reset();
       reader.standard();
