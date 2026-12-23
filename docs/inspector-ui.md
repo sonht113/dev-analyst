@@ -10,7 +10,7 @@ Hai playground beta.9 bật `inspector.layout: 'ide'` và mặc định dùng gi
 
 - Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
 - Khi popup gọn đang mở, bấm chuột trái vào component khác để chuyển ngay, kể cả khi đang ghim. Popup hiện trạng thái tải rồi hiển thị thông tin mới. Bấm trong cùng vùng component giữ nguyên nội dung. Hai dòng danh sách có thể dùng chung component nhưng vẫn là hai vùng riêng. Ứng dụng vẫn nhận click, nên nút và liên kết vẫn hoạt động.
-- Cửa sổ có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn** và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
+- Cửa sổ có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn**, [**Kiểm thử**](#kiểm-thử) và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
 - **Chat AI** dùng bằng chứng của phần tử đã chọn. Sau khi bạn gửi câu hỏi, khung “AI đang soạn câu trả lời…” hiện ngay dưới câu hỏi cho đến khi có câu trả lời hoặc thông báo lỗi. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
 - Trong **Cài đặt**, chọn **AI mặc định · mọi tab**. Nếu đã bật cả hai CLI, bạn có thể chọn [nhà cung cấp và model theo tác vụ](configuration.md#models-by-task) rồi bấm **Áp dụng**. Đổi nhanh ở **Chat · mọi tab** có hiệu lực ngay khi server xác nhận. Thao tác này chỉ đổi nhà cung cấp của Chat.
 - Khi bật **Tự chuyển**, xem thứ tự nhận dữ liệu và model trước khi gửi. Ví dụ, nếu Claude hết hạn mức, thông báo sẽ ghi **Đã tự chuyển · Chat · Claude Code → Codex · Hết hạn mức**. Trong thời gian tạm dừng, mở **Cài đặt** để xem lại lý do. Nhãn bên cạnh kết quả cho biết CLI và model đã trả lời, kể cả với kết quả lấy từ cache khi có thông tin này.
@@ -87,6 +87,51 @@ Trong bản toàn file, các tên đã xác minh ở đoạn gốc vẫn bấm �
 
 Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256 KiB. Nếu file có vùng riêng tư, có dấu hiệu chứa bí mật, thuộc phía máy chủ hoặc không thể kiểm tra trọn vẹn, Inspector từ chối và giữ đoạn còn hiệu lực. Dùng **Mở trong editor** khi cần xem thêm.
 
+## Kiểm thử
+
+Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
+
+- Chọn tên hàm có nhãn **Unit Test** bằng chuột hoặc **Tab** và **Enter**. Mở **Nguồn và test liên quan** để xem khai báo, đường dẫn qua các vị trí mã nguồn và dấu hiệu dùng Vitest hoặc Jest. Lựa chọn chỉ tồn tại trong phiên hiện tại.
+- Trên React playground, chọn số tiền trong thẻ doanh thu để xem `activeRevenue` và `orderTotal`. Trên trang đơn hàng, chọn nút duyệt để xem `disabled={!canApprove}`. Hàm `isPending` chỉ kiểm tra trạng thái một đơn. Quyền duyệt, trạng thái lưu và callback cần kiểm tra qua component.
+- DevAnalyst tìm tối đa bốn file `.test` hoặc `.spec` cùng tên cạnh module và xem manifest được phép đọc. Một file, một import và một lời gọi là ba mức bằng chứng riêng. Chưa xác minh việc runner thu thập file hay độ bao phủ.
+
+### Duyệt ca và xác nhận kỳ vọng
+
+1. Chọn `activeRevenue`. Mở **Điều kiện trong source** để đối chiếu vị trí phép lọc và cộng dồn. Các ca dùng dữ liệu giả lập. Nhãn **Suy ra từ source** mô tả hành vi dự đoán từ mã hiện tại, có thể khác yêu cầu của PM.
+2. Chọn hoặc bỏ từng ca. **Thêm ca** đặt ca mới ở đầu danh sách. Nhập mảng đối số JSON theo thứ tự tham số. Hàm nhận một mảng đơn hàng nên `[[]]` biểu diễn một đối số là danh sách rỗng. Sửa đầu vào sẽ xóa kỳ vọng đang nhập của ca đó.
+3. Nhập kết quả mong đợi dạng JSON. `false`, `0`, `""` và `null` là giá trị riêng biệt nếu đúng kiểu. Để trống khi chưa rõ. Ghi yêu cầu hoặc câu hỏi ở ô ghi chú. Chỉ dùng dữ liệu giả và tránh thông tin nhạy cảm.
+4. Thử giả định PM chỉ muốn tính đơn đã giao. Ở R3, đổi `250` thành `50`. Giá trị `250` vẫn hiện để đối chiếu. Nếu hai ca có cùng đầu vào và khác kỳ vọng, sửa hoặc bỏ chọn một ca. Các ca trùng cả đầu vào lẫn kỳ vọng sẽ gộp khi xác nhận.
+5. Bấm **Xác nhận bộ ca**. Mỗi thay đổi đều yêu cầu xác nhận lại. Rời tab sẽ hủy bản nháp. Khi quay lại, các ca có thể được giữ nếu nguồn và đích chưa đổi. Đổi đích, đóng Inspector hoặc làm mới mã nguồn sẽ xóa phiên duyệt. Dữ liệu nhập nằm trong bộ nhớ trình duyệt cho đến khi bạn yêu cầu xem trước.
+
+Với **Component Test**, chọn `canApprove` để xem bảng điều kiện và bấm **Sao chép bảng**. Kiểm tra trạng thái nút và callback trong môi trường component. Các dòng trong bảng là tình huống đề xuất, chưa chạy.
+
+[Phase 2](adr/0079-unit-test-review.md) hỗ trợ tối đa 12 ca mỗi đích. Biểu thức phức tạp có thể thiếu kỳ vọng, và một số kiểu dữ liệu chưa tạo được mẫu an toàn. Bạn vẫn có thể duyệt ca khi AI tắt.
+
+### Tạo bản nháp Vitest
+
+1. Bật [quyền sinh test](configuration.md#vitest-drafts) và cấp quyền cho file chứa hàm. Chọn một hàm TypeScript đủ điều kiện rồi bấm **Xác nhận bộ ca**. Nút **Sinh Unit Test với AI** bên cạnh sẽ sáng lên.
+2. Bấm **Sinh Unit Test với AI** để mở bản xem trước trên máy. Kiểm tra khai báo hàm, từng ID, đối số và kết quả dự kiến trong JSON, provider, model, số byte và đường dẫn gợi ý. Ghi chú PM ở lại trình duyệt. Bạn có thể kiểm tra runner trong **Nguồn và test liên quan** trước khi quyết định dùng Vitest.
+3. Bấm **Gửi AI và tạo bản nháp Vitest** để chọn định dạng Vitest và gửi dữ liệu đã xem cho AI đặt tên nhóm và từng ca. Phiên xem trước dùng một lần trong hai phút. Inspector hiển thị thời gian chờ và cuộn đến kết quả. Nếu đang xem ca khác, bấm **Xem bản nháp** để quay lại. **Hủy** dừng chờ kết quả. Dữ liệu đã gửi tới provider không thể thu hồi.
+4. Bấm ID ca để chọn dòng assertion. Ví dụ, nếu đã xác nhận R3 là `50` thì assertion phải là `.toBe(50)`. Đổi kỳ vọng sẽ xóa bản nháp và yêu cầu xác nhận lại.
+5. Bấm **Sao chép mã** hoặc dùng **Ctrl/Cmd+C** nếu trình duyệt chặn clipboard. Kiểm tra import và tên trùng khi ghép vào test hiện có. DevAnalyst kiểm tra cú pháp và import đích, chưa kiểm tra đủ kiểu.
+
+### Ghi file và chạy Vitest
+
+1. Bật [quyền ghi và chạy](configuration.md#save-and-run-from-inspector) rồi khởi động lại dev server. Trong vòng 5 phút sau khi tạo bản nháp, bấm **Ghi file / Chạy Vitest**. Kiểm tra đường dẫn và mã trong cửa sổ xác nhận. Bấm **Đóng** nếu muốn quay lại.
+2. Bấm **Ghi file mới** để tạo file `.test.ts` cạnh module. Nếu đã có file, xem hướng dẫn ghép bên dưới.
+3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
+4. Khi mã nguồn thay đổi hoặc phiên hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
+
+### Ghép vào file Vitest đã có
+
+Bật `source.mergeTests` rồi khởi động lại dev server. Sau khi sinh bản nháp, chọn **Xem trước và ghép test**. Inspector ưu tiên file `.test.ts` cạnh module. Nếu chỉ có một file Vitest cạnh module với đuôi `.spec.ts`, `.test.tsx` hoặc `.spec.tsx`, Inspector dùng file đó.
+
+- Kiểm tra đường dẫn, phần mã sẽ thêm vào cuối file và ID các ca trùng được bỏ qua. Bấm **Ghép vào file hiện có** để lưu. Đóng cửa sổ trước khi xác nhận sẽ giữ nguyên file.
+- Inspector đối chiếu các ca gọi trực tiếp cùng hàm với dữ liệu cố định và một assertion. Với số, chuỗi, boolean và `null`, các matcher `toBe`, `toEqual`, `toStrictEqual` và `toBeOneOf([giáTrị])` với đúng một giá trị có thể xác nhận trùng. `toBeNull()` tương đương `toBe(null)`.
+- Nếu cùng đầu vào nhưng kỳ vọng chính xác khác nhau, Inspector dừng ghép để bạn kiểm tra. `toBeUndefined()` và `toBeNaN()` cũng mâu thuẫn với các giá trị hiện có thể duyệt.
+- Nếu chỉ khớp đầu vào, bản xem trước liệt kê ID các ca vẫn được giữ lại. Ví dụ, `toBeFalsy()` cũng chấp nhận `false` và chuỗi rỗng, nên Inspector giữ `toBe(0)`. Các phép so sánh gần đúng, kiểm tra một phần và phủ định cũng cần xem lại. Hãy đối chiếu thủ công các ca dùng fixture, vòng lặp hoặc nhiều assertion.
+- Bấm **Chạy Vitest** để chạy toàn bộ file đã ghép. Xem riêng kết quả ca mới và tổng số ca cũ đạt, lỗi hoặc bị bỏ qua. File đổi trong lúc duyệt sẽ làm phiên xác nhận mất hiệu lực.
+
 ## Sửa cục bộ
 
 Trong workspace, bật [`source.editLiterals`](configuration.md#local-literal-edits) và khởi động lại dev server. Quyền này mặc định tắt. Khi tắt AI, chọn **Sửa cục bộ**. Nếu đã bật cả hai quyền, mở **Sửa với AI**, chọn vùng tĩnh rồi chọn **Sửa cục bộ** ở **Cách sửa**.
@@ -125,6 +170,8 @@ Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc
 9. Từ v2, chọn **So sánh với → v1** để xem thay đổi giữa hai bản nháp. Chọn **Mã gốc** để trở về toàn bộ thay đổi, hoặc bấm **Dùng lại v1** để khôi phục bản này trong khung duyệt. Bạn có thể chuyển lại v2. So sánh và khôi phục diễn ra tại máy, không tốn lượt AI.
 10. Đọc lại toàn bộ thay đổi từ mã gốc đến bản đang duyệt. **Từ chối** hoặc Esc bỏ đề xuất. **Áp dụng** ghi bản đang duyệt một lần sau khi kiểm tra lại nguồn.
 11. Kiểm tra giao diện sau HMR. Nút **Hoàn tác** trong thông báo có hiệu lực tối đa 5 phút khi file vẫn khớp với bản vừa ghi. Giữ thông báo và trang hiện tại để dùng nút này. Tải lại toàn bộ trang hoặc áp dụng thay đổi mới sẽ mất nút hoàn tác cũ.
+
+Trên Windows, nếu file bị khóa tạm thời, **Áp dụng** và **Hoàn tác** có thể chờ thêm khoảng một giây để thử lại. DevAnalyst kiểm tra lại file trước mỗi lần thử. Nếu bạn vừa lưu thay đổi khác, hãy chọn lại đoạn mã và duyệt lại trước khi ghi.
 
 Trong workspace, ô sửa ước lượng số byte đầu vào của lần đầu và lần chỉnh tiếp với giả định bản nháp dài bằng đoạn gốc và giữ nguyên chỉ dẫn. Khi có diff, khung duyệt tính lại theo bản nháp thực tế. Số byte bao gồm ký tự escape và dấu nháy JSON. Nếu vượt giới hạn, bạn vẫn có thể duyệt bản nháp hiện tại. Để thay đổi vùng sửa hoặc bớt tham khảo, từ chối đề xuất rồi tạo bản mới.
 
