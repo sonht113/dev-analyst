@@ -25,7 +25,15 @@ export interface FileViewPolicy {
     client: string,
     id: string,
     route: Request['route'],
-  ) => { source: SourceReference; revision: string; signal: AbortSignal } | undefined;
+  ) =>
+    | {
+        source: SourceReference;
+        revision: string;
+        signal: AbortSignal;
+        component?: SourceReference;
+        placement?: Pick<Request, 'ancestors' | 'instance'>;
+      }
+    | undefined;
 }
 export interface FileGrant {
   id: string;

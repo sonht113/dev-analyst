@@ -1058,7 +1058,15 @@ export function createInspectionService(options: {
       client: string,
       id: string,
       route: Request['route'],
-    ): { source: SourceReference; revision: string; signal: AbortSignal } | undefined {
+    ):
+      | {
+          source: SourceReference;
+          revision: string;
+          signal: AbortSignal;
+          component?: SourceReference;
+          placement?: NonNullable<Request['placement']>;
+        }
+      | undefined {
       const session = active.get(client);
       if (
         !session?.fileReady ||
@@ -1070,7 +1078,13 @@ export function createInspectionService(options: {
       const { element } = session.request;
       const site = options.mapping.resolve(element);
       if (!site || options.mapping.inspect(element)?.private !== false) return;
-      return { source: site.source, revision: element.revision, signal: session.controller.signal };
+      return {
+        source: site.source,
+        revision: element.revision,
+        signal: session.controller.signal,
+        ...(site.component ? { component: site.component.source } : {}),
+        ...(session.request.placement ? { placement: session.request.placement } : {}),
+      };
     },
     request(client: string, request: Request): void {
       cancel(client);
@@ -1507,9 +1521,9 @@ export function createInspectionService(options: {
     route(client: string, route: Request['route']) {
       if (active.get(client)?.routeKey !== routeKey(route)) cancel(client, true);
     },
-    invalidate(file: string) {
+    invalidate(file: string, writer?: string) {
       memories.clear();
-      for (const client of active.keys()) cancel(client, true);
+      for (const client of active.keys()) if (client !== writer) cancel(client, true);
       if (own) engine.invalidate(file, true);
     },
     async stop() {

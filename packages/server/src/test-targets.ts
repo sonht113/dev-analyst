@@ -1,0 +1,246 @@
+import { randomUUID, createHash } from 'node:crypto';
+import type { createWorkerAnalyzer } from '@devanalyst/analyzer';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
+import type {
+  ScreenAnalysisResult,
+  SourceReference,
+  SourceDefinition,
+  TestReport,
+  ComponentRequest,
+} from '@devanalyst/core';
+import { contains, safeBlock } from './flow-context.js';
+import type { createSourceLinks } from './source-links.js';
+import { sourceValidator } from './validate-sources.js';
+import { testPlanSchema } from '@devanalyst/core';
+import { isSafeCacheContent } from '@devanalyst/cache';
+
+type Placement = ReturnType<typeof createSourceLinks>['placement'];
+export type DiscoverTargets = ReturnType<typeof createWorkerAnalyzer>['testTargets'];
+
+function sameStart(a: SourceReference, b: SourceReference) {
+  return (
+    a.file === b.file &&
+    !!a.start &&
+    a.start.line === b.start?.line &&
+    a.start.column === b.start.column
+  );
+}
+
+// Start with the selected opening and its own expressions. A sibling or a nested
+// button is not evidence for this selection, even if both share a component.
+export function targetPaths(
+  result: ScreenAnalysisResult,
+  source: SourceReference,
+  placement: Placement,
+) {
+  const elements = result.componentScopes?.[source.file]?.flatMap((owner) => owner.elements) ?? [];
+  const selected = elements.find((element) => sameStart(element, source));
+  const paths = new Map<string, { edge: SourceDefinition; via: SourceReference[] }>();
+  const candidates: SourceReference[] = [];
+  const site = placement.selected;
+  let limited = placement.limited || result.completion === 'partial';
+  if (!selected) return { paths, candidates, limited: true, context: [] };
+  const context = [selected];
+  const nested = elements.filter((e) => !sameStart(e, selected) && contains(selected, e.start));
+  const queue: { scope: SourceReference; via: SourceReference[] }[] = [
+    { scope: selected, via: [] },
+  ];
+  const action = site?.controls?.find((c) => sameStart(c.source, source))?.action;
+  if (
+    action &&
+    site.mount &&
+    action.source.file === site.mount.file &&
+    contains(site.mount, action.source.start)
+  )
+    queue.push({ scope: action.source, via: [source] });
+  if (!site && placement.sites.length > 1) {
+    for (const s of placement.sites) if (s.mount && candidates.length < 8) candidates.push(s.mount);
+    limited = true;
+  }
+  const visited = new Set<string>();
+  for (const { scope, via } of queue) {
+    const key = JSON.stringify(scope);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const edge of result.definitions?.[scope.file] ?? []) {
+      if (!contains(scope, edge.token.start)) continue;
+      if (scope === selected && nested.some((child) => contains(child, edge.token.start))) continue;
+      if (edge.site) {
+        if (scope === selected) {
+          if (!site?.mount || !sameStart(site.mount, edge.site.mount)) continue;
+          if (context.length < 4 && !context.some((entry) => sameStart(entry, edge.scope)))
+            context.push(edge.scope);
+        } else if (edge.site.ambiguous) {
+          limited = true;
+          continue;
+        }
+      }
+      if (via.length >= 8 || queue.length >= 48) {
+        limited = true;
+        continue;
+      }
+      const chain = [...via, edge.token];
+      const id = JSON.stringify(edge.target);
+      if (edge.kind !== 'prop' && !paths.has(id)) {
+        if (paths.size >= 8) {
+          limited = true;
+          continue;
+        }
+        paths.set(id, { edge, via: chain });
+      }
+      queue.push({ scope: edge.scope, via: chain });
+    }
+  }
+  return { paths, candidates, limited, context };
+}
+
+export async function discoverTests(
+  workspaceRoot: string,
+  access: Promise<WorkspaceAccess>,
+  analyze: DiscoverTargets,
+  result: ScreenAnalysisResult,
+  placement: Placement,
+  source: SourceReference,
+  request: NonNullable<ComponentRequest['tests']>,
+  signal: AbortSignal,
+  prior?: TestReport,
+  remember?: (check: (output?: string, savedHash?: string) => Promise<boolean>) => void,
+): Promise<TestReport | undefined> {
+  const revision = result.hashes[source.file];
+  if (!revision || signal.aborted) return;
+  const { paths, candidates, limited, context } = targetPaths(result, source, placement);
+  const report: TestReport = {
+    snapshot: request.snapshot,
+    inspection: request.inspection,
+
+    observedAt: new Date().toISOString(),
+    revision,
+    limited,
+    targets: [],
+    candidates,
+    context: [],
+  };
+  const validate = sourceValidator(workspaceRoot, access);
+  if (!(await validate(result.hashes, result.missing, result.sourceAliases)) || signal.aborted)
+    return;
+  if (request.target) {
+    const target = prior?.targets.find((t) => t.id === request.target);
+    if (
+      !target ||
+      prior?.inspection !== request.inspection ||
+      prior.snapshot !== request.snapshot ||
+      !prior.graph ||
+      (target.kind !== 'unit' && target.kind !== 'component') ||
+      !paths.has(JSON.stringify(target.source))
+    )
+      return;
+    const analysis = await analyze([target.source], signal, true);
+    const current = analysis.targets[0];
+    if (
+      signal.aborted ||
+      !current ||
+      current.name !== target.name ||
+      !sameStart(current.source, target.source) ||
+      current.revision !== target.revision ||
+      current.kind !== target.kind ||
+      Object.entries(analysis.hashes).some(
+        ([file, hash]) => result.hashes[file] !== undefined && result.hashes[file] !== hash,
+      ) ||
+      !analysis.plan ||
+      !(await validate(analysis.hashes, analysis.missing, analysis.aliases)) ||
+      !(await validate(result.hashes, result.missing, result.sourceAliases))
+    )
+      return;
+    const plan = testPlanSchema.parse(analysis.plan);
+    if (
+      !isSafeCacheContent(JSON.stringify(plan)) ||
+      plan.rules.some((rule) => rule.source.file !== target.source.file)
+    )
+      return;
+    return {
+      ...report,
+      graph: prior.graph,
+      limited: report.limited || analysis.limited || plan.partial,
+      review: { target: target.id, plan },
+    };
+  }
+  if (!paths.size) return report;
+  const analysis = await analyze(
+    [...paths.values()].map(({ edge }) => edge.target),
+    signal,
+  );
+  if (signal.aborted) return;
+  if (analysis.limited && !analysis.targets.length) return { ...report, limited: true };
+  if (!(await validate(analysis.hashes, analysis.missing, analysis.aliases))) return;
+  // A prepared page and an on-demand screen can have different unrelated roots.
+  // Fingerprint the actual JSX paths and the worker's transitive dependencies.
+  const { hashes, missing, aliases } = analysis;
+  // Only a successfully approved write can advance this one dependency's digest.
+  remember?.((output, savedHash) =>
+    validate(
+      output && savedHash ? { ...hashes, [output]: savedHash } : hashes,
+      output ? missing.filter((file) => file !== output) : missing,
+      aliases,
+    ),
+  );
+  const relevant = new Set([source.file]);
+  if (placement.selected?.mount) relevant.add(placement.selected.mount.file);
+  for (const { via, edge } of paths.values()) {
+    relevant.add(edge.target.file);
+    for (const token of via) relevant.add(token.file);
+  }
+  const entries = (map: Readonly<Record<string, string>>) =>
+    Object.keys(map)
+      .sort()
+      .map((key) => [key, map[key]]);
+  report.graph = createHash('sha256')
+    .update(
+      JSON.stringify([
+        [...relevant].sort().map((file) => [file, result.hashes[file]]),
+        entries(analysis.hashes),
+        [...analysis.missing].sort(),
+        entries(analysis.aliases),
+      ]),
+    )
+    .digest('hex');
+  const workspace = await access;
+  const files = new Map<string, string[]>();
+  async function readBlock(range: SourceReference) {
+    let lines = files.get(range.file);
+    if (!lines) {
+      if (!result.hashes[range.file] || signal.aborted) return;
+      const text = await workspace.readSource(range.file);
+      if (createHash('sha256').update(text).digest('hex') !== result.hashes[range.file]) return;
+      lines = text.split(/\r\n?|\n|\u2028|\u2029/);
+      files.set(range.file, lines);
+    }
+    const block = safeBlock(lines, range);
+    if (block && !/data-(?:private|devanalyst-ignore)\b|['"]server-only['"]/i.test(block.code))
+      return block;
+  }
+  for (const range of context) {
+    const block = await readBlock(range);
+    if (block?.code && block.code.length <= 320)
+      report.context.push({ source: range, code: block.code });
+  }
+  report.limited ||= analysis.limited || analysis.targets.length !== paths.size;
+  for (const target of analysis.targets) {
+    const path = paths.get(JSON.stringify(target.source));
+    if (!path || target.revision !== result.hashes[target.source.file] || signal.aborted) return;
+    const block = await readBlock(path.edge.scope);
+    if (!block) {
+      report.limited = true;
+      continue;
+    }
+    const preview = block.code.length > 640 ? block.code.slice(0, 639) + '…' : block.code;
+    // Truncating an unrelated branch does not change a fully resolved path.
+    const checked =
+      (analysis.limited || placement.limited || candidates.length > 0) && target.kind === 'unit'
+        ? ({ kind: 'unknown', reason: 'limit' } as const)
+        : target;
+    report.targets.push({ ...target, ...checked, id: randomUUID(), via: path.via, preview });
+  }
+  if (!(await validate(result.hashes, result.missing, result.sourceAliases)) || signal.aborted)
+    return;
+  return report;
+}

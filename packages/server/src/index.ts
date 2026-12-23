@@ -4,6 +4,7 @@ export { loadConfiguration, defineConfig, analysisLimits } from './configuration
 export type { ConfigurationFile } from './configuration.js';
 export { openSource } from './editor.js';
 import { createSourceReview } from './source-review.js';
+import { createTestActions } from './test-actions.js';
 import { createInspectionService } from './inspection.js';
 import { sourceValidator } from './validate-sources.js';
 import { createScreenService } from './screen.js';
@@ -339,7 +340,10 @@ export function createDevelopmentIntegration(
       );
     }
   }
-  const changes = new Map<string, 'add' | 'change' | 'unlink'>();
+  const changes = new Map<
+    string,
+    { kind: 'add' | 'change' | 'unlink'; writer: string | undefined }
+  >();
   const debug = createLogger({
     scope: 'server',
     level: configuration.data.logLevel,
@@ -566,6 +570,19 @@ export function createDevelopmentIntegration(
     resolve(server.root, configuration.data.workspaceRoot),
     configuration.data.source,
   );
+  const actionOptions =
+    configuration.data.source.writeTests ||
+    configuration.data.source.mergeTests ||
+    configuration.data.source.runTests
+      ? {
+          testActions: createTestActions(
+            resolve(server.root, configuration.data.workspaceRoot),
+            access,
+            configuration.data.source,
+            () => bridge?.port,
+          ),
+        }
+      : {};
   let vocabulary: Lookup;
   const glossary: Lookup = (text, language) => vocabulary(text, language);
   const cacheDirectory = resolve(
@@ -711,6 +728,7 @@ export function createDevelopmentIntegration(
       source: configuration.data.source,
     });
     screen = createScreenService({
+      ...actionOptions,
       fileSelection: (client, id, route) => inspection?.fileSelection(client, id, route),
       access,
       glossary,
@@ -718,6 +736,7 @@ export function createDevelopmentIntegration(
       config: configuration.data,
       mapping: mapping.service,
       analyze: analysisWorkers.analyzeScreen,
+      testTargets: analysisWorkers.testTargets,
       persistence,
       router,
       maxMessageBytes: settings.data.maxMessageBytes,
@@ -753,6 +772,7 @@ export function createDevelopmentIntegration(
     ]);
     if (disposed) return;
     const local = await startLocalBridge({
+      ...actionOptions,
       ...(inspection &&
       (configuration.data.source.editLiterals ||
         (configuration.data.ai.enabled && configuration.data.ai.editSource))
@@ -828,7 +848,8 @@ export function createDevelopmentIntegration(
         }
         if (disposed) return;
         mapping.service?.invalidate(source, observedRevision);
-        inspection?.invalidate(source);
+        const writer = actionOptions.testActions?.writer(source, observedRevision);
+        inspection?.invalidate(source, writer);
         screen?.invalidate(source);
         void persistence?.invalidate(
           source,
@@ -850,10 +871,14 @@ export function createDevelopmentIntegration(
           return;
         }
         // A file that appeared in this batch is still new, however often it was written after.
-        if (eventKind !== 'change' || changes.get(source) !== 'add') changes.set(source, eventKind);
+        const batched =
+          eventKind === 'change' && changes.get(source)?.kind === 'add' ? 'add' : eventKind;
+        changes.set(source, { kind: batched, writer });
         flushTimer ??= setTimeout(() => {
           flushTimer = undefined;
-          if (!disposed) for (const [path, type] of changes) bridge?.sourceChanged(path, type);
+          if (!disposed)
+            for (const [path, change] of changes)
+              bridge?.sourceChanged(path, change.kind, change.writer);
           changes.clear();
           overflowReported = false;
         }, 30);
@@ -922,6 +947,10 @@ export function createDevelopmentIntegration(
     'source-model.js': '@devanalyst/inspector/source-model',
     'source-navigation.js': '@devanalyst/inspector/source-navigation',
     'source-panel.js': '@devanalyst/inspector/source-panel',
+    'tests-panel.js': '@devanalyst/inspector/tests-panel',
+    'test-draft-panel.js': '@devanalyst/inspector/test-draft-panel',
+    'scenario-panel.js': '@devanalyst/inspector/scenario-panel',
+    'test-review.js': '@devanalyst/inspector/test-review',
     'ide-panel.js': '@devanalyst/inspector/ide-panel',
     'ide-styles.js': '@devanalyst/inspector/ide-styles',
     'ide-window.js': '@devanalyst/inspector/ide-window',
