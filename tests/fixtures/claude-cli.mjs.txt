@@ -68,6 +68,15 @@ process.stdin.on('end',()=>{
  if(scenario.mode==='bad-extra'&&additional.length)additional[0].expected='different';
  if(scenario.mode==='missing-extra')additional.length=0;
  const response=context.targetId?{changes:scenario.mode==='duplicate'?[change,change]:[...additional,change]}:context.fragment?{replacement}:context.qaCase?{kind:'qaDraft',language:context.qaCase.language,title:'Review the selected action',given:'Use a test account',steps:['Inspect the control'],expected:'Check the result against the conditions'}:translations?{language:context.to,translations}:{language:'vi',explanations:items};
+ if(context.unitTests){
+   for(const key of Object.keys(response))delete response[key];
+   response.suite='Reviewed behavior';
+   response.cases=context.unitTests.cases.map(({id})=>({id,title:'Approved result '+id}));
+   if(scenario.mode==='duplicate')response.cases.push(response.cases[0]);
+   if(scenario.mode==='unknown-target')response.cases[0].id='M999';
+   if(scenario.mode==='missing-extra')response.cases.pop();
+   if(scenario.mode==='bad-extra')response.cases[0].expected=999;
+ }
  if(scenario.mode==='schema')response.extra='invalid';
  if(scenario.mode==='language')response.language='ja';
  const finish=()=>emit({type:'result',subtype:'success',is_error:false,structured_output:scenario.mode==='missing'?undefined:response,permission_denials:[],usage:{input_tokens:scenario.inputTokens??100,cache_read_input_tokens:10,cache_creation_input_tokens:0,output_tokens:scenario.outputTokens??40}});

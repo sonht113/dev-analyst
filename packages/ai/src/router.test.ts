@@ -12,11 +12,12 @@ import {
   chmod,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { defineConfig, type DevAnalystConfigInput } from '@devanalyst/core';
+import { configSchema, defineConfig, type DevAnalystConfigInput } from '@devanalyst/core';
 import { claudeFixture } from '../../../tests/active/helpers/claude-fixture.js';
 import { codexFixture, hasCodexSandbox } from '../../../tests/active/helpers/codex-fixture.js';
-import { createAIRouter, createCodexProvider } from './index.js';
+import { createAIRouter, createCodexProvider, previewTestNames } from './index.js';
 import { CodexStream } from './codex.js';
 import { ClaudeStream } from './protocol.js';
 import { z } from 'zod';
@@ -57,7 +58,107 @@ async function setup(mode: string, overrides: DevAnalystConfigInput['ai'] = {}) 
   const router = createAIRouter({ config, workspaceRoot: f.root });
   return { ...f, router, provider: router.provider(), codex: executable, profile };
 }
+async function namingFixture(mode = 'standard') {
+  const f = await setup(mode, { generateTests: true, autoTranslate: false });
+  const declaration = 'export function total(n:number){return n+1}';
+  const file = 'src/total.ts';
+  await writeFile(join(f.root, file), declaration);
+  const request = {
+    source: {
+      file,
+      start: { line: 1, column: 1 },
+      end: { line: 1, column: declaration.length + 1 },
+    },
+    revision: createHash('sha256').update(declaration).digest('hex'),
+    cases: [{ id: 'R1', input: '[2]', expected: '50' }],
+    language: 'en' as const,
+    payload: JSON.stringify({
+      unitTests: { language: 'en', declaration, cases: [{ id: 'R1', args: [2], expected: 50 }] },
+    }),
+    current: async () => true,
+    destination: f.router.destination('qa'),
+  };
+  return { ...f, naming: request };
+}
 describe('AI provider routing', () => {
+  it('blocks test names without both permissions, with local paths, secrets or excessive data', async () => {
+    const f = await namingFixture();
+    const { source, ai } = configSchema.parse({
+      ai: { enabled: true, permittedPaths: ['src/**'] },
+    });
+    expect(ai.generateTests).toBe(false);
+    const options = { workspaceRoot: f.root, source, ai: { ...ai, generateTests: true } };
+    await expect(previewTestNames({ ...options, ai }, f.naming)).rejects.toMatchObject({
+      code: 'AI_DISABLED',
+    });
+    await expect(
+      previewTestNames(
+        { ...options, ai: { ...options.ai, permittedPaths: ['other/**'] } },
+        f.naming,
+      ),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    await expect(
+      previewTestNames({ ...options, source: { ...source, exclude: ['src/**'] } }, f.naming),
+    ).rejects.toMatchObject({ code: 'AI_CONTEXT_REJECTED' });
+    for (const value of [
+      'C:\\Users\\dev\\private.txt',
+      '/home/test/private',
+      'Bearer abcdefghijklmnop',
+      'person@example.test',
+    ]) {
+      const cases = [{ id: 'M1', input: JSON.stringify([value]), expected: '50' }];
+      await expect(previewTestNames(options, { ...f.naming, cases })).rejects.toMatchObject({
+        code: 'AI_CONTEXT_REJECTED',
+      });
+    }
+    const cases = Array.from({ length: 12 }, (_, i) => ({
+      id: 'M' + (i + 1),
+      input: JSON.stringify(['abc '.repeat(980)]),
+      expected: '50',
+    }));
+    await expect(previewTestNames(options, { ...f.naming, cases })).rejects.toMatchObject({
+      code: 'AI_BUDGET_EXCEEDED',
+    });
+    expect(await f.calls()).toEqual([]);
+  });
+  it('pins test names to the approved destination and exact source and payload', async () => {
+    const f = await namingFixture();
+    const request = f.naming;
+    for (const patch of [
+      { payload: '{}' },
+      { revision: '0'.repeat(64) },
+      { current: async () => false },
+      { destination: { ...request.destination, model: 'other' } },
+    ]) {
+      await expect(f.provider.nameTests({ ...request, ...patch })).rejects.toThrow();
+    }
+    expect((await f.calls()).filter((c) => c.input)).toEqual([]);
+    await expect(f.provider.nameTests(request)).resolves.toMatchObject({
+      suite: 'Reviewed behavior',
+      cases: [{ id: 'R1' }],
+    });
+    expect((await f.calls()).filter((c) => c.input).map((c) => c.input)).toEqual([request.payload]);
+    expect(f.router.select('codex')).toBe(true);
+    await expect(f.provider.nameTests(request)).rejects.toThrow();
+    expect((await f.calls()).filter((c) => c.input)).toHaveLength(1);
+  });
+  it.runIf(hasCodexSandbox)('accepts test names from the sandboxed Codex fixture', async () => {
+    const f = await namingFixture();
+    expect(f.router.select('codex')).toBe(true);
+    await expect(
+      f.provider.nameTests({ ...f.naming, destination: f.router.destination('qa') }),
+    ).resolves.toEqual({ suite: 'Codex review', cases: [{ id: 'R1', title: 'Approved result' }] });
+  });
+  it.each(['duplicate', 'unknown-target', 'missing-extra', 'bad-extra'])(
+    'rejects invalid test names without retry or fallback (%s)',
+    async (mode) => {
+      const f = await namingFixture(mode);
+      await expect(f.provider.nameTests(f.naming)).rejects.toMatchObject({
+        code: 'AI_INVALID_OUTPUT',
+      });
+      expect((await f.calls()).filter((c) => c.input)).toHaveLength(1);
+    },
+  );
   it('starts coding ahead of queued Explain and leaves the running request alone', async () => {
     const f = await setup('standard', { editSource: true, concurrency: 1 });
     if (!f.evidence.evidence) throw new Error('Missing source');

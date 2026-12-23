@@ -13,6 +13,7 @@ import {
   inspectorQuestionSchema,
   isSafeSourceContent,
   sourceReferenceSchema,
+  reviewedCasesSchema,
   findingSchema,
   translationLanguageSchema,
   type DevAnalystConfig,
@@ -25,6 +26,7 @@ import type {
   EditSource,
   ExplanationRequest,
   QaDraftRequest,
+  TestNameInput,
   TranslationRequest,
 } from './contracts.js';
 import { aiError, claudeOptionsSchema, type Options } from './options.js';
@@ -33,6 +35,7 @@ import {
   attributeContract,
   editContract,
   qaContract,
+  testNamesContract,
   responseJsonSchema,
   systemPrompt,
   translationContracts,
@@ -572,6 +575,61 @@ async function sourceReader(options: SourcePolicy, local = false) {
     return { fragment, start: from, end: to };
   }
   return { access, snapshots, read };
+}
+
+/** Preview and dispatch derive the identical payload from a freshly verified range. */
+export async function prepareTestNames(options: Options, request: TestNameInput) {
+  if (!options.ai.enabled || !options.ai.generateTests) throw aiError('AI_DISABLED');
+  const rows = reviewedCasesSchema.safeParse(request.cases);
+  if (
+    !rows.success ||
+    !['en', 'vi', 'ja'].includes(request.language) ||
+    /\.(?:test|spec)\.[jt]sx?$/i.test(request.source.file)
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  const { read, snapshots, access } = await sourceReader(options);
+  const { fragment } = await read(request);
+  if (fragment.length > 4096 || /['"]use server['"]|\bserver-only\b/.test(fragment))
+    throw aiError('AI_CONTEXT_REJECTED');
+  const cases = rows.data.map(({ id, input, expected }) => {
+    let args: unknown, result: unknown;
+    try {
+      args = JSON.parse(input);
+      result = JSON.parse(expected);
+    } catch {
+      throw aiError('AI_CONTEXT_REJECTED');
+    }
+    if (
+      !Array.isArray(args) ||
+      (result !== null && !['string', 'number', 'boolean'].includes(typeof result))
+    )
+      throw aiError('AI_CONTEXT_REJECTED');
+    return { id, args, expected: result };
+  });
+  const prompt = JSON.stringify({
+    unitTests: { language: request.language, declaration: fragment, cases },
+  });
+  if (
+    sensitiveText(prompt) ||
+    !isSafeSourceContent(prompt) ||
+    /[a-z]:[\\/]|\/(?:home|Users|private|var|tmp|etc)\/|\\\\\\\\|[\w.+-]+@[\w.-]+\.\w+/i.test(
+      prompt,
+    )
+  )
+    throw aiError('AI_CONTEXT_REJECTED');
+  const tokenUpperBound = Buffer.byteLength(
+    prompt + testNamesContract.systemPrompt + testNamesContract.jsonSchema,
+  );
+  if (
+    Buffer.byteLength(prompt) > options.maxContextBytes ||
+    tokenUpperBound > options.maxInputTokens ||
+    tokenUpperBound + options.maxOutputTokens > options.maxTotalTokens
+  )
+    throw aiError('AI_BUDGET_EXCEEDED');
+  return { access, snapshots, prompt, tokenUpperBound };
+}
+export async function previewTestNames(options: SourcePolicy, request: TestNameInput) {
+  return (await prepareTestNames(claudeOptionsSchema.parse(options), request)).prompt;
 }
 
 async function editReader(options: SourcePolicy) {

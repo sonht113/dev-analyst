@@ -5,6 +5,10 @@ export type {
   AIProvider,
   AnalysisProvider,
   QaDraftRequest,
+  TestNamingProvider,
+  TestNames,
+  TestNameInput,
+  TestNameRequest,
   EditRequest,
   EditStage,
   EditSource,
@@ -22,6 +26,7 @@ export {
   previewLocalLiteral,
   prepareLocalEdit,
   previewEditSources,
+  previewTestNames,
   selectedSourceEvidence,
 } from './context.js';
 export { claudeModels } from './options.js';

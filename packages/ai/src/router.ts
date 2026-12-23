@@ -8,7 +8,7 @@ import {
   type ModelSettings,
 } from '@devanalyst/core';
 import { createClaudeCodeProvider, createCodexProvider } from './claude.js';
-import type { EditingProvider } from './contracts.js';
+import type { EditingProvider, TestNamingProvider } from './contracts.js';
 import {
   aiError,
   modelTasks,
@@ -304,9 +304,13 @@ export function createAIRouter(settings: Settings) {
   ): Pick<
     EditingProvider,
     'explain' | 'explainDetailed' | 'translate' | 'draftCase' | 'proposeEdit'
-  > {
+  > &
+    TestNamingProvider {
     // Validate configured CLI options at service creation, before accepting any requests.
-    const providers = new Map<string, { model: string; instance: EditingProvider }>();
+    const providers = new Map<
+      string,
+      { model: string; instance: EditingProvider & TestNamingProvider }
+    >();
     function get(name: ProviderName, task: ModelTask) {
       const key = name + ':' + task;
       const model = modelFor(name, task);
@@ -356,6 +360,22 @@ export function createAIRouter(settings: Settings) {
           request.coding?.provider ?? preferred('coding'),
         );
       },
+      nameTests: (request) =>
+        dispatch(
+          'qa',
+          request.signal,
+          (name, signal) => {
+            const current = destination('qa');
+            if (
+              !ai.generateTests ||
+              current.provider !== name ||
+              current.model !== request.destination.model
+            )
+              throw aiError('AI_CONTEXT_REJECTED');
+            return get(name, 'qa').nameTests({ ...request, signal });
+          },
+          request.destination.provider,
+        ),
       draftCase: (request) =>
         dispatch('qa', request.signal, (name, signal) =>
           get(name, 'qa').draftCase({ ...request, signal }),
