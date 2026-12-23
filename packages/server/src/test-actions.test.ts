@@ -1,0 +1,181 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createWorkspaceAccess } from '@devanalyst/analyzer';
+import { bridgeOptionsSchema } from '@devanalyst/core';
+import { expect, it } from 'vitest';
+import { startLocalBridge } from './bridge.js';
+import { createTestActions } from './test-actions.js';
+import { verdict, type ReadyDraft } from './test-runner.js';
+
+function ready(): ReadyDraft {
+  return {
+    stage: 'ready',
+    target: randomUUID(),
+    grant: randomUUID(),
+    destination: { provider: 'claude', model: 'sonnet' },
+    file: 'orders.test.ts',
+    code: '// </pre><script>throw 1</script>',
+    lines: [{ id: 'R1', line: 3 }],
+  };
+}
+
+it.each([false, true])(
+  'requires isolated one-use approval and rechecks the exact original with merge permission %s',
+  async (mergeTests) => {
+    const root = await mkdtemp(join(tmpdir(), 'devanalyst-test-actions-'));
+    const source = {
+      include: ['*.ts'],
+      exclude: ['secret*'],
+      writeTests: true,
+      runTests: false,
+      mergeTests,
+    };
+    const access = createWorkspaceAccess(root, source);
+    const parent = 'http://localhost:5173';
+    let port = 0;
+    const actions = createTestActions(root, access, source, () => port);
+    const bridge = await startLocalBridge({
+      testActions: actions,
+      settings: bridgeOptionsSchema.parse({ port: 0 }),
+      origins: () => [parent],
+      onEvent: () => undefined,
+      onError: (e) => {
+        throw e;
+      },
+    });
+    port = bridge.port;
+    const origin = 'http://127.0.0.1:' + port;
+    const post = (
+      review: boolean,
+      key: string,
+      user = true,
+      extra = {},
+      from = review ? parent : origin,
+    ) =>
+      new Promise<string>((done, reject) => {
+        const data = new URLSearchParams({ key, language: 'en', ...extra }).toString();
+        const req = request(
+          origin + '/__devanalyst/test-' + (review ? 'review' : 'decision'),
+          {
+            method: 'POST',
+            headers: {
+              Origin: from,
+              'Sec-Fetch-Dest': 'iframe',
+              ...(user ? { 'Sec-Fetch-User': '?1' } : {}),
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'Content-Length': Buffer.byteLength(data),
+            },
+          },
+          (res) => {
+            let html = '';
+            res.setEncoding('utf8');
+            res.on('data', (value: string) => {
+              html += value;
+            });
+            res.once('error', reject);
+            res.once('end', () => done(html || String(res.statusCode)));
+          },
+        );
+        req.once('error', reject);
+        req.end(data);
+      });
+    try {
+      const draft = ready(),
+        file = join(root, draft.file);
+      let current = true;
+      actions.register('user', draft, async () => current);
+      const review = async () => {
+        const html = await post(true, draft.grant);
+        expect(html).toContain('&lt;script&gt;');
+        expect(html).not.toContain(draft.code);
+        const key = /name="key" value="([^"]+)"/.exec(html)?.[1];
+        if (!key) throw Error('Missing approval');
+        return key;
+      };
+      expect(await post(false, draft.grant)).toBe('403');
+      const first = await review();
+      expect(await post(false, first, true, {}, parent)).toBe('404');
+      expect(await post(false, first, false)).toBe('403');
+      expect(await post(false, first, true, { file: 'other.ts' })).toBe('403');
+      current = false;
+      expect(await post(false, first)).toContain('Source changed');
+      await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      current = true;
+      const decision = await review();
+      expect(await post(false, first)).toBe('403');
+      const result = await post(false, decision);
+      expect(result).toContain('Saved file matches');
+      expect(result).not.toContain('Run Vitest');
+      expect(await readFile(file, 'utf8')).toBe(draft.code);
+      expect(await post(false, decision)).toBe('403');
+      await writeFile(file, 'manual');
+      expect(await post(true, draft.grant)).toContain('Source changed');
+      expect(await readFile(file, 'utf8')).toBe('manual');
+      const plan = () => ({
+        kind: 'merge' as const,
+        suite: 'Group',
+        lines: [{ id: 'R1', line: 5, title: 'R1 · one' }],
+        skipped: [],
+        addition: '\n// appended',
+      });
+      actions.register('user', draft, async () => true, plan);
+      const initial = await post(true, draft.grant);
+      if (!mergeTests) {
+        expect(initial).toContain('File differs');
+        expect(initial).not.toContain('Merge into existing file');
+      } else {
+        const decisionKey = (html: string) => {
+          expect(html).toContain('Merge into existing file');
+          const value = /name="key" value="([^"]+)"/.exec(html)?.[1];
+          if (!value) throw Error('Missing merge approval');
+          return value;
+        };
+        const key = decisionKey(initial);
+        await writeFile(file, 'manual change');
+        expect(await post(false, key)).toContain('Source changed');
+        expect(await readFile(file, 'utf8')).toBe('manual change');
+        actions.register('user', draft, async () => true, plan);
+        const merged = decisionKey(await post(true, draft.grant));
+        expect(await post(false, merged)).toContain('Merged into');
+        expect(await post(false, merged)).toBe('403');
+        expect(await readFile(file, 'utf8')).toBe('manual change\n// appended');
+      }
+      actions.register('user', { ...draft, file: 'secret.test.ts' }, async () => true);
+      expect(await post(true, draft.grant)).toContain('outside allowed');
+      actions.revoke('user');
+      expect(await post(true, draft.grant)).toBe('403');
+    } finally {
+      await bridge.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+it('accepts only the approved file, case IDs, statuses and matching Vitest exit code', () => {
+  const draft = ready(),
+    file = resolve(draft.file);
+  function report(status: string, id = 'R1', name = file) {
+    return JSON.stringify({
+      success: status === 'passed',
+      testResults: [
+        {
+          name,
+          assertionResults: [{ title: id + ' · revenue', status, failureMessages: ['private'] }],
+        },
+      ],
+    });
+  }
+  expect(verdict(report('passed'), 0, file, draft, 123)).toEqual({ failed: [], duration: 123 });
+  expect(verdict(report('failed'), 1, file, draft, 123)).toEqual({ failed: ['R1'], duration: 123 });
+  for (const invalid of [
+    report('passed', 'R2'),
+    report('passed', 'R1', 'wrong.test.ts'),
+    report('pending'),
+    report('failed'),
+    '{}',
+  ]) {
+    expect(verdict(invalid, 0, file, draft, 123)).toBe('error');
+  }
+});
