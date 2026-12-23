@@ -128,3 +128,18 @@ export type {
   ScreenTranslation,
   TranslationLanguage,
 } from './component-flow.js';
+export {
+  testReportSchema,
+  testTargetSchema,
+  testPlanSchema,
+  testDraftSchema,
+  reviewedCasesSchema,
+  type ReviewedCases,
+  type TestDraft,
+  type TestDraftIntent,
+  type TestPlan,
+  type TestShape,
+  type TestScenario,
+  type TestReport,
+  type TestTarget,
+} from './test-targets.js';

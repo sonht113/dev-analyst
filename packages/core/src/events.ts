@@ -162,7 +162,12 @@ export const clientEventSchema = z.discriminatedUnion('type', [
       requestId: z.uuid(),
       pageId: z.uuid(),
       element: pageElementSchema,
-      placement: componentRequestSchema.pick({ ancestors: true, instance: true }).optional(),
+      placement: z
+        .strictObject({
+          ancestors: componentRequestSchema.shape.ancestors,
+          instance: componentRequestSchema.shape.instance,
+        })
+        .optional(),
       route: routePayloadSchema,
       textDigest: z
         .string()

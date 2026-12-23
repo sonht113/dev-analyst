@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { testReportSchema, testDraftIntentSchema } from './test-targets.js';
 import { aiDestinationSchema, workspacePathSchema } from './config.js';
 import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
@@ -261,73 +262,89 @@ export const componentItemSchema = z.discriminatedUnion('kind', [
 export type ComponentItem = z.infer<typeof componentItemSchema>;
 
 /** Structural request: which mapped component to describe and where it is mounted. */
-export const componentRequestSchema = z.strictObject({
-  requestId: z.uuid(),
-  /** One step of the last delivered business diagram. No client-supplied source ranges. */
-  step: z
-    .strictObject({
-      snapshot: z.uuid(),
-      item: z.number().int().min(0).max(499),
-      group: z.enum([
-        'visible',
-        'disabled',
-        'action',
-        'effect',
-        'definition',
-        'opening',
-        'component',
-      ]),
-      /** Live expanded selection whose enclosing component is requested. */
-      inspection: z.uuid().optional(),
-      file: z
-        .strictObject({
-          inspection: z.uuid(),
-          grant: z.uuid().optional(),
-          cancel: z.literal(true).optional(),
-        })
-        .optional(),
-      index: z.number().int().min(0).max(511),
-      /** Explicit call-site ordinal within a delivered effect. */
-      via: z.number().int().min(0).max(7).optional(),
-      /** Ordinal of a truncated block in the preview, including related handlers. */
-      expand: z.number().int().min(0).max(2).optional(),
-    })
-    .refine(
-      (step) =>
-        (!step.file || (step.expand === undefined && (!step.file.cancel || !!step.file.grant))) &&
-        (step.group !== 'opening' || (!!step.file && step.index === 0)) &&
-        (step.group === 'component'
-          ? !!step.inspection && !step.file && step.index === 0 && step.expand === 0
-          : !step.inspection) &&
-        (step.via === undefined || step.group === 'effect') &&
-        (step.group === 'definition' ? !step.expand : step.index <= 11),
-    )
-    .optional(),
-  /** One explicit rewrite of a server-generated case. No user-entered result travels. */
-  qa: z
-    .strictObject({
-      snapshot: z.uuid(),
-      index: z.number().int().min(0).max(199),
-      language: z.enum(['vi', 'ja', 'en']),
-    })
-    .optional(),
-  explore: z.enum(['controls', 'impact']).optional(),
-  component: componentReferenceSchema,
-  /** Mapped source revision; null when the component was chosen by name inside the panel. */
-  revision: digest.nullable(),
-  /** Enclosing components from the mapped DOM, nearest first. */
-  ancestors: z.array(componentReferenceSchema).max(8),
-  /** Position among the parent's mounted instances of this component; counts only. */
-  instance: z
-    .strictObject({
-      index: z.number().int().min(0).max(999),
-      total: z.number().int().min(1).max(1000),
-    })
-    .nullable(),
-});
+export const componentRequestSchema = z
+  .strictObject({
+    tests: z
+      .strictObject({
+        snapshot: z.uuid(),
+        inspection: z.uuid(),
+        target: z.uuid().optional(),
+        draft: testDraftIntentSchema.optional(),
+      })
+      .refine((t) => !t.draft || !!t.target)
+      .optional(),
+    requestId: z.uuid(),
+    /** One step of the last delivered business diagram. No client-supplied source ranges. */
+    step: z
+      .strictObject({
+        snapshot: z.uuid(),
+        item: z.number().int().min(0).max(499),
+        group: z.enum([
+          'visible',
+          'disabled',
+          'action',
+          'effect',
+          'definition',
+          'opening',
+          'component',
+        ]),
+        /** Live expanded selection whose enclosing component is requested. */
+        inspection: z.uuid().optional(),
+        file: z
+          .strictObject({
+            inspection: z.uuid(),
+            grant: z.uuid().optional(),
+            cancel: z.literal(true).optional(),
+          })
+          .optional(),
+        index: z.number().int().min(0).max(511),
+        /** Explicit call-site ordinal within a delivered effect. */
+        via: z.number().int().min(0).max(7).optional(),
+        /** Ordinal of a truncated block in the preview, including related handlers. */
+        expand: z.number().int().min(0).max(2).optional(),
+      })
+      .refine(
+        (step) =>
+          (!step.file || (step.expand === undefined && (!step.file.cancel || !!step.file.grant))) &&
+          (step.group !== 'opening' || (!!step.file && step.index === 0)) &&
+          (step.group === 'component'
+            ? !!step.inspection && !step.file && step.index === 0 && step.expand === 0
+            : !step.inspection) &&
+          (step.via === undefined || step.group === 'effect') &&
+          (step.group === 'definition' ? !step.expand : step.index <= 11),
+      )
+      .optional(),
+    /** One explicit rewrite of a server-generated case. No user-entered result travels. */
+    qa: z
+      .strictObject({
+        snapshot: z.uuid(),
+        index: z.number().int().min(0).max(199),
+        language: z.enum(['vi', 'ja', 'en']),
+      })
+      .optional(),
+    explore: z.enum(['controls', 'impact']).optional(),
+    component: componentReferenceSchema,
+    /** Mapped source revision; null when the component was chosen by name inside the panel. */
+    revision: digest.nullable(),
+    /** Enclosing components from the mapped DOM, nearest first. */
+    ancestors: z.array(componentReferenceSchema).max(8),
+    /** Position among the parent's mounted instances of this component; counts only. */
+    instance: z
+      .strictObject({
+        index: z.number().int().min(0).max(999),
+        total: z.number().int().min(1).max(1000),
+      })
+      .nullable(),
+  })
+  .refine(
+    (request) =>
+      !request.tests ||
+      (request.explore === 'controls' && !!request.revision && !request.step && !request.qa),
+  );
 export type ComponentRequest = z.infer<typeof componentRequestSchema>;
 
 export const componentUpdateSchema = z.strictObject({
+  tests: testReportSchema.optional(),
   requestId: z.uuid(),
   state: z.enum(['ANALYZING', 'READY', 'FAILED']),
   error: errorCode,
