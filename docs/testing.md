@@ -358,3 +358,9 @@ Các lượt giải thích mới và Chat phải trả `READY` và `miss`, có t
 ## Inspector client workflows
 
 After building packages, run `pnpm exec playwright test --workers=1 --grep "Structured Edit|Inspector generates and runs|Unit Test"`. These journeys use fixture AI responses, real local runners and disposable app copies. Coverage needs the matching Vitest V8 provider. Runtime checks verify query omission and stopping observation. Paired write failure and stale undo are exercised in `packages/server/src/source-edit.test.ts`.
+
+## Screen regression benchmark
+
+Run `pnpm benchmark:screen` to check 100 synthetic buttons across five React components and 120 barrel exports. Every run checks JSX coordinates, click handlers, disabled expressions, POST paths and the three loaded files. The integration suite runs the same assertions. Five fresh analyses report a nearest-rank p95 (the slowest of five), total process CPU time and process peak RSS in KiB. Process metrics include test tooling and are unsuitable for attributing memory to one button. Use `DEVANALYST_SCREEN_P95_MS` to enforce a calibrated local ceiling. Without a ceiling, correctness and file bounds are enforced. This fixture measures static analysis only.
+
+The browser test **Local component drafts and Playwright steps** exercises local options and two distinct selections. To exercise the generated spec, use a trusted isolated fixture with React DOM, jsdom, Vitest, the selected dependencies and no live backend. Check both disabled and enabled cases. A mock is only effective for its specified transport. The Playwright script requires its own starting state and TEST_URL.

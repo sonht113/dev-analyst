@@ -95,7 +95,7 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 
 ### Truy vết một thao tác trong bản workspace
 
-Thử các bước sau trong playground Next.js. Trên [playground React](docs/playgrounds.md#react-playground), Inspector suy ra `POST /api/orders/approve` qua `useOrders()`. Mở [Kiểm thử](docs/inspector-ui.md#kiểm-thử) để duyệt ca, chạy Vitest hoặc Jest và đối chiếu request trên trình duyệt.
+Thử các bước sau trong playground Next.js. Trên [playground React](docs/playgrounds.md#react-playground), Inspector suy ra `POST /api/orders/approve` qua `useOrders()`. Mở [Kiểm thử](docs/inspector-ui.md#kiểm-thử) để duyệt ca, chạy Vitest hoặc Jest và đối chiếu request trên trình duyệt. Khi AI tắt, bạn vẫn có thể [nhập kỳ vọng nghiệp vụ và tạo test trên máy](docs/inspector-ui.md#tạo-bản-nháp-vitest).
 
 1. Chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Nghiệp vụ** và **Mã nguồn**.
 2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
