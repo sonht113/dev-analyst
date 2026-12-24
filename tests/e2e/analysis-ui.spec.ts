@@ -3307,7 +3307,26 @@ test('IDE follows nested content to its mapped button and submit form without ac
     await expect(card.locator('.ide-related')).toBeHidden();
     await expect(page).not.toHaveTitle('submitted');
     await page.keyboard.press('Escape');
+    await page
+      .locator('#other')
+      .evaluate((node) =>
+        Object.assign(node.style, { position: 'fixed', right: '80px', top: '45%' }),
+      );
     await open(page, '#other');
+    const selected = await page.locator('#other').boundingBox();
+    if (!selected) throw Error('Missing target');
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return (
+          box &&
+          (box.x + box.width <= selected.x ||
+            box.y + box.height <= selected.y ||
+            box.y >= selected.y + selected.height ||
+            box.x >= selected.x + selected.width)
+        );
+      })
+      .toBe(true);
     await expect(card.locator('[data-inspect=button]')).toBeVisible();
     await expect(card.locator('[data-inspect=form]')).toBeHidden();
     await page.keyboard.press('Escape');

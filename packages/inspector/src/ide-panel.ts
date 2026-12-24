@@ -249,6 +249,7 @@ export function createIdePanel(
     if (toggle.parentElement !== footer) footer.append(toggle);
     if (selected !== previous && frame.state === 'min') frame.restore();
     panel.dataset['tab'] = current;
+    if (selected !== previous) frame.avoid(selected);
     frame.fit();
     frame.handles(t('ideResize'));
     if (selected !== previous) {
