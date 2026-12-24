@@ -1545,7 +1545,7 @@ class ScreenDescriber {
       node: ts.Node,
       type: ComponentEffect['type'],
       text: string,
-      context: Pick<Context, 'guards' | 'moment' | 'via'>,
+      context: Pick<Context, 'guards' | 'moment' | 'via' | 'inferred'>,
       extra: Partial<
         Pick<
           ComponentEffect,
@@ -1562,7 +1562,7 @@ class ScreenDescriber {
         owner: owner === home ? null : owner,
         guards: context.guards,
         ...(context.via?.length ? { via: context.via } : {}),
-        ...(extra.inferred ? { inferred: extra.inferred } : {}),
+        ...(context.inferred || extra.inferred ? { inferred: true } : {}),
         ...(extra.derived?.length ? { derived: extra.derived } : {}),
         ...(extra.stateKey ? { stateKey: extra.stateKey } : {}),
         moment: context.moment ?? settled ?? 'start',
@@ -1588,6 +1588,8 @@ class ScreenDescriber {
     };
     type Context = {
       via?: ComponentEffect['via'];
+      inferred?: true;
+      bindings?: ReadonlyMap<ts.Symbol, ts.Node>;
       guards: readonly string[];
       /** Set inside error and finally branches, which outrank the position in the function. */
       moment: 'error' | 'always' | null;
@@ -1631,13 +1633,40 @@ class ScreenDescriber {
         stateKey: textDigest(JSON.stringify(sourceOf(state.declaration))),
       });
     let callsLeft = 64;
+    // A parameter belongs to one call site. Do not combine arguments from sibling actions.
+    const argumentOf = (node: ts.Node, context: Context) => {
+      const symbol = ts.isIdentifier(node) && this.model.symbol(node);
+      return symbol && !this.model.mutated.has(symbol) ? context.bindings?.get(symbol) : undefined;
+    };
+    const bind = (fn: ts.FunctionLikeDeclaration, call: ts.CallExpression, context: Context) => {
+      const bindings = new Map(context.bindings);
+      for (const [i, param] of fn.parameters.entries()) {
+        const arg = call.arguments[i];
+        if (
+          !arg ||
+          i >= 16 ||
+          ts.isSpreadElement(arg) ||
+          param.dotDotDotToken ||
+          param.name.getText() === 'this'
+        )
+          break;
+        if (!ts.isIdentifier(param.name) || param.initializer) continue;
+        const symbol = this.model.symbol(param.name);
+        const value = argumentOf(unwrap(arg), context) ?? unwrap(arg);
+        if (symbol && (isFunction(value) || ts.isIdentifier(value) || literal(value) !== null))
+          bindings.set(symbol, value);
+      }
+      return bindings;
+    };
     const invoke = (
       expression: ts.Node,
       call: ts.CallExpression | null,
       context: Context,
     ): boolean => {
       const trail: ts.Node[] = [];
-      const resolved = this.tracer.callable(expression, usage, 0, trail);
+      const argument = argumentOf(expression, context);
+      const resolved = this.tracer.callable(argument ?? expression, usage, 0, trail);
+      if (argument) context = { ...context, inferred: true };
       for (const step of trail) {
         if (ts.isJsxAttribute(step.parent)) {
           this.link(step, step.parent);
@@ -1656,9 +1685,19 @@ class ScreenDescriber {
           ...steps.map((step) => ({ name: codeOf(step), source: sourceOf(step) })),
         ].slice(-8);
       if (!resolved) return false;
+      if (resolved.kind === 'setter') {
+        setter(
+          call ?? expression,
+          resolved.name,
+          call ? call.arguments.map((value) => codeOf(value, 120)).join(', ') : '…',
+          resolved.state,
+          trail.length ? { ...context, via: path(trail) } : context,
+        );
+        return true;
+      }
+      let fn: ts.FunctionLikeDeclaration;
       if (resolved.kind === 'context') {
         const { match } = resolved;
-        this.link(match.clause.expression, match.clause);
         for (const step of match.path) {
           let parent = step.parent;
           while (
@@ -1676,46 +1715,47 @@ class ScreenDescriber {
           )
             this.link(step, parent);
         }
-        add(
-          match.clause.expression,
-          'call',
-          codeOf(call ?? expression) +
-            ' → ' +
-            codeOf(match.path.at(-1) ?? expression) +
-            ' · case ' +
-            codeOf(match.clause.expression),
-          { ...context, via: path([...trail, ...match.path]) },
-          { inferred: true },
-        );
-        return true;
-      }
+        if (match.kind === 'reducer') {
+          this.link(match.clause.expression, match.clause);
+          add(
+            match.clause.expression,
+            'call',
+            codeOf(call ?? expression) +
+              ' → ' +
+              codeOf(match.path.at(-1) ?? expression) +
+              ' · case ' +
+              codeOf(match.clause.expression),
+            { ...context, via: path([...trail, ...match.path]) },
+            { inferred: true },
+          );
+          return true;
+        }
+        trail.push(...match.path);
+        context = { ...context, inferred: true };
+        fn = match.fn;
+      } else fn = resolved.fn;
       if (trail.length) context = { ...context, via: path(trail) };
-      if (resolved.kind === 'setter') {
-        setter(
-          call ?? expression,
-          resolved.name,
-          call ? call.arguments.map((value) => codeOf(value, 120)).join(', ') : '…',
-          resolved.state,
-          context,
-        );
-        return true;
-      }
-      if (seen.has(resolved.fn) || context.depth > 8 || callsLeft-- <= 0) {
+      if (seen.has(fn) || context.depth > 8 || callsLeft-- <= 0) {
         add(call ?? expression, 'unknown', codeOf(call ?? expression), context);
         return true;
       }
-      seen.add(resolved.fn);
-      if (resolved.fn.body) {
+      seen.add(fn);
+      if (fn.body) {
         const before = settled;
-        const fn = resolved.fn;
-        const name = fn.name ?? (ts.isVariableDeclaration(fn.parent) ? fn.parent.name : null);
+        const wrapper =
+          ts.isCallExpression(fn.parent) && this.model.reactCall(fn.parent) === 'useCallback'
+            ? fn.parent
+            : fn;
+        const name =
+          fn.name ?? (ts.isVariableDeclaration(wrapper.parent) ? wrapper.parent.name : null);
         if (name) {
           this.preview(name);
-          this.link(name, ts.isVariableDeclaration(fn.parent) ? fn.parent : fn);
+          this.link(name, ts.isVariableDeclaration(wrapper.parent) ? wrapper.parent : fn);
         }
         const via = context.via ?? [];
-        body(resolved.fn.body, {
+        body(fn.body, {
           ...context,
+          ...(call ? { bindings: bind(fn, call, context) } : {}),
           depth: context.depth + 1,
           via:
             name && via.length < 8 ? [...via, { name: codeOf(name), source: sourceOf(name) }] : via,
@@ -1724,7 +1764,7 @@ class ScreenDescriber {
         left = settled;
         settled = before;
       }
-      seen.delete(resolved.fn);
+      seen.delete(fn);
       return true;
     };
     const body = (root: ts.Node, context: Context): void => {
@@ -1784,10 +1824,26 @@ class ScreenDescriber {
           callee = unwrap(node.expression);
         const request = this.tracer.request(node);
         if (request) {
-          add(node, 'api', `${request.method ?? '?'} ${request.endpoint}`, context, {
-            response: request.response,
-            payload: this.tracer.payloadOf(node),
-          });
+          const argument = node.arguments[0];
+          const bound = argument && argumentOf(unwrap(argument), context);
+          const endpoint = bound && literal(bound);
+          const resolvedPath =
+            endpoint &&
+            ['fetch', 'window.fetch', 'globalThis.fetch'].includes(node.expression.getText()) &&
+            /^\/(?!\/)[\w./-]{1,319}$/.test(endpoint)
+              ? endpoint
+              : undefined;
+          add(
+            node,
+            'api',
+            `${request.method ?? '?'} ${resolvedPath ?? request.endpoint}`,
+            context,
+            {
+              ...(resolvedPath ? { inferred: true } : {}),
+              response: request.response,
+              payload: this.tracer.payloadOf(node),
+            },
+          );
           return;
         }
         const mutation = this.tracer.mutationOf(callee);

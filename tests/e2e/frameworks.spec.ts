@@ -2062,6 +2062,17 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await review.getByRole('button', { name: 'Sao chép bảng' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('canEdit');
+  await card.locator('.ide-tabs [data-icon=source]').click();
+  const api = card.locator('.src-row[data-kind=api]').filter({ hasText: '/api/orders/approve' });
+  await expect(api).toContainText('Suy luận');
+  await expect(api).toContainText('POST /api/orders/approve');
+  await expect(card.locator('.src-row[data-kind=api]')).not.toContainText('/api/orders/ship');
+  await card
+    .locator('.src-row[data-kind=hop]')
+    .filter({ hasText: 'approveOrders' })
+    .first()
+    .click();
+  await expect(card.locator('.src-reader')).toContainText('/api/orders/approve');
   expect(calls).toEqual([]);
 });
 
