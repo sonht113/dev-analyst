@@ -29,7 +29,10 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
   const stages = generation
     ? ([...steps, ['preview', t('Xem trước', 'Preview', '送信確認')], ['ready', 'Vitest']] as const)
     : steps;
-  const items = stages.map(([stage, label]) => ({ stage, node: add(list, 'li', label) }));
+  const items: { stage: string; node: HTMLLIElement }[] = stages.map(([stage, label]) => ({
+    stage,
+    node: add(list, 'li', label),
+  }));
   const hint = add(element, 'p');
   hint.setAttribute('aria-live', 'polite');
   function show(stage: 'choose' | 'review' | 'preview' | 'ready', instruction: string) {
@@ -45,7 +48,11 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
     const final = items.find((i) => i.stage === 'ready');
     if (final) final.node.textContent = name;
   }
-  return { element, show, runner };
+  function local() {
+    if (items.some((item) => item.stage === 'ready')) return;
+    items.push({ stage: 'ready', node: add(list, 'li', 'Vitest') });
+  }
+  return { element, show, runner, local };
 }
 
 export function showScenarios(

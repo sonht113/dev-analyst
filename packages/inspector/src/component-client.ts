@@ -446,9 +446,10 @@ function validDraft(d: unknown) {
     !text(d['target'], 36) ||
     !text(d['grant'], 36) ||
     !file(d['file']) ||
-    !record(d['destination']) ||
-    !text(d['destination']['model'], 160) ||
-    !['claude', 'codex'].includes(String(d['destination']['provider']))
+    (!(d['stage'] === 'ready' && d['destination'] === null) &&
+      (!record(d['destination']) ||
+        !text(d['destination']['model'], 160) ||
+        !['claude', 'codex'].includes(String(d['destination']['provider']))))
   )
     return false;
   if (d['stage'] === 'preview')

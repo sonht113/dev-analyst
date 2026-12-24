@@ -1869,7 +1869,8 @@ for (const [target, runner] of [
   );
 }
 
-for (const { expected, matcher, suffix } of [
+for (const { expected, matcher, suffix, offline = false } of [
+  { expected: '50', matcher: 'toStrictEqual(0)', suffix: 'test.ts', offline: true },
   { expected: '50', matcher: '', suffix: 'test.ts' },
   { expected: '250', matcher: '', suffix: 'test.ts' },
   { expected: '250', matcher: 'toEqual(0)', suffix: 'test.ts' },
@@ -1879,9 +1880,12 @@ for (const { expected, matcher, suffix } of [
   const merge = !!matcher;
   const partial = matcher === 'toBeFalsy()';
   test(
-    merge
-      ? 'Unit Test merges cases alongside ' + matcher + ' in ' + suffix
-      : 'Unit Test writes only after approval and runs only the saved draft with R3 = ' + expected,
+    offline
+      ? 'Unit Test merges and detects a conflicting expectation without AI'
+      : merge
+        ? 'Unit Test merges cases alongside ' + matcher + ' in ' + suffix
+        : 'Unit Test writes only after approval and runs only the saved draft with R3 = ' +
+          expected,
     async ({ page }) => {
       test.setTimeout(90000);
       const cli = await claudeFixture({});
@@ -1895,9 +1899,9 @@ for (const { expected, matcher, suffix } of [
               inspector: { layout: 'ide', language: 'en' },
               source: { writeTests: true, mergeTests: merge, runTests: true },
               ai: {
-                enabled: true,
+                enabled: !offline,
                 autoTranslate: false,
-                generateTests: true,
+                generateTests: !offline,
                 permittedPaths: ['src/**'],
                 providers: { claude: { enabled: true, executable: cli.executable } },
               },
@@ -1931,8 +1935,15 @@ for (const { expected, matcher, suffix } of [
           .locator('[data-case=R3] input:not([type=checkbox])')
           .fill(expected, { timeout: 15000 });
         await review.getByRole('button', { name: 'Confirm cases' }).click();
-        await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
-        await review.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
+        if (offline) {
+          await review.getByRole('button', { name: 'Generate without AI' }).click();
+          expect(await cli.calls()).toEqual([]);
+        } else {
+          await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+          await review
+            .getByRole('button', { name: 'Send to AI and generate Vitest draft' })
+            .click();
+        }
         const draft = review.locator('.test-draft');
         const open = draft.getByRole('button', {
           name: merge ? 'Review and merge tests' : 'Write file / Run Vitest',
@@ -2179,6 +2190,22 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await expect(manual).toContainText('Cùng đầu vào');
   await manual.getByRole('button', { name: /Xóa ca/ }).click();
   await confirm.click();
+  await review.getByRole('button', { name: 'Nhập kỳ vọng theo nghiệp vụ' }).click();
+  await expect(result).toHaveValue('50');
+  await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('');
+  await expect(confirm).toBeDisabled();
+  await expect(r3).not.toContainText('Suy ra từ source');
+  for (const selection of await review
+    .locator('[data-case]:not([data-case=R3]) input[type=checkbox]')
+    .all())
+    await selection.uncheck();
+  await confirm.click();
+  await review.getByRole('button', { name: 'Tạo test không dùng AI' }).click();
+  const local = review.locator('.test-draft pre');
+  await expect(local).toContainText('toBe(50)', { timeout: 15000 });
+  await expect(local).not.toContainText('PM chỉ tính');
+  await result.fill('51');
+  await expect(local).toHaveCount(0);
   await tests.getByRole('button', { name: 'orderTotal', exact: true }).click();
   await expect(review.locator('h4')).toContainText('orderTotal');
   await expect(review.locator('[role=status]')).toContainText('Chưa xác nhận');

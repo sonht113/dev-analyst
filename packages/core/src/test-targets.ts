@@ -95,6 +95,7 @@ export type ReviewedCases = z.infer<typeof reviewedCasesSchema>;
 export const testDraftIntentSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('preview'),
+    local: z.strictObject({}).optional(),
     graph: digest,
     language: z.enum(['en', 'vi', 'ja']),
     format: z.enum(['vitest', 'jest']),
@@ -121,6 +122,7 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
   z.strictObject({
     ...draftBase,
     stage: z.literal('ready'),
+    destination: aiDestinationSchema.nullable(),
     actions: z
       .strictObject({
         port: z.number().int().min(1).max(65535),

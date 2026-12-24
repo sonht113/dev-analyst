@@ -95,6 +95,7 @@ export function draftPanel(
     closeReview?.();
     work?.abort();
     work = undefined;
+    box.removeAttribute('data-local');
     box.replaceChildren();
   }
   signal.addEventListener('abort', stop, { once: true });
@@ -254,11 +255,13 @@ export function draftPanel(
         'AI でコンポーネントテストを生成',
       )
     : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
-  function preview(approved?: Preview) {
-    if (!review.locked || work || !report.generation) return;
+  const environment: NonNullable<Extract<TestDraftIntent, { action: 'preview' }>['local']> = {};
+  function preview(approved?: Preview, local = false) {
+    if (!review.locked || work || (!local && !report.generation)) return;
     void run(
       {
         action: 'preview',
+        ...(local ? { local: { ...environment } } : {}),
         format: runner,
         graph: review.locked.revision,
         language: locale,
@@ -267,7 +270,7 @@ export function draftPanel(
       approved,
     );
   }
-  if (target.kind === 'unit' && report.generation) {
+  if (target.kind === 'unit') {
     const select = add('select', '', bar);
     select.setAttribute('aria-label', t('Trình chạy test', 'Test runner', 'テストランナー'));
     for (const name of ['Vitest', 'Jest']) add('option', name, select).value = name.toLowerCase();
@@ -281,11 +284,13 @@ export function draftPanel(
   const entry = action(
     label,
     () => {
-      if (box.dataset['stage'] !== 'idle') return reveal(box);
+      if (box.dataset['stage'] !== 'idle' && !box.hasAttribute('data-local')) return reveal(box);
       preview();
     },
     bar,
   );
+  const offlineLabel = t('Tạo test không dùng AI', 'Generate without AI', 'AI なしで生成');
+  const offline = action(offlineLabel, () => preview(undefined, true), bar);
   const hint = t(
     'Xem trước trên máy trước khi gửi AI',
     'Preview locally before sending to AI',
@@ -294,10 +299,14 @@ export function draftPanel(
   function start(message = '', focus = false) {
     stop();
     box.dataset['stage'] = 'idle';
-    entry.className = 'test-primary';
+    offline.textContent = offlineLabel;
+    offline.disabled = !review.locked;
+    const allowProvider = report.generation && !Object.keys(environment).length;
+    offline.className = allowProvider ? '' : 'test-primary';
+    entry.className = allowProvider ? 'test-primary' : '';
     entry.title = hint;
     entry.textContent = label;
-    entry.disabled = !review.locked || !report.generation;
+    entry.disabled = !review.locked || !allowProvider;
     if (signal.aborted) return;
     if (message) add('p', message).setAttribute('role', 'alert');
     if (!review.locked) {
@@ -313,17 +322,17 @@ export function draftPanel(
     } else {
       box.prepend(guide.element);
       guide.show(
-        report.generation ? 'preview' : 'review',
-        report.generation
+        allowProvider ? 'preview' : 'review',
+        allowProvider
           ? t(
               'Bấm “' + label + '” để xem trước trên máy. Bạn sẽ duyệt dữ liệu trước khi gửi.',
               'Choose “' + label + '” to preview the data locally before sending.',
               '「' + label + '」で送信前にデータを確認できます。',
             )
           : t(
-              'Đã xác nhận bộ ca trên máy. Bạn có thể chỉnh sửa rồi xác nhận lại.',
-              'Cases confirmed locally. Edit a case to review again.',
-              'ローカルで確定しました。編集すると再度確認できます。',
+              'Bấm “Tạo test không dùng AI” để xem mã trên máy.',
+              'Choose “Generate without AI” to build a local draft.',
+              '「AI なしで生成」でローカルの下書きを作成します。',
             ),
       );
     }
@@ -331,9 +340,9 @@ export function draftPanel(
       add(
         'p',
         t(
-          'Bật ai.enabled và ai.generateTests để tạo bản nháp Vitest.',
-          'Enable ai.enabled and ai.generateTests to create a Vitest draft.',
-          'Vitest 下書きには ai.enabled と ai.generateTests を有効にしてください。',
+          'Bật ai.enabled và ai.generateTests để AI đặt tên ca kiểm thử.',
+          'Enable ai.enabled and ai.generateTests for AI-assisted case names.',
+          'AI による命名には ai.enabled と ai.generateTests を有効にしてください。',
         ),
       );
     }
@@ -355,6 +364,7 @@ export function draftPanel(
       ),
     );
     entry.disabled = false;
+    offline.disabled = false;
     entry.textContent = t('Xem lỗi', 'View error', 'エラーを表示');
     const alert = add('div');
     alert.className = 'test-retry';
@@ -384,6 +394,7 @@ export function draftPanel(
     const controller = new AbortController();
     work = controller;
     entry.disabled = true;
+    offline.disabled = true;
     const generating = intent.action === 'generate';
     entry.removeAttribute('title');
     entry.className = '';
@@ -444,7 +455,9 @@ export function draftPanel(
       draft.target !== target.id ||
       (intent.action === 'generate'
         ? draft.stage !== 'ready' || draft.grant !== intent.grant
-        : draft.stage !== 'preview')
+        : intent.local
+          ? draft.stage !== 'ready' || draft.destination !== null
+          : draft.stage !== 'preview')
     ) {
       if (error === 'SOURCE_CHANGED') {
         start(
@@ -490,6 +503,11 @@ export function draftPanel(
       void run({ action: 'generate', grant: draft.grant }, draft);
       return;
     }
+    box.toggleAttribute('data-local', !draft.destination);
+    if (!draft.destination) {
+      guide.local();
+      guide.runner(runner === 'jest' ? 'Jest' : 'Vitest');
+    }
     steps(
       draft.stage,
       draft.stage === 'preview'
@@ -505,15 +523,25 @@ export function draftPanel(
           ),
     );
     entry.disabled = false;
-    entry.textContent =
-      draft.stage === 'preview'
-        ? t('Xem dữ liệu', 'View data', '送信内容を表示')
-        : t('Xem bản nháp', 'View draft', '下書きを表示');
+    offline.disabled = false;
+    if (!draft.destination) {
+      offline.textContent = t('Tạo lại trên máy', 'Regenerate locally', 'ローカルで再生成');
+      entry.textContent = label;
+      entry.disabled = !report.generation || !!Object.keys(environment).length;
+    } else
+      entry.textContent =
+        draft.stage === 'preview'
+          ? t('Xem dữ liệu', 'View data', '送信内容を表示')
+          : t('Xem bản nháp', 'View draft', '下書きを表示');
     const header = add('div');
     header.className = 'test-draft-head';
     add(
       'strong',
-      target.name + ' · ' + draft.destination.provider + ' · ' + draft.destination.model,
+      target.name +
+        ' · ' +
+        (draft.destination
+          ? draft.destination.provider + ' · ' + draft.destination.model
+          : offlineLabel),
       header,
     );
     add('code', target.source.file + ' → ' + draft.file);

@@ -242,7 +242,8 @@ export function createScreenService(options: {
       return;
     }
     if (previous && !previous.controller.signal.aborted) return reply(undefined, 'ANALYSIS_BUSY');
-    if (draft && (!ai.enabled || !ai.generateTests)) return reply(undefined, 'AI_DISABLED');
+    if (draft && !(draft.action === 'preview' && draft.local) && (!ai.enabled || !ai.generateTests))
+      return reply(undefined, 'AI_DISABLED');
     if (draft?.action === 'generate') {
       const now = Date.now();
       const recent = (draftsStarted.get(client) ?? []).filter((t) => now - t < 60000);
