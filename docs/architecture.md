@@ -1,5 +1,9 @@
 # DevAnalyst architecture
 
+[ADR 0085](adr/0085-screen-dependencies-and-library-controls.md) covers selective named dependency traversal for screens and Tests, Ant Design button refs and conditional request traces.
+
+[ADR 0084](adr/0084-submit-controls-and-request-forwarding.md) describes explicit navigation from nested button content to mapped controls and inferred source traces across local React Query and Axios wrappers.
+
 [ADR 0054](adr/0054-hybrid-business-analysis.md) records the agreed direction for Hybrid business analysis. The [master plan](master-plan.md) separates future scope, including manual runtime recording, from the implemented architecture described here.
 
 The standalone Japanese React consumer now uses feature components and hooks for dashboard, catalog, orders and checkout, with a separate application shell and lazy route pages. It remains outside the active workspace and consumes npm packages; see [ADR 0039](adr/0039-react-ja-feature-architecture.md) and its [architecture/test guide](../examples/react-ja/README.md).

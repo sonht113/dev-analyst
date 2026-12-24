@@ -89,6 +89,8 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 ## Kiểm thử
 
+Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
+
 Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
 
 Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.

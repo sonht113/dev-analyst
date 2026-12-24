@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## Large React screens · 2026-12-24
+
+[ADR 0085](adr/0085-screen-dependencies-and-library-controls.md) describes bounded named imports, direct Ant Design button mappings, saved submit handlers, guarded service calls and parameterized paths. Coverage includes grouped aliases, late requests for additional exports, forwarded refs and unsupported dynamic expressions.
+
+## Form inspection and service tracing · 2026-12-24
+
+[Form navigation](adr/0084-submit-controls-and-request-forwarding.md) preserves the original selection until the user switches to a mapped button or submit form. Added regression coverage for nested and private content, inferred Axios forwarding, mutation options and Axios error helpers.
+
 ## Client testing and controlled edits · 2026-12-24
 
 [ADR 0083](adr/0083-inspector-testing.md) records bounded callback tracing, structured and async results, button component tests, local resource and UI state observation, Playwright generation, V8 summaries, failed-case follow-ups, paired JSX edits and Jest unit runs. The scope is client-side. Live AI authentication and backend analysis are outside these checks.
