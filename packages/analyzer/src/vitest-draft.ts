@@ -6,8 +6,8 @@ export type Names = { suite: string; cases: readonly { id: string; title: string
 function invalid(): never {
   throw new DevAnalystError('AI_INVALID_OUTPUT', 'The draft failed its structural checks.');
 }
-export function quote(value: unknown) {
-  const json = JSON.stringify(value);
+export function quote(value: unknown, indent?: number) {
+  const json = JSON.stringify(value, null, indent);
   if (json === undefined) invalid();
   return json.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
@@ -39,10 +39,21 @@ export function vitestLocation(target: TestTarget) {
   if (resolved?.resolvedFileName !== '/' + file) invalid();
   return { file: output, specifier };
 }
-export function argumentsOf(row: ReviewedCases[number]) {
+export function formatAssertion(
+  row: ReviewedCases[number],
+  expect = 'expect',
+  subject = 'subject',
+  compact = false,
+) {
   const args: unknown = JSON.parse(row.input);
   if (!Array.isArray(args)) invalid();
-  return args.map(quote).join(', ');
+  const start = expect + '(' + subject + '(';
+  const end = ')).toBe(' + quote(JSON.parse(row.expected)) + ');';
+  const inline = start + args.map((value) => quote(value)).join(', ') + end;
+  if (compact || inline.length <= 88 || !args.some((value) => value && typeof value === 'object'))
+    return inline;
+  // Strip the outer argument-list brackets, preserving nested arrays and quoted strings.
+  return start + quote(args, 2).slice(1, -1).replaceAll('\n', '\n    ') + end;
 }
 
 /** Validate the entire program, including imports, block structure and exact data literals. */
@@ -107,8 +118,8 @@ export function verifyVitestDraft(
       statements.length !== 1 ||
       !assertion ||
       !ts.isExpressionStatement(assertion) ||
-      assertion.getText() !==
-        'expect(subject(' + argumentsOf(row) + ')).toBe(' + quote(JSON.parse(row.expected)) + ');'
+      (assertion.getText() !== formatAssertion(row) &&
+        assertion.getText() !== formatAssertion(row, 'expect', 'subject', true))
     )
       invalid();
     return { id: row.id, line: ast.getLineAndCharacterOfPosition(assertion.getStart()).line + 1 };
@@ -117,25 +128,25 @@ export function verifyVitestDraft(
 
 export function buildVitestDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { file, specifier } = vitestLocation(target);
-  const parts = [
-    "import { describe, expect, it } from 'vitest';",
-    'import { ' + target.name + ' as subject } from ' + quote(specifier) + ';',
-    '',
-    'describe(' + quote(names.suite) + ', () => {',
-  ];
-  for (const row of rows) {
-    const name = names.cases.find((item) => item.id === row.id);
-    if (!name) invalid();
-    parts.push(
-      '  it(' + quote(row.id + ' · ' + name.title) + ', () => {',
-      '    expect(subject(' +
-        argumentsOf(row) +
-        ')).toBe(' +
-        quote(JSON.parse(row.expected)) +
-        ');',
-      '  });',
-    );
+  function render(compact: boolean) {
+    const parts = [
+      "import { describe, expect, it } from 'vitest';",
+      'import { ' + target.name + ' as subject } from ' + quote(specifier) + ';',
+      '',
+      'describe(' + quote(names.suite) + ', () => {',
+    ];
+    for (const row of rows) {
+      const name = names.cases.find((item) => item.id === row.id);
+      if (!name) invalid();
+      parts.push(
+        '  it(' + quote(row.id + ' · ' + name.title) + ', () => {',
+        '    ' + formatAssertion(row, 'expect', 'subject', compact),
+        '  });',
+      );
+    }
+    return [...parts, '});', ''].join('\n');
   }
-  const code = [...parts, '});', ''].join('\n');
+  const formatted = render(false);
+  const code = Buffer.byteLength(formatted) > 32768 ? render(true) : formatted;
   return { file, code, lines: verifyVitestDraft(code, target, rows, names) };
 }

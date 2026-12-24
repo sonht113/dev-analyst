@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { ReviewedCases, TestTarget } from '@devanalyst/core';
 import { hasSyntaxErrors, validSourceSyntax } from './instrumentation.js';
-import { argumentsOf, quote, vitestLocation, type Names } from './vitest-draft.js';
+import { formatAssertion, quote, vitestLocation, type Names } from './vitest-draft.js';
 
 export type VitestMerge =
   | { kind: 'unsupported' | 'duplicate' }
@@ -252,33 +252,29 @@ export function planVitestMerge(
   const prefix = original.length ? (original.endsWith('\n') ? '' : eol) + eol : '';
   const firstLine =
     ast.getLineAndCharacterOfPosition(original.length).line + prefix.split('\n').length;
-  const parts = [...imports].map(
-    ([from, names]) => 'import { ' + names.join(', ') + ' } from ' + quote(from) + ';',
-  );
-  if (parts.length) parts.push('');
-  parts.push(describe + '(' + quote(suite) + ', () => {');
-  const lines = [];
-  for (const row of fresh) {
-    const name = names.cases.find((n) => n.id === row.id);
-    if (!name) return unsupported;
-    const title = row.id + ' · ' + name.title;
-    parts.push('  ' + it + '(' + quote(title) + ', () => {');
-    lines.push({ id: row.id, line: firstLine + parts.length, title });
-    parts.push(
-      '    ' +
-        expect +
-        '(' +
-        subject +
-        '(' +
-        argumentsOf(row) +
-        ')).toBe(' +
-        quote(JSON.parse(row.expected)) +
-        ');',
-      '  });',
+  function render(compact: boolean) {
+    const parts = [...imports].map(
+      ([from, names]) => 'import { ' + names.join(', ') + ' } from ' + quote(from) + ';',
     );
+    if (parts.length) parts.push('');
+    parts.push(describe + '(' + quote(suite) + ', () => {');
+    const lines = [];
+    for (const row of fresh) {
+      const name = names.cases.find((n) => n.id === row.id);
+      if (!name) return unsupported;
+      const title = row.id + ' · ' + name.title;
+      parts.push('  ' + it + '(' + quote(title) + ', () => {');
+      lines.push({ id: row.id, line: firstLine + parts.length, title });
+      parts.push(...('    ' + formatAssertion(row, expect, subject, compact)).split('\n'), '  });');
+    }
+    parts.push('});', '');
+    return { kind: 'merge' as const, addition: prefix + parts.join(eol), lines };
   }
-  parts.push('});', '');
-  const addition = prefix + parts.join(eol);
+  let rendered = render(false);
+  if (rendered.kind !== 'merge') return unsupported;
+  if (Buffer.byteLength(original + rendered.addition) > 256 * 1024) rendered = render(true);
+  if (rendered.kind !== 'merge') return unsupported;
+  const { addition, lines } = rendered;
   if (
     Buffer.byteLength(original + addition) > 256 * 1024 ||
     !validSourceSyntax(file, original + addition)

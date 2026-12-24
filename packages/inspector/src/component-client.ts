@@ -435,6 +435,8 @@ function validDraft(d: unknown) {
       count(d['bytes'], 16000) &&
       new TextEncoder().encode(d['payload']).length === d['bytes']
     );
+  if (!text(d['code'], 32768) || !d['code']) return false;
+  const lineCount = d['code'].split('\n').length;
   return (
     d['stage'] === 'ready' &&
     (d['actions'] === undefined ||
@@ -444,9 +446,11 @@ function validDraft(d: unknown) {
         typeof d['actions']['write'] === 'boolean' &&
         (d['actions']['merge'] === undefined || typeof d['actions']['merge'] === 'boolean') &&
         typeof d['actions']['run'] === 'boolean')) &&
-    text(d['code'], 32768) &&
-    !!d['code'] &&
-    list(d['lines'], 12, (l) => record(l) && text(l['id'], 7) && count(l['line'], 90))
+    list(
+      d['lines'],
+      12,
+      (l) => record(l) && text(l['id'], 7) && count(l['line'], lineCount) && l['line'] !== 0,
+    )
   );
 }
 export function isComponentUpdate(value: unknown): value is ComponentUpdate {

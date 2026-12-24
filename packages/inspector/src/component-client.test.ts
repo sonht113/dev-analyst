@@ -151,6 +151,17 @@ it('cancels only the active Vitest draft and ignores late or malformed preview d
   client.accept(update(current, { items: [], tests }));
   expect(await next).toEqual(tests);
   expect(JSON.stringify(client.getSnapshot())).not.toContain(draft.payload);
+  const multiline = {
+    ...draft,
+    stage: 'ready',
+    code: '\n'.repeat(120) + 'expect(subject(1)).toBe(1);',
+  };
+  for (const line of [0, 121, 122]) {
+    const ready = { ...multiline, lines: [{ id: 'R1', line }] };
+    expect(
+      isComponentUpdate(update(current, { items: [], tests: { ...tests, draft: ready } })),
+    ).toBe(line === 121);
+  }
 });
 
 it('only resolves the current diagram selection and drops late or oversized snippets', async () => {
