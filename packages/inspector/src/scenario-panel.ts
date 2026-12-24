@@ -222,6 +222,24 @@ export function showScenarios(
         '例として、[[]] は空の配列を 1 つ渡します。',
       ),
     );
+  const requirements = button(
+    host,
+    t('Nhập kỳ vọng theo nghiệp vụ', 'Enter business expectations', '要件から期待値を入力'),
+    () => {
+      review.useRequirements();
+      draw();
+      body.querySelector<HTMLInputElement>('input:not([type=checkbox])')?.focus();
+    },
+  );
+  add(
+    host,
+    'p',
+    t(
+      'Ẩn gợi ý và xóa kết quả suy ra. Giữ lại dữ liệu bạn đã nhập.',
+      'Hide suggestions and clear inferred results. Your own edits stay.',
+      '推定結果を消去し、提案を隠します。入力済みの値は保持されます。',
+    ),
+  );
   const bar = add(host, 'div');
   bar.className = 'test-review-actions';
   const notice = add(host, 'p');
@@ -290,6 +308,14 @@ export function showScenarios(
     }
   }
   function draw() {
+    rules.hidden = review.independent;
+    requirements.disabled = review.independent;
+    if (review.independent)
+      requirements.textContent = t(
+        'Kỳ vọng do bạn nhập',
+        'Business expectations active',
+        '要件の期待値を使用中',
+      );
     body.replaceChildren();
     messages.clear();
     for (const row of rows) {
@@ -302,7 +328,7 @@ export function showScenarios(
       select.checked = row.selected;
       label.append(row.id + ' · ' + (row.original ? kinds[row.original.kind] : manual));
       const rule = row.original && plan.rules[row.original.rule];
-      if (rule) {
+      if (rule && !review.independent) {
         inlineCode(box, rule.text);
         link(box, rule.source);
       }
@@ -345,7 +371,8 @@ export function showScenarios(
       const baseline = row.original?.expectedJson ?? JSON.stringify(row.original?.expected);
       const title = add(result, 'span');
       const output = plan.resultShape ? add(result, 'textarea') : add(result, 'input');
-      if (row.original) add(result, 'p', inferred + ' · ' + (baseline ?? unknown));
+      if (row.original && !review.independent)
+        add(result, 'p', inferred + ' · ' + (baseline ?? unknown));
       output.autocomplete = 'off';
       output.value = row.expected;
       output.setAttribute('aria-label', row.id + ' ' + expected);
@@ -369,19 +396,21 @@ export function showScenarios(
       function refresh() {
         title.textContent = row.edited ? expected + ' · ' + manual : expected;
         const changed = !!row.original && row.input !== row.original.input;
-        diff.textContent = changed
-          ? t(
-              'Đã đổi đầu vào. Giá trị suy ra thuộc ca gốc.',
-              'Input changed. Inference applies to the original case.',
-              '入力変更済み。推定は元のケースに対応します。',
-            )
-          : baseline !== undefined && row.expected.trim() && row.expected.trim() !== baseline
+        diff.textContent = review.independent
+          ? ''
+          : changed
             ? t(
-                'Kỳ vọng khác source. Xác nhận nếu đây là yêu cầu mong muốn.',
-                'Differs from source. Confirm if this is the intended requirement.',
-                'ソースと異なります。要件を確認してください。',
+                'Đã đổi đầu vào. Giá trị suy ra thuộc ca gốc.',
+                'Input changed. Inference applies to the original case.',
+                '入力変更済み。推定は元のケースに対応します。',
               )
-            : '';
+            : baseline !== undefined && row.expected.trim() && row.expected.trim() !== baseline
+              ? t(
+                  'Kỳ vọng khác source. Xác nhận nếu đây là yêu cầu mong muốn.',
+                  'Differs from source. Confirm if this is the intended requirement.',
+                  'ソースと異なります。要件を確認してください。',
+                )
+              : '';
       }
       refresh();
       input.oninput = () => {
