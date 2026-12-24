@@ -95,6 +95,15 @@ export type ReviewedCases = z.infer<typeof reviewedCasesSchema>;
 export const testDraftIntentSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('preview'),
+    local: z
+      .strictObject({
+        redux: z.literal(true).optional(),
+        query: z.literal(true).optional(),
+        router: z.literal(true).optional(),
+        fetch: z.literal(true).optional(),
+        axios: z.literal(true).optional(),
+      })
+      .optional(),
     graph: digest,
     language: z.enum(['en', 'vi', 'ja']),
     format: z.enum(['vitest', 'jest']),
@@ -121,6 +130,7 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
   z.strictObject({
     ...draftBase,
     stage: z.literal('ready'),
+    destination: aiDestinationSchema.nullable(),
     actions: z
       .strictObject({
         port: z.number().int().min(1).max(65535),
@@ -138,7 +148,16 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
 ]);
 export type TestDraft = z.infer<typeof testDraftSchema>;
 
+export const partialReasonSchema = z.enum([
+  'fileBudget',
+  'timeBudget',
+  'analysisBudget',
+  'resultBudget',
+  'callerUnknown',
+  'testScope',
+]);
 export const testReportSchema = z.strictObject({
+  reason: partialReasonSchema.optional(),
   generation: z.boolean().optional(),
   draft: testDraftSchema.optional(),
   graph: digest.optional(),

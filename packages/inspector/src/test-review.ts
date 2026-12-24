@@ -120,6 +120,7 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     note: '',
     edited: false,
   }));
+  let independent = false;
   let locked:
     | Readonly<{
         target: string;
@@ -181,6 +182,15 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     add,
     remove,
     confirm,
+    get independent() {
+      return independent;
+    },
+    useRequirements() {
+      if (independent) return;
+      independent = true;
+      locked = undefined;
+      for (const row of rows) if (!row.edited) edit(row, { expected: '' });
+    },
     get locked() {
       return locked;
     },

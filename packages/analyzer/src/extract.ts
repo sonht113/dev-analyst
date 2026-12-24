@@ -291,7 +291,12 @@ function axiosClient(
 ): { baseURL: string | null } | null {
   node = unwrap(node);
   const origin = model.external(node);
-  if (origin?.module === 'axios') return { baseURL: null };
+  if (
+    origin?.module === 'axios' &&
+    ((origin.name === 'default' && !origin.member) ||
+      (origin.name === '*' && origin.member === 'default'))
+  )
+    return { baseURL: null };
   const local = model.symbol(node);
   if (!local || seen.has(local) || seen.size > 8 || model.mutated.has(local)) return null;
   seen.add(local);
@@ -312,7 +317,11 @@ function axiosClient(
       const init = unwrap(initializer);
       if (ts.isCallExpression(init)) {
         const factory = model.external(init.expression);
-        if (factory?.module === 'axios' && factory.member === 'create')
+        if (
+          factory?.module === 'axios' &&
+          factory.name === 'default' &&
+          factory.member === 'create'
+        )
           return { baseURL: literal(property(init.arguments[0], 'baseURL')) };
       }
       return axiosClient(model, init, seen);
@@ -391,6 +400,10 @@ function keepsMethod(expression: ts.Expression): boolean {
     )
   );
 }
+export function defaultFetchMethod(call: ts.CallExpression) {
+  const options = call.arguments[1];
+  return !options || keepsMethod(options) ? 'GET' : null;
+}
 /** Recognizes global fetch and Axios clients from symbols, never from names alone. */
 export function requestOf(model: SemanticModel, call: ts.CallExpression): RequestReference | null {
   const expression = unwrap(call.expression),
@@ -403,11 +416,10 @@ export function requestOf(model: SemanticModel, call: ts.CallExpression): Reques
     const endpoint = literal(args[0]),
       options = args[1];
     const methodNode = property(options, 'method');
-    const simpleOptions = !options || keepsMethod(options);
     const method = methodNode
       ? (literal(methodNode)?.toUpperCase() ?? null)
-      : endpoint !== null && simpleOptions
-        ? 'GET'
+      : endpoint !== null
+        ? defaultFetchMethod(call)
         : null;
     return {
       client: 'fetch',

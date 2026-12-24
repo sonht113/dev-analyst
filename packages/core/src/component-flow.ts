@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { testReportSchema, testDraftIntentSchema } from './test-targets.js';
+import { partialReasonSchema, testReportSchema, testDraftIntentSchema } from './test-targets.js';
 import { aiDestinationSchema, workspacePathSchema } from './config.js';
 import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
@@ -24,6 +24,7 @@ export const componentReferenceSchema = z.strictObject({
 export type ComponentReference = z.infer<typeof componentReferenceSchema>;
 
 export const componentApiSchema = z.strictObject({
+  inferred: z.literal(true).optional(),
   method: z.string().max(16).nullable(),
   /** Source literal, or the source expression when the endpoint is computed. */
   endpoint: code,
@@ -344,6 +345,7 @@ export const componentRequestSchema = z
 export type ComponentRequest = z.infer<typeof componentRequestSchema>;
 
 export const componentUpdateSchema = z.strictObject({
+  reason: partialReasonSchema.optional(),
   tests: testReportSchema.optional(),
   requestId: z.uuid(),
   state: z.enum(['ANALYZING', 'READY', 'FAILED']),
@@ -447,6 +449,8 @@ export interface ComponentUsage {
   };
   /** Rendered exactly once where it is written, so source order equals mounted order. */
   readonly single: boolean;
+  /** Same direct JSX sibling list under one guard, never inside an iterator. */
+  readonly siblingGroup?: number;
   readonly data: readonly ComponentData[];
   readonly conditions: readonly ComponentCondition[];
   readonly actions: readonly ComponentAction[];

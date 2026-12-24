@@ -25,7 +25,7 @@ export interface TestGrant {
   expires: number;
   target: string;
   graph: string;
-  destination: TestDraft['destination'];
+  destination: NonNullable<TestDraft['destination']>;
   digest: string;
   input: TestNameInput;
   format: 'vitest' | 'jest';
@@ -60,7 +60,9 @@ export async function testDraft(options: {
   session: { testGrant?: TestGrant };
 }): Promise<TestDraft> {
   const { config, request, target, range, plan, graph, session, router, signal } = options;
-  if (!config.ai.enabled || !config.ai.generateTests) reject('AI_DISABLED');
+  const local = request.action === 'preview' ? request.local : undefined;
+  if (local && !target.renderButton && Object.keys(local).length) reject('AI_CONTEXT_REJECTED');
+  if (!local && (!config.ai.enabled || !config.ai.generateTests)) reject('AI_DISABLED');
   if (
     (target.kind !== 'unit' && !(target.kind === 'component' && target.renderButton)) ||
     !plan.returns.length ||
@@ -99,18 +101,6 @@ export async function testDraft(options: {
     }
     return options.current(output, savedHash);
   }
-  const destination = router.destination('qa');
-  if (
-    request.action === 'generate' &&
-    (!prior ||
-      request.grant !== prior.id ||
-      prior.expires <= Date.now() ||
-      prior.target !== target.id ||
-      prior.graph !== graph ||
-      destination.provider !== prior.destination.provider ||
-      destination.model !== prior.destination.model)
-  )
-    reject('SOURCE_CHANGED');
   const rows = request.action === 'preview' ? request.cases : prior?.input.cases;
   const language = request.action === 'preview' ? request.language : prior?.input.language;
   if (!rows || !language || (request.action === 'preview' && request.graph !== graph))
@@ -139,6 +129,64 @@ export async function testDraft(options: {
     cases: validation.cases,
     language,
   };
+  const finish = (
+    names: Parameters<typeof buildVitestDraft>[2],
+    destination: TestDraft['destination'],
+    grant: string,
+  ): TestDraft => {
+    const draft = buildVitestDraft(target, input.cases, { ...names, ...runner });
+    if (!isSafeCacheContent(draft.code)) reject('AI_INVALID_OUTPUT');
+    const ready: TestDraft = {
+      stage: 'ready',
+      ...runner,
+      target: target.id,
+      grant,
+      destination,
+      ...draft,
+      file,
+    };
+    options.register?.(
+      ready,
+      (hash) => current(file, hash),
+      (original) => planVitestMerge(original, file, target, input.cases, names),
+    );
+    return ready;
+  };
+  if (local) {
+    if (signal.aborted || !(await current())) reject('SOURCE_CHANGED');
+    return finish(
+      {
+        suite: target.name,
+        cases: input.cases.map((row) => ({
+          id: row.id,
+          title: target.renderButton
+            ? row.expected === 'true'
+              ? 'fires the click handler'
+              : 'skips the click handler'
+            : language === 'vi'
+              ? 'Đúng kết quả đã duyệt'
+              : language === 'ja'
+                ? '確認済みの期待値と一致する'
+                : 'matches the approved result',
+        })),
+        ...(target.renderButton ? { environment: local } : {}),
+      },
+      null,
+      randomUUID(),
+    );
+  }
+  const destination = router.destination('qa');
+  if (
+    request.action === 'generate' &&
+    (!prior ||
+      request.grant !== prior.id ||
+      prior.expires <= Date.now() ||
+      prior.target !== target.id ||
+      prior.graph !== graph ||
+      destination.provider !== prior.destination.provider ||
+      destination.model !== prior.destination.model)
+  )
+    reject('SOURCE_CHANGED');
   const payload = await previewTestNames(
     { ai: config.ai, source: config.source, workspaceRoot: options.workspaceRoot },
     input,
@@ -173,21 +221,5 @@ export async function testDraft(options: {
     .provider()
     .nameTests({ ...input, destination, payload, current, signal });
   if (signal.aborted || !(await current())) reject('SOURCE_CHANGED');
-  const draft = buildVitestDraft(target, input.cases, { ...names, ...runner });
-  if (!isSafeCacheContent(draft.code)) reject('AI_INVALID_OUTPUT');
-  const ready: TestDraft = {
-    stage: 'ready',
-    ...runner,
-    target: target.id,
-    grant: prior.id,
-    destination,
-    ...draft,
-    file,
-  };
-  options.register?.(
-    ready,
-    (hash) => current(file, hash),
-    (original) => planVitestMerge(original, file, target, input.cases, names),
-  );
-  return ready;
+  return finish(names, destination, prior.id);
 }

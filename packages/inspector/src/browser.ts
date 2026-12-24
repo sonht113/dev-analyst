@@ -807,6 +807,7 @@ export function startElementInspector(
             header,
             actions,
             hint,
+            inspect: (element) => select(element, true),
             openChat: () => {
               detailed = pinned = explicitlySelected = true;
             },

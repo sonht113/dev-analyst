@@ -265,7 +265,7 @@ export function sourceRows(
       label(language, 'ambiguousPlace').replace('{count}', String(snapshot.candidates)),
     );
   if (snapshot.limited || snapshot.completion === 'partial')
-    warnings.push(label(language, 'partialAnalysis'));
+    warnings.push(label(language, snapshot.reason ?? 'partialAnalysis'));
   for (const { control, action } of flows) {
     if (!control) continue;
     const item = snapshot.items.indexOf(control);

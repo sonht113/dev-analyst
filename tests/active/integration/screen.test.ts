@@ -785,6 +785,17 @@ function other(){return 0}`;
         tests: { ...choose.tests, draft: { ...preview, cases: [{ ...row, note: 'private' }] } },
       }).success,
     ).toBe(false);
+    const offline = { ...preview, local: {} };
+    expect((await submit(offline))?.tests?.draft).toMatchObject({
+      stage: 'ready',
+      destination: null,
+      code: expect.stringContaining('expect(subject(1)).toBe(50)'),
+    });
+    expect((await submit({ ...offline, graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');
+    expect((await submit({ ...offline, local: { redux: true } }))?.error).toBe(
+      'AI_CONTEXT_REJECTED',
+    );
+    expect(await f.inferences()).toEqual([]);
     if (generateTests) {
       expect((await submit({ ...preview, graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');
       for (const change of [{ id: 'R999' }, { input: '["wrong"]' }, { expected: '{}' }]) {

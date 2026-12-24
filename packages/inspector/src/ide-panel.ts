@@ -5,6 +5,8 @@ import { createBusinessFlow } from './business-flow.js';
 import { createSourcePanel } from './source-panel.js';
 import { createTestsPanel } from './tests-panel.js';
 import { createIdeWindow } from './ide-window.js';
+import { privateElement } from './metadata.js';
+import { resolveElementSource } from './mapping-runtime.js';
 import { ideStyles } from './ide-styles.js';
 
 type Tab = 'overview' | 'business' | 'source' | 'tests' | 'chat' | 'settings';
@@ -16,6 +18,7 @@ export function createIdePanel(
   content: ReturnType<typeof createInspectionPanel>,
   elements: {
     hint: HTMLElement;
+    inspect: (element: Element) => void;
     openChat: () => void;
     header: HTMLElement;
     actions: HTMLElement;
@@ -80,6 +83,26 @@ export function createIdePanel(
     render();
     body.scrollTop = scrollByTab.get(current) ?? 0;
   }
+  // Preserve the exact text/icon selection. Offer only mapped native controls,
+  // and recheck ownership and privacy when the user follows a shortcut.
+  const related = make(panel, 'div', 'ide-related');
+  function relatedTarget(kind: 'button' | 'form') {
+    if (!active || !previous?.isConnected || privateElement(previous)) return null;
+    const button = previous.closest('button');
+    if (!button) return null;
+    const target = kind === 'button' ? button : button.type === 'submit' ? button.form : null;
+    if (!target || target === previous || !target.contains(button) || privateElement(target))
+      return null;
+    return resolveElementSource(target).status === 'VERIFIED' ? target : null;
+  }
+  const shortcuts = (['button', 'form'] as const).map((kind) => {
+    const button = control(related, () => {
+      const target = relatedTarget(kind);
+      if (target) elements.inspect(target);
+    });
+    button.dataset['inspect'] = kind;
+    return { kind, button };
+  });
   const compactSettings = make(body, 'div', 'quick-settings');
   compactSettings.hidden = true;
   elements.hint.after(compactSettings);
@@ -202,7 +225,7 @@ export function createIdePanel(
         config.remove();
         chat.remove();
         compactSettings.hidden = true;
-        panel.prepend(top, header, nav);
+        panel.prepend(top, header, nav, related);
         top.append(close);
         footer.append(toggle);
         content.more.prepend(content.moreHeading, aiLine, providerControls, content.targetRow);
@@ -221,10 +244,12 @@ export function createIdePanel(
     }
     content.business.hidden = !active || current !== 'business';
     tests.section.hidden = !active || current !== 'tests';
+    related.hidden = true;
     if (!active) return;
     if (toggle.parentElement !== footer) footer.append(toggle);
     if (selected !== previous && frame.state === 'min') frame.restore();
     panel.dataset['tab'] = current;
+    if (selected !== previous) frame.avoid(selected);
     frame.fit();
     frame.handles(t('ideResize'));
     if (selected !== previous) {
@@ -236,6 +261,15 @@ export function createIdePanel(
       flow.reset();
       flow.section.open = true;
       body.scrollTop = 0;
+    }
+    if (current !== 'chat' && current !== 'settings') {
+      for (const { kind, button } of shortcuts) {
+        button.hidden = !relatedTarget(kind);
+        if (button.hidden) continue;
+        related.hidden = false;
+        const text = t(kind === 'button' ? 'inspectButton' : 'inspectForm');
+        if (button.textContent !== text) button.textContent = text;
+      }
     }
     icon(title, 'move', 'DevAnalyst', true);
     title.setAttribute('aria-label', t('movePanel'));

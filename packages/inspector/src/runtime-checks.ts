@@ -55,7 +55,20 @@ export function runtimeChecks(host: HTMLElement) {
   let dispose: (() => void) | undefined;
   let current: Element | undefined;
   let key = '';
+  // Steps contain only explicitly entered QA IDs or structural paths. Keep
+  // them across selections, never across documents or inspector instances.
+  const steps: { locator: string; click: boolean }[] = [];
+  let expires = 0;
+  let expire: number | undefined;
+  let refresh: (() => void) | undefined;
+  function clear() {
+    window.clearTimeout(expire);
+    steps.length = 0;
+    expires = 0;
+    refresh?.();
+  }
   function reset() {
+    refresh = undefined;
     dispose?.();
     dispose = undefined;
     current = undefined;
@@ -184,6 +197,35 @@ export function runtimeChecks(host: HTMLElement) {
         dispose = undefined;
       };
     };
+    if (expires <= Date.now()) clear();
+    append('h4', t('Kịch bản Playwright', 'Playwright workflow', 'Playwright シナリオ'));
+    append(
+      'p',
+      t(
+        'Chọn phần tử rồi thêm bước. Tự thao tác trên trang và chọn phần tử tiếp theo. Tạo test để kiểm tra trạng thái cuối. Tối đa 12 bước, tự xóa sau 5 phút.',
+        'Select an element and add a step. Perform the action yourself and select the next element. Generate to check the final state. Up to 12 steps, cleared after 5 minutes.',
+        '要素を選んでステップを追加し、画面を操作して次の要素を選択します。生成時に最終状態を検証します。最大12件、5分後に消去。',
+      ),
+    );
+    const idLabel = append(
+      'label',
+      t('data-testid tĩnh (tùy chọn)', 'Static data-testid (optional)', '固定 data-testid（任意）'),
+    );
+    const testId = document.createElement('input');
+    testId.maxLength = 64;
+    testId.autocomplete = 'off';
+    testId.placeholder = 'save-order';
+    idLabel.append(testId);
+    const click = append('button', t('Thêm bước bấm', 'Add click', 'クリック追加'));
+    const visible = append(
+      'button',
+      t('Thêm bước kiểm tra hiển thị', 'Add visibility check', '表示確認追加'),
+    );
+    const undo = append('button', t('Bỏ bước cuối', 'Undo step', '元に戻す'));
+    const remove = append('button', t('Xóa các bước', 'Clear steps', '全て消去'));
+    for (const b of [click, visible, undo, remove]) b.type = 'button';
+    const sequence = append('ul');
+    sequence.setAttribute('aria-live', 'polite');
     const generate = append(
       'button',
       t('Tạo test Playwright', 'Generate Playwright test', 'Playwright テストを生成'),
@@ -193,23 +235,85 @@ export function runtimeChecks(host: HTMLElement) {
     const pre = append('pre');
     pre.hidden = true;
     let script = '';
-    generate.onclick = () => {
-      if (!target.isConnected || privateElement(target)) return reset();
-      const css = selector(target);
-      if (!css) {
-        note.textContent = t(
-          'Chưa tìm được selector duy nhất.',
-          'No unique selector found.',
-          'セレクターを特定できません。',
-        );
+    function invalidate() {
+      script = '';
+      pre.hidden = true;
+      pre.replaceChildren();
+      box.querySelector('.copy-pw')?.remove();
+      note.textContent = '';
+    }
+    testId.oninput = invalidate;
+    refresh = () => {
+      invalidate();
+      sequence.replaceChildren();
+      for (const [i, step] of steps.entries()) {
+        const item = document.createElement('li');
+        item.textContent =
+          String(i + 1) + ' · ' + (step.click ? 'click' : 'visible') + ' · ' + step.locator;
+        sequence.append(item);
+      }
+      undo.disabled = remove.disabled = !steps.length;
+      click.disabled = visible.disabled = steps.length >= 12;
+    };
+    refresh();
+    function locator(element: Element) {
+      if (!element.isConnected || privateElement(element) || element.getRootNode() !== document) {
+        reset();
         return;
       }
+      const id = testId.value.trim();
+      if (id) {
+        if (/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(id)) {
+          const matches = document.querySelectorAll('[data-testid="' + id + '"]');
+          if (matches.length === 1 && matches[0] === element)
+            return 'page.getByTestId(' + JSON.stringify(id) + ')';
+        }
+      } else {
+        const css = selector(element);
+        if (css) return 'page.locator(' + JSON.stringify(css) + ')';
+      }
+      note.textContent = t(
+        'Cần selector duy nhất khớp phần tử đã chọn.',
+        'Use a unique selector matching this element.',
+        '選択要素に一致する一意のセレクターが必要です。',
+      );
+      return;
+    }
+    function addStep(isClick: boolean) {
+      if (steps.length && Date.now() >= expires) clear();
+      if (!target || steps.length >= 12) return;
+      invalidate();
+      const expression = locator(target);
+      if (!expression) return;
+      steps.push({ locator: expression, click: isClick });
+      window.clearTimeout(expire);
+      expires = Date.now() + 300000;
+      expire = window.setTimeout(clear, 300000);
+      refresh?.();
+    }
+    click.onclick = () => addStep(true);
+    visible.onclick = () => addStep(false);
+    undo.onclick = () => {
+      steps.pop();
+      refresh?.();
+    };
+    remove.onclick = clear;
+    generate.onclick = () => {
+      invalidate();
+      if (steps.length && Date.now() >= expires) clear();
+      const expression = locator(target);
+      if (!expression) return;
       const code = [
         "import { test, expect } from '@playwright/test';",
         '',
         "test('selected control', async ({ page }) => {",
         "  await page.goto(process.env.TEST_URL ?? '/');",
-        '  const control = page.locator(' + JSON.stringify(css) + ');',
+        ...steps.map((step) =>
+          step.click
+            ? '  await ' + step.locator + '.click();'
+            : '  await expect(' + step.locator + ').toBeVisible();',
+        ),
+        '  const control = ' + expression + ';',
         '  await expect(control).toHaveCount(1);',
         '  await expect(control).toBeVisible();',
         ...(target.matches('button,fieldset')
@@ -229,9 +333,9 @@ export function runtimeChecks(host: HTMLElement) {
         '',
       ].join('\n');
       note.textContent = t(
-        'Đặt TEST_URL tới màn hình đã chọn. Kiểm tra lại selector khi bố cục đổi.',
-        'Set TEST_URL to the selected page. Recheck the selector after layout changes.',
-        'TEST_URL を対象ページに設定し、レイアウト変更後はセレクターを確認してください。',
+        'Đặt TEST_URL tới màn hình ban đầu. Chỉ chạy trên dữ liệu thử. Kiểm tra lại selector khi bố cục đổi.',
+        'Set TEST_URL to the starting page. Use test data only. Recheck the selector after layout changes.',
+        'TEST_URL を開始ページに設定し、テストデータのみ使用してください。レイアウト変更後はセレクターを確認してください。',
       );
       pre.hidden = false;
       script = code;

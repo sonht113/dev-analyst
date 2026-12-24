@@ -299,7 +299,9 @@ For a Next project with client components under `app/`, use `app/**`. The source
 
 ## Vitest drafts
 
-For the [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
+**Generate without AI** uses the local development bridge and works with AI disabled. Confirm synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
+
+For AI-assisted case names in the [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
 
 ```ts
 export default {

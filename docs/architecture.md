@@ -1,5 +1,9 @@
 # DevAnalyst architecture
 
+[ADR 0085](adr/0085-screen-dependencies-and-library-controls.md) covers selective named dependency traversal for screens and Tests, Ant Design button refs and conditional request traces.
+
+[ADR 0084](adr/0084-submit-controls-and-request-forwarding.md) describes explicit navigation from nested button content to mapped controls and inferred source traces across local React Query and Axios wrappers.
+
 [ADR 0054](adr/0054-hybrid-business-analysis.md) records the agreed direction for Hybrid business analysis. The [master plan](master-plan.md) separates future scope, including manual runtime recording, from the implemented architecture described here.
 
 The standalone Japanese React consumer now uses feature components and hooks for dashboard, catalog, orders and checkout, with a separate application shell and lazy route pages. It remains outside the active workspace and consumes npm packages; see [ADR 0039](adr/0039-react-ja-feature-architecture.md) and its [architecture/test guide](../examples/react-ja/README.md).
@@ -230,3 +234,7 @@ Symbol lookups belong to a single TypeScript program. Guard and guarded-child in
 ### Scoped evidence for selected AI actions
 
 [ADR 0056](adr/0056-selected-ai-context.md) links expanded inspection and Chat to the selected control in the bounded screen analysis. Node resolves structural placement and supplies permitted, hash-checked excerpts. Cache identity includes placement and the evidence ranges. The in-memory explanation cache and SQLite use the same key builder, so a different discovery order for the same unresolved imports preserves reuse. The browser receives no file-reading capability. The AI permission and source-edit settings remain independent.
+
+## Local test generation and analysis bounds
+
+[ADR 0086](adr/0086-local-tests-and-screen-limits.md) defines a local draft request with a validated template and no AI destination. The inspector retains the editable review and optional Playwright steps. The server verifies the source graph, revalidates inputs and controls file actions. The analyzer renders and verifies the deterministic template. Fixed optional imports appear only in generated component specs. A per-model weak cache reuses AST return and request lookups. The browser LRU evicts the oldest snapshots above 32 entries or 1,200 items. Partial reports carry bounded localized reason codes.

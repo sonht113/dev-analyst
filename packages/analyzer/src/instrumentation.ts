@@ -174,9 +174,43 @@ export function instrumentReactSource(
     return null;
   }
   const editor = new MagicString(code);
+  // Ant Design's Button forwards a native ref. Only trust a direct, unshadowed
+  // value import. The runtime still requires a matching live DOM tag.
+  const buttons = new Set<string>();
+  for (const statement of ast.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const clause = statement.importClause;
+    if (!clause || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
+    const from = statement.moduleSpecifier.text;
+    if (from === 'antd' && clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const item of clause.namedBindings.elements)
+        if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'Button')
+          buttons.add(item.name.text);
+    }
+    if (clause.name && /^antd\/(es|lib)\/button$/.test(from)) buttons.add(clause.name.text);
+  }
   const identifierNames = new Set<string>();
   function names(node: ts.Node): void {
-    if (ts.isIdentifier(node)) identifierNames.add(node.text);
+    if (ts.isIdentifier(node)) {
+      identifierNames.add(node.text);
+      const parent = node.parent;
+      if (
+        buttons.has(node.text) &&
+        (ts.isVariableDeclaration(parent) ||
+          ts.isParameter(parent) ||
+          ts.isBindingElement(parent) ||
+          ts.isFunctionDeclaration(parent) ||
+          ts.isFunctionExpression(parent) ||
+          ts.isClassDeclaration(parent) ||
+          ts.isClassExpression(parent) ||
+          ts.isEnumDeclaration(parent) ||
+          ts.isModuleDeclaration(parent) ||
+          ts.isImportEqualsDeclaration(parent)) &&
+        parent.name === node
+      )
+        buttons.delete(node.text);
+    }
     ts.forEachChild(node, names);
   }
   names(ast);
@@ -192,7 +226,18 @@ export function instrumentReactSource(
   let limitExceeded = false;
   function visit(node: ts.Node): void {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tag = node.tagName.getText(ast);
+      const name = node.tagName.getText(ast);
+      const button = buttons.has(name) && /^[A-Z]/.test(name);
+      if (
+        button &&
+        node.attributes.properties.some(
+          (attr) => ts.isJsxAttribute(attr) && attr.name.getText(ast) === 'href',
+        )
+      ) {
+        ts.forEachChild(node, visit);
+        return;
+      }
+      const tag = button ? 'button' : name;
       if (/^[a-z][a-zA-Z0-9-]*$/.test(tag)) {
         const component = owner(node);
         const scope = `${component?.id ?? 'module'}:${tag}`;

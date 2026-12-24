@@ -170,10 +170,13 @@ export function exactSite(
   instance: ComponentRequest['instance'],
 ): ComponentUsage | undefined {
   const parent = sites[0] && componentKey(sites[0].parent);
-  return instance?.total === sites.length &&
-    sites.every(
-      (site) => site.single && !site.hosts?.reordered && componentKey(site.parent) === parent,
-    )
+  const group = sites[0]?.siblingGroup;
+  const ordered =
+    sites.every((site) => site.single) ||
+    (group !== undefined && sites.every((site) => site.siblingGroup === group));
+  return ordered &&
+    instance?.total === sites.length &&
+    sites.every((site) => !site.hosts?.reordered && componentKey(site.parent) === parent)
     ? sites[instance.index]
     : undefined;
 }
@@ -192,10 +195,12 @@ export function selectUsage(
   const facts = ({ data, conditions, actions, controls }: ComponentUsage) =>
     JSON.stringify([data, conditions, actions, controls]);
   const expected = facts(first);
+  const exact =
+    matched && flow.usages.length < maxUsages ? exactSite(sites, request.instance) : undefined;
+  if (exact) return { usage: exact, candidates: 1 };
   if (sites.every((usage) => usage === first || facts(usage) === expected))
     return { usage: first, candidates: 1 };
-  const exact = matched ? exactSite(sites, request.instance) : undefined;
-  return exact ? { usage: exact, candidates: 1 } : { usage: null, candidates: sites.length };
+  return { usage: null, candidates: sites.length };
 }
 
 export interface ComponentView {
@@ -243,8 +248,13 @@ export function describeComponent(
   const { usage, candidates } = selectUsage(flow, request, files && { index, files });
   const { nodes, limited: treeLimited } = componentTree(index, flow);
   const texts = screenTexts(index, [flow]);
-  const limited = treeLimited || texts.length > maxTexts;
   const facts = usage ?? flow;
+  const limited =
+    treeLimited ||
+    texts.length > maxTexts ||
+    !!facts.controlsLimited ||
+    facts.actions.some((a) => a.limited) ||
+    facts.actions.length >= 24;
   const all = [
     ...texts.slice(0, maxTexts),
     ...nodes,

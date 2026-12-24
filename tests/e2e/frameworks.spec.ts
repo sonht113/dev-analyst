@@ -1099,10 +1099,28 @@ test('react Vite: selected call sites agree across Source and Business after par
   await writeFile(
     join(fresh.root, 'src/App.tsx'),
     parent('/updated')
+      .replace('<main>', '<main>{Boolean(first)&&<>')
+      .replace('</main>', '</>}</main>')
+      .replace('id="second"', 'id="grouped"'),
+  );
+  await verify('grouped', '/updated', '/left');
+  await writeFile(
+    join(fresh.root, 'src/App.tsx'),
+    parent('/updated')
       .replace('<Action id="first" go={first}/>', '{false && <Action id="first" go={first}/>}')
       .replace('id="second"', 'id="conditional"'),
   );
   await select(page, '#conditional');
+  // HMR starts a new analysis. Wait for its stable source links before choosing one.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.analysis.state,
+        ),
+      { timeout: 15000 },
+    )
+    .toBe('READY');
   const card = page.locator('devanalyst-inspector #panel');
   for (const tab of ['source', 'business']) {
     await card.locator('.ide-tabs [data-icon=' + tab + ']').click();
@@ -1851,7 +1869,8 @@ for (const [target, runner] of [
   );
 }
 
-for (const { expected, matcher, suffix } of [
+for (const { expected, matcher, suffix, offline = false } of [
+  { expected: '50', matcher: 'toStrictEqual(0)', suffix: 'test.ts', offline: true },
   { expected: '50', matcher: '', suffix: 'test.ts' },
   { expected: '250', matcher: '', suffix: 'test.ts' },
   { expected: '250', matcher: 'toEqual(0)', suffix: 'test.ts' },
@@ -1861,9 +1880,12 @@ for (const { expected, matcher, suffix } of [
   const merge = !!matcher;
   const partial = matcher === 'toBeFalsy()';
   test(
-    merge
-      ? 'Unit Test merges cases alongside ' + matcher + ' in ' + suffix
-      : 'Unit Test writes only after approval and runs only the saved draft with R3 = ' + expected,
+    offline
+      ? 'Unit Test merges and detects a conflicting expectation without AI'
+      : merge
+        ? 'Unit Test merges cases alongside ' + matcher + ' in ' + suffix
+        : 'Unit Test writes only after approval and runs only the saved draft with R3 = ' +
+          expected,
     async ({ page }) => {
       test.setTimeout(90000);
       const cli = await claudeFixture({});
@@ -1877,9 +1899,9 @@ for (const { expected, matcher, suffix } of [
               inspector: { layout: 'ide', language: 'en' },
               source: { writeTests: true, mergeTests: merge, runTests: true },
               ai: {
-                enabled: true,
+                enabled: !offline,
                 autoTranslate: false,
-                generateTests: true,
+                generateTests: !offline,
                 permittedPaths: ['src/**'],
                 providers: { claude: { enabled: true, executable: cli.executable } },
               },
@@ -1913,8 +1935,15 @@ for (const { expected, matcher, suffix } of [
           .locator('[data-case=R3] input:not([type=checkbox])')
           .fill(expected, { timeout: 15000 });
         await review.getByRole('button', { name: 'Confirm cases' }).click();
-        await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
-        await review.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
+        if (offline) {
+          await review.getByRole('button', { name: 'Generate without AI' }).click();
+          expect(await cli.calls()).toEqual([]);
+        } else {
+          await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+          await review
+            .getByRole('button', { name: 'Send to AI and generate Vitest draft' })
+            .click();
+        }
         const draft = review.locator('.test-draft');
         const open = draft.getByRole('button', {
           name: merge ? 'Review and merge tests' : 'Write file / Run Vitest',
@@ -2161,6 +2190,22 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await expect(manual).toContainText('Cùng đầu vào');
   await manual.getByRole('button', { name: /Xóa ca/ }).click();
   await confirm.click();
+  await review.getByRole('button', { name: 'Nhập kỳ vọng theo nghiệp vụ' }).click();
+  await expect(result).toHaveValue('50');
+  await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('');
+  await expect(confirm).toBeDisabled();
+  await expect(r3).not.toContainText('Suy ra từ source');
+  for (const selection of await review
+    .locator('[data-case]:not([data-case=R3]) input[type=checkbox]')
+    .all())
+    await selection.uncheck();
+  await confirm.click();
+  await review.getByRole('button', { name: 'Tạo test không dùng AI' }).click();
+  const local = review.locator('.test-draft pre');
+  await expect(local).toContainText('toBe(50)', { timeout: 15000 });
+  await expect(local).not.toContainText('PM chỉ tính');
+  await result.fill('51');
+  await expect(local).toHaveCount(0);
   await tests.getByRole('button', { name: 'orderTotal', exact: true }).click();
   await expect(review.locator('h4')).toContainText('orderTotal');
   await expect(review.locator('[role=status]')).toContainText('Chưa xác nhận');
@@ -2205,11 +2250,27 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await expect(runtime.locator('ol')).toContainText('aria-expanded=true');
   await expect(runtime.locator('ol')).toContainText('/api/orders/approve');
   await runtime.getByRole('button', { name: 'Dừng theo dõi' }).click();
+  const qaId = runtime.getByLabel(/data-testid/);
+  await qaId.fill('wrong');
+  await runtime.getByRole('button', { name: 'Thêm bước bấm' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(0);
+  await page
+    .locator('.bulk button')
+    .first()
+    .evaluate((el) => el.setAttribute('data-testid', 'approve-order'));
+  await qaId.fill('approve-order');
+  await runtime.getByRole('button', { name: 'Thêm bước kiểm tra hiển thị' }).click();
+  await runtime.getByRole('button', { name: 'Thêm bước bấm' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(2);
   await runtime.getByRole('button', { name: 'Tạo test Playwright' }).click();
   await runtime.getByRole('button', { name: 'Sao chép Playwright' }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain("toHaveAttribute('aria-expanded', 'true')");
+  const script = await page.evaluate(() => navigator.clipboard.readText());
+  expect(script).toContain('await expect(page.getByTestId("approve-order")).toBeVisible();');
+  expect(script).toContain('await page.getByTestId("approve-order").click();');
+  expect(script).not.toContain('never-display');
   await page
     .locator('.bulk button')
     .first()
@@ -2747,3 +2808,84 @@ for (const bundler of ['Vite', 'webpack', 'turbopack']) {
     },
   );
 }
+
+test('Local component drafts and Playwright steps follow two distinct selections', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        `import {createRoot} from 'react-dom/client';
+      import {useState} from 'react';
+      export function Save({disabled,onClick,children}){
+        return <button data-testid="order-save" disabled={disabled} onClick={onClick}>{children}</button>
+      }
+      function App(){
+        const [done,setDone]=useState(false);
+        return <main><Save disabled={done} onClick={()=>setDone(true)}>Save</Save>
+          {done&&<button data-testid="order-done" aria-pressed="true">Done</button>}</main>
+      }
+      createRoot(document.getElementById('root')).render(<App/>);`,
+      );
+    },
+  );
+  await page.goto(app.url);
+  await connected(page);
+  const card = page.locator('devanalyst-inspector #panel');
+  const tab = card.locator('.ide-tabs [data-icon=tests]');
+  const tests = card.locator('.test-targets-panel');
+  const runtime = tests.locator('.test-runtime');
+  await select(page, '[data-testid=order-save]');
+  await tab.click();
+  await tests.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 15000 });
+  const review = tests.locator('.test-review');
+  await review.locator('summary').filter({ hasText: 'Local Vitest setup' }).click();
+  for (const name of [
+    'Redux Toolkit',
+    'TanStack Query',
+    'MemoryRouter',
+    'Mock fetch',
+    'Mock Axios',
+  ])
+    await review.getByRole('checkbox', { name }).check();
+  await review.getByRole('button', { name: 'Confirm cases' }).click();
+  await review.getByRole('button', { name: 'Generate without AI' }).click();
+  const code = review.locator('.test-draft pre');
+  for (const token of [
+    'configureStore',
+    'QueryClientProvider',
+    'MemoryRouter',
+    'stubGlobal',
+    "vi.mock('axios'",
+  ])
+    await expect(code).toContainText(token);
+  await runtime.locator('summary').click();
+  await runtime.getByLabel(/data-testid/).fill('order-save');
+  await runtime.getByRole('button', { name: 'Add click' }).click();
+  await expect(page.getByTestId('order-done')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('order-save').click();
+  await select(page, '[data-testid=order-done]');
+  await tab.click();
+  await runtime.locator('summary').click();
+  await expect(runtime.locator('ul li')).toHaveCount(1);
+  await runtime.getByLabel(/data-testid/).fill('order-done');
+  await runtime.getByRole('button', { name: 'Generate Playwright test' }).click();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await runtime.getByRole('button', { name: 'Copy Playwright' }).click();
+  const script = await page.evaluate(() => navigator.clipboard.readText());
+  expect(script).toContain('await page.getByTestId("order-save").click()');
+  expect(script).toContain('const control = page.getByTestId("order-done")');
+  expect(script).toContain("toHaveAttribute('aria-pressed', 'true')");
+
+  await testInfo.attach('workflow', { body: script, contentType: 'text/plain' });
+  await runtime.getByRole('button', { name: 'Clear steps' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(0);
+  await expect(runtime.locator('pre')).toBeHidden();
+});

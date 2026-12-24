@@ -90,3 +90,13 @@ Source shows up to eight intermediate references per effect. For a state setter,
 ## Context callbacks in component flows
 
 A single matched provider can expose a function through a literal or supported memoized value. Local calls propagate simple positional arguments to invoked functions. A literal relative path passed to a fetch wrapper can appear on the inferred API edge. Ambiguous providers, mutated parameters and unused callbacks cannot establish that path. See [ADR 0083](adr/0083-inspector-testing.md).
+
+## Forwarded form requests
+
+The component flow can infer a request through up to four local wrappers that pass options directly or forward `mutationFn` through an object rest binding to React Query `useMutation`. Callback overrides remain untraced. A service can forward a literal path, constant map entry or simple path builder to a class instance whose method returns the matching Axios operation with the same first argument. The constructor must assign the client from a local `axios.create` result. The [forwarding rules](adr/0084-submit-controls-and-request-forwarding.md) skip unsupported expressions and ambiguous writes. A reported path can be relative to a runtime base URL. Verify actual requests separately.
+
+A saved `useForm().handleSubmit` handler can lead to the success callback. Branches inside the mutation retain their static conditions and request locations. For example, `id ? update(id, data) : create(data)` can yield PATCH for `id` and POST for `!id`. A template such as `/items/${id}` retains the parameter name. No runtime ID is requested.
+
+## Named dependencies on large screens
+
+[Screen and test target analysis](adr/0085-screen-dependencies-and-library-controls.md) follows the requested exports through simple re-export and type-only modules. It expands the dependency set when another consumer needs a different name, and falls back to broad traversal for namespaces, export stars, side-effect imports and executable modules. Complete means the selected graph fit within the budgets. Check diagnostics for dynamic imports. General static analysis still traverses all literal module edges.

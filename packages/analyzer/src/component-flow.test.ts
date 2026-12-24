@@ -627,3 +627,223 @@ it('keeps cycles finite and omits overridden props and private opening tokens', 
   expect(edges.filter((e) => e.token.start?.line === 2)).toHaveLength(2);
   expect(edges.filter((e) => e.token.start?.line === 4)).toHaveLength(1);
 });
+
+describe('static request forwarding', () => {
+  const client = `import axios from 'axios';
+    class Transport {
+      client;
+      constructor(){const local=axios.create({baseURL:'/api'});this.client=local}
+      post(url,data){return this.client.post(url,data)}
+    }
+    const transport=new Transport();
+    export default transport;`;
+  const hook = `import {useMutation} from '@tanstack/react-query';
+    export function useSave(options) {
+      const {onSuccess,...rest}=options;
+      return useMutation({...rest,onSuccess:()=>{}})
+    }`;
+  const app = `import transport from './client';
+    import {useSave} from './hook';
+    const routes={save:'/orders'};
+    function save(values){return transport.post(routes.save,values)}
+    export default function App(){
+      const mutation=useSave({mutationFn:save,onSuccess:()=>fetch('/not-forwarded')});
+      const submit=(data)=>mutation.mutateAsync(data);
+      return <form onSubmit={submit}><button>Save</button></form>
+    }`;
+  async function submit(source = client, wrapper = hook, entry = app) {
+    const { flow } = await analyze({
+      'src/App.tsx': entry,
+      'src/client.ts': source,
+      'src/hook.ts': wrapper,
+    });
+    return flow('App')
+      .actions.find((a) => a.event === 'onSubmit')
+      ?.effects.filter((e) => e.type === 'api');
+  }
+  it('infers a forwarded React Query mutation and Axios method from a local class', async () => {
+    expect(await submit()).toEqual([
+      expect.objectContaining({ text: 'POST /api/orders', inferred: true, payload: 'data' }),
+    ]);
+  });
+  it('traces a hook-owned mutation via a second hook and excludes ambiguous alternatives', async () => {
+    const wrapped = `import {useMutation} from '@tanstack/react-query';
+      const useInner=()=>useMutation({mutationFn:()=>fetch('/saved',{method:'POST'}),onSuccess:()=>fetch('/refresh')});
+      export function useSave(){return useInner()}`;
+    const apis = await submit(client, wrapped, app.replace(/useSave\(\{.*\}\)/, 'useSave()'));
+    expect(apis?.map((api) => api.text)).toEqual(['POST /saved', 'GET /refresh']);
+    expect(
+      await submit(
+        client,
+        wrapped.replace('return useInner()', 'if(flag)return useInner();return other()'),
+      ),
+    ).toEqual([]);
+    expect(await submit(client, wrapped.replace('mutationFn:', '...unknown,mutationFn:'))).toEqual(
+      [],
+    );
+  });
+  it('rejects intercepted operations, overwritten options and computed paths', async () => {
+    expect(await submit(client.replace('this.client.post(url', 'this.client.post(other'))).toEqual(
+      [],
+    );
+    expect(await submit(client.replace('client;', 'client; reset(){this.client=another}'))).toEqual(
+      [],
+    );
+    expect(await submit(client.replace("'axios'", "'other'"))).toEqual([]);
+    expect(
+      await submit(client, hook.replace('...rest,onSuccess', '...rest,mutationFn:other,onSuccess')),
+    ).toEqual([]);
+    expect(
+      await submit(client, hook.replace('{onSuccess,...rest}', '{mutationFn,...rest}')),
+    ).toEqual([]);
+    expect(await submit(client, hook, app.replace('routes.save', 'values.url'))).toEqual([]);
+    expect(
+      await submit(client, hook, app.replace('function save', 'routes.save=other;function save')),
+    ).toEqual([]);
+  });
+  it('excludes Axios error helpers from requests', async () => {
+    const { flow } = await analyze({
+      'src/App.tsx': `import http,{isAxiosError} from 'axios';
+    export default function App(){return <button onClick={()=>{isAxiosError(error);http.isAxiosError(error);http.post('/save')}}>Save</button>}`,
+    });
+    expect(
+      flow('App').actions.flatMap((a) =>
+        a.effects.filter((e) => e.type === 'api').map((e) => e.text),
+      ),
+    ).toEqual(['POST /save']);
+  });
+});
+
+describe('bounded named export traversal', () => {
+  const modules = {
+    'src/App.tsx': `import {save as commit} from './index';
+      import {later} from './other';
+      export function App(){return <><button onClick={commit}>Save</button><button onClick={later}>Later</button></>}`,
+    'src/index.ts': `import unused from './unused';import {send} from './service';
+       export {send as save,unused}; export {next as extra} from './more'`,
+    'src/unused.ts': `export default function unrelated(){fetch('/unrelated')}`,
+    'src/service.ts': `export function send(){fetch('/submit')}`,
+    'src/other.ts': `import {extra} from './index';export function later(){extra()}`,
+    'src/more.ts': `export function next(){fetch('/next')}`,
+  };
+  it('loads only demanded barrel edges and expands a late named import', async () => {
+    const { result, flow } = await analyze(modules, { maxFiles: 5 });
+    expect(result.completion).toBe('complete');
+    expect(result.hashes).not.toHaveProperty('src/unused.ts');
+    expect(flow('App').actions.flatMap((a) => a.effects.map((e) => e.text))).toEqual([
+      'GET /submit',
+      'GET /next',
+    ]);
+  });
+  it.each(["import './unused';", "export * from './unused';", 'const init=1;'])(
+    'retains broad traversal for %s',
+    async (prefix) => {
+      const { result } = await analyze({
+        ...modules,
+        'src/index.ts': prefix + modules['src/index.ts'],
+      });
+      expect(Object.keys(result.hashes)).toContain('src/unused.ts');
+    },
+  );
+  it('includes every named re-export on a namespace import', async () => {
+    const { result } = await analyze({
+      ...modules,
+      'src/App.tsx': `import * as api from './index';export function App(){return <button onClick={api.save}/>}`,
+    });
+    expect(Object.keys(result.hashes)).toContain('src/unused.ts');
+  });
+});
+
+it('follows a named type through an alias without bringing in unrelated UI exports', async () => {
+  const { result } = await analyze(
+    {
+      'src/App.tsx': `import {Props} from './index';export function App(p:Props){return <button/>}`,
+      'src/index.ts': `import type { User } from './types';import Widget from './widget';export {Widget};type Data=User;export interface Props {data:Data}`,
+      'src/widget.tsx': 'export default function Widget(){return <i/>}',
+      'src/types.ts':
+        "import type {Id} from './id';import type {Address} from './address';export type User={id:Id};export type Extra=Address",
+      'src/id.ts': 'export type Id=number',
+      'src/address.ts': 'export type Address=string',
+    },
+    { maxFiles: 4 },
+  );
+  expect(Object.keys(result.hashes).sort()).toEqual([
+    'src/App.tsx',
+    'src/id.ts',
+    'src/index.ts',
+    'src/types.ts',
+  ]);
+  expect(result.completion).toBe('complete');
+});
+
+it('propagates additional demand through grouped nested re-exports', async () => {
+  const { result } = await analyze({
+    'src/App.tsx':
+      "import {first} from './all';import {run} from './later';export function App(){return <button onClick={run}>{first}</button>}",
+    'src/later.ts': "import {next} from './all';export function run(){next()}",
+    'src/all.ts': "export {a as first,b as next,c} from './inner'",
+    'src/inner.ts': "export {a} from './a';export {b} from './b';export {c} from './c'",
+    'src/a.ts': 'export const a=1',
+    'src/b.ts': 'export function b(){}',
+    'src/c.ts': 'export const c=3',
+  });
+  expect(Object.keys(result.hashes)).toContain('src/b.ts');
+  expect(Object.keys(result.hashes)).not.toContain('src/c.ts');
+});
+
+describe('saved submit callbacks and nested mutation wrappers', () => {
+  const source = {
+    'src/App.tsx': `import {useForm} from 'react-hook-form';import {useTask} from './hooks';import {create,update} from './api';
+      export function App({id}){ const form=useForm();
+      const {mutate:save}=useTask({mutationFn:data=>{const unused=()=>fetch('/unused');return id?update(id,data):create(data)}});
+      const submit=form.handleSubmit(values=>save(values),()=>fetch('/invalid'));
+      return <form onSubmit={submit}/>}`,
+    'src/hooks.ts': `import {useMutation} from '@tanstack/react-query';
+      const useBase=options=>useMutation(options);export function useTask(options){const {onSuccess,...rest}=options;return useBase({...rest,onSuccess:()=>{}})}`,
+    'src/api.ts':
+      "import axios from 'axios';const paths={item:(key)=>`/items/${key}`,all:'/items'}; export function update(id,data){return axios.patch(paths.item(id),data)} export function create(data){return axios.post(paths.all,data)}",
+  };
+  it('keeps branch conditions, request sources and parameter placeholders', async () => {
+    const { flow } = await analyze(source);
+    const effects = flow('App').actions[0]?.effects;
+    expect(effects?.map((e) => [e.text, e.when, e.source.file, e.inferred])).toEqual([
+      ['PATCH /items/${key}', 'id', 'src/api.ts', true],
+      ['POST /items', '!id', 'src/api.ts', true],
+    ]);
+    expect(effects?.[0]?.via?.map((v) => v.name)).toEqual(['save', 'update']);
+  });
+  it('ignores unrelated form helpers and cycles and refuses unsafe template expressions', async () => {
+    for (const change of [
+      { 'src/App.tsx': source['src/App.tsx'].replace('react-hook-form', 'other') },
+      {
+        'src/hooks.ts': source['src/hooks.ts'].replace(
+          '=>useMutation(options)',
+          '=>useTask(options)',
+        ),
+      },
+    ]) {
+      const { flow } = await analyze({ ...source, ...change });
+      expect(flow('App').actions[0]?.effects.filter((e) => e.type === 'api')).toEqual([]);
+    }
+    const { flow } = await analyze({
+      ...source,
+      'src/api.ts': source['src/api.ts'].replace('${key}', '${readKey()}'),
+    });
+    expect(flow('App').actions[0]?.effects.map((e) => e.text)).not.toContain(
+      'PATCH /items/${readKey()}',
+    );
+  });
+});
+
+it('infers GET for proven URL strings and keeps a dynamic options method unknown', async () => {
+  const { flow } = await analyze({
+    'src/App.tsx': `const routes={items:'/items'};
+    function load(path){return fetch(path,{...(signal?{signal}:{})})}
+    export function App(){return <button onClick={()=>{load('/orders');fetch(routes.items);fetch(routes.items,options)}}/>}`,
+  });
+  expect(flow('App').actions[0]?.effects.map((e) => e.text)).toEqual([
+    'GET /orders',
+    'GET /items',
+    '? /items',
+  ]);
+});

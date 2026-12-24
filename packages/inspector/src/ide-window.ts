@@ -68,6 +68,7 @@ export function createIdeWindow(
       document.compatMode === 'BackCompat' ? document.body : document.documentElement;
     return { right: viewport.clientWidth - 8, bottom: viewport.clientHeight - 8 };
   };
+  let avoid: DOMRect | undefined;
   function fit() {
     const { right, bottom } = bounds();
     const width = clamp(dock === 'float' ? (frame?.width ?? 540) : dockWidth, 360, right - 8);
@@ -75,6 +76,35 @@ export function createIdeWindow(
     const x = clamp(frame?.x ?? right - width - 20, 8, right - width);
     const y = clamp(frame?.y ?? (bottom - height) / 2, 8, bottom - height);
     const box = { x, y, width, height };
+    if (avoid && dock === 'float' && state === 'normal') {
+      const target = avoid;
+      const overlap = (a: number, b: number) =>
+        Math.max(0, Math.min(a + width, target.right + 10) - Math.max(a, target.left - 10)) *
+        Math.max(0, Math.min(b + height, target.bottom + 10) - Math.max(b, target.top - 10));
+      let best = overlap(x, y),
+        distance = 0;
+      if (best > 0)
+        for (const a of [
+          x,
+          clamp(target.left - width - 10, 8, right - width),
+          clamp(target.right + 10, 8, right - width),
+        ]) {
+          for (const b of [
+            y,
+            clamp(target.top - height - 10, 8, bottom - height),
+            clamp(target.bottom + 10, 8, bottom - height),
+          ]) {
+            const area = overlap(a, b),
+              move = Math.hypot(x - a, y - b);
+            if (area < best || (area === best && move < distance)) {
+              best = area;
+              distance = move;
+              box.x = a;
+              box.y = b;
+            }
+          }
+        }
+    }
     if (dock !== 'float') {
       box.x = dock === 'left' ? 8 : right - width;
       box.y = 8;
@@ -101,6 +131,7 @@ export function createIdeWindow(
     return box;
   }
   function resize(start: Frame, handle: Handle, dx: number, dy: number) {
+    avoid = undefined;
     const { right, bottom } = bounds();
     if (handle === 'move') {
       const position = {
@@ -177,6 +208,9 @@ export function createIdeWindow(
   });
   return {
     fit,
+    avoid(element: Element | null) {
+      avoid = element?.ownerDocument === document ? element.getBoundingClientRect() : undefined;
+    },
     stop,
     get dock() {
       return dock;
@@ -185,6 +219,7 @@ export function createIdeWindow(
       return state;
     },
     position(value: Dock) {
+      avoid = undefined;
       dock = value;
       state = 'normal';
       save();
@@ -200,6 +235,7 @@ export function createIdeWindow(
       state = 'normal';
     },
     reset() {
+      avoid = undefined;
       frame = null;
       dockWidth = 480;
       dock = 'float';

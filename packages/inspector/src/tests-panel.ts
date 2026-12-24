@@ -213,7 +213,8 @@ export function createTestsPanel(
             '選択した JSX の対象が見つかりません。',
           );
     if (limited)
-      status.textContent += (status.textContent ? ' · ' : '') + label(locale, 'partialAnalysis');
+      status.textContent +=
+        (status.textContent ? ' · ' : '') + label(locale, result.reason ?? 'testScope');
     for (const candidate of candidates) add(list, 'code', locationOf(candidate));
     if (result.context.length) {
       const detail = add(list, 'details');

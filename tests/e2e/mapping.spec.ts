@@ -60,9 +60,24 @@ test.beforeAll(async () => {
     sourceFiles.set(file, code);
     await writeFile(join(root, file), code);
   }
+  // A library outside the instrumentation policy forwards the native node.
+  await writeFile(
+    join(root, 'app/button.js'),
+    `import {createElement,forwardRef} from 'react';
+    export const Button=forwardRef((props,ref)=>createElement(props.href?'a':'button',{...props,ref}));`,
+  );
+  const controls = `import {Button as Action} from 'antd';import {useRef,useState} from 'react';
+    export function Controls(){
+      const ref=useRef(null);
+      const [count,setCount]=useState(0);
+      return <><Action id="forwarded" {...{ref}} onClick={e=>{if(e.currentTarget===ref.current)setCount(count+1)}}>{count}</Action>
+      <Action id="anchor" {...{href:'#local'}}>Link</Action></>
+    }`;
+  sourceFiles.set('app/src/Controls.tsx', controls);
+  await writeFile(join(root, 'app/src/Controls.tsx'), controls);
   await writeFile(
     join(root, 'app/src/main.tsx'),
-    'import {StrictMode} from "react";import {createRoot} from "react-dom/client";import App from "./App";window.fixtureStats={attaches:0,detaches:0};createRoot(document.getElementById("root")!).render(<StrictMode><App/></StrictMode>);',
+    'import {StrictMode} from "react";import {createRoot} from "react-dom/client";import App from "./App";import {Controls} from "./Controls";window.fixtureStats={attaches:0,detaches:0};createRoot(document.getElementById("root")!).render(<StrictMode><App/><Controls/></StrictMode>);',
   );
   await writeFile(
     join(root, 'app/index.html'),
@@ -73,7 +88,12 @@ test.beforeAll(async () => {
   });
   server = await createServer({
     root: join(root, 'app'),
-    resolve: { alias: { '@fixture/ui': join(root, 'packages/ui/Row.tsx') } },
+    resolve: {
+      alias: {
+        antd: join(root, 'app/button.js'),
+        '@fixture/ui': join(root, 'packages/ui/Row.tsx'),
+      },
+    },
     configFile: false,
     plugins: [react(), plugin],
     logLevel: 'silent',
@@ -251,7 +271,12 @@ test('native ref lifecycles, controlled React state and DOM output match an unin
   const html = await page.locator('main').innerHTML();
   const baseline = await createServer({
     root: join(root, 'app'),
-    resolve: { alias: { '@fixture/ui': join(root, 'packages/ui/Row.tsx') } },
+    resolve: {
+      alias: {
+        antd: join(root, 'app/button.js'),
+        '@fixture/ui': join(root, 'packages/ui/Row.tsx'),
+      },
+    },
     configFile: false,
     plugins: [react()],
     logLevel: 'silent',
@@ -364,4 +389,21 @@ test('feeds a real selected source mapping into the Node analyzer without changi
     ),
   ).toBe(true);
   await expect(page.locator('#row-a')).toHaveText('Row a 0');
+});
+
+test('a forwarded Ant Design button maps to its JSX, preserves the ref and rejects a link', async ({
+  page,
+}) => {
+  const button = page.locator('#forwarded');
+  await button.click();
+  await expect(button).toHaveText('1');
+  verified(
+    await mapping(page, '#forwarded'),
+    'app/src/Controls.tsx',
+    '<Action id="forwarded"',
+    'Controls',
+  );
+  await expect(button).toHaveText('1');
+  await page.keyboard.press('Escape');
+  expect((await mapping(page, '#anchor')).status).toBe('UNKNOWN');
 });

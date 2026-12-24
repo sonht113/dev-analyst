@@ -76,9 +76,15 @@ it('limits Tests replies to the requested snapshot, inspection and revision', as
     client.accept(update(requestId, { items: [], tests: { ...tests, ...change } }));
     expect(await pending).toEqual(Object.keys(change).length ? undefined : tests);
   }
+  expect(client.accept(update(id(), { items: [], tests }))).toBe(false);
   const pending = client.testTargets(id(), inspection);
+  const payload = send.mock.calls.at(-1)?.[1];
+  if (!payload || typeof payload !== 'object') throw Error('Missing request');
+  const cancelled = String(Reflect.get(payload, 'requestId'));
   client.cancel();
   expect(await pending).toBeUndefined();
+  expect(client.accept(update(cancelled, { items: [], tests }))).toBe(true);
+  expect(client.getSnapshot()).toBeNull();
 });
 
 it('cancels only the active Vitest draft and ignores late or malformed preview data', async () => {
@@ -142,7 +148,7 @@ it('cancels only the active Vitest draft and ignores late or malformed preview d
     limited: false,
     draft,
   };
-  client.accept(update(previous, { items: [], tests }));
+  expect(client.accept(update(previous, { items: [], tests }))).toBe(true);
   expect(
     client.accept(
       update(current, { items: [], tests: { ...tests, draft: { ...draft, bytes: 2 } } }),
@@ -529,4 +535,29 @@ it('abandons a file with no final frame and ignores it if it arrives during the 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('evicts least recently used snapshots when the screen item budget is exhausted', () => {
+  const { client, id, send } = setup();
+  function load(name: string) {
+    client.describe(target(name));
+    for (let i = 0; i < 16; i++)
+      client.accept(
+        update(id(), {
+          state: i === 15 ? 'READY' : 'ANALYZING',
+          reset: i === 0,
+          items: Array.from({ length: 32 }, () => text),
+        }),
+      );
+  }
+  load('First');
+  load('Second');
+  client.describe(target('First'));
+  expect(send).toHaveBeenCalledTimes(2);
+  load('Third');
+  client.describe(target('First'));
+  expect(send).toHaveBeenCalledTimes(3);
+  client.describe(target('Second'));
+  expect(send).toHaveBeenCalledTimes(4);
+  client.stop();
 });

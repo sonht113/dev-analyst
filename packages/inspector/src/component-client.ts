@@ -34,6 +34,7 @@ export interface ComponentSnapshot {
   readonly error: string | null;
   readonly completion: ComponentUpdate['completion'];
   readonly limited: boolean;
+  readonly reason?: ComponentUpdate['reason'];
   readonly candidates: number;
   readonly items: readonly ComponentItem[];
   readonly version: number;
@@ -129,6 +130,7 @@ const step = (value: unknown): boolean =>
   (value['source'] === null || source(value['source']));
 const api = (value: unknown): boolean =>
   record(value) &&
+  (value['inferred'] === undefined || value['inferred'] === true) &&
   optional(value['method'], 16) &&
   text(value['endpoint'], 320) &&
   optional(value['response'], 320) &&
@@ -362,12 +364,24 @@ function validPlan(value: unknown): boolean {
     )
   );
 }
+const validReason = (v: unknown) =>
+  v === undefined ||
+  (typeof v === 'string' &&
+    [
+      'fileBudget',
+      'timeBudget',
+      'analysisBudget',
+      'resultBudget',
+      'callerUnknown',
+      'testScope',
+    ].includes(v));
 function validReport(value: unknown): boolean {
   const uuid = (v: unknown) => typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v);
   const runnerFile = (f: unknown) =>
     record(f) && file(f['file']) && list(f['runners'], 2, (r) => r === 'vitest' || r === 'jest');
   return (
     record(value) &&
+    validReason(value['reason']) &&
     (value['graph'] === undefined || digest(value['graph'])) &&
     (value['generation'] === undefined || typeof value['generation'] === 'boolean') &&
     (value['draft'] === undefined || validDraft(value['draft'])) &&
@@ -432,9 +446,10 @@ function validDraft(d: unknown) {
     !text(d['target'], 36) ||
     !text(d['grant'], 36) ||
     !file(d['file']) ||
-    !record(d['destination']) ||
-    !text(d['destination']['model'], 160) ||
-    !['claude', 'codex'].includes(String(d['destination']['provider']))
+    (!(d['stage'] === 'ready' && d['destination'] === null) &&
+      (!record(d['destination']) ||
+        !text(d['destination']['model'], 160) ||
+        !['claude', 'codex'].includes(String(d['destination']['provider']))))
   )
     return false;
   if (d['stage'] === 'preview')
@@ -470,6 +485,7 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
     errorCode(value['error']) &&
     ['complete', 'partial'].includes(String(value['completion'])) &&
     typeof value['limited'] === 'boolean' &&
+    validReason(value['reason']) &&
     typeof value['reset'] === 'boolean' &&
     count(value['candidates'], 999) &&
     list(value['items'], 32, item) &&
@@ -644,6 +660,8 @@ export function createComponentClient(options: {
     exploring = Boolean(target.explore);
     const known = exploring ? undefined : cache.get(key);
     if (known) {
+      cache.delete(key);
+      cache.set(key, known);
       current = { ...known, version: ++version };
       options.changed();
       return;
@@ -926,7 +944,14 @@ export function createComponentClient(options: {
         );
         return true;
       }
-      if (input.tests) return false;
+      // A valid Tests reply can arrive after cancellation or a selection change.
+      // Drop it without fulfilling another request or tearing down the bridge.
+      if (input.tests)
+        return (
+          input.requestId !== preview?.id &&
+          input.requestId !== pending?.id &&
+          input.requestId !== current?.requestId
+        );
       if (preview?.id === input.requestId) {
         preview.accept(input);
         return true;
@@ -952,12 +977,20 @@ export function createComponentClient(options: {
         error: input.error,
         completion: input.completion,
         limited: input.limited,
+        reason: input.reason,
         candidates: input.candidates,
         items,
         version: ++version,
       };
       if (input.state === 'READY' && !exploring) {
-        if (cache.size >= 32) cache.delete(cache.keys().next().value ?? '');
+        // Bound both entry count and the total retained items on large screens.
+        let retained = current.items.length;
+        for (const entry of cache.values()) retained += entry.items.length;
+        for (const [key, entry] of cache) {
+          if (cache.size < 32 && retained <= 1200) break;
+          retained -= entry.items.length;
+          cache.delete(key);
+        }
         cache.set(signature, current);
       }
       options.changed();

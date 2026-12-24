@@ -3269,3 +3269,73 @@ for (const layout of ['ide', 'classic'] as const) {
     },
   );
 }
+
+test('IDE follows nested content to its mapped button and submit form without activating them', async ({
+  page,
+}) => {
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  try {
+    await writeFile(
+      file,
+      `export default function App(){
+      function submit(e){ e.preventDefault(); document.title="submitted" }
+      return <form onSubmit={submit}>
+        <button type="submit"><span id="inner">Save</span></button>
+        <button type="button"><span id="other">Other</span></button>
+        <button type="submit"><span data-private id="private">Private</span></button>
+      </form>}`,
+    );
+    await start('standard', undefined, 'ide', false, false, undefined, false);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    const card = panel(page);
+    const tag = () =>
+      page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.tag);
+    await open(page, '#inner');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    await expect.poll(tag).toBe('span');
+    await card.locator('[data-inspect=button]').click();
+    await expect.poll(tag).toBe('button');
+    await expect(card.locator('[data-inspect=button]')).toBeHidden();
+    await card.locator('[data-inspect=form]').click();
+    await expect.poll(tag).toBe('form');
+    await expect(card).toHaveAttribute('data-tab', 'tests');
+    await expect(card.locator('.ide-related')).toBeHidden();
+    await expect(page).not.toHaveTitle('submitted');
+    await page.keyboard.press('Escape');
+    await page
+      .locator('#other')
+      .evaluate((node) =>
+        Object.assign(node.style, { position: 'fixed', right: '80px', top: '45%' }),
+      );
+    await open(page, '#other');
+    const selected = await page.locator('#other').boundingBox();
+    if (!selected) throw Error('Missing target');
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return (
+          box &&
+          (box.x + box.width <= selected.x ||
+            box.y + box.height <= selected.y ||
+            box.y >= selected.y + selected.height ||
+            box.x >= selected.x + selected.width)
+        );
+      })
+      .toBe(true);
+    await expect(card.locator('[data-inspect=button]')).toBeVisible();
+    await expect(card.locator('[data-inspect=form]')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await page.locator('#private').click({ modifiers: ['Alt'] });
+    await expect(card.locator('.ide-related')).toBeHidden();
+    await expect(page).not.toHaveTitle('submitted');
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    await start();
+  }
+});

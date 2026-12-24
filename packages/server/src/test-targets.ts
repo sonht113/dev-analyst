@@ -1,3 +1,4 @@
+import { partialReason } from './partial-reason.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { createWorkerAnalyzer } from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
@@ -124,6 +125,7 @@ export async function discoverTests(
 
     observedAt: new Date().toISOString(),
     revision,
+    reason: partialReason(result, false),
     limited,
     targets: [],
     candidates,

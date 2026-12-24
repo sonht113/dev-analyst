@@ -89,6 +89,8 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 ## Kiểm thử
 
+Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
+
 Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
 
 Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
@@ -111,11 +113,21 @@ Với **Component Test**, chọn `canApprove` để xem bảng điều kiện v�
 
 ### Theo dõi API, trạng thái và tạo test Playwright
 
-1. Mở **Theo dõi API và trạng thái · Playwright** rồi bấm **Bắt đầu theo dõi**. Nếu Inspector che nút, kéo bảng sang bên hoặc dùng bàn phím để kích hoạt nút. Cửa sổ quan sát kéo dài 60 giây và giữ tối đa 20 sự kiện. Bấm **Dừng theo dõi** để dừng sớm.
+1. Mở **Theo dõi API và trạng thái · Playwright** rồi bấm **Bắt đầu theo dõi**. Inspector dạng cửa sổ nổi tự tránh phần tử được chọn khi còn chỗ. Nếu bảng vẫn che nút, kéo sang bên hoặc dùng bàn phím. Cửa sổ quan sát kéo dài 60 giây và giữ tối đa 20 sự kiện. Bấm **Dừng theo dõi** để dừng sớm.
 2. Đối chiếu thời lượng, mã HTTP nếu có và đường dẫn trùng với mã nguồn. Chỉ hiện fetch hoặc XHR cùng origin. Nhiều thao tác có thể dùng chung đường dẫn. Danh sách trạng thái gồm `disabled`, `hidden`, `aria-disabled`, `aria-expanded`, `aria-pressed` và `aria-busy`. Không đọc React state nội bộ, nội dung request hay giá trị nhập.
-3. Bấm **Tạo test Playwright** rồi **Sao chép Playwright**. Lưu thành file `.spec.ts` trong thư mục test Playwright, đặt `TEST_URL` trỏ đến màn hình cần thử và chạy bằng Playwright của dự án. Bổ sung bước chuẩn bị nếu trạng thái phụ thuộc dữ liệu hoặc đăng nhập. Test kiểm tra một phần tử duy nhất, hiển thị và các cờ hỗ trợ. Kiểm tra lại selector khi bố cục đổi.
+3. Bấm **Tạo test Playwright** rồi **Sao chép Playwright**. Lưu thành file `.spec.ts` trong thư mục test Playwright, đặt `TEST_URL` trỏ đến màn hình cần thử và chạy bằng Playwright của dự án. Bổ sung bước chuẩn bị nếu trạng thái phụ thuộc dữ liệu hoặc đăng nhập. Bước cuối kiểm tra selector khớp đúng một phần tử, khả năng hiển thị và các cờ hỗ trợ. Kiểm tra lại selector khi bố cục đổi.
+
+Để ghép nhiều bước, chọn phần tử đầu tiên, mở **Theo dõi API và trạng thái · Playwright** rồi nhập `data-testid` tĩnh nếu có. Chỉ dùng mã kiểm thử công khai, không nhập ID người dùng. Inspector kiểm tra mã khớp duy nhất với phần tử đã chọn. Để trống nếu muốn dùng đường dẫn theo cấu trúc DOM.
+
+Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. Tự thao tác trên ứng dụng, chọn phần tử tiếp theo rồi lặp lại. Tại trạng thái cuối, bấm **Tạo test Playwright**. Đặt `TEST_URL` trỏ tới màn hình ban đầu. Chỉ chạy với dữ liệu thử vì script sẽ bấm nút thật. Danh sách tối đa 12 bước trong cùng tài liệu, tự xóa sau 5 phút kể từ lần thêm cuối hoặc khi tải lại trang.
 
 ### Tạo bản nháp Vitest
+
+1. Mở một hàm trong **Tests**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
+2. Bấm **Xác nhận bộ ca** rồi **Tạo test không dùng AI**. Bộ sinh chạy trên máy và không cần đăng nhập Claude. Nếu sửa ca, hãy xác nhận lại.
+3. Với Button đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Mock fetch và Axios trả JSON rỗng, chỉ hỗ trợ các lệnh phổ biến. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
+
+#### Tùy chọn đặt tên bằng AI
 
 - Với kết quả object hoặc mảng, nhập JSON đúng cấu trúc từng trường. Với hàm async đơn giản khai báo `Promise<T>`, test dùng `await`. Chọn **Jest** ở **Trình chạy test** để tạo Unit Test `.jest.test.ts` riêng. Đổi runner sẽ hủy bản xem trước.
 - Với **Button** đủ điều kiện, xác nhận hai ca rồi bấm **Sinh Component Test với AI**. Vitest dùng React và jsdom để kiểm tra `disabled` và số lần gọi `onClick` với props mẫu. Kỳ vọng `true` nghĩa là gọi một lần, `false` là không gọi. Bảng `canApprove` vẫn dùng để kiểm tra điều kiện nghiệp vụ riêng.

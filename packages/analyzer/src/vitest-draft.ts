@@ -1,9 +1,15 @@
 import ts from 'typescript';
 import { posix } from 'node:path';
-import { DevAnalystError, type ReviewedCases, type TestTarget } from '@devanalyst/core';
+import {
+  DevAnalystError,
+  type ReviewedCases,
+  type TestTarget,
+  type TestDraftIntent,
+} from '@devanalyst/core';
 
 export type Names = {
   runner?: 'jest';
+  environment?: NonNullable<Extract<TestDraftIntent, { action: 'preview' }>['local']>;
   suite: string;
   cases: readonly { id: string; title: string }[];
 };
@@ -153,13 +159,73 @@ export function verifyVitestDraft(
 function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { specifier } = vitestLocation(target);
   if (names.cases.length !== rows.length) invalid();
+  const env = names.environment;
+  const imports: string[] = [];
+  const setup: string[] = [];
+  let tree = 'subject';
+  const wrap: string[] = [];
+  if (env?.router) {
+    imports.push("import { MemoryRouter } from 'react-router-dom';");
+    wrap.push(
+      "      const routed = createElement(MemoryRouter, { initialEntries: ['/'] }, " + tree + ');',
+    );
+    tree = 'routed';
+  }
+  if (env?.redux) {
+    imports.push(
+      "import { configureStore } from '@reduxjs/toolkit';",
+      "import { Provider } from 'react-redux';",
+    );
+    setup.push('    const store = configureStore({ reducer: (state = {}) => state });');
+    wrap.push(
+      '      const connected = createElement(Provider, { store, children: ' + tree + ' });',
+    );
+    tree = 'connected';
+  }
+  if (env?.query) {
+    imports.push("import { QueryClient, QueryClientProvider } from '@tanstack/react-query';");
+    setup.push(
+      '    const client = new QueryClient({',
+      '      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },',
+      '    });',
+    );
+    wrap.push(
+      '      const provided = createElement(QueryClientProvider, { client }, ' + tree + ');',
+    );
+    tree = 'provided';
+  }
   const parts = [
     '// @vitest-environment jsdom',
     "import { describe, expect, it, vi } from 'vitest';",
     "import { createElement } from 'react';",
     "import { flushSync } from 'react-dom';",
     "import { createRoot } from 'react-dom/client';",
+    ...imports,
+    ...(env?.fetch ? ["import { afterAll } from 'vitest';"] : []),
     'import { ' + target.name + ' as Subject } from ' + quote(specifier) + ';',
+    ...(env?.fetch
+      ? [
+          '',
+          'vi.hoisted(() => {',
+          "  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));",
+          '});',
+          'afterAll(() => { vi.unstubAllGlobals(); });',
+        ]
+      : []),
+    ...(env?.axios
+      ? [
+          '',
+          "vi.mock('axios', () => {",
+          '  const request = vi.fn(async () => ({ data: {}, status: 200 }));',
+          '  const api = Object.assign(request, {',
+          '    request, get: request, post: request, put: request, patch: request, delete: request,',
+          '    create: vi.fn(),',
+          '  });',
+          '  api.create.mockReturnValue(api);',
+          '  return { default: api };',
+          '});',
+        ]
+      : []),
     '',
     'describe(' + quote(names.suite) + ', () => {',
   ];
@@ -179,10 +245,12 @@ function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
       '    document.body.append(host);',
       '    const root = createRoot(host);',
       '    const onClick = vi.fn();',
+      ...setup,
       '    try {',
-      '      flushSync(() => root.render(createElement(Subject, { disabled: ' +
-        disabled +
-        ", onClick }, 'Test')));",
+      '      const props = { disabled: ' + disabled + ", onClick, children: 'Test' };",
+      '      const subject = createElement(Subject, props);',
+      ...wrap,
+      '      flushSync(() => root.render(' + tree + '));',
       "      const button = host.querySelector('button');",
       "      if (!button) throw new Error('Expected a button');",
       '      expect(button.disabled).toBe(' + disabled + ');',
@@ -193,6 +261,7 @@ function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
       '      expect(onClick).toHaveBeenCalledTimes(' + (row.expected === 'true' ? 1 : 0) + ');',
       '    } finally {',
       '      root.unmount();',
+      ...(env?.query ? ['      client.clear();'] : []),
       '      host.remove();',
       '    }',
       '  });',
