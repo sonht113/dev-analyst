@@ -100,6 +100,8 @@ export const ideStyles = `
 #panel.ide #actions {gap:2px}
 #panel.ide #actions button {color:var(--muted)}
 #panel.ide #actions button[aria-pressed=true] {color:var(--active)}
+#panel.ide .ide-related:not([hidden]) {display:flex;flex-wrap:wrap;gap:6px;padding:6px 14px;border-bottom:1px solid var(--line)}
+#panel.ide .ide-related button {background:var(--tint);color:var(--active);padding:5px 9px;font-size:12px;font-weight:600}
 #panel.ide .ide-tabs {padding:0 10px;gap:4px;background:var(--bg);overflow-x:auto;scrollbar-width:thin}
 #panel.ide .ide-tabs button {position:relative;height:35px;padding:0 10px;border-radius:5px 5px 0 0}
 #panel.ide .ide-tabs button[aria-pressed=true] {color:var(--active);font-weight:600}
