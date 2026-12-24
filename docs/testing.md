@@ -354,3 +354,7 @@ Mỗi bundler chạy bốn kịch bản trên bản sao tạm của playground N
 - Vào `/orders/42`. Tiêu đề phía server phải trả `UNKNOWN` và không phát yêu cầu inspector. Nút client phải có bằng chứng, tăng bộ đếm và gửi POST refresh.
 
 Các lượt giải thích mới và Chat phải trả `READY` và `miss`, có trạng thái `inference-verified` và ít nhất một nhận định `INFERRED` kèm file và dòng. Bài test dùng từ khóa trong các câu trả lời kết hợp với kiểm tra hành vi bằng Chromium. Cần đọc câu trả lời khi đánh giá đầy đủ ngữ nghĩa và phủ định. Bộ test mặc định không bật các lượt gọi này.
+
+## Inspector client workflows
+
+After building packages, run `pnpm exec playwright test --workers=1 --grep "Structured Edit|Inspector generates and runs|Unit Test"`. These journeys use fixture AI responses, real local runners and disposable app copies. Coverage needs the matching Vitest V8 provider. Runtime checks verify query omission and stopping observation. Paired write failure and stale undo are exercised in `packages/server/src/source-edit.test.ts`.

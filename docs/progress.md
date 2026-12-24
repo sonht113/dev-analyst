@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Client testing and controlled edits · 2026-12-24
+
+[ADR 0083](adr/0083-inspector-testing.md) records bounded callback tracing, structured and async results, button component tests, local resource and UI state observation, Playwright generation, V8 summaries, failed-case follow-ups, paired JSX edits and Jest unit runs. The scope is client-side. Live AI authentication and backend analysis are outside these checks.
+
 ## Vitest matcher comparison · 2026-12-23
 
 [Merge review](adr/0082-vitest-merge.md) now compares exact scalar results across matchers. Matching inputs with weaker assertions keep their new tests and appear in the preview. On Windows, 29 focused tests and three Chromium merge journeys passed with real Vitest and a fixture provider.

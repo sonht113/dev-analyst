@@ -89,7 +89,7 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 ## Kiểm thử
 
-Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest**. Khi chỉ duyệt trên máy hoặc xem Component Test, hướng dẫn kết thúc ở **Duyệt ca**.
+Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
 
 Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
 
@@ -109,7 +109,16 @@ Với **Component Test**, chọn `canApprove` để xem bảng điều kiện v�
 
 [Phase 2](adr/0079-unit-test-review.md) hỗ trợ tối đa 12 ca mỗi đích. Biểu thức phức tạp có thể thiếu kỳ vọng, và một số kiểu dữ liệu chưa tạo được mẫu an toàn. Bạn vẫn có thể duyệt ca khi AI tắt.
 
+### Theo dõi API, trạng thái và tạo test Playwright
+
+1. Mở **Theo dõi API và trạng thái · Playwright** rồi bấm **Bắt đầu theo dõi**. Nếu Inspector che nút, kéo bảng sang bên hoặc dùng bàn phím để kích hoạt nút. Cửa sổ quan sát kéo dài 60 giây và giữ tối đa 20 sự kiện. Bấm **Dừng theo dõi** để dừng sớm.
+2. Đối chiếu thời lượng, mã HTTP nếu có và đường dẫn trùng với mã nguồn. Chỉ hiện fetch hoặc XHR cùng origin. Nhiều thao tác có thể dùng chung đường dẫn. Danh sách trạng thái gồm `disabled`, `hidden`, `aria-disabled`, `aria-expanded`, `aria-pressed` và `aria-busy`. Không đọc React state nội bộ, nội dung request hay giá trị nhập.
+3. Bấm **Tạo test Playwright** rồi **Sao chép Playwright**. Lưu thành file `.spec.ts` trong thư mục test Playwright, đặt `TEST_URL` trỏ đến màn hình cần thử và chạy bằng Playwright của dự án. Bổ sung bước chuẩn bị nếu trạng thái phụ thuộc dữ liệu hoặc đăng nhập. Test kiểm tra một phần tử duy nhất, hiển thị và các cờ hỗ trợ. Kiểm tra lại selector khi bố cục đổi.
+
 ### Tạo bản nháp Vitest
+
+- Với kết quả object hoặc mảng, nhập JSON đúng cấu trúc từng trường. Với hàm async đơn giản khai báo `Promise<T>`, test dùng `await`. Chọn **Jest** ở **Trình chạy test** để tạo Unit Test `.jest.test.ts` riêng. Đổi runner sẽ hủy bản xem trước.
+- Với **Button** đủ điều kiện, xác nhận hai ca rồi bấm **Sinh Component Test với AI**. Vitest dùng React và jsdom để kiểm tra `disabled` và số lần gọi `onClick` với props mẫu. Kỳ vọng `true` nghĩa là gọi một lần, `false` là không gọi. Bảng `canApprove` vẫn dùng để kiểm tra điều kiện nghiệp vụ riêng.
 
 1. Bật [quyền sinh test](configuration.md#vitest-drafts) và cấp quyền cho file chứa hàm. Chọn một hàm TypeScript đủ điều kiện rồi bấm **Xác nhận bộ ca**. Nút **Sinh Unit Test với AI** bên cạnh sẽ sáng lên.
 2. Bấm **Sinh Unit Test với AI** để mở bản xem trước trên máy. Kiểm tra khai báo hàm, từng ID, đối số và kết quả dự kiến trong JSON, provider, model, số byte và đường dẫn gợi ý. Ghi chú PM ở lại trình duyệt. Bạn có thể kiểm tra runner trong **Nguồn và test liên quan** trước khi quyết định dùng Vitest.
@@ -125,6 +134,8 @@ Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xá
 2. Bấm **Ghi file mới** để tạo file `.test.ts` cạnh module. Nếu đã có file, xem hướng dẫn ghép bên dưới.
 3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
 4. Sau khi lưu, bấm **Đóng** rồi **Tải lại danh sách hàm** để thêm ca vào file vừa tạo. Chọn lại hàm và duyệt bộ ca mới. Thao tác tải lại xóa chỉnh sửa ca trong phiên hiện tại. Nếu phiên đã hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
+
+Kết quả có thể kèm độ phủ dòng, nhánh, hàm và câu lệnh cho file nguồn được chọn trong lượt chạy này. Khi có ca mới thất bại, đóng hộp duyệt rồi bấm **Xem câu hỏi phân tích lỗi với AI**. Kiểm tra câu hỏi trong Chat trước khi gửi. Dữ liệu giả dài có thể bị lược bớt. AI chỉ đề xuất cách sửa dựa trên câu hỏi và bằng chứng được phép. Kỳ vọng đã duyệt được giữ nguyên.
 
 ### Ghép vào file Vitest đã có
 
@@ -146,7 +157,7 @@ Chọn chữ JSX hoặc thuộc tính có sẵn như `title`, `placeholder`, `ar
 
 **Quick Edit trong workspace.** Nhập yêu cầu, chẳng hạn “Đổi chữ 保存 thành 登録”. Chọn **Dùng gợi ý** nếu vùng đề xuất khớp ý định. Nếu sửa điều kiện hoặc xử lý click, kiểm tra thêm các tham khảo trong **Xem ngữ cảnh**. Khi vào thẳng từ popup gọn, mở phần này để đổi model và effort. Bỏ chọn các đoạn không cần thiết rồi mở **Dữ liệu gửi AI** để xem JSON của yêu cầu đầu tiên. Lệnh hệ thống và schema do provider cung cấp riêng. Các vị trí gọi trong cảnh báo ảnh hưởng chỉ là bằng chứng tĩnh tìm được trong phạm vi cha.
 
-Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh dấu thêm tối đa ba thuộc tính đủ điều kiện trong cùng file. Xem từng vùng trong diff. **Áp dụng** ghi cả nhóm và **Hoàn tác** khôi phục cả nhóm. Chỉ cần một vùng chồng lấn, sai ID hoặc sai phiên bản là cả đề xuất bị từ chối. Sửa cục bộ và Structured Edit chỉ duyệt một lần. Muốn chỉnh tiếp, tạo đề xuất mới.
+Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh dấu thêm tối đa ba thuộc tính đủ điều kiện trên tối đa hai file, ví dụ thuộc tính của nút chung và prop tại nơi gọi. Kiểm tra tên file của từng vùng. Khi sửa hai file, Inspector kiểm tra cú pháp và phiên bản, bỏ qua chẩn đoán kiểu. Nếu ghi file thứ hai thất bại, Inspector cố khôi phục file đầu khi nội dung vẫn khớp. Kiểm tra cả hai file nếu thấy cảnh báo khôi phục chưa xong. Xem từng vùng trong diff. **Áp dụng** ghi cả nhóm và **Hoàn tác** khôi phục cả nhóm. Chỉ cần một vùng chồng lấn, sai ID hoặc sai phiên bản là cả đề xuất bị từ chối. Sửa cục bộ và Structured Edit chỉ duyệt một lần. Muốn chỉnh tiếp, tạo đề xuất mới.
 
 **Kiểm tra TypeScript trong workspace.** Mở dòng **TypeScript** trong hộp duyệt để xem số lỗi mới, lỗi đã hết và thay đổi symbol. Kết quả chỉ bao phủ file đang sửa với các import đã tải, thiếu thư viện chuẩn và kiểu từ package. Hãy kiểm tra thêm bằng lệnh của dự án. Nếu phát hiện lỗi mới hoặc chưa kiểm tra đầy đủ, bạn vẫn có thể duyệt thủ công.
 
@@ -275,7 +286,7 @@ Dùng **Alt + Hover** trên phần còn hiện của màn hình. Di chuột vào
 
 ### Kiểm tra nút duyệt trên playground Next.js
 
-Bài này dùng bản Next.js. Ở bản React, nút duyệt dùng `Button` chung. Inspector dẫn đến `handleApprove` và các điều kiện trong mã gọi nút, nhưng [chưa lần tiếp được đến API](playgrounds.md#react-playground) vì hàm duyệt lấy từ context.
+Bài này dùng bản Next.js. Ở bản React, chọn nút duyệt rồi mở **Nguồn** để xem quan hệ suy luận từ `handleApprove` qua `useOrders()`, `approveOrders` tới `POST /api/orders/approve`. Việc inspect không gửi yêu cầu duyệt.
 
 Với quyền reviewer và chưa chọn đơn, dùng **Alt+Click** để ghim nút duyệt hàng loạt. Trong **Tổng quan**, kiểm tra trạng thái **Đang khóa** và bốn điều kiện trong `page.tsx`. Tài khoản phải có quyền reviewer, có ít nhất một đơn được chọn, tất cả đơn đã chọn đều chờ duyệt và không có thao tác đang xử lý. Chọn đơn chờ duyệt #42 rồi bỏ chọn. Trạng thái chuyển sang **Đang bật** rồi trở về **Đang khóa**. Điều kiện trong mã vẫn là `disabled={!canApprove}`. **Luồng xử lý** dẫn từ `onApprove` đến `saveOrder`. Để kiểm tra ảnh hưởng của API, tìm `POST /api/next-orders` trong **Ảnh hưởng API**.
 
