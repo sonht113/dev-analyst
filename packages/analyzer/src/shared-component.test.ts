@@ -214,3 +214,18 @@ export function App({run}){return <main>${Array.from({ length: count }, (_, inde
   expect(many[39]?.controls?.[0]?.label).toBe('番39');
   expect((await uses(maxUsages + 6))('Button').usages).toHaveLength(maxUsages);
 });
+
+it('groups conditional siblings without grouping repeated rows or separate conditions', async () => {
+  const flow = await analyze({
+    'src/App.tsx': `function Button(props){return <button {...props}/>}
+export function App({visible,rows}){return <main>{visible&&<><Button/><Button/></>}{visible&&<Button/>}{rows.map(row=><><Button/><Button/></>)}</main>}`,
+  });
+  const sites = flow('Button').usages;
+  expect(sites[0]?.siblingGroup).toBeTypeOf('number');
+  expect(sites[1]?.siblingGroup).toBe(sites[0]?.siblingGroup);
+  expect(sites.slice(2).map((site) => site.siblingGroup)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});

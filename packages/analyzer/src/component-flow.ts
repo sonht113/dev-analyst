@@ -447,11 +447,28 @@ class ScreenDescriber {
           ...(privateAncestor(usage.element) ? { private: true as const } : {}),
           ...guardedRoute(usage, component),
           hosts: this.hosts.of(usage),
-          single: this.guards(usage.element, usage.parent).length === 0,
+          ...this.placement(usage),
           ...this.facts(component, usage),
         })),
       });
     }
+  }
+  private placement(usage: Usage) {
+    const guards = this.guards(usage.element, usage.parent);
+    if (!guards.length) return { single: true };
+    const self = ts.isJsxOpeningElement(usage.element) ? usage.element.parent : usage.element;
+    const parent = self.parent;
+    if (
+      !(ts.isJsxFragment(parent) || ts.isJsxElement(parent)) ||
+      guards.some((g) => g.branch === 'each')
+    )
+      return { single: false };
+    // A fragment can be conditionally rendered as one unit. Exclude nested
+    // callbacks, which can place the same children zero or many times.
+    for (let n: ts.Node = parent; n !== usage.parent.fn; n = n.parent) {
+      if (ts.isSourceFile(n) || isFunction(n)) return { single: false };
+    }
+    return { single: false, siblingGroup: parent.getStart() };
   }
   private facts(component: ComponentInfo, usage: Usage | null) {
     const { data, filters } = this.data(component, usage);

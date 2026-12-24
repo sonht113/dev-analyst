@@ -159,6 +159,16 @@ it('selects the exact place only when mounted order proves it', () => {
       instance: { index: 0, total: 2 },
     }).candidates,
   ).toBe(2);
+  const guarded = (group: number) =>
+    flow('B', [], {
+      usages: [
+        { ...usage('first', false), siblingGroup: 1 },
+        { ...usage('second', false), siblingGroup: group },
+      ],
+    });
+  expect(names(guarded(1), 1, 2)).toEqual([['second'], 1]);
+  expect(names(guarded(2), 1, 2)).toEqual([[], 2]);
+  expect(names(guarded(1), 0, 1)).toEqual([[], 2]);
   const repeated = flow('B', [], { usages: [usage('first', false), usage('second')] });
   expect(names(repeated, 1, 2)).toEqual([[], 2]);
 });

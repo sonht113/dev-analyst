@@ -1099,10 +1099,28 @@ test('react Vite: selected call sites agree across Source and Business after par
   await writeFile(
     join(fresh.root, 'src/App.tsx'),
     parent('/updated')
+      .replace('<main>', '<main>{Boolean(first)&&<>')
+      .replace('</main>', '</>}</main>')
+      .replace('id="second"', 'id="grouped"'),
+  );
+  await verify('grouped', '/updated', '/left');
+  await writeFile(
+    join(fresh.root, 'src/App.tsx'),
+    parent('/updated')
       .replace('<Action id="first" go={first}/>', '{false && <Action id="first" go={first}/>}')
       .replace('id="second"', 'id="conditional"'),
   );
   await select(page, '#conditional');
+  // HMR starts a new analysis. Wait for its stable source links before choosing one.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.analysis.state,
+        ),
+      { timeout: 15000 },
+    )
+    .toBe('READY');
   const card = page.locator('devanalyst-inspector #panel');
   for (const tab of ['source', 'business']) {
     await card.locator('.ide-tabs [data-icon=' + tab + ']').click();

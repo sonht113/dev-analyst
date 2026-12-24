@@ -448,6 +448,8 @@ export interface ComponentUsage {
   };
   /** Rendered exactly once where it is written, so source order equals mounted order. */
   readonly single: boolean;
+  /** Same direct JSX sibling list under one guard, never inside an iterator. */
+  readonly siblingGroup?: number;
   readonly data: readonly ComponentData[];
   readonly conditions: readonly ComponentCondition[];
   readonly actions: readonly ComponentAction[];
