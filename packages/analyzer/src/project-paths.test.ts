@@ -2,7 +2,13 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createStaticAnalyzer, mergeProjectPaths, readTsconfigPaths } from './index.js';
+import {
+  analyzeScreen,
+  screenLimits,
+  createStaticAnalyzer,
+  mergeProjectPaths,
+  readTsconfigPaths,
+} from './index.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -105,4 +111,24 @@ it('keeps the nearest sources when an aliased project exceeds the file limit', a
   expect(result.diagnostics.map((item) => item.code)).toContain('FILE_LIMIT');
   expect(Object.keys(result.sourceHashes)).toHaveLength(4);
   expect(result.findings.length).toBeGreaterThan(0);
+});
+
+it('keeps the higher priority miss while skipping lower priority shadow files', async () => {
+  const root = await project({
+    'src/App.tsx':
+      "import {save} from './save';export function App(){return <button onClick={save}/>}",
+    'src/save.tsx': "export function save(){return fetch('/first')}",
+    'src/save.js': "export function save(){return fetch('/shadow')}",
+    'src/save/index.ts': "export function save(){return fetch('/index')}",
+  });
+  const run = () =>
+    analyzeScreen({ workspaceRoot: root, limits: { ...screenLimits, maxFiles: 2 } }, [
+      { file: 'src/App.tsx', start: null, end: null },
+    ]);
+  const result = await run();
+  expect(result.completion).toBe('complete');
+  expect(result.missing).toContain('src/save.ts');
+  expect(Object.keys(result.hashes).sort()).toEqual(['src/App.tsx', 'src/save.tsx']);
+  await writeFile(join(root, 'src/save.ts'), "export function save(){return fetch('/preferred')}");
+  expect(Object.keys((await run()).hashes).sort()).toEqual(['src/App.tsx', 'src/save.ts']);
 });

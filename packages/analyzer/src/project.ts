@@ -345,7 +345,13 @@ export async function loadProject(
   async function resolveImport(specifier: string, importer: string): Promise<string | null> {
     if (specifier.startsWith('/') || specifier.includes('\0') || specifier.includes('?'))
       return null;
-    for (const base of bases(specifier, importer)) {
+    const locations = bases(specifier, importer);
+    // On the common single-base path, TypeScript can prove the first .ts/.tsx
+    // winner before probing lower-priority siblings and directory indexes.
+    // Keep every preceding miss for cache invalidation.
+    const resolveKnown = () =>
+      ts.resolveModuleName(specifier, virtualRoot + importer, compilerOptions, host).resolvedModule;
+    for (const base of locations) {
       const stem = /\.[cm]?[jt]sx?$/.test(base) ? base.replace(/\.[cm]?[jt]sx?$/, '') : base;
       const candidates = /\.[tj]sx?$/.test(base)
         ? [stem + '.ts', stem + '.tsx', stem + '.d.ts', base, stem + '.js', stem + '.jsx']
@@ -365,14 +371,21 @@ export async function loadProject(
               '/index.jsx',
             ].map((extension) => base + extension),
           ];
-      for (const candidate of new Set(candidates)) await read(candidate);
+      for (const candidate of new Set(candidates)) {
+        const text = await read(candidate);
+        if (
+          text === null ||
+          !mode.selectedExports ||
+          locations.length !== 1 ||
+          posix.extname(base) !== '' ||
+          !(candidate === stem + '.ts' || candidate === stem + '.tsx')
+        )
+          continue;
+        const file = resolveKnown()?.resolvedFileName;
+        if (file === virtualRoot + candidate) return aliases.get(candidate) ?? candidate;
+      }
     }
-    const resolved = ts.resolveModuleName(
-      specifier,
-      virtualRoot + importer,
-      compilerOptions,
-      host,
-    ).resolvedModule;
+    const resolved = resolveKnown();
     return resolved
       ? (aliases.get(resolved.resolvedFileName.slice(virtualRoot.length)) ??
           resolved.resolvedFileName.slice(virtualRoot.length))

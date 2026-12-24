@@ -57,6 +57,8 @@ it('retains the expected JSX, handlers, disabled gates and APIs across a large b
       expect(result.completion).toBe('complete');
       expect(Object.keys(result.hashes).sort()).toEqual(['App.tsx', 'index.ts', 'service.ts']);
       expect(result.missing.some((name) => name.startsWith('widget'))).toBe(false);
+      expect(result.missing).not.toContain('service.tsx');
+      expect(result.missing).not.toContain('service/index.ts');
       const controls = result.components.flatMap((c) => c.controls ?? []);
       for (const i of ids) {
         const line = i + 3 + 2 * Math.floor(i / 20);
