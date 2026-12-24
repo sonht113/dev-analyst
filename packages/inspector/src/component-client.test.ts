@@ -536,3 +536,28 @@ it('abandons a file with no final frame and ignores it if it arrives during the 
     vi.useRealTimers();
   }
 });
+
+it('evicts least recently used snapshots when the screen item budget is exhausted', () => {
+  const { client, id, send } = setup();
+  function load(name: string) {
+    client.describe(target(name));
+    for (let i = 0; i < 16; i++)
+      client.accept(
+        update(id(), {
+          state: i === 15 ? 'READY' : 'ANALYZING',
+          reset: i === 0,
+          items: Array.from({ length: 32 }, () => text),
+        }),
+      );
+  }
+  load('First');
+  load('Second');
+  client.describe(target('First'));
+  expect(send).toHaveBeenCalledTimes(2);
+  load('Third');
+  client.describe(target('First'));
+  expect(send).toHaveBeenCalledTimes(3);
+  client.describe(target('Second'));
+  expect(send).toHaveBeenCalledTimes(4);
+  client.stop();
+});

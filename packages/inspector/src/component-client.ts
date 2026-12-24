@@ -659,6 +659,8 @@ export function createComponentClient(options: {
     exploring = Boolean(target.explore);
     const known = exploring ? undefined : cache.get(key);
     if (known) {
+      cache.delete(key);
+      cache.set(key, known);
       current = { ...known, version: ++version };
       options.changed();
       return;
@@ -980,7 +982,14 @@ export function createComponentClient(options: {
         version: ++version,
       };
       if (input.state === 'READY' && !exploring) {
-        if (cache.size >= 32) cache.delete(cache.keys().next().value ?? '');
+        // Bound both entry count and the total retained items on large screens.
+        let retained = current.items.length;
+        for (const entry of cache.values()) retained += entry.items.length;
+        for (const [key, entry] of cache) {
+          if (cache.size < 32 && retained <= 1200) break;
+          retained -= entry.items.length;
+          cache.delete(key);
+        }
         cache.set(signature, current);
       }
       options.changed();

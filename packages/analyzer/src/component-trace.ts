@@ -412,7 +412,15 @@ export class ComponentTracer {
     const value = this.returned(target.fn);
     return property(value ?? undefined, name) ?? null;
   }
+  private readonly returnedCache = new WeakMap<ts.FunctionLikeDeclaration, ts.Expression | null>();
   private returned(fn: ts.FunctionLikeDeclaration): ts.Expression | null {
+    const cached = this.returnedCache.get(fn);
+    if (cached !== undefined) return cached;
+    const value = this.computeReturned(fn);
+    this.returnedCache.set(fn, value);
+    return value;
+  }
+  private computeReturned(fn: ts.FunctionLikeDeclaration): ts.Expression | null {
     if (!fn.body) return null;
     if (!ts.isBlock(fn.body)) return fn.body;
     let found: ts.Expression | null = null;
@@ -668,7 +676,15 @@ export class ComponentTracer {
     if (depth === 0) this.requests.set(root, result);
     return result;
   }
+  private readonly requestCache = new WeakMap<ts.CallExpression, ComponentApi | null>();
   request(call: ts.CallExpression): ComponentApi | null {
+    const cached = this.requestCache.get(call);
+    if (cached !== undefined) return cached;
+    const value = this.computeRequest(call);
+    this.requestCache.set(call, value);
+    return value;
+  }
+  private computeRequest(call: ts.CallExpression): ComponentApi | null {
     const direct = requestOf(this.model, call);
     const request = direct ?? forwardedAxios(this.model, call);
     if (!request) return null;
