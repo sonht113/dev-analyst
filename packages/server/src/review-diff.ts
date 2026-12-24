@@ -78,7 +78,7 @@ export function pairLines(lines: readonly DiffLine[]) {
   return pairs;
 }
 
-function highlight(source: string) {
+export function highlight(source: string) {
   return tokenize(source)
     .map(({ kind, text }) =>
       kind === 'plain'

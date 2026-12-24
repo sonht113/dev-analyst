@@ -1,5 +1,6 @@
 import type { SourceReference, TestTarget } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
+import { inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
 import { assessReview, type createReview, type ReviewRow } from './test-review.js';
 
@@ -15,6 +16,34 @@ function button(parent: HTMLElement, title: string, action: () => void) {
   el.addEventListener('click', action);
   return el;
 }
+export function testGuide(locale: DisplayLanguage, generation: boolean) {
+  const { t } = words(locale);
+  const element = document.createElement('div');
+  element.className = 'test-guide';
+  const list = add(element, 'ol');
+  list.setAttribute('aria-label', t('Các bước kiểm thử', 'Testing steps', 'テストの手順'));
+  const steps = [
+    ['choose', t('Chọn hàm', 'Select', '対象選択')],
+    ['review', t('Duyệt ca', 'Review', 'ケース確認')],
+  ] as const;
+  const stages = generation
+    ? ([...steps, ['preview', t('Xem trước', 'Preview', '送信確認')], ['ready', 'Vitest']] as const)
+    : steps;
+  const items = stages.map(([stage, label]) => ({ stage, node: add(list, 'li', label) }));
+  const hint = add(element, 'p');
+  hint.setAttribute('aria-live', 'polite');
+  function show(stage: 'choose' | 'review' | 'preview' | 'ready', instruction: string) {
+    const current = items.findIndex((item) => item.stage === stage);
+    items.forEach(({ node }, index) => {
+      if (index === current) node.setAttribute('aria-current', 'step');
+      else node.removeAttribute('aria-current');
+      node.dataset['marker'] = index < current ? '✓' : String(index + 1);
+    });
+    hint.textContent = instruction;
+  }
+  return { element, show };
+}
+
 export function showScenarios(
   host: HTMLElement,
   locale: DisplayLanguage,
@@ -22,17 +51,21 @@ export function showScenarios(
   review: ReturnType<typeof createReview>,
   open: ((source: SourceReference) => Promise<void>) | undefined,
   disabled: boolean,
-  mountDraft: (bar: HTMLElement) => () => void,
+  mountDraft: (bar: HTMLElement, guide: ReturnType<typeof testGuide>) => () => void,
+  generation: boolean,
 ) {
   const { plan, rows } = review;
   const { t, expected } = words(locale);
   host.replaceChildren();
   host.className = 'test-review';
+  const guide = testGuide(locale, generation && target.kind === 'unit');
+  host.append(guide.element);
   const heading = add(
     host,
     'h4',
     target.name + ' · ' + t('Duyệt ca', 'Review cases', 'ケースを確認'),
   );
+  heading.tabIndex = -1;
   const kinds = {
     base: t('Cơ sở', 'Baseline', '基本'),
     branch: t('Điều kiện', 'Branch', '条件'),
@@ -53,7 +86,7 @@ export function showScenarios(
   const rules = add(host, 'details');
   add(rules, 'summary', t('Điều kiện trong source', 'Source conditions', 'ソースの条件'));
   for (const entry of plan.rules) {
-    add(rules, 'code', entry.text);
+    inlineCode(rules, entry.text);
     link(rules, entry.source);
   }
   if (plan.partial || plan.omitted) {
@@ -70,9 +103,8 @@ export function showScenarios(
     );
   }
   if (target.kind === 'component') {
-    add(
-      host,
-      'p',
+    guide.show(
+      'review',
       t(
         'Cần Component Test. Mỗi dòng thay đổi một điều kiện. Kiểm tra thêm trạng thái nút và callback trên component.',
         'Component Test required. Vary one condition at a time. Verify the control state and callback on the component.',
@@ -130,9 +162,8 @@ export function showScenarios(
     return;
   }
   if (!plan.returns.length) {
-    add(
-      host,
-      'p',
+    guide.show(
+      'review',
       t(
         'Không thể tạo dữ liệu an toàn cho kiểu này.',
         'Cannot safely construct these inputs.',
@@ -142,7 +173,7 @@ export function showScenarios(
     return;
   }
   add(
-    host,
+    rules,
     'p',
     t(
       'Chỉ kiểm tra hàm này. Quyền, trạng thái giao diện và callback cần kiểm tra riêng.',
@@ -151,9 +182,11 @@ export function showScenarios(
     ),
   );
   const names = plan.parameters.map((p) => p.name).join(', ');
-  add(host, 'code', '[' + names + '] → ' + plan.returns.join(' | '));
+  inlineCode(heading, '[' + names + '] → ' + plan.returns.join(' | '));
+  const help = add(host, 'details');
+  add(help, 'summary', t('Cách nhập dữ liệu', 'How to enter data', '入力方法'));
   add(
-    host,
+    help,
     'p',
     t(
       'Nhập mảng đối số và kỳ vọng bằng JSON. Dùng "" cho chuỗi rỗng. Để trống nếu chưa rõ. Chỉ dùng dữ liệu giả.',
@@ -161,6 +194,16 @@ export function showScenarios(
       '引数の配列と期待値は JSON で指定します。空文字は ""、不明は空欄にします。合成データのみ使用してください。',
     ),
   );
+  if (plan.parameters.length === 1 && plan.parameters[0]?.shape.kind === 'array')
+    add(
+      help,
+      'p',
+      t(
+        'Ví dụ, [[]] truyền một danh sách rỗng cho hàm.',
+        'For example, [[]] passes one empty list to the function.',
+        '例として、[[]] は空の配列を 1 つ渡します。',
+      ),
+    );
   const bar = add(host, 'div');
   bar.className = 'test-review-actions';
   const notice = add(host, 'p');
@@ -178,7 +221,7 @@ export function showScenarios(
     update();
   });
   confirm.className = 'test-primary';
-  const updateDraft = mountDraft(bar);
+  const updateDraft = mountDraft(bar, guide);
   host.append(body);
   function update() {
     const { issues, ready, cases } = assessReview(plan, rows);
@@ -196,6 +239,7 @@ export function showScenarios(
         t('Hợp lệ sau gộp', 'Ready after merging', '統合後') +
         ' ' +
         cases.length;
+    notice.dataset['state'] = review.locked ? 'confirmed' : ready ? 'valid' : 'incomplete';
     updateDraft();
     const labels = {
       duplicate: t(
@@ -241,25 +285,54 @@ export function showScenarios(
       label.append(row.id + ' · ' + (row.original ? kinds[row.original.kind] : manual));
       const rule = row.original && plan.rules[row.original.rule];
       if (rule) {
-        add(box, 'code', rule.text);
+        inlineCode(box, rule.text);
         link(box, rule.source);
       }
       const inputLabel = t('Đối số JSON', 'JSON arguments', '引数 JSON');
-      add(box, 'span', inputLabel);
-      const input = add(box, 'textarea');
+      const fields = add(box, 'div');
+      fields.className = 'test-fields';
+      const args = add(fields, 'div');
+      const result = add(fields, 'div');
+      const caption = add(args, 'div');
+      caption.className = 'test-label';
+      add(caption, 'span', inputLabel);
+      const input = add(args, 'textarea');
       input.setAttribute('aria-label', row.id + ' ' + inputLabel);
-      input.rows = row.input.length > 80 ? 4 : 2;
+      input.rows = row.input.length > 80 ? 5 : 2;
       input.spellcheck = false;
       input.value = row.input;
+      if (row.original && row.input === row.original.input) {
+        const preview = add(args, 'div');
+        preview.className = 'test-json';
+        preview.tabIndex = 0;
+        let sample = row.input;
+        if (sample.length > 50) {
+          try {
+            sample = JSON.stringify(JSON.parse(sample), null, 2);
+          } catch {
+            // Show the original input for correction if a suggestion is incomplete.
+            sample = row.input;
+          }
+        }
+        inlineCode(preview, sample);
+        input.hidden = true;
+        const edit = button(caption, t('Sửa', 'Edit', '編集'), () => {
+          preview.remove();
+          edit.remove();
+          input.hidden = false;
+          input.focus();
+        });
+        edit.setAttribute('aria-label', row.id + ' · ' + edit.textContent + ' ' + inputLabel);
+      }
       const baseline = row.original?.expected;
+      const title = add(result, 'span');
+      const output = add(result, 'input');
       if (row.original)
         add(
-          box,
+          result,
           'p',
           inferred + ' · ' + (baseline === undefined ? unknown : JSON.stringify(baseline)),
         );
-      const title = add(box, 'span');
-      const output = add(box, 'input');
       output.autocomplete = 'off';
       output.value = row.expected;
       output.setAttribute('aria-label', row.id + ' ' + expected);
@@ -270,16 +343,18 @@ export function showScenarios(
       );
       add(box, 'span', notes);
       const note = add(box, 'textarea');
-      note.rows = 2;
+      note.rows = 1;
       note.maxLength = 800;
       note.value = row.note;
       note.setAttribute('aria-label', row.id + ' ' + notes);
-      const diff = add(box, 'p');
-      const message = add(box, 'span');
+      const diff = add(result, 'p');
+      diff.className = 'test-diff';
+      const footer = add(box, 'div');
+      footer.className = 'test-case-footer';
+      const message = add(footer, 'span');
       messages.set(row, message);
       function refresh() {
-        title.textContent =
-          expected + ' · ' + (row.edited ? manual : baseline === undefined ? unknown : inferred);
+        title.textContent = row.edited ? expected + ' · ' + manual : expected;
         const changed = !!row.original && row.input !== row.original.input;
         diff.textContent = changed
           ? t(
@@ -317,7 +392,7 @@ export function showScenarios(
         review.edit(row, { selected: select.checked });
         update();
       };
-      button(box, t('Xóa ca', 'Delete case', '削除') + ' ' + row.id, () => {
+      button(footer, t('Xóa ca', 'Delete case', '削除') + ' ' + row.id, () => {
         review.remove(row);
         draw();
         addCase.focus();
@@ -326,5 +401,4 @@ export function showScenarios(
     update();
   }
   draw();
-  heading.tabIndex = -1;
 }

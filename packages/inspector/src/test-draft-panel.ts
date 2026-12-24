@@ -2,6 +2,8 @@ import type { TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
 import type { createReview } from './test-review.js';
 import type { createComponentClient } from './component-client.js';
 import type { DisplayLanguage } from './inspection-strings.js';
+import type { testGuide } from './scenario-panel.js';
+import { paintBlock, inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
 
 export function draftPanel(
@@ -13,6 +15,8 @@ export function draftPanel(
   report: TestReport,
   request: ReturnType<typeof createComponentClient>['testTargets'],
   signal: AbortSignal,
+  guide: ReturnType<typeof testGuide>,
+  refreshTargets: () => void,
 ) {
   const { t } = words(locale);
   const box = document.createElement('section');
@@ -22,6 +26,7 @@ export function draftPanel(
   parent.append(box);
   let work: AbortController | undefined;
   let last = review.locked;
+  const reload = t('Tải lại danh sách hàm', 'Refresh targets', '対象を再取得');
   let closeReview: (() => void) | undefined;
   function stop() {
     closeReview?.();
@@ -99,6 +104,17 @@ export function draftPanel(
         return;
       window.clearTimeout(timeout);
       status.textContent = data.status;
+      if ('saved' in data && data.saved === true && !box.querySelector('.test-refresh')) {
+        guide.show(
+          'ready',
+          t(
+            'Đã lưu file. Để thêm ca mới, tải lại danh sách hàm rồi chọn lại hàm cần kiểm thử.',
+            'File saved. To add more cases, refresh the list and select the function again.',
+            '保存しました。ケースを追加するには、一覧を更新して関数を選び直します。',
+          ),
+        );
+        action(reload, refreshTargets).className = 'test-refresh';
+      }
     }
     const timeout = window.setTimeout(failed, 10000);
     closeReview = dispose;
@@ -157,6 +173,33 @@ export function draftPanel(
     entry.disabled = !review.locked || !report.generation;
     if (signal.aborted) return;
     if (message) add('p', message).setAttribute('role', 'alert');
+    if (!review.locked) {
+      parent.prepend(guide.element);
+      guide.show(
+        'review',
+        t(
+          'Chọn ca, kiểm tra kết quả mong đợi rồi bấm “Xác nhận bộ ca”. Chỉ dùng dữ liệu giả.',
+          'Select cases, check expected results, then choose “Confirm cases”. Use synthetic data only.',
+          'ケースを選び、期待値を確認して「ケースを確定」を押します。合成データのみ使用してください。',
+        ),
+      );
+    } else {
+      box.prepend(guide.element);
+      guide.show(
+        report.generation ? 'preview' : 'review',
+        report.generation
+          ? t(
+              'Bấm “Sinh Unit Test với AI” để xem trước trên máy. Bạn sẽ duyệt dữ liệu trước khi gửi.',
+              'Choose “Generate unit tests with AI” to preview the data locally before sending.',
+              '「AI で単体テストを生成」で送信前にデータを確認できます。',
+            )
+          : t(
+              'Đã xác nhận bộ ca trên máy. Bạn có thể chỉnh sửa rồi xác nhận lại.',
+              'Cases confirmed locally. Edit a case to review again.',
+              'ローカルで確定しました。編集すると再度確認できます。',
+            ),
+      );
+    }
     if (!report.generation) {
       add(
         'p',
@@ -166,39 +209,13 @@ export function draftPanel(
           'Vitest 下書きには ai.enabled と ai.generateTests を有効にしてください。',
         ),
       );
-    } else {
-      add(
-        'p',
-        review.locked
-          ? t(
-              'Xem trước trên máy. Chỉ gửi dữ liệu khi bạn duyệt ở bước tiếp theo.',
-              'Preview locally. Data is sent only after approval in the next step.',
-              'ローカルで確認し、次のステップで承認した場合のみ送信します。',
-            )
-          : t(
-              'Xác nhận bộ ca để xem trước dữ liệu gửi AI và tạo bản nháp Vitest.',
-              'Confirm cases to preview the data for a Vitest draft.',
-              'ケースを確定すると Vitest の送信内容を確認できます。',
-            ),
-      );
     }
     if (focus) reveal(entry.disabled ? box : entry);
   }
-  function steps(stage: 'preview' | 'generating' | 'ready') {
-    box.replaceChildren();
+  function steps(stage: 'preview' | 'generating' | 'ready', hint: string) {
+    box.replaceChildren(guide.element);
     box.dataset['stage'] = stage;
-    const list = add('ol');
-    const current = stage === 'preview' ? 0 : stage === 'generating' ? 1 : 2;
-    const labels = [
-      t('Xem trước', 'Preview', '確認'),
-      t('Sinh mã', 'Generate', '生成'),
-      t('Kết quả', 'Result', '結果'),
-    ];
-    labels.forEach((text, i) => {
-      const item = add('li', text, list);
-      if (i === current) item.setAttribute('aria-current', 'step');
-      item.dataset['marker'] = i < current ? '✓' : String(i + 1);
-    });
+    guide.show(stage === 'generating' ? 'preview' : stage, hint);
   }
   const cancel = t('Hủy', 'Cancel', 'キャンセル');
   async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>) {
@@ -212,7 +229,16 @@ export function draftPanel(
     entry.textContent = generating
       ? t('Đang sinh mã…', 'Generating…', '生成中…')
       : t('Đang kiểm tra…', 'Checking…', '確認中…');
-    steps(generating ? 'generating' : 'preview');
+    steps(
+      generating ? 'generating' : 'preview',
+      generating
+        ? t(
+            'AI đặt tên các ca. DevAnalyst tạo mã từ các giá trị đã duyệt.',
+            'AI names the cases. DevAnalyst builds assertions from your approved values.',
+            'AI がケース名を付け、承認済みの値から DevAnalyst がコードを生成します。',
+          )
+        : hint,
+    );
     add(
       'strong',
       generating
@@ -258,6 +284,18 @@ export function draftPanel(
         ? draft.stage !== 'ready' || draft.grant !== intent.grant
         : draft.stage !== 'preview')
     ) {
+      if (error === 'SOURCE_CHANGED') {
+        start(
+          t(
+            'Nguồn hoặc phiên duyệt đã thay đổi. Tải lại danh sách để chọn lại hàm. Các chỉnh sửa ca hiện tại sẽ bị xóa.',
+            'Source or review changed. Refresh to select the function again. This discards current case edits.',
+            'ソースまたは確認状態が変わりました。一覧を更新して関数を選び直してください。ケースの編集は破棄されます。',
+          ),
+          focused,
+        );
+        action(reload, refreshTargets);
+        return;
+      }
       const limit = ['AI_BUDGET_EXCEEDED', 'ANALYSIS_LIMIT'].includes(error);
       return start(
         error +
@@ -276,7 +314,20 @@ export function draftPanel(
         focused,
       );
     }
-    steps(draft.stage);
+    steps(
+      draft.stage,
+      draft.stage === 'preview'
+        ? t(
+            'Kiểm tra dữ liệu bên dưới rồi bấm “Gửi AI và tạo bản nháp Vitest”. Ghi chú PM ở lại trình duyệt.',
+            'Review the payload, then send it to generate a Vitest draft. PM notes stay in the browser.',
+            '内容を確認し、AI に送信して Vitest 下書きを作成します。メモは送信されません。',
+          )
+        : t(
+            'Bấm mã ca để xem dòng kiểm tra. Đối chiếu mã trước khi lưu hoặc sao chép.',
+            'Choose a case ID to find its assertion. Check the code before saving or copying.',
+            'ケース ID で検証行に移動します。保存やコピーの前にコードを確認してください。',
+          ),
+    );
     entry.disabled = false;
     entry.textContent =
       draft.stage === 'preview'
@@ -310,17 +361,9 @@ export function draftPanel(
         ),
       );
     if (draft.stage === 'preview') {
-      add(
-        'p',
-        draft.bytes +
-          ' bytes · ' +
-          t(
-            'Kiểm tra dữ liệu sẽ gửi AI. Ghi chú PM ở lại trình duyệt.',
-            'Review what will be sent to AI. PM notes stay in the browser.',
-            'AI に送る内容を確認してください。メモは送信されません。',
-          ),
-      );
-      const payload = add('pre', draft.payload);
+      add('span', draft.bytes + ' bytes', header);
+      const payload = add('pre');
+      inlineCode(payload, draft.payload);
       payload.tabIndex = 0;
       action(
         t(
@@ -360,6 +403,22 @@ export function draftPanel(
             : permissions.write || (permissions.merge && !permissions.run)
               ? t('Ghi file', 'Write file', '保存')
               : t('Chạy Vitest', 'Run Vitest', 'Vitest を実行');
+      if (permissions.run && (existing ? permissions.merge : permissions.write)) {
+        guide.show(
+          'ready',
+          t(
+            'Bấm mã ca để xem dòng kiểm tra. Chọn “' +
+              title +
+              '”, duyệt phần ghi file rồi bấm “Chạy Vitest”.',
+            'Select a case ID to locate its assertion. Choose “' +
+              title +
+              '”, review the changes, then run Vitest.',
+            'ケース ID で検証行を表示します。「' +
+              title +
+              '」で変更を確認し、保存してから Vitest を実行します。',
+          ),
+        );
+      }
       action(title, () => openReview(permissions.port, draft.grant, title, status)).className =
         'test-primary';
     } else {
@@ -372,21 +431,50 @@ export function draftPanel(
         ),
       );
     }
-    const code = add('textarea');
-    code.readOnly = true;
-    code.rows = 10;
-    code.spellcheck = false;
-    code.wrap = 'off';
-    code.value = draft.code;
+    const code = add('pre');
+    code.tabIndex = 0;
     code.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
-    for (const line of draft.lines)
-      action(line.id + ' · L' + line.line, () => {
-        const parts = code.value.split('\n');
-        const from = parts.slice(0, line.line - 1).join('\n').length + 1;
-        code.focus();
-        code.setSelectionRange(from, from + (parts[line.line - 1]?.length ?? 0));
-        code.scrollTop = (line.line - 2) * parseFloat(getComputedStyle(code).lineHeight);
-      });
+    paintBlock(code, [{ code: draft.code, line: 1, verbatim: true }]);
+    function selectCode(first: Node, last: Node) {
+      code.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.setStartBefore(first);
+      range.setEndAfter(last);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    code.onkeydown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        selectCode(code, code);
+      }
+    };
+    const links = add('div');
+    links.className = 'test-lines';
+    for (const { id, line } of draft.lines) {
+      const row = code.children.item(line - 1);
+      if (!(row instanceof HTMLElement)) continue;
+      row.dataset['assertion'] = id;
+      action(
+        id + ' · L' + line,
+        () => {
+          let last = row;
+          while (
+            !last.textContent?.trimEnd().endsWith(';') &&
+            last.nextElementSibling instanceof HTMLElement
+          )
+            last = last.nextElementSibling;
+          selectCode(row, last);
+          const body = parent.closest<HTMLElement>('#panel-body');
+          if (body && code.getBoundingClientRect().top < bar.getBoundingClientRect().bottom)
+            body.scrollTop +=
+              code.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4;
+          code.scrollTop += row.getBoundingClientRect().top - code.getBoundingClientRect().top - 28;
+        },
+        links,
+      );
+    }
     const copy = action(
       t('Sao chép mã', 'Copy code', 'コードをコピー'),
       () => {
@@ -397,14 +485,13 @@ export function draftPanel(
             copy.textContent = t('Đã sao chép', 'Copied', 'コピー済み');
           })
           .catch(() => {
-            code.focus();
-            code.select();
+            selectCode(code, code);
             copy.textContent = t('Dùng Ctrl/Cmd+C', 'Use Ctrl/Cmd+C', 'Ctrl/Cmd+C でコピー');
           });
       },
       header,
     );
-    copy.className = 'test-primary';
+    if (!permissions) copy.className = 'test-primary';
     action(t('Tạo lại', 'Start over', '再作成'), () => start('', true));
     if (focused) reveal(box);
   }

@@ -5,7 +5,8 @@ import type { ElementMetadata } from './metadata.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { words } from './qa-cases.js';
 import { createReview } from './test-review.js';
-import { showScenarios } from './scenario-panel.js';
+import { paintBlock } from './code-view.js';
+import { showScenarios, testGuide } from './scenario-panel.js';
 import { draftPanel } from './test-draft-panel.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '') {
@@ -77,8 +78,27 @@ export function createTestsPanel(
     draft = session;
     const send = request;
     function show(current: ReturnType<typeof createReview>, snapshot: TestReport) {
-      showScenarios(host, locale, target, current, open, disabled, (bar) =>
-        draftPanel(host, bar, locale, current, target, snapshot, send, session.signal),
+      showScenarios(
+        host,
+        locale,
+        target,
+        current,
+        open,
+        disabled,
+        (bar, guide) =>
+          draftPanel(
+            host,
+            bar,
+            locale,
+            current,
+            target,
+            snapshot,
+            send,
+            session.signal,
+            guide,
+            refreshTargets,
+          ),
+        !!snapshot.generation,
       );
       if (trigger?.matches(':focus') && !session.signal.aborted) {
         body.scrollTop += host.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
@@ -123,6 +143,15 @@ export function createTestsPanel(
     status.textContent = '';
     list.replaceChildren();
   }
+  function refreshTargets() {
+    if (!request || !key || !identity) return;
+    discard();
+    selected = '';
+    body.scrollTop = 0;
+    loadTargets(request);
+    status.tabIndex = -1;
+    status.focus({ preventScroll: true });
+  }
   function render() {
     const { t } = words(locale);
     const unknown = t('Chưa xác định', 'Unknown', '未確認');
@@ -139,6 +168,25 @@ export function createTestsPanel(
     );
     for (const key of vitestFormats) if (!available.has(key)) vitestFormats.delete(key);
     if (!available.has(selected)) selected = '';
+    const units = targets.some((target) => target.kind === 'unit');
+    if (available.size) {
+      const guide = testGuide(locale, units && !!result.generation);
+      list.append(guide.element);
+      guide.show(
+        'choose',
+        units
+          ? t(
+              'Bấm tên hàm có nhãn Unit Test để xem dữ liệu mẫu và kết quả mong đợi.',
+              'Choose a Unit Test function to review sample inputs and expected results.',
+              'Unit Test の関数名を選ぶと、入力例と期待値が表示されます。',
+            )
+          : t(
+              'Chọn tên có nhãn Component Test để xem bảng điều kiện.',
+              'Choose a Component Test to review its conditions.',
+              'Component Test を選び、条件表を確認します。',
+            ),
+      );
+    }
     status.textContent = candidates.length
       ? t(
           'Chưa xác định được nơi gọi. Kiểm tra các vị trí sau.',
@@ -147,7 +195,7 @@ export function createTestsPanel(
         )
       : targets.length
         ? available.size
-          ? t('Chọn hàm để kiểm thử', 'Choose a test target', 'テスト対象を選択')
+          ? ''
           : t(
               'Chưa có hàm phù hợp để kiểm thử độc lập.',
               'No eligible standalone function found.',
@@ -158,14 +206,17 @@ export function createTestsPanel(
             'No target found for this JSX.',
             '選択した JSX の対象が見つかりません。',
           );
-    if (limited) status.textContent += ' · ' + label(locale, 'partialAnalysis');
+    if (limited)
+      status.textContent += (status.textContent ? ' · ' : '') + label(locale, 'partialAnalysis');
     for (const candidate of candidates) add(list, 'code', locationOf(candidate));
     if (result.context.length) {
       const detail = add(list, 'details');
       add(detail, 'summary', t('JSX và nơi gọi', 'JSX and call site', 'JSX と呼び出し元'));
       for (const entry of result.context) {
         add(detail, 'code', locationOf(entry.source));
-        add(detail, 'pre', entry.code);
+        paintBlock(add(detail, 'pre'), [
+          { code: entry.code, line: entry.source.start?.line ?? null },
+        ]);
       }
     }
     const reasons = {
@@ -230,6 +281,7 @@ export function createTestsPanel(
       if (target.kind === 'unit' || target.kind === 'component') {
         const button = add(head, 'button', target.name);
         button.type = 'button';
+        button.className = 'test-pick';
         buttons.set(button, key);
         button.setAttribute('aria-pressed', String(selected === key));
         button.addEventListener('click', () => {
@@ -256,7 +308,7 @@ export function createTestsPanel(
         t('Nguồn và test liên quan', 'Source and related tests', 'ソースと関連テスト'),
       );
       add(detail, 'code', [...target.via, target.source].map(locationOf).join(' → '));
-      if (target.preview) add(detail, 'pre', target.preview);
+      if (target.preview) paintBlock(add(detail, 'pre'), [{ code: target.preview, line: null }]);
       const local = target.manifests.find((m) => m.file !== 'package.json');
       const frameworks = new Set([
         ...target.tests.flatMap((f) => f.runners),
@@ -383,11 +435,14 @@ export function createTestsPanel(
     }
     draft?.abort();
     key = snapshot.requestId;
+    loadTargets(request);
+  }
+  function loadTargets(fetch: NonNullable<typeof request>) {
     const run = ++epoch;
     loading = true;
     result = undefined;
     render();
-    void request(key, identity).then((report) => {
+    void fetch(key, identity).then((report) => {
       if (run !== epoch) return;
       loading = false;
       if (!report || graph !== report.graph) {

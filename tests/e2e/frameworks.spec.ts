@@ -48,7 +48,13 @@ async function fixture(
           'package.json',
         ]
       : ['app', 'next.config.ts', 'dev.mjs', 'package.json'];
-  for (const file of files) await cp(join(content, file), join(root, file), { recursive: true });
+  for (const file of files)
+    await cp(join(content, file), join(root, file), {
+      recursive: true,
+      // A previous manual Inspector session may already have written the test under review.
+      filter: (path) =>
+        !playground || !/[\\/]entities[\\/]order[\\/]selectors\.(?:test|spec)\.tsx?$/.test(path),
+    });
   await writeFile(
     join(root, 'tsconfig.json'),
     JSON.stringify({
@@ -1567,6 +1573,8 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     const review = tests.locator('.test-review'),
       r3 = review.locator('[data-case=R3]');
     await expect(r3).toBeVisible({ timeout: 15000 });
+    await expect(review.locator('[aria-current=step]')).toHaveText('Review');
+    await expect(r3.locator('.test-json .tok-number').first()).toBeVisible();
     await r3.locator('input:not([type=checkbox])').fill('50');
     await r3.locator('textarea').last().fill('private PM note');
     const draft = review.locator('.test-draft');
@@ -1578,6 +1586,7 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     await expect(preview).toBeDisabled();
     await confirm.click();
     await expect(preview).toBeFocused();
+    await expect(review.locator('[aria-current=step]')).toHaveText('Preview');
     await expect(preview).toBeInViewport({ ratio: 0.95 });
     await expect(draft).toBeInViewport({ ratio: 0.95 });
     await expect(tests.locator('article:has([aria-pressed=true]) details')).not.toHaveAttribute(
@@ -1596,33 +1605,34 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     await expect(generate).toBeInViewport({ ratio: 0.95 });
     await expect(draft.locator('[aria-current=step]')).toHaveText('Preview');
     await generate.press('Enter');
-    await expect(draft.locator('[aria-current=step]')).toHaveText('Generate');
+    await expect(draft).toHaveAttribute('data-stage', 'generating');
     await expect(draft.getByRole('timer')).toContainText(/Waiting [1-9]/);
     await expect(draft.getByRole('button', { name: 'Cancel' })).toBeInViewport();
-    const code = draft.locator('textarea');
+    const code = draft.locator('pre.source-code');
     await expect(code).toBeVisible({ timeout: 20000 });
     await expect(code).toBeInViewport({ ratio: 0.8 });
-    await expect(draft.locator('[aria-current=step]')).toHaveText('Result');
+    await expect(draft.locator('[aria-current=step]')).toHaveText('Vitest');
+    await expect(code.locator('.tok-function').first()).toHaveText('describe');
     await expect(draft.getByRole('timer')).toHaveCount(0);
     await expect(draft.getByRole('button', { name: 'Copy code' })).toBeInViewport();
     expect(await page.evaluate(() => window.scrollY)).toBe(hostScroll);
     expect((await calls()).map((c) => c.input)).toEqual([exact]);
-    await expect(code).toHaveValue(/activeRevenue as subject/);
-    await expect(code).toHaveValue(/\.toBe\(50\)/);
+    await expect(code).toContainText('activeRevenue as subject');
+    await expect(code).toContainText('.toBe(50)');
     await expect(draft).toContainText('Not run');
     await expect(draft.getByRole('button', { name: /Write file|Run Vitest/ })).toHaveCount(0);
     await draft.getByRole('button', { name: /R3 · L/ }).click();
-    expect(
-      await code.evaluate((el: HTMLTextAreaElement) =>
-        el.value.slice(el.selectionStart, el.selectionEnd),
-      ),
-    ).toContain('.toBe(50)');
+    await expect(code.locator('[data-assertion=R3]')).toBeInViewport();
+    const selection = () => page.evaluate(() => window.getSelection()?.toString());
+    expect(await selection()).toContain('.toBe(50)');
+    await code.press('ControlOrMeta+a');
+    expect(await selection()).toBe(await code.textContent());
     await draft.getByRole('button', { name: 'Copy code' }).press('Enter');
     await expect
       .poll(async () =>
         (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'),
       )
-      .toBe(await code.inputValue());
+      .toBe(await code.textContent());
     await page.evaluate(() =>
       Object.defineProperty(navigator, 'clipboard', {
         value: { writeText: () => Promise.reject(Error('denied')) },
@@ -1631,6 +1641,7 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     );
     await draft.getByRole('button', { name: 'Copied' }).click();
     await expect(draft).toContainText('Ctrl/Cmd+C');
+    expect(await selection()).toBe(await code.textContent());
     await r3.locator('input:not([type=checkbox])').fill('250');
     await expect(code).toHaveCount(0);
     await expect(preview).toBeDisabled();
@@ -1743,6 +1754,7 @@ for (const { expected, matcher, suffix } of [
           name: merge ? 'Merge into existing file' : 'Write new file',
         });
         await expect(save).toBeEnabled();
+        await expect(frame.locator('pre .tok-function').first()).toBeVisible();
         await draft.locator('iframe').evaluate((el) => {
           if (el instanceof HTMLElement) el.style.opacity = '0';
         });
@@ -1774,7 +1786,9 @@ for (const { expected, matcher, suffix } of [
           if (partial) expect(saved).toContain('expect(sum([])).toBe(0);');
           expect(saved).toContain('check("R3 · ');
         } else
-          expect(await readFile(file, 'utf8')).toBe(await draft.locator('textarea').inputValue());
+          expect(await readFile(file, 'utf8')).toBe(
+            await draft.locator('pre.source-code').textContent(),
+          );
         await run.click();
         const total = merge && !partial ? 7 : 8;
         const summary =
@@ -1787,6 +1801,18 @@ for (const { expected, matcher, suffix } of [
         );
         await draft.getByRole('button', { name: 'Close' }).click();
         await expect(draft.getByRole('status')).toContainText(summary);
+        const refresh = draft.getByRole('button', { name: 'Refresh targets' });
+        await expect(refresh).toBeVisible();
+        if (!merge && expected === '250') {
+          await refresh.click();
+          await expect(tests.locator('.test-guide [aria-current=step]')).toHaveText('Select');
+          await tests.getByRole('button', { name: 'activeRevenue', exact: true }).click();
+          await expect(review.locator('[aria-current=step]')).toHaveText('Review');
+          await review.getByRole('button', { name: 'Confirm cases' }).click();
+          await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+          await draft.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
+          await expect(open).toBeVisible({ timeout: 20000 });
+        }
         await open.click();
         await expect(run).toBeVisible();
         await writeFile(file, '// existing manual test');
@@ -1899,6 +1925,7 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await tab.press('Enter');
   const revenue = tests.getByRole('button', { name: 'activeRevenue', exact: true });
   await expect(revenue).toBeVisible({ timeout: 20000 });
+  await expect(tests.locator('.test-guide [aria-current=step]')).toHaveText('Chọn hàm');
   await expect(tests).toContainText('orderTotal');
   await expect(tests).toContainText('value={formatMoney(activeRevenue(orders))}');
   await expect(tests).not.toContainText('countByStatus');
@@ -1908,6 +1935,11 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   const r3 = review.locator('[data-case=R3]');
   const result = r3.locator('input:not([type=checkbox])');
   await expect(result).toHaveValue('250', { timeout: 15000 });
+  await expect(review.locator('[aria-current=step]')).toHaveText('Duyệt ca');
+  await expect(review.locator('.test-guide li')).toHaveCount(2);
+  await r3.getByRole('button', { name: 'R3 · Sửa Đối số JSON' }).click();
+  await expect(r3.locator('textarea').first()).toBeFocused();
+  await expect(result).toHaveValue('250');
   await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('280');
   await result.fill('50');
   await r3.locator('textarea').last().fill('PM chỉ tính đơn đã giao');
