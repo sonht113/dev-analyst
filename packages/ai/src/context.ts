@@ -889,6 +889,7 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
   )
     throw aiError('AI_CONTEXT_REJECTED');
   const targets: {
+    file: string;
     targetId: string;
     fragment: string;
     start: number;
@@ -902,21 +903,25 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
       request.draft !== undefined
     )
       throw aiError('AI_CONTEXT_REJECTED');
-    const file = request.source.file;
     for (const item of [{ ...request, targetId: attribute }, ...(request.additional ?? [])]) {
       deadline.check();
       if (
         !item ||
         typeof item.targetId !== 'string' ||
         !/^scope-\d{1,2}$/.test(item.targetId) ||
-        item.source?.file !== file ||
-        item.revision !== request.revision
+        !item.source ||
+        (item.source.file === request.source.file && item.revision !== request.revision)
       )
+        throw aiError('AI_CONTEXT_REJECTED');
+      const file = item.source.file;
+      if (new Set([...targets.map((t) => t.file), file]).size > 2)
         throw aiError('AI_CONTEXT_REJECTED');
       const part = await read(item, 'target');
       if (
         targets.some(
-          (t) => t.targetId === item.targetId || (part.start < t.end && part.end > t.start),
+          (t) =>
+            t.targetId === item.targetId ||
+            (t.file === file && part.start < t.end && part.end > t.start),
         )
       )
         throw aiError('AI_CONTEXT_REJECTED');
@@ -928,7 +933,7 @@ export async function prepareEdit(options: Options, request: EditRequest, deadli
         'attribute',
       );
       if (!range) throw aiError('AI_CONTEXT_REJECTED');
-      targets.push({ targetId: item.targetId, ...part, range });
+      targets.push({ file, targetId: item.targetId, ...part, range });
     }
   }
   const context: string[] = [];

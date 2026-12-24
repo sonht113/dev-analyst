@@ -228,7 +228,14 @@ export function createEditControls(
     const json = JSON.stringify({
       instruction: instruction.value.trim(),
       ...(method === 'attribute' ? { targetId: target } : {}),
-      ...(extra.size ? { additional: selectedAttributes() } : {}),
+      ...(extra.size
+        ? {
+            additional: selectedAttributes().map(({ targetId, fragment }) => ({
+              targetId,
+              fragment,
+            })),
+          }
+        : {}),
       fragment,
       ...(context.length ? { context } : {}),
     });
@@ -331,9 +338,9 @@ export function createEditControls(
       choices.className = 'additional-attributes';
       const title = document.createElement('legend');
       title.textContent = {
-        en: 'Also edit in this file',
-        vi: 'Sửa thêm trong cùng file',
-        ja: '同じファイルで追加編集',
+        en: 'Also edit selected attributes',
+        vi: 'Chọn thêm thuộc tính cần sửa',
+        ja: '属性を追加で選択',
       }[language];
       choices.append(title);
       for (const item of preview.attributes) {
@@ -346,7 +353,7 @@ export function createEditControls(
           else extra.delete(item.targetId);
           refresh();
         });
-        label.append(field, item.fragment);
+        label.append(field, (item.file ? item.file + ' · ' : '') + item.fragment);
         choices.append(label);
       }
       list.append(choices);
