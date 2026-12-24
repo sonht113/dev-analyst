@@ -218,3 +218,33 @@ it('keeps multiline fixtures readable and locates later assertions in drafts and
   expect(updated.split('\r\n')[Number(merged.lines[1]?.line) - 1]).toContain('expect(subject(1))');
   expect(planVitestMerge(updated, draft.file, target, cases, labels).kind).toBe('duplicate');
 });
+
+it('pins provider wrappers and API mocks to the selected local component template', () => {
+  const button = {
+    ...target,
+    source: { ...target.source, file: 'src/Save.tsx' },
+    name: 'Save',
+    kind: 'component' as const,
+    renderButton: true as const,
+  };
+  const environment = { redux: true, query: true, router: true, fetch: true, axios: true } as const;
+  const cases = [{ id: 'R1', input: '[false]', expected: 'true' }];
+  const options = { ...names, environment };
+  const draft = buildVitestDraft(button, cases, options);
+  for (const token of [
+    'configureStore',
+    'QueryClientProvider',
+    'client.clear()',
+    'MemoryRouter',
+    'vi.unstubAllGlobals()',
+    "vi.mock('axios'",
+  ])
+    expect(draft.code).toContain(token);
+  expect(draft.code.split('\n')[(draft.lines[0]?.line ?? 0) - 1]).toContain(
+    'toHaveBeenCalledTimes(1)',
+  );
+  expect(() => verifyVitestDraft(draft.code, button, cases, names)).toThrow();
+  expect(() =>
+    verifyVitestDraft(draft.code.replace('retry: false', 'retry: true'), button, cases, options),
+  ).toThrow();
+});

@@ -95,7 +95,15 @@ export type ReviewedCases = z.infer<typeof reviewedCasesSchema>;
 export const testDraftIntentSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('preview'),
-    local: z.strictObject({}).optional(),
+    local: z
+      .strictObject({
+        redux: z.literal(true).optional(),
+        query: z.literal(true).optional(),
+        router: z.literal(true).optional(),
+        fetch: z.literal(true).optional(),
+        axios: z.literal(true).optional(),
+      })
+      .optional(),
     graph: digest,
     language: z.enum(['en', 'vi', 'ja']),
     format: z.enum(['vitest', 'jest']),

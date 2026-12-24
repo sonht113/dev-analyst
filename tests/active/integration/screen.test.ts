@@ -792,6 +792,9 @@ function other(){return 0}`;
       code: expect.stringContaining('expect(subject(1)).toBe(50)'),
     });
     expect((await submit({ ...offline, graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');
+    expect((await submit({ ...offline, local: { redux: true } }))?.error).toBe(
+      'AI_CONTEXT_REJECTED',
+    );
     expect(await f.inferences()).toEqual([]);
     if (generateTests) {
       expect((await submit({ ...preview, graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');

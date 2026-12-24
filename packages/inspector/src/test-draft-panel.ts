@@ -256,6 +256,41 @@ export function draftPanel(
       )
     : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
   const environment: NonNullable<Extract<TestDraftIntent, { action: 'preview' }>['local']> = {};
+  if (target.renderButton) {
+    const options = add('details', '', parent);
+    add(
+      'summary',
+      t('Môi trường Vitest cục bộ', 'Local Vitest setup', 'ローカル Vitest 設定'),
+      options,
+    );
+    add(
+      'p',
+      t(
+        'Cần cài thư viện đã chọn và jsdom. Mock trả JSON rỗng, chỉ dùng với fixture độc lập.',
+        'Install selected libraries and jsdom. Mocks return empty JSON. Use isolated fixtures only.',
+        '選択したライブラリと jsdom が必要です。空の JSON を返すモックは独立したテスト用です。',
+      ),
+      options,
+    );
+    for (const [key, name] of [
+      ['redux', 'Redux Toolkit'],
+      ['query', 'TanStack Query'],
+      ['router', 'MemoryRouter'],
+      ['fetch', 'Mock fetch'],
+      ['axios', 'Mock Axios'],
+    ] as const) {
+      const option = add('label', '', options);
+      const check = add('input', '', option);
+      check.type = 'checkbox';
+      option.append(' ' + name + ' ');
+      check.onchange = () => {
+        if (check.checked) environment[key] = true;
+        else delete environment[key];
+        start();
+      };
+    }
+    box.before(options);
+  }
   function preview(approved?: Preview, local = false) {
     if (!review.locked || work || (!local && !report.generation)) return;
     void run(

@@ -169,6 +169,7 @@ export async function testDraft(options: {
                 ? '確認済みの期待値と一致する'
                 : 'matches the approved result',
         })),
+        ...(target.renderButton ? { environment: local } : {}),
       },
       null,
       randomUUID(),
