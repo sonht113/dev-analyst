@@ -2,6 +2,16 @@ import type { ComponentControl } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 import { privateElement } from './metadata.js';
 import { words } from './qa-cases.js';
+import {
+  maxSteps,
+  maxTransfer,
+  readSteps,
+  expressionOf,
+  renderSteps,
+  testIdPattern,
+  validEndpoint,
+  type WorkflowStep,
+} from './test-workflow.js';
 import { paintBlock } from './code-view.js';
 
 const flags = [
@@ -32,7 +42,8 @@ function selector(target: Element) {
     el && el !== document.documentElement;
     el = el.parentElement
   ) {
-    if (path.length >= 16 || !/^[a-z][a-z0-9-]*$/.test(el.localName)) return;
+    if (path.length >= 16 || el.localName.length > 48 || !/^[a-z][a-z0-9-]*$/.test(el.localName))
+      return;
     let n = 1;
     for (
       let sibling = el.previousElementSibling;
@@ -55,9 +66,7 @@ export function runtimeChecks(host: HTMLElement) {
   let dispose: (() => void) | undefined;
   let current: Element | undefined;
   let key = '';
-  // Steps contain only explicitly entered QA IDs or structural paths. Keep
-  // them across selections, never across documents or inspector instances.
-  const steps: { locator: string; click: boolean }[] = [];
+  const steps: WorkflowStep[] = [];
   let expires = 0;
   let expire: number | undefined;
   let refresh: (() => void) | undefined;
@@ -102,13 +111,14 @@ export function runtimeChecks(host: HTMLElement) {
       return node;
     }
     const paths = new Set<string>();
+    const endpoints = new Set<string>();
     for (const c of controls)
       for (const e of c.action?.effects ?? []) {
         if (e.type !== 'api') continue;
-        const path = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\/[\w./-]{1,180})$/.exec(
-          e.text,
-        )?.[1];
-        if (path && !path.startsWith('//') && paths.size < 12) paths.add(path);
+        if (endpoints.size < 12 && validEndpoint(e.text)) {
+          endpoints.add(e.text);
+          paths.add(e.text.slice(e.text.indexOf(' ') + 1));
+        }
       }
     box.hidden = false;
     append(
@@ -202,9 +212,9 @@ export function runtimeChecks(host: HTMLElement) {
     append(
       'p',
       t(
-        'Chọn phần tử rồi thêm bước. Tự thao tác trên trang và chọn phần tử tiếp theo. Tạo test để kiểm tra trạng thái cuối. Tối đa 12 bước, tự xóa sau 5 phút.',
-        'Select an element and add a step. Perform the action yourself and select the next element. Generate to check the final state. Up to 12 steps, cleared after 5 minutes.',
-        '要素を選んでステップを追加し、画面を操作して次の要素を選択します。生成時に最終状態を検証します。最大12件、5分後に消去。',
+        'Chọn phần tử rồi thêm bước. Tự thao tác trên trang và chọn phần tử tiếp theo. Tạo test để kiểm tra trạng thái cuối. Tối đa 40 bước, tự xóa sau 5 phút.',
+        'Select an element and add a step. Perform the action yourself and select the next element. Generate to check the final state. Up to 40 steps, cleared after 5 minutes.',
+        '要素を選んでステップを追加し、画面を操作して次の要素を選択します。生成時に最終状態を検証します。最大40件、5分後に消去。',
       ),
     );
     const idLabel = append(
@@ -216,6 +226,34 @@ export function runtimeChecks(host: HTMLElement) {
     testId.autocomplete = 'off';
     testId.placeholder = 'save-order';
     idLabel.append(testId);
+    const api = append('select');
+    const apiLabel = append(
+      'label',
+      t('Kiểm tra API sau khi bấm', 'Check API after click', 'クリック後の API 検証'),
+    );
+    apiLabel.append(api);
+    const option = (value: string, name: string) => {
+      const item = document.createElement('option');
+      item.value = value;
+      item.textContent = name;
+      api.append(item);
+    };
+    option('', t('Không kiểm tra', 'No assertion', '検証しない'));
+    for (const endpoint of endpoints) option(endpoint, endpoint);
+    apiLabel.hidden = !endpoints.size;
+    const statusLabel = append(
+      'label',
+      t('Mã HTTP mong đợi', 'Expected HTTP status', '期待 HTTP ステータス'),
+    );
+    const status = document.createElement('input');
+    status.inputMode = 'numeric';
+    status.maxLength = 3;
+    status.value = '200';
+    statusLabel.append(status);
+    statusLabel.hidden = true;
+    api.onchange = () => {
+      statusLabel.hidden = !api.value;
+    };
     const click = append('button', t('Thêm bước bấm', 'Add click', 'クリック追加'));
     const visible = append(
       'button',
@@ -226,12 +264,38 @@ export function runtimeChecks(host: HTMLElement) {
     for (const b of [click, visible, undo, remove]) b.type = 'button';
     const sequence = append('ul');
     sequence.setAttribute('aria-live', 'polite');
+    const transfer = append('details');
+    const summary = document.createElement('summary');
+    summary.textContent = t(
+      'Tiếp tục sau khi chuyển trang',
+      'Continue on another page',
+      '別ページで続行',
+    );
+    const help = document.createElement('p');
+    help.textContent = t(
+      'Xuất và sao chép các bước trước khi rời trang. Trên trang mới, chọn phần tử, dán JSON rồi nhập. Chỉ dùng kịch bản tin cậy. Kiểm tra lại trước khi chạy.',
+      'Export and copy before navigating. On the next page select an element, paste the JSON and import. Only use trusted steps and review before running.',
+      '遷移前にエクスポートしてコピーします。次のページで要素を選択し、JSON を貼り付けてインポートします。信頼できる手順だけを使用してください。',
+    );
+    const data = document.createElement('textarea');
+    data.maxLength = maxTransfer;
+    data.spellcheck = false;
+    data.autocomplete = 'off';
+    data.rows = 4;
+    data.setAttribute('aria-label', t('JSON các bước', 'Workflow JSON', '手順 JSON'));
+    const save = document.createElement('button'),
+      load = document.createElement('button');
+    save.type = load.type = 'button';
+    save.textContent = t('Xuất các bước', 'Export steps', 'エクスポート');
+    load.textContent = t('Nhập các bước', 'Import steps', 'インポート');
+    transfer.append(summary, help, data, save, load);
     const generate = append(
       'button',
       t('Tạo test Playwright', 'Generate Playwright test', 'Playwright テストを生成'),
     );
     generate.type = 'button';
     const note = append('p');
+    note.setAttribute('aria-live', 'polite');
     const pre = append('pre');
     pre.hidden = true;
     let script = '';
@@ -245,32 +309,64 @@ export function runtimeChecks(host: HTMLElement) {
     testId.oninput = invalidate;
     refresh = () => {
       invalidate();
+      data.value = '';
+      save.disabled = !steps.length;
+      load.disabled = !!steps.length;
       sequence.replaceChildren();
       for (const [i, step] of steps.entries()) {
         const item = document.createElement('li');
         item.textContent =
-          String(i + 1) + ' · ' + (step.click ? 'click' : 'visible') + ' · ' + step.locator;
+          String(i + 1) +
+          ' · ' +
+          step.action +
+          ' · ' +
+          expressionOf(step) +
+          (step.response ? ' · ' + step.response.endpoint + ' → ' + step.response.status : '');
         sequence.append(item);
       }
       undo.disabled = remove.disabled = !steps.length;
-      click.disabled = visible.disabled = steps.length >= 12;
+      click.disabled = visible.disabled = steps.length >= maxSteps;
     };
     refresh();
-    function locator(element: Element) {
+    function scheduleExpiry() {
+      window.clearTimeout(expire);
+      expires = Date.now() + 300000;
+      expire = window.setTimeout(clear, 300000);
+      refresh?.();
+    }
+    save.onclick = () => {
+      if (Date.now() >= expires) return clear();
+      data.value = JSON.stringify({ version: 1, steps });
+      data.select();
+    };
+    load.onclick = () => {
+      const next = readSteps(data.value);
+      if (steps.length || !next) {
+        note.textContent = t(
+          'JSON không hợp lệ. Chỉ nhập 1–40 bước đã xuất.',
+          'Invalid JSON. Import 1–40 exported steps only.',
+          'エクスポートした1〜40件の手順を入力してください。',
+        );
+        return;
+      }
+      steps.push(...next);
+      scheduleExpiry();
+      transfer.open = false;
+    };
+    function locator(element: Element): Pick<WorkflowStep, 'by' | 'value'> | undefined {
       if (!element.isConnected || privateElement(element) || element.getRootNode() !== document) {
         reset();
         return;
       }
       const id = testId.value.trim();
       if (id) {
-        if (/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(id)) {
+        if (testIdPattern.test(id)) {
           const matches = document.querySelectorAll('[data-testid="' + id + '"]');
-          if (matches.length === 1 && matches[0] === element)
-            return 'page.getByTestId(' + JSON.stringify(id) + ')';
+          if (matches.length === 1 && matches[0] === element) return { by: 'id', value: id };
         }
       } else {
         const css = selector(element);
-        if (css) return 'page.locator(' + JSON.stringify(css) + ')';
+        if (css) return { by: 'css', value: css };
       }
       note.textContent = t(
         'Cần selector duy nhất khớp phần tử đã chọn.',
@@ -281,15 +377,29 @@ export function runtimeChecks(host: HTMLElement) {
     }
     function addStep(isClick: boolean) {
       if (steps.length && Date.now() >= expires) clear();
-      if (!target || steps.length >= 12) return;
+      if (!target || steps.length >= maxSteps) return;
       invalidate();
       const expression = locator(target);
       if (!expression) return;
-      steps.push({ locator: expression, click: isClick });
-      window.clearTimeout(expire);
-      expires = Date.now() + 300000;
-      expire = window.setTimeout(clear, 300000);
-      refresh?.();
+      const endpoint = api.value;
+      if (
+        isClick &&
+        endpoint &&
+        (!endpoints.has(endpoint) || !/^[2-5][0-9]{2}$/.test(status.value))
+      ) {
+        note.textContent = t(
+          'Chọn API và mã HTTP từ 200 đến 599.',
+          'Choose an API and HTTP status from 200 to 599.',
+          'API と 200〜599 のステータスを指定してください。',
+        );
+        return;
+      }
+      steps.push({
+        ...expression,
+        action: isClick ? 'click' : 'visible',
+        ...(isClick && endpoint ? { response: { endpoint, status: Number(status.value) } } : {}),
+      });
+      scheduleExpiry();
     }
     click.onclick = () => addStep(true);
     visible.onclick = () => addStep(false);
@@ -308,12 +418,11 @@ export function runtimeChecks(host: HTMLElement) {
         '',
         "test('selected control', async ({ page }) => {",
         "  await page.goto(process.env.TEST_URL ?? '/');",
-        ...steps.map((step) =>
-          step.click
-            ? '  await ' + step.locator + '.click();'
-            : '  await expect(' + step.locator + ').toBeVisible();',
-        ),
-        '  const control = ' + expression + ';',
+        ...(steps.some((step) => step.response)
+          ? ['  const origin = new URL(page.url()).origin;']
+          : []),
+        ...renderSteps(steps),
+        '  const control = ' + expressionOf(expression) + ';',
         '  await expect(control).toHaveCount(1);',
         '  await expect(control).toBeVisible();',
         ...(target.matches('button,fieldset')

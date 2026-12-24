@@ -3,7 +3,8 @@ import { serverEventSchema, type InspectorUpdate } from '@devanalyst/core';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
 import { registerNextCodex } from './next-codex.live.js';
 import { stopChild } from '../active/helpers/child.js';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -2235,7 +2236,7 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await review.getByRole('button', { name: 'Sao chép bảng' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('canEdit');
   const runtime = tests.locator('.test-runtime');
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await runtime.getByRole('button', { name: 'Bắt đầu theo dõi' }).click();
   await page.route('**/api/orders/approve?**', (route) =>
     route.fulfill({ status: 200, body: '{}' }),
@@ -2865,7 +2866,7 @@ test('Local component drafts and Playwright steps follow two distinct selections
     "vi.mock('axios'",
   ])
     await expect(code).toContainText(token);
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await runtime.getByLabel(/data-testid/).fill('order-save');
   await runtime.getByRole('button', { name: 'Add click' }).click();
   await expect(page.getByTestId('order-done')).toHaveCount(0);
@@ -2873,7 +2874,7 @@ test('Local component drafts and Playwright steps follow two distinct selections
   await page.getByTestId('order-save').click();
   await select(page, '[data-testid=order-done]');
   await tab.click();
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await expect(runtime.locator('ul li')).toHaveCount(1);
   await runtime.getByLabel(/data-testid/).fill('order-done');
   await runtime.getByRole('button', { name: 'Generate Playwright test' }).click();
@@ -2963,3 +2964,102 @@ for (const [name, jsx, selector, event] of [
     },
   );
 }
+
+test('Playwright handoff replays an authenticated local POST across a full navigation', async ({
+  page,
+}) => {
+  test.setTimeout(70000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'server/demo-api.ts'),
+        `
+  export function demoApi(){return {name:'order-fixture',configureServer(server){
+    server.middlewares.use('/api/confirm',(req,res)=>{
+      res.statusCode=req.method!=='POST'?405:req.headers.cookie?.split('; ').includes('demo=fixture')?201:401;
+      res.end('{}');
+    });
+  }}}
+  `,
+      );
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        `
+    import {createRoot} from 'react-dom/client';
+    function App(){
+      async function save(){
+        const response=await fetch('/api/confirm',{method:'POST'});
+        if(response.status===201)location.assign('/complete');
+      }
+      return <main>{location.pathname==='/complete'
+      ? <button data-testid="finished">Finished</button>
+      : <button data-testid="start-order" onClick={save}>Confirm</button>}</main>
+    }
+    createRoot(document.getElementById('root')).render(<App/>);
+  `,
+      );
+    },
+  );
+  expect((await page.request.post(app.url + '/api/confirm')).status()).toBe(401);
+  await page
+    .context()
+    .addCookies([{ name: 'demo', value: 'fixture', url: app.url, httpOnly: true }]);
+  await page.goto(app.url);
+  const card = page.locator('devanalyst-inspector #panel');
+  const runtime = card.locator('.test-runtime');
+  async function open(id: string) {
+    await connected(page);
+    await select(page, '[data-testid=' + id + ']');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    await runtime.locator(':scope > summary').click({ timeout: 15000 });
+    await runtime.getByLabel(/data-testid/).fill(id);
+  }
+  await open('start-order');
+  await runtime.getByLabel('Check API after click').selectOption('POST /api/confirm');
+  await runtime.getByLabel('Expected HTTP status').fill('201');
+  await runtime.getByRole('button', { name: 'Add click' }).click();
+  const transfer = runtime.getByText('Continue on another page', { exact: true });
+  await transfer.click();
+  await runtime.getByRole('button', { name: 'Export steps' }).click();
+  const input = runtime.getByLabel('Workflow JSON');
+  const raw = await input.inputValue();
+  expect(raw).not.toMatch(/fixture|demo=|http:|Confirm/);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('start-order').click();
+  await page.waitForURL('**/complete');
+  await open('finished');
+  await expect(runtime.locator('ul li')).toHaveCount(0);
+  await transfer.click();
+  await input.fill(raw);
+  await runtime.getByRole('button', { name: 'Import steps' }).click();
+  await expect(runtime.locator('ul li')).toContainText(['POST /api/confirm → 201']);
+  await runtime.getByRole('button', { name: 'Generate Playwright test' }).click();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await runtime.getByRole('button', { name: 'Copy Playwright' }).click();
+  const spec = await page.evaluate(() => navigator.clipboard.readText());
+  expect(spec).toContain('expect(response1.status()).toBe(201)');
+  expect(spec).not.toContain('demo=fixture');
+  // The generated test runs in a new browser. Its project supplies synthetic authentication.
+  const replay = join(app.root, 'replay');
+  await mkdir(replay);
+  await writeFile(join(replay, 'order.spec.ts'), spec);
+  await writeFile(
+    join(replay, 'playwright.config.mjs'),
+    "export default {workers:1,use:{storageState:{cookies:[{name:'demo',value:'fixture',domain:'127.0.0.1',path:'/',expires:-1,httpOnly:true,secure:false,sameSite:'Lax'}],origins:[]}}}",
+  );
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith('TEST_') && !key.startsWith('PW_'),
+    ),
+  );
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [resolve('node_modules/@playwright/test/cli.js'), 'test', 'order.spec.ts', '--reporter=list'],
+    { cwd: replay, env: { ...env, TEST_URL: app.url }, timeout: 35000 },
+  );
+  expect(stdout).toContain('1 passed');
+});

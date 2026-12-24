@@ -125,6 +125,11 @@
       "import": "./dist/test-draft-panel.js",
       "default": "./dist/test-draft-panel.js"
     },
+    "./test-workflow": {
+      "types": "./dist/test-workflow.d.ts",
+      "import": "./dist/test-workflow.js",
+      "default": "./dist/test-workflow.js"
+    },
     "./runtime-checks": {
       "types": "./dist/runtime-checks.d.ts",
       "import": "./dist/runtime-checks.js",
