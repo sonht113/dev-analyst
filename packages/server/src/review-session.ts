@@ -30,7 +30,21 @@ export function editClock(report: (phase: EditStage) => void) {
     },
     render(edit: SourceEdit) {
       mark('diff');
-      const diff = reviewDiff(edit.before, edit.after, edit.source.start?.line ?? 1, edit.parts);
+      const parts = edit.peer
+        ? [edit, edit.peer].flatMap((item) =>
+            (
+              item.parts ?? [
+                {
+                  line: item.source.start?.line ?? 1,
+                  column: item.source.start?.column ?? 1,
+                  before: item.before,
+                  after: item.after,
+                },
+              ]
+            ).map((p) => ({ ...p, file: item.source.file })),
+          )
+        : edit.parts;
+      const diff = reviewDiff(edit.before, edit.after, edit.source.start?.line ?? 1, parts);
       mark();
       return { diff, timings: durations };
     },

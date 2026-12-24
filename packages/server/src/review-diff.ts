@@ -78,7 +78,7 @@ export function pairLines(lines: readonly DiffLine[]) {
   return pairs;
 }
 
-function highlight(source: string) {
+export function highlight(source: string) {
   return tokenize(source)
     .map(({ kind, text }) =>
       kind === 'plain'
@@ -120,13 +120,20 @@ export function reviewDiff(
   before: string,
   after: string,
   start: number,
-  parts?: readonly { before: string; after: string; line: number; column: number }[],
+  parts?: readonly { before: string; after: string; line: number; column: number; file?: string }[],
 ) {
   const sections = parts
     ? parts.map((part, index) => {
         const id = 'part' + index;
         const title =
-          '<div class="part" data-line="' + id + '">' + part.line + ':' + part.column + '</div>';
+          '<div class="part" data-line="' +
+          id +
+          '">' +
+          (part.file ? escapeHtml(part.file) + ' · ' : '') +
+          part.line +
+          ':' +
+          part.column +
+          '</div>';
         const item = diffSection(part.before, part.after, part.line, id);
         return { ...item, inline: title + item.inline, split: title + item.split };
       })

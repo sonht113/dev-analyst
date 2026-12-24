@@ -57,6 +57,15 @@ export function targetPaths(
     for (const s of placement.sites) if (s.mount && candidates.length < 8) candidates.push(s.mount);
     limited = true;
   }
+  const owner = result.componentScopes?.[source.file]?.find(
+    (o) => o.buttonExport && o.elements.some((e) => sameStart(e, source)),
+  );
+  if (owner?.buttonExport && !candidates.length) {
+    paths.set(JSON.stringify(owner.buttonExport), {
+      edge: { kind: 'function', token: source, target: owner.buttonExport, scope: owner.component },
+      via: [source],
+    });
+  }
   const visited = new Set<string>();
   for (const { scope, via } of queue) {
     const key = JSON.stringify(scope);

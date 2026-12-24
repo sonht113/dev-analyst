@@ -198,6 +198,8 @@ export function startBridgeRuntime(options: {
               record(item) &&
               typeof item['targetId'] === 'string' &&
               /^scope-\d{1,2}$/.test(item['targetId']) &&
+              (item['file'] === undefined ||
+                (typeof item['file'] === 'string' && item['file'].length <= 1024)) &&
               typeof item['fragment'] === 'string' &&
               item['fragment'].length <= 8192,
           ))) &&

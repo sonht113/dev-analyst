@@ -9,7 +9,7 @@ import {
   inspectorQuestionSchema,
   type EditSelection,
 } from '@devanalyst/core';
-import { commitEdit, EditLimitError } from './source-edit.js';
+import { commitEdit, EditLimitError, PartialEditError } from './source-edit.js';
 import { editClock, reviewSessions, type Propose } from './review-session.js';
 
 const labels = {
@@ -363,9 +363,11 @@ export function createSourceReview(
         if (controller.signal.aborted || edit.signal.aborted || sessions.full())
           return result('failed', t.changed);
         const { file, start, end } = edit.source;
-        const location = edit.parts
-          ? escapeHtml(file) + ' · ' + edit.parts.map((p) => p.line + ':' + p.column).join(' · ')
-          : `${escapeHtml(file)}:${start?.line}:${start?.column} – ${end?.line}:${end?.column}`;
+        const location = edit.peer
+          ? escapeHtml(file) + ' + ' + escapeHtml(edit.peer.source.file)
+          : edit.parts
+            ? escapeHtml(file) + ' · ' + edit.parts.map((p) => p.line + ':' + p.column).join(' · ')
+            : `${escapeHtml(file)}:${start?.line}:${start?.column} – ${end?.line}:${end?.column}`;
         const { diff, timings } = clock.render(edit);
         const token = sessions.remember(edit, origin, {
           selection: key,
@@ -418,6 +420,15 @@ export function createSourceReview(
         form(sessions.remember(proposal.edit, origin, null), true),
       );
     } catch (error) {
+      if (error instanceof PartialEditError)
+        return result(
+          'failed',
+          lang === 'vi'
+            ? 'Chỉ một file đã thay đổi. Kiểm tra cả hai file trước khi tiếp tục.'
+            : lang === 'ja'
+              ? '一部のみ変更されました。両方のファイルを確認してください。'
+              : 'Partial change. Check both files before continuing.',
+        );
       if (error instanceof EditLimitError)
         return result('failed', error.limit === 'local' ? t.localLimit : t.limit);
       const code = error instanceof DevAnalystError ? error.code : null;

@@ -7,7 +7,7 @@ import type { TestDraft } from '@devanalyst/core';
 import type { VitestMerge } from '@devanalyst/analyzer';
 
 export type ReadyDraft = Extract<TestDraft, { stage: 'ready' }>;
-type RunDraft = ReadyDraft & { merged?: Extract<VitestMerge, { kind: 'merge' }> };
+type RunDraft = ReadyDraft & { subject?: string; merged?: Extract<VitestMerge, { kind: 'merge' }> };
 export type Outcome =
   | 'timeout'
   | 'missing'
@@ -15,6 +15,7 @@ export type Outcome =
   | {
       failed: string[];
       duration: number;
+      coverage?: Coverage;
       existing?: { passed: number; failed: number; skipped: number };
     };
 
@@ -76,6 +77,73 @@ export function verdict(
   return { failed, duration, ...(draft.merged ? { existing } : {}) };
 }
 
+type Coverage = Record<'lines' | 'branches' | 'functions' | 'statements', string>;
+async function summary(path: string, subject: string): Promise<Coverage | undefined> {
+  try {
+    const report = await open(path, 'r');
+    try {
+      const bytes = Buffer.alloc(65537);
+      const { bytesRead } = await report.read(bytes);
+      if (bytesRead === bytes.length) return;
+      const json: unknown = JSON.parse(bytes.toString('utf8', 0, bytesRead));
+      if (!record(json)) return;
+      const row = json[subject];
+      if (!record(row)) return;
+      const result: Coverage = { lines: '', branches: '', functions: '', statements: '' };
+      for (const key of ['lines', 'branches', 'functions', 'statements'] as const) {
+        const metric = row[key];
+        if (!record(metric)) return;
+        const { covered, total } = metric;
+        if (
+          typeof covered !== 'number' ||
+          typeof total !== 'number' ||
+          !Number.isSafeInteger(total) ||
+          !Number.isSafeInteger(covered) ||
+          covered < 0 ||
+          covered > total
+        )
+          return;
+        result[key] = total
+          ? Math.floor((covered * 1000) / total) / 10 + '% (' + covered + '/' + total + ')'
+          : '—';
+      }
+      return result;
+    } finally {
+      await report.close();
+    }
+  } catch {
+    return;
+  }
+}
+
+async function coverageAvailable(req: NodeJS.Require) {
+  async function manifest(name: string): Promise<unknown> {
+    const path = req.resolve(name + '/package.json');
+    if (!path.endsWith('package.json')) return;
+    const fd = await open(path, 'r');
+    try {
+      const bytes = Buffer.alloc(65537);
+      const { bytesRead } = await fd.read(bytes);
+      if (bytesRead === bytes.length) return;
+      return JSON.parse(bytes.toString('utf8', 0, bytesRead));
+    } finally {
+      await fd.close();
+    }
+  }
+  try {
+    const vitest: unknown = await manifest('vitest');
+    const provider: unknown = await manifest('@vitest/coverage-v8');
+    return (
+      record(provider) &&
+      record(vitest) &&
+      typeof vitest['version'] === 'string' &&
+      provider['version'] === vitest['version']
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function runVitest(
   root: string,
   draft: RunDraft,
@@ -84,33 +152,98 @@ export async function runVitest(
 ): Promise<Outcome> {
   // include is a glob. Accept only literal paths, even if the project supports other filenames.
   if (!/^[\p{L}\p{N}_. @$/-]+\.(test|spec)\.tsx?$/u.test(draft.file)) return 'error';
+  const jest = draft.runner === 'jest';
+  const req = createRequire(join(root, 'package.json'));
+  const subject = draft.subject;
+  const coverage =
+    subject &&
+    /^[\p{L}\p{N}_. @$/-]+\.tsx?$/u.test(subject) &&
+    !subject.startsWith('/') &&
+    !subject.split('/').includes('..') &&
+    (jest || (await coverageAvailable(req)))
+      ? subject
+      : undefined;
   let entry: string;
+  let compiler: string | undefined;
   try {
-    const manifest = createRequire(join(root, 'package.json')).resolve('vitest/package.json');
-    entry = join(dirname(manifest), 'vitest.mjs');
+    const manifest = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
+    entry = join(dirname(manifest), jest ? 'bin/jest.js' : 'vitest.mjs');
+    if (jest) compiler = req.resolve('typescript');
   } catch {
     return 'missing';
   }
   const temp = await mkdtemp(join(tmpdir(), 'devanalyst-vitest-'));
   try {
-    const config = join(temp, 'vitest.config.mjs');
-    const settings = {
-      envDir: false,
-      cacheDir: join(temp, 'cache'),
-      test: {
-        include: [draft.file],
-        environment: 'node',
-        cache: false,
-        pool: 'threads',
-        maxWorkers: 1,
-        silent: true,
-        testTimeout: 5000,
+    const config = join(temp, jest ? 'jest.config.cjs' : 'vitest.config.mjs');
+    const transform = join(temp, 'transform.cjs');
+    const reportsDirectory = join(temp, 'coverage');
+    if (jest)
+      await writeFile(
+        transform,
+        'const ts = require(' +
+          JSON.stringify(compiler) +
+          ');\n' +
+          'module.exports={process(source,fileName){return {code:ts.transpileModule(source,{fileName,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText}}};',
+        { flag: 'wx', mode: 0o600 },
+      );
+    const settings = jest
+      ? {
+          rootDir: root,
+          roots: [root],
+          testEnvironment: 'node',
+          cache: false,
+          cacheDirectory: join(temp, 'cache'),
+          testMatch: ['<rootDir>/' + draft.file],
+          transform: { '^.+\\.tsx?$': transform },
+          moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
+          ...(coverage
+            ? {
+                collectCoverage: true,
+                coverageProvider: 'v8',
+                collectCoverageFrom: [coverage],
+                coverageDirectory: reportsDirectory,
+                coverageReporters: ['json-summary'],
+              }
+            : {}),
+        }
+      : {
+          envDir: false,
+          ...(draft.file.endsWith('.component.test.ts')
+            ? { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }
+            : {}),
+          cacheDir: join(temp, 'cache'),
+          test: {
+            include: [draft.file],
+            ...(coverage
+              ? {
+                  coverage: {
+                    enabled: true,
+                    provider: 'v8',
+                    include: [coverage],
+                    reporter: ['json-summary'],
+                    reportsDirectory,
+                    reportOnFailure: true,
+                    clean: false,
+                    excludeAfterRemap: true,
+                  },
+                }
+              : {}),
+            environment: 'node',
+            cache: false,
+            pool: 'threads',
+            maxWorkers: 1,
+            silent: true,
+            testTimeout: 5000,
+          },
+        };
+    await writeFile(
+      config,
+      (jest ? 'module.exports=' : 'export default ') + JSON.stringify(settings),
+      {
+        flag: 'wx',
+        mode: 0o600,
       },
-    };
-    await writeFile(config, 'export default ' + JSON.stringify(settings), {
-      flag: 'wx',
-      mode: 0o600,
-    });
+    );
     const env: NodeJS.ProcessEnv = {
       CI: '1',
       NODE_ENV: 'test',
@@ -126,17 +259,30 @@ export async function runVitest(
     const exit = await new Promise<number | null>((done) => {
       execFile(
         process.execPath,
-        [
-          entry,
-          'run',
-          '--root',
-          root,
-          '--config',
-          config,
-          '--reporter=json',
-          '--outputFile',
-          output,
-        ],
+        jest
+          ? [
+              entry,
+              '--runInBand',
+              '--runTestsByPath',
+              draft.file,
+              '--config',
+              config,
+              '--json',
+              '--silent',
+              '--outputFile',
+              output,
+            ]
+          : [
+              entry,
+              'run',
+              '--root',
+              root,
+              '--config',
+              config,
+              '--reporter=json',
+              '--outputFile',
+              output,
+            ],
         {
           cwd: root,
           env,
@@ -158,13 +304,21 @@ export async function runVitest(
       const bytes = Buffer.alloc(512 * 1024 + 1);
       const read = await report.read(bytes);
       if (read.bytesRead === bytes.length) return 'error';
-      return verdict(
+      const result = verdict(
         bytes.toString('utf8', 0, read.bytesRead),
         exit,
         resolve(root, draft.file),
         draft,
         Date.now() - started,
       );
+      if (coverage && typeof result === 'object') {
+        const metrics = await summary(
+          join(reportsDirectory, 'coverage-summary.json'),
+          resolve(root, coverage),
+        );
+        if (metrics) result.coverage = metrics;
+      }
+      return result;
     } finally {
       await report.close();
     }

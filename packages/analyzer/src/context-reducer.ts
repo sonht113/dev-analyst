@@ -78,9 +78,13 @@ export class ContextReducers {
     }
     const name = binding.propertyName ?? binding.name;
     if (!ts.isIdentifier(name)) return;
-    const member = property(object ?? undefined, name.text);
+    if (!object || !ts.isObjectLiteralExpression(unwrap(object))) return;
+    const member = property(object, name.text);
     const fn = member && this.model.target(member);
     if (!fn || fn.confidence !== 'VERIFIED' || !fn.fn.body) return;
+    const path = [hook.expression, read, provider.tagName];
+    const keyNode = ts.isPropertyAssignment(member.parent) ? member.parent.name : member;
+    const callback = { kind: 'callback' as const, fn: fn.fn, path: [...path, keyNode] };
     const body = fn.fn.body;
     const statement =
       ts.isBlock(body) && body.statements.length === 1 ? body.statements[0] : undefined;
@@ -89,9 +93,10 @@ export class ContextReducers {
         ? statement.expression
         : body;
     if (!dispatch || !ts.isCallExpression(dispatch) || !ts.isIdentifier(dispatch.expression))
-      return;
+      return callback;
     const pair = this.model.symbol(dispatch.expression)?.declarations?.find(ts.isBindingElement);
-    if (!pair || !ts.isArrayBindingPattern(pair.parent) || pair.parent.elements[1] !== pair) return;
+    if (!pair || !ts.isArrayBindingPattern(pair.parent) || pair.parent.elements[1] !== pair)
+      return callback;
     const state = pair.parent.parent;
     if (
       !ts.isVariableDeclaration(state) ||
@@ -125,7 +130,7 @@ export class ContextReducers {
       const value = literal(clause.expression);
       if (value === null) return;
       if (value === kind)
-        return { path: [hook.expression, read, provider.tagName, dispatch, reducer], clause };
+        return { kind: 'reducer' as const, path: [...path, dispatch, reducer], clause };
     }
   }
 }

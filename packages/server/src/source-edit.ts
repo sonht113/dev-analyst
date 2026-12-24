@@ -17,7 +17,9 @@ export type CheckReport = Omit<Checked, 'issues'> & {
   issues: (Checked['issues'][number] & { hint?: { code: number; line: number; column: number } })[];
 };
 type Span = { start: number; end: number; replacement: string };
+export class PartialEditError extends Error {}
 export interface SourceEdit {
+  peer?: SourceEdit;
   parts?: { start: number; line: number; column: number; before: string; after: string }[];
   report?: CheckReport;
   validateSnapshot?: () => Promise<boolean>;
@@ -115,6 +117,7 @@ async function checkReferences(access: WorkspaceAccess, edit: SourceEdit) {
 }
 
 export async function checkDraft(access: WorkspaceAccess, edit: SourceEdit) {
+  if (edit.peer) await checkDraft(access, edit.peer);
   await checkReferences(access, edit);
   if ((await access.readSource(edit.source.file)) !== edit.original || edit.signal.aborted)
     throw changed();
@@ -140,79 +143,133 @@ export async function commitEdit(
   undo: boolean,
   shutdown: AbortSignal,
 ): Promise<void> {
-  const file = edit.source.file;
-  const path = resolve(await realpath(root), file);
-  if (writing.has(path)) throw changed();
-  writing.add(path);
+  const base = await realpath(root);
+  const peer = edit.peer;
+  const path = resolve(base, edit.source.file);
+  const second = peer && resolve(base, peer.source.file);
+  const paths = second ? [path, second] : [path];
+  if (peer?.peer || path === second || paths.some((p) => writing.has(p))) throw changed();
+  for (const p of paths) writing.add(p);
   try {
-    const expected = undo ? edit.updated : edit.original;
-    const replacement = undo ? edit.original : edit.updated;
-    const initial = await lstat(path);
-    async function check() {
+    if (!peer || !second) return await replace(path, access, edit, undo, shutdown);
+    // Lock and validate the pair before publishing anything. Recheck both at each rename.
+    async function matches(other: SourceEdit, updated: boolean) {
       if (
-        !initial.isFile() ||
-        initial.nlink !== 1 ||
-        !(initial.mode & 0o200) ||
-        (await access.canonicalSourcePath(path)) !== file ||
-        (await realpath(path)) !== path ||
-        (await access.readSource(file)) !== expected
+        (await access.readSource(other.source.file)) !== (updated ? other.updated : other.original)
       )
         throw changed();
-      const now = await lstat(path);
+    }
+    const refs = new Map(edit.references);
+    refs.delete(peer.source.file);
+    refs.delete(edit.source.file);
+    const verify = async () => {
+      for (const [file, hash] of refs)
+        if (
+          createHash('sha256')
+            .update(await access.readSource(file))
+            .digest('hex') !== hash
+        )
+          throw changed();
+    };
+    if (!undo) await checkDraft(access, edit);
+    await replace(path, access, edit, undo, shutdown, () => matches(peer, undo));
+    try {
+      // The first rename can invalidate the current selection through HMR.
+      // Once approved changes are visible, finish the pair or roll back under
+      // the service lifetime, rechecking both files and all external references.
+      await replace(second, access, { ...peer, signal: shutdown }, undo, shutdown, async () => {
+        await matches(edit, !undo);
+        if (!undo) await verify();
+      });
+    } catch (error) {
+      // Restore only if the first file still contains exactly our own write.
+      const restore = undo ? { ...edit, original: edit.updated, updated: edit.original } : edit;
+      try {
+        await replace(path, access, restore, true, new AbortController().signal);
+      } catch {
+        throw new PartialEditError();
+      }
+      throw error;
+    }
+  } finally {
+    for (const p of paths) writing.delete(p);
+  }
+}
+async function replace(
+  path: string,
+  access: WorkspaceAccess,
+  edit: SourceEdit,
+  undo: boolean,
+  shutdown: AbortSignal,
+  guard?: () => Promise<void>,
+) {
+  const file = edit.source.file;
+  const expected = undo ? edit.updated : edit.original;
+  const replacement = undo ? edit.original : edit.updated;
+  const initial = await lstat(path);
+  async function check() {
+    if (
+      !initial.isFile() ||
+      initial.nlink !== 1 ||
+      !(initial.mode & 0o200) ||
+      (await access.canonicalSourcePath(path)) !== file ||
+      (await realpath(path)) !== path ||
+      (await access.readSource(file)) !== expected
+    )
+      throw changed();
+    const now = await lstat(path);
+    if (
+      now.dev !== initial.dev ||
+      now.ino !== initial.ino ||
+      now.ctimeMs !== initial.ctimeMs ||
+      shutdown.aborted ||
+      (!undo && edit.signal.aborted)
+    )
+      throw changed();
+  }
+  await check();
+  const temporary = join(dirname(path), '.devanalyst-' + randomUUID() + '.tmp');
+  const handle = await open(temporary, 'wx', 0o600);
+  let committed = false;
+  try {
+    let written: typeof initial;
+    try {
+      await handle.writeFile(replacement, 'utf8');
+      await handle.chmod(initial.mode & 0o777);
+      await handle.sync();
+      written = await handle.stat();
+    } finally {
+      await handle.close();
+    }
+    for (let attempt = 0; ; attempt++) {
+      // Never reuse approval checks across a wait. The user may have saved another revision.
+      if (!undo) await checkReferences(access, edit);
+      await guard?.();
+      await check();
+      const staged = await lstat(temporary);
       if (
-        now.dev !== initial.dev ||
-        now.ino !== initial.ino ||
-        now.ctimeMs !== initial.ctimeMs ||
+        !staged.isFile() ||
+        staged.dev !== written.dev ||
+        staged.ino !== written.ino ||
+        staged.ctimeMs !== written.ctimeMs ||
+        staged.mtimeMs !== written.mtimeMs ||
+        staged.size !== written.size ||
+        staged.nlink !== 1 ||
         shutdown.aborted ||
         (!undo && edit.signal.aborted)
       )
         throw changed();
-    }
-    await check();
-    const temporary = join(dirname(path), '.devanalyst-' + randomUUID() + '.tmp');
-    const handle = await open(temporary, 'wx', 0o600);
-    let committed = false;
-    try {
-      let written: typeof initial;
       try {
-        await handle.writeFile(replacement, 'utf8');
-        await handle.chmod(initial.mode & 0o777);
-        await handle.sync();
-        written = await handle.stat();
-      } finally {
-        await handle.close();
+        await rename(temporary, path);
+        committed = true;
+        break;
+      } catch (error) {
+        const wait = renameDelays[attempt];
+        if (wait === undefined || !retryableRename(error)) throw error;
+        await delay(wait);
       }
-      for (let attempt = 0; ; attempt++) {
-        // Never reuse approval checks across a wait. The user may have saved another revision.
-        if (!undo) await checkReferences(access, edit);
-        await check();
-        const staged = await lstat(temporary);
-        if (
-          !staged.isFile() ||
-          staged.dev !== written.dev ||
-          staged.ino !== written.ino ||
-          staged.ctimeMs !== written.ctimeMs ||
-          staged.mtimeMs !== written.mtimeMs ||
-          staged.size !== written.size ||
-          staged.nlink !== 1 ||
-          shutdown.aborted ||
-          (!undo && edit.signal.aborted)
-        )
-          throw changed();
-        try {
-          await rename(temporary, path);
-          committed = true;
-          break;
-        } catch (error) {
-          const wait = renameDelays[attempt];
-          if (wait === undefined || !retryableRename(error)) throw error;
-          await delay(wait);
-        }
-      }
-    } finally {
-      if (!committed) await unlink(temporary);
     }
   } finally {
-    writing.delete(path);
+    if (!committed) await unlink(temporary);
   }
 }

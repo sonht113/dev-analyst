@@ -146,7 +146,18 @@ export function createIdePanel(
     }
   });
   const reader = createSourcePanel(content, previewStep, notice);
-  const tests = createTestsPanel(body, testTargets, content.openEvidence);
+  const tests = createTestsPanel(body, testTargets, content.openEvidence, (question) => {
+    elements.openChat();
+    show('chat');
+    const input = content.followup.querySelector('textarea');
+    if (!input) return;
+    const next = (input.value ? input.value + '\n' : '') + question;
+    if (next.length <= input.maxLength) {
+      input.value = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    input.focus({ preventScroll: true });
+  });
   content.onReadFinding(reader.readFinding);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));
   prefs.className = 'ide-prefs';

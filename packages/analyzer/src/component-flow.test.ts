@@ -503,6 +503,45 @@ export default function App(){return <main><Label text="名前"/><Input/><First/
 });
 
 describe('context callback evidence', () => {
+  const callbacks = (invoke = 'await run()', extra = '') => ({
+    'src/App.tsx': `import {createContext,useContext,useMemo,useCallback} from 'react';
+      import {approve,cancel} from './api';
+      const Store=createContext(null);
+      function useStore(){const store=useContext(Store);if(!store)throw Error();return store}
+      function Controls(){
+        const {accept:submit}=useStore();
+        async function handle(){await submit([1])}
+        return <button onClick={handle}>Run</button>
+      }
+      export function App(){
+        const save=useCallback(async(run)=>{ ${invoke} },[]);
+        const store=useMemo(()=>({accept:(ids)=>save(()=>approve(ids)),reject:()=>save(cancel)}),[]);
+        return <Store value={store}>${extra}<Controls/></Store>
+      }`,
+    'src/api.ts': `const http={post(path,body){return fetch(path,{method:'POST',body})}};
+      export function approve(ids){return http.post('/approve',ids)}
+      export function cancel(){return http.post('/cancel',[])}`,
+  });
+  it('follows the invoked callback through a context value and a request wrapper', async () => {
+    const { flow } = await analyze(callbacks());
+    const effects = flow('Controls').actions[0]?.effects ?? [];
+    const apis = effects.filter((e) => e.type === 'api');
+    expect(apis.map((e) => e.text)).toEqual(['POST /approve']);
+    expect(apis[0]).toMatchObject({ inferred: true, source: { file: 'src/api.ts' } });
+    expect(apis[0]?.via?.map((step) => step.name)).toEqual(
+      expect.arrayContaining(['useStore', 'accept', 'save', 'approve', 'post']),
+    );
+  });
+  it('does not invent requests for unused, reassigned or ambiguous context callbacks', async () => {
+    for (const files of [
+      callbacks('return false'),
+      callbacks('run=()=>false; await run()'),
+      callbacks('await run()', '<Store value={store}/>'),
+    ]) {
+      const { flow } = await analyze(files);
+      expect(flow('Controls').actions[0]?.effects.filter((e) => e.type === 'api')).toEqual([]);
+    }
+  });
   const fixture = (extra = '', kind = "'plus'") => ({
     'src/App.tsx': `import {createContext,useContext,useReducer,useMemo} from 'react';
     const Box=createContext(null);

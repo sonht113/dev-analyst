@@ -2287,6 +2287,73 @@ test('Structured Edit reviews only the selected attributes and applies and undoe
   }
 });
 
+test('Structured Edit reviews and undoes a caller prop and a shared attribute across files', async ({
+  page,
+}) => {
+  test.setTimeout(50000);
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const other = join(root, 'src/SharedLabel.tsx');
+  const fixture =
+    'import {Label} from "./SharedLabel";export default function App(){return <main><Label label="Send"/></main>}';
+  const shared =
+    'export function Label({label}){return <button title="Save" id="save">{label}</button>}';
+  try {
+    await writeFile(other, shared);
+    await writeFile(file, fixture);
+    await start('standard', undefined, 'ide', false, true);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    await open(page);
+    const card = panel(page);
+    await card.locator('.ide-tabs [data-icon=source]').click();
+    await editor(card);
+    const composer = card.locator('.edit-source');
+    const menu = composer.locator('.edit-picker select');
+    await expect(menu).toBeVisible({ timeout: 10000 });
+    await menu.selectOption({
+      label: await menu.locator('option').filter({ hasText: '· title' }).innerText(),
+    });
+    await composer.locator('.edit-method select').selectOption('attribute');
+    await composer.locator('textarea').fill('Update both attributes');
+    const extras = composer.locator('.additional-attributes');
+    await expect(extras.locator('input:checked')).toHaveCount(0);
+    await extras.getByRole('checkbox', { name: /App\.tsx.*label=/ }).check();
+    const payload = await composer.locator('.coding-payload').textContent();
+    expect(payload).not.toContain('src/App.tsx');
+    await composer.getByRole('button', { name: 'Review diff' }).click();
+    const frame = page.frameLocator('devanalyst-inspector .edit-dialog:modal iframe');
+    await expect(frame.locator('.inline .new')).toHaveCount(2, { timeout: 15000 });
+    expect(
+      (await cli.calls()).filter((call) => call.input?.includes('Update both attributes')).at(-1)
+        ?.input,
+    ).toBe(payload);
+    await expect(frame.locator('.diff')).not.toContainText('id="save"');
+    await expect(frame.locator('.diff .inline')).toContainText('src/SharedLabel.tsx');
+    await expect(frame.locator('.diff .inline')).toContainText('src/App.tsx');
+    await frame.getByRole('button', { name: 'Side by side' }).click();
+    await expect(frame.locator('.split .new')).toHaveCount(2);
+    expect(await readFile(file, 'utf8')).toBe(fixture);
+    await frame.getByRole('button', { name: 'Apply' }).click();
+    const toast = page.frameLocator('devanalyst-inspector .edit-dialog.toast iframe');
+    await expect(toast.locator('h1')).toHaveText('File updated');
+    expect(await readFile(file, 'utf8')).toBe(fixture.replace('label="Send"', 'label="Updated"'));
+    expect(await readFile(other, 'utf8')).toBe(shared.replace('title="Save"', 'title="確認"'));
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(toast.locator('h1')).toHaveText('Change undone');
+    expect(await readFile(file, 'utf8')).toBe(fixture);
+    expect(await readFile(other, 'utf8')).toBe(shared);
+  } finally {
+    await server.close();
+    await rm(other, { force: true });
+    await writeFile(file, original);
+    await start();
+  }
+});
+
 test('Quick edit keeps local values out of AI even with both permissions enabled', async ({
   page,
 }) => {

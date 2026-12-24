@@ -1,8 +1,68 @@
-import type { TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
+import type { TestDraft, TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
 import type { createReview } from './test-review.js';
 import type { createComponentClient } from './component-client.js';
-import type { DisplayLanguage } from './inspection-strings.js';
+import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
+import type { testGuide } from './scenario-panel.js';
+import { paintBlock, inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
+
+type Preview = Extract<TestDraft, { stage: 'preview' }>;
+
+function providerName(preview?: Preview) {
+  if (!preview) return 'AI';
+  return preview.destination.provider === 'claude' ? 'Claude' : 'Codex';
+}
+
+function connectionMessage(error: string, locale: DisplayLanguage, provider: string) {
+  const { t } = words(locale);
+  switch (error) {
+    case 'AI_PROVIDER_UNAVAILABLE':
+      return t(
+        `Chưa kết nối được với ${provider}. Kiểm tra mạng hoặc đợi một lát rồi thử lại.`,
+        `Couldn’t reach ${provider}. Check your connection or wait a moment and try again.`,
+        `${provider} に接続できません。ネットワークを確認するか、少し待ってから再試行してください。`,
+      );
+    case 'AI_TIMEOUT':
+      return t(
+        `${provider} chưa phản hồi kịp. Hãy thử lại sau ít phút.`,
+        `${provider} took too long to respond. Try again in a few minutes.`,
+        `${provider} の応答がタイムアウトしました。数分後に再試行してください。`,
+      );
+    case 'AI_AUTH_UNAVAILABLE':
+      return t(
+        `Hãy đăng nhập lại vào ${provider} trong terminal rồi thử lại.`,
+        `Sign in to ${provider} again in your terminal, then retry.`,
+        `ターミナルで ${provider} に再ログインしてから再試行してください。`,
+      );
+    case 'AI_RATE_LIMITED':
+      return t(
+        'Đã gửi quá nhiều yêu cầu. Đợi một lát rồi thử lại.',
+        'Too many requests. Wait a moment and try again.',
+        'リクエストが多すぎます。少し待ってから再試行してください。',
+      );
+    case 'AI_QUOTA_EXHAUSTED':
+      return t(
+        `Đã hết lượt sử dụng ${provider}. Thử lại khi tài khoản có thêm lượt.`,
+        `The ${provider} usage limit was reached. Retry when quota is available.`,
+        `${provider} の利用上限に達しました。利用枠が回復してから再試行してください。`,
+      );
+    case 'AI_CLI_FAILED':
+      return t(
+        `Không chạy được yêu cầu. Kiểm tra ${provider} trong terminal rồi thử lại.`,
+        `The request failed. Check ${provider} in your terminal and try again.`,
+        `リクエストに失敗しました。ターミナルで ${provider} を確認してから再試行してください。`,
+      );
+    case 'ANALYSIS_BUSY':
+    case 'AI_QUEUE_FULL':
+      return t(
+        'DevAnalyst đang bận. Đợi một lát rồi thử lại.',
+        'DevAnalyst is busy. Try again shortly.',
+        'DevAnalyst は処理中です。少し待ってから再試行してください。',
+      );
+    case 'BRIDGE_DISCONNECTED':
+      return uiLabel(locale, 'followupDisconnected');
+  }
+}
 
 export function draftPanel(
   parent: HTMLElement,
@@ -13,8 +73,15 @@ export function draftPanel(
   report: TestReport,
   request: ReturnType<typeof createComponentClient>['testTargets'],
   signal: AbortSignal,
+  guide: ReturnType<typeof testGuide>,
+  refreshTargets: () => void,
+  ask?: (question: string) => void,
 ) {
-  const { t } = words(locale);
+  let runner: 'vitest' | 'jest' = 'vitest';
+  const t = (vi: string, en: string, ja: string) =>
+    words(locale)
+      .t(vi, en, ja)
+      .replaceAll('Vitest', runner === 'jest' ? 'Jest' : 'Vitest');
   const box = document.createElement('section');
   box.className = 'test-draft';
   box.tabIndex = -1;
@@ -22,6 +89,7 @@ export function draftPanel(
   parent.append(box);
   let work: AbortController | undefined;
   let last = review.locked;
+  const reload = t('Tải lại danh sách hàm', 'Refresh targets', '対象を再取得');
   let closeReview: (() => void) | undefined;
   function stop() {
     closeReview?.();
@@ -94,11 +162,63 @@ export function draftPanel(
         data.type !== 'devanalyst.test' ||
         !('status' in data) ||
         typeof data.status !== 'string' ||
-        data.status.length > 300
+        data.status.length > 640
       )
         return;
       window.clearTimeout(timeout);
       status.textContent = data.status;
+      box.querySelector('.test-diagnose')?.remove();
+      const ids =
+        'failed' in data && Array.isArray(data.failed) && data.failed.length <= 12
+          ? data.failed
+          : [];
+      const rows = review.locked?.cases.filter((row) => ids.includes(row.id));
+      if (ask && rows?.length && rows.length === ids.length) {
+        const intro = t(
+          'Phân tích các ca lỗi và đề xuất sửa mã. Giữ nguyên kỳ vọng. Nêu rõ nếu thiếu bằng chứng.',
+          'Diagnose the failed cases and propose a source fix. Preserve expectations. Identify missing evidence.',
+          '失敗の原因と修正案を示し、期待値は変更しないでください。根拠不足を明記してください。',
+        );
+        const details = rows
+          .map(
+            (r) =>
+              r.id +
+              ' ' +
+              (r.expected.length < 200
+                ? (r.input.length + r.expected.length < 320 ? r.input : '…') + ' → ' + r.expected
+                : ''),
+          )
+          .join('\n');
+        const question =
+          intro +
+          '\n' +
+          target.name +
+          '\n' +
+          (intro.length + target.name.length + details.length + 2 <= 500
+            ? details
+            : rows.map((r) => r.id).join(', '));
+        const diagnose = action(
+          t(
+            'Xem câu hỏi phân tích lỗi với AI',
+            'Review failure question for AI',
+            'AI への失敗分析の質問を確認',
+          ),
+          () => ask(question),
+        );
+        diagnose.className = 'test-diagnose';
+        status.after(diagnose);
+      }
+      if ('saved' in data && data.saved === true && !box.querySelector('.test-refresh')) {
+        guide.show(
+          'ready',
+          t(
+            'Đã lưu file. Để thêm ca mới, tải lại danh sách hàm rồi chọn lại hàm cần kiểm thử.',
+            'File saved. To add more cases, refresh the list and select the function again.',
+            '保存しました。ケースを追加するには、一覧を更新して関数を選び直します。',
+          ),
+        );
+        action(reload, refreshTargets).className = 'test-refresh';
+      }
     }
     const timeout = window.setTimeout(failed, 10000);
     closeReview = dispose;
@@ -127,19 +247,42 @@ export function draftPanel(
       anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - bar.offsetHeight - 12;
     focus.focus({ preventScroll: true });
   }
-  const label = t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
-  const entry = action(
-    label,
-    () => {
-      if (!review.locked || work || !report.generation) return;
-      if (box.dataset['stage'] !== 'idle') return reveal(box);
-      void run({
+  const label = target.renderButton
+    ? t(
+        'Sinh Component Test với AI',
+        'Generate component tests with AI',
+        'AI でコンポーネントテストを生成',
+      )
+    : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  function preview(approved?: Preview) {
+    if (!review.locked || work || !report.generation) return;
+    void run(
+      {
         action: 'preview',
-        format: 'vitest',
+        format: runner,
         graph: review.locked.revision,
         language: locale,
         cases: review.locked.cases.map((c) => ({ ...c })),
-      });
+      },
+      approved,
+    );
+  }
+  if (target.kind === 'unit' && report.generation) {
+    const select = add('select', '', bar);
+    select.setAttribute('aria-label', t('Trình chạy test', 'Test runner', 'テストランナー'));
+    for (const name of ['Vitest', 'Jest']) add('option', name, select).value = name.toLowerCase();
+    select.onchange = () => {
+      runner = select.value === 'jest' ? 'jest' : 'vitest';
+      guide.runner(runner === 'jest' ? 'Jest' : 'Vitest');
+      box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
+      start();
+    };
+  }
+  const entry = action(
+    label,
+    () => {
+      if (box.dataset['stage'] !== 'idle') return reveal(box);
+      preview();
     },
     bar,
   );
@@ -157,6 +300,33 @@ export function draftPanel(
     entry.disabled = !review.locked || !report.generation;
     if (signal.aborted) return;
     if (message) add('p', message).setAttribute('role', 'alert');
+    if (!review.locked) {
+      parent.prepend(guide.element);
+      guide.show(
+        'review',
+        t(
+          'Chọn ca, kiểm tra kết quả mong đợi rồi bấm “Xác nhận bộ ca”. Chỉ dùng dữ liệu giả.',
+          'Select cases, check expected results, then choose “Confirm cases”. Use synthetic data only.',
+          'ケースを選び、期待値を確認して「ケースを確定」を押します。合成データのみ使用してください。',
+        ),
+      );
+    } else {
+      box.prepend(guide.element);
+      guide.show(
+        report.generation ? 'preview' : 'review',
+        report.generation
+          ? t(
+              'Bấm “' + label + '” để xem trước trên máy. Bạn sẽ duyệt dữ liệu trước khi gửi.',
+              'Choose “' + label + '” to preview the data locally before sending.',
+              '「' + label + '」で送信前にデータを確認できます。',
+            )
+          : t(
+              'Đã xác nhận bộ ca trên máy. Bạn có thể chỉnh sửa rồi xác nhận lại.',
+              'Cases confirmed locally. Edit a case to review again.',
+              'ローカルで確定しました。編集すると再度確認できます。',
+            ),
+      );
+    }
     if (!report.generation) {
       add(
         'p',
@@ -166,42 +336,50 @@ export function draftPanel(
           'Vitest 下書きには ai.enabled と ai.generateTests を有効にしてください。',
         ),
       );
-    } else {
-      add(
-        'p',
-        review.locked
-          ? t(
-              'Xem trước trên máy. Chỉ gửi dữ liệu khi bạn duyệt ở bước tiếp theo.',
-              'Preview locally. Data is sent only after approval in the next step.',
-              'ローカルで確認し、次のステップで承認した場合のみ送信します。',
-            )
-          : t(
-              'Xác nhận bộ ca để xem trước dữ liệu gửi AI và tạo bản nháp Vitest.',
-              'Confirm cases to preview the data for a Vitest draft.',
-              'ケースを確定すると Vitest の送信内容を確認できます。',
-            ),
-      );
     }
     if (focus) reveal(entry.disabled ? box : entry);
   }
-  function steps(stage: 'preview' | 'generating' | 'ready') {
-    box.replaceChildren();
+  function steps(stage: 'preview' | 'generating' | 'ready', hint: string) {
+    box.replaceChildren(guide.element);
     box.dataset['stage'] = stage;
-    const list = add('ol');
-    const current = stage === 'preview' ? 0 : stage === 'generating' ? 1 : 2;
-    const labels = [
-      t('Xem trước', 'Preview', '確認'),
-      t('Sinh mã', 'Generate', '生成'),
-      t('Kết quả', 'Result', '結果'),
-    ];
-    labels.forEach((text, i) => {
-      const item = add('li', text, list);
-      if (i === current) item.setAttribute('aria-current', 'step');
-      item.dataset['marker'] = i < current ? '✓' : String(i + 1);
-    });
+    guide.show(stage === 'generating' ? 'preview' : stage, hint);
   }
   const cancel = t('Hủy', 'Cancel', 'キャンセル');
-  async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>) {
+  function showRetry(message: string, approved: Preview | undefined, focused: boolean) {
+    steps(
+      'preview',
+      t(
+        'Bộ ca đã xác nhận vẫn được giữ trong tab này.',
+        'Your confirmed cases are still here.',
+        '確定済みのケースはこのタブに保持されています。',
+      ),
+    );
+    entry.disabled = false;
+    entry.textContent = t('Xem lỗi', 'View error', 'エラーを表示');
+    const alert = add('div');
+    alert.className = 'test-retry';
+    alert.setAttribute('role', 'alert');
+    add('strong', message, alert);
+    if (approved) {
+      const destination = providerName(approved) + ' · ' + approved.destination.model;
+      add(
+        'p',
+        t(
+          `“Thử lại” sẽ gửi lại dữ liệu đã duyệt cho ${destination} để tạo bản nháp Vitest.`,
+          `Retry sends the approved data to ${destination} again to generate the Vitest draft.`,
+          `「再試行」で承認済みデータを ${destination} に再送し、Vitest 下書きを生成します。`,
+        ),
+        alert,
+      );
+    }
+    const retry = action(uiLabel(locale, 'retry'), () => {
+      if (retry.isConnected) preview(approved);
+    });
+    retry.className = 'test-primary';
+    if (approved) action(t('Xem lại dữ liệu', 'Review data', '送信内容を確認'), () => preview());
+    if (focused) reveal(retry);
+  }
+  async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>, approved?: Preview) {
     if (signal.aborted || !review.locked || work) return;
     const controller = new AbortController();
     work = controller;
@@ -212,7 +390,16 @@ export function draftPanel(
     entry.textContent = generating
       ? t('Đang sinh mã…', 'Generating…', '生成中…')
       : t('Đang kiểm tra…', 'Checking…', '確認中…');
-    steps(generating ? 'generating' : 'preview');
+    steps(
+      generating ? 'generating' : 'preview',
+      generating
+        ? t(
+            'AI đặt tên các ca. DevAnalyst tạo mã từ các giá trị đã duyệt.',
+            'AI names the cases. DevAnalyst builds assertions from your approved values.',
+            'AI がケース名を付け、承認済みの値から DevAnalyst がコードを生成します。',
+          )
+        : hint,
+    );
     add(
       'strong',
       generating
@@ -253,11 +440,26 @@ export function draftPanel(
     if (
       !draft ||
       response.graph !== review.revision ||
+      (draft.runner ?? 'vitest') !== runner ||
       draft.target !== target.id ||
       (intent.action === 'generate'
         ? draft.stage !== 'ready' || draft.grant !== intent.grant
         : draft.stage !== 'preview')
     ) {
+      if (error === 'SOURCE_CHANGED') {
+        start(
+          t(
+            'Nguồn hoặc phiên duyệt đã thay đổi. Tải lại danh sách để chọn lại hàm. Các chỉnh sửa ca hiện tại sẽ bị xóa.',
+            'Source or review changed. Refresh to select the function again. This discards current case edits.',
+            'ソースまたは確認状態が変わりました。一覧を更新して関数を選び直してください。ケースの編集は破棄されます。',
+          ),
+          focused,
+        );
+        action(reload, refreshTargets);
+        return;
+      }
+      const message = connectionMessage(error, locale, providerName(approved));
+      if (message) return showRetry(message, generating ? approved : undefined, focused);
       const limit = ['AI_BUDGET_EXCEEDED', 'ANALYSIS_LIMIT'].includes(error);
       return start(
         error +
@@ -276,7 +478,32 @@ export function draftPanel(
         focused,
       );
     }
-    steps(draft.stage);
+    // Retry is explicit consent for the same request. The previous grant was consumed.
+    if (
+      draft.stage === 'preview' &&
+      approved &&
+      draft.payload === approved.payload &&
+      draft.file === approved.file &&
+      draft.destination.provider === approved.destination.provider &&
+      draft.destination.model === approved.destination.model
+    ) {
+      void run({ action: 'generate', grant: draft.grant }, draft);
+      return;
+    }
+    steps(
+      draft.stage,
+      draft.stage === 'preview'
+        ? t(
+            'Kiểm tra dữ liệu bên dưới rồi bấm “Gửi AI và tạo bản nháp Vitest”. Ghi chú PM ở lại trình duyệt.',
+            'Review the payload, then send it to generate a Vitest draft. PM notes stay in the browser.',
+            '内容を確認し、AI に送信して Vitest 下書きを作成します。メモは送信されません。',
+          )
+        : t(
+            'Bấm mã ca để xem dòng kiểm tra. Đối chiếu mã trước khi lưu hoặc sao chép.',
+            'Choose a case ID to find its assertion. Check the code before saving or copying.',
+            'ケース ID で検証行に移動します。保存やコピーの前にコードを確認してください。',
+          ),
+    );
     entry.disabled = false;
     entry.textContent =
       draft.stage === 'preview'
@@ -310,17 +537,9 @@ export function draftPanel(
         ),
       );
     if (draft.stage === 'preview') {
-      add(
-        'p',
-        draft.bytes +
-          ' bytes · ' +
-          t(
-            'Kiểm tra dữ liệu sẽ gửi AI. Ghi chú PM ở lại trình duyệt.',
-            'Review what will be sent to AI. PM notes stay in the browser.',
-            'AI に送る内容を確認してください。メモは送信されません。',
-          ),
-      );
-      const payload = add('pre', draft.payload);
+      add('span', draft.bytes + ' bytes', header);
+      const payload = add('pre');
+      inlineCode(payload, draft.payload);
       payload.tabIndex = 0;
       action(
         t(
@@ -328,7 +547,7 @@ export function draftPanel(
           'Send to AI and generate Vitest draft',
           'AI に送信して Vitest 下書きを作成',
         ),
-        () => void run({ action: 'generate', grant: draft.grant }),
+        () => void run({ action: 'generate', grant: draft.grant }, draft),
       ).className = 'test-primary';
       action(cancel, () => start('', true));
       if (focused) reveal(box);
@@ -360,6 +579,22 @@ export function draftPanel(
             : permissions.write || (permissions.merge && !permissions.run)
               ? t('Ghi file', 'Write file', '保存')
               : t('Chạy Vitest', 'Run Vitest', 'Vitest を実行');
+      if (permissions.run && (existing ? permissions.merge : permissions.write)) {
+        guide.show(
+          'ready',
+          t(
+            'Bấm mã ca để xem dòng kiểm tra. Chọn “' +
+              title +
+              '”, duyệt phần ghi file rồi bấm “Chạy Vitest”.',
+            'Select a case ID to locate its assertion. Choose “' +
+              title +
+              '”, review the changes, then run Vitest.',
+            'ケース ID で検証行を表示します。「' +
+              title +
+              '」で変更を確認し、保存してから Vitest を実行します。',
+          ),
+        );
+      }
       action(title, () => openReview(permissions.port, draft.grant, title, status)).className =
         'test-primary';
     } else {
@@ -372,21 +607,50 @@ export function draftPanel(
         ),
       );
     }
-    const code = add('textarea');
-    code.readOnly = true;
-    code.rows = 10;
-    code.spellcheck = false;
-    code.wrap = 'off';
-    code.value = draft.code;
+    const code = add('pre');
+    code.tabIndex = 0;
     code.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
-    for (const line of draft.lines)
-      action(line.id + ' · L' + line.line, () => {
-        const parts = code.value.split('\n');
-        const from = parts.slice(0, line.line - 1).join('\n').length + 1;
-        code.focus();
-        code.setSelectionRange(from, from + (parts[line.line - 1]?.length ?? 0));
-        code.scrollTop = (line.line - 2) * parseFloat(getComputedStyle(code).lineHeight);
-      });
+    paintBlock(code, [{ code: draft.code, line: 1, verbatim: true }]);
+    function selectCode(first: Node, last: Node) {
+      code.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.setStartBefore(first);
+      range.setEndAfter(last);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    code.onkeydown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        selectCode(code, code);
+      }
+    };
+    const links = add('div');
+    links.className = 'test-lines';
+    for (const { id, line } of draft.lines) {
+      const row = code.children.item(line - 1);
+      if (!(row instanceof HTMLElement)) continue;
+      row.dataset['assertion'] = id;
+      action(
+        id + ' · L' + line,
+        () => {
+          let last = row;
+          while (
+            !last.textContent?.trimEnd().endsWith(';') &&
+            last.nextElementSibling instanceof HTMLElement
+          )
+            last = last.nextElementSibling;
+          selectCode(row, last);
+          const body = parent.closest<HTMLElement>('#panel-body');
+          if (body && code.getBoundingClientRect().top < bar.getBoundingClientRect().bottom)
+            body.scrollTop +=
+              code.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4;
+          code.scrollTop += row.getBoundingClientRect().top - code.getBoundingClientRect().top - 28;
+        },
+        links,
+      );
+    }
     const copy = action(
       t('Sao chép mã', 'Copy code', 'コードをコピー'),
       () => {
@@ -397,14 +661,13 @@ export function draftPanel(
             copy.textContent = t('Đã sao chép', 'Copied', 'コピー済み');
           })
           .catch(() => {
-            code.focus();
-            code.select();
+            selectCode(code, code);
             copy.textContent = t('Dùng Ctrl/Cmd+C', 'Use Ctrl/Cmd+C', 'Ctrl/Cmd+C でコピー');
           });
       },
       header,
     );
-    copy.className = 'test-primary';
+    if (!permissions) copy.className = 'test-primary';
     action(t('Tạo lại', 'Start over', '再作成'), () => start('', true));
     if (focused) reveal(box);
   }

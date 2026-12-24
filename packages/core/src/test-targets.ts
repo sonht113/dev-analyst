@@ -23,6 +23,8 @@ export const testTargetSchema = z.strictObject({
     'limit',
   ]),
   preview: z.string().max(640).optional(),
+  async: z.literal(true).optional(),
+  renderButton: z.literal(true).optional(),
   manifests: z.array(z.strictObject({ file: workspacePathSchema, runners })).max(2),
   tests: z
     .array(
@@ -55,7 +57,8 @@ const shape: z.ZodType<TestShape> = z.lazy(() =>
 );
 export const testPlanSchema = z.strictObject({
   parameters: z.array(z.strictObject({ name: z.string().min(1).max(64), shape })).max(8),
-  returns: z.array(z.enum(['number', 'boolean', 'string', 'null'])).max(4),
+  returns: z.array(z.enum(['number', 'boolean', 'string', 'null', 'record', 'array'])).max(6),
+  resultShape: shape.optional(),
   rules: z
     .array(z.strictObject({ source: sourceReferenceSchema, text: z.string().min(1).max(180) }))
     .max(16),
@@ -66,6 +69,7 @@ export const testPlanSchema = z.strictObject({
         rule: z.number().int().min(0).max(15),
         input: z.string().max(4096),
         expected: scalar.optional(),
+        expectedJson: z.string().max(1024).optional(),
       }),
     )
     .max(12),
@@ -93,7 +97,7 @@ export const testDraftIntentSchema = z.discriminatedUnion('action', [
     action: z.literal('preview'),
     graph: digest,
     language: z.enum(['en', 'vi', 'ja']),
-    format: z.literal('vitest'),
+    format: z.enum(['vitest', 'jest']),
     cases: reviewedCasesSchema,
   }),
   z.strictObject({ action: z.literal('generate'), grant: z.uuid() }),
@@ -101,6 +105,7 @@ export const testDraftIntentSchema = z.discriminatedUnion('action', [
 ]);
 export type TestDraftIntent = z.infer<typeof testDraftIntentSchema>;
 const draftBase = {
+  runner: z.literal('jest').optional(),
   target: z.uuid(),
   grant: z.uuid(),
   destination: aiDestinationSchema,

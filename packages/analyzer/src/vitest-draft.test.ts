@@ -16,6 +16,16 @@ const target: TestTarget = {
 };
 const rows = [{ id: 'R1', input: '[1]', expected: '0' }];
 const names = { suite: 'Approved', cases: [{ id: 'R1', title: 'Single' }] };
+it('awaits typed async results and merges only exact structured assertions', () => {
+  const asyncTarget = { ...target, async: true as const };
+  const cases = [{ id: 'R1', input: '[1]', expected: '{"values":[1,2]}' }];
+  const draft = buildVitestDraft(asyncTarget, cases, names);
+  expect(draft.code).toContain('expect(await subject(1)).toStrictEqual({"values":[1,2]})');
+  expect(() =>
+    verifyVitestDraft(draft.code.replace('await ', ''), asyncTarget, cases, names),
+  ).toThrow();
+  expect(planVitestMerge(draft.code, draft.file, asyncTarget, cases, names).kind).toBe('duplicate');
+});
 
 function compareMatchers(matchers: string[], expected = '0') {
   const original = [
@@ -182,4 +192,29 @@ it('quotes Unicode and executable-looking titles and data as literals in a Vites
   );
   expect(code).toContain('\\u2028');
   expect(code.split('\n')).toHaveLength(9);
+});
+
+it('keeps multiline fixtures readable and locates later assertions in drafts and CRLF merges', () => {
+  const cases = [
+    {
+      id: 'R2',
+      input: JSON.stringify([[{ name: 'long name '.repeat(8), quantity: 3 }]]),
+      expected: '3',
+    },
+    ...rows,
+  ];
+  const labels = { suite: names.suite, cases: [...names.cases, { id: 'R2', title: 'Nested' }] };
+  const draft = buildVitestDraft(target, cases, labels);
+  expect(draft.code).toContain('expect(subject(\n      [\n        {');
+  expect(draft.code.split('\n')[Number(draft.lines[1]?.line) - 1]).toContain('expect(subject(1))');
+  expect(() =>
+    verifyVitestDraft(draft.code.replace('"quantity": 3', '"quantity": 4'), target, cases, labels),
+  ).toThrow();
+  const original = "import {expect,it} from 'vitest';\r\n";
+  const merged = planVitestMerge(original, draft.file, target, cases, labels);
+  if (merged.kind !== 'merge') throw Error('Expected a merge');
+  const updated = original + merged.addition;
+  expect(updated.replaceAll('\r\n', '')).not.toContain('\n');
+  expect(updated.split('\r\n')[Number(merged.lines[1]?.line) - 1]).toContain('expect(subject(1))');
+  expect(planVitestMerge(updated, draft.file, target, cases, labels).kind).toBe('duplicate');
 });

@@ -77,6 +77,47 @@ it('serializes competing approvals and rejects undo over a later save', async ()
   await expect(f.write(true)).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
   expect(await readFile(f.path, 'utf8')).toBe('// developer save');
 });
+it('checks both revisions and rolls back a failed second rename without clobbering later saves', async () => {
+  const f = await fixture();
+  const other = join(f.root, 'other.ts');
+  await writeFile(other, f.original);
+  f.edit.peer = { ...f.edit, source: { ...f.edit.source, file: 'other.ts' } };
+  const move = vi.mocked(rename);
+  move
+    .mockImplementationOnce(async (from, to) => {
+      const fs = await vi.importActual<{ rename: typeof rename }>('node:fs/promises');
+      await fs.rename(from, to);
+    })
+    .mockRejectedValueOnce(new Error('second write failed'));
+  await expect(f.write()).rejects.toThrow('second write failed');
+  expect(await readFile(f.path, 'utf8')).toBe(f.original);
+  expect(await readFile(other, 'utf8')).toBe(f.original);
+  await f.write();
+  expect(await readFile(f.path, 'utf8')).toBe(f.edit.updated);
+  expect(await readFile(other, 'utf8')).toBe(f.edit.updated);
+  await writeFile(other, '// newer');
+  await expect(f.write(true)).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+  expect(await readFile(f.path, 'utf8')).toBe(f.edit.updated);
+  expect(await readFile(other, 'utf8')).toBe('// newer');
+});
+
+it('finishes an approved pair when the first rename invalidates the selection', async () => {
+  const f = await fixture();
+  const other = join(f.root, 'other.ts');
+  await writeFile(other, f.original);
+  f.edit.peer = { ...f.edit, source: { ...f.edit.source, file: 'other.ts' } };
+  const fs = await vi.importActual<{ rename: typeof rename }>('node:fs/promises');
+  vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+    await fs.rename(from, to);
+    f.selection.abort();
+  });
+  await f.write();
+  expect(await readFile(f.path, 'utf8')).toBe(f.edit.updated);
+  expect(await readFile(other, 'utf8')).toBe(f.edit.updated);
+  await f.write(true);
+  expect(await readFile(f.path, 'utf8')).toBe(f.original);
+  expect(await readFile(other, 'utf8')).toBe(f.original);
+});
 function locked() {
   return Object.assign(new Error('Temporary file lock'), { code: 'EPERM' });
 }

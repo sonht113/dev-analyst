@@ -72,6 +72,7 @@ function validExpected(raw: string, plan: TestPlan) {
   if (raw.length > 1024 || !raw.trim()) return;
   try {
     const value: unknown = JSON.parse(raw);
+    if (plan.resultShape) return JSON.stringify(clean(value, plan.resultShape));
     if (!plan.returns.some((type) => (type === 'null' ? value === null : typeof value === type)))
       return;
     if (
@@ -113,9 +114,9 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
   const rows: ReviewRow[] = plan.cases.map((original) => ({
     id: 'R' + ++counter,
     original,
-    selected: original.expected !== undefined,
+    selected: original.expected !== undefined || original.expectedJson !== undefined,
     input: original.input,
-    expected: JSON.stringify(original.expected) ?? '',
+    expected: original.expectedJson ?? JSON.stringify(original.expected) ?? '',
     note: '',
     edited: false,
   }));

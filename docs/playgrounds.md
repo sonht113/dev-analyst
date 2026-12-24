@@ -27,9 +27,9 @@ DevAnalyst reads the `@` alias from `vite.config.ts`. To check a shared componen
 
 The richer app also shows current limits:
 
-- A context callback that does more than dispatch one literal action, such as `approve` from `useOrders()`, stays UNKNOWN. The approve button links `handleApprove` in `BulkActions.tsx`, but not the request behind it.
+- The approve action now traces from `handleApprove` through `useOrders()` and the invoked save callback to `POST /api/orders/approve` (INFERRED). Multiple possible providers can prevent resolution.
 - When a shared component is used in several places, a callback prop can stay UNKNOWN.
-- Requests through the shared `http` client show the method, but not the URL.
+- Literal paths can be recovered from simple fetch wrappers. Dynamic paths and methods can remain unresolved.
 - Element analysis stops at 64 files. Barrel exports can bring 37 to 50 files into one feature component. Beyond the limit, the sources nearest to the element are kept and the result is partial.
 - Results that contain a `data-private` region are not stored in the persistent cache. The terminal reports `INVALID_MESSAGE` once and analysis continues.
 

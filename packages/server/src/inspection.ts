@@ -1207,11 +1207,7 @@ export function createInspectionService(options: {
         const others =
           (await grant.menu)
             ?.filter(
-              (item) =>
-                item.id !== option.id &&
-                item.literal === 'attribute' &&
-                !item.localOnly &&
-                item.source.file === option.source.file,
+              (item) => item.id !== option.id && item.literal === 'attribute' && !item.localOnly,
             )
             .slice(0, 3) ?? [];
         if (!others.length) return preview;
@@ -1222,7 +1218,9 @@ export function createInspectionService(options: {
         const more = await previewEditSources(policyForEdits, targets, signal);
         const attributes = more.snippets.flatMap((item) => {
           const choice = others[item.index];
-          return choice ? [{ targetId: choice.id, fragment: item.code }] : [];
+          return choice
+            ? [{ targetId: choice.id, fragment: item.code, file: choice.source.file }]
+            : [];
         });
         return { ...preview, attributes, limited: preview.limited || more.limited };
       }
@@ -1313,15 +1311,17 @@ export function createInspectionService(options: {
             !item ||
             item.localOnly ||
             item.literal !== 'attribute' ||
-            item.source.file !== source.file ||
+            !grant.hashes[item.source.file] ||
             targetId === target
           )
             throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Invalid attribute selection.');
-          return { source: item.source, revision, targetId };
+          return { source: item.source, revision: grant.hashes[item.source.file] ?? '', targetId };
         });
+        if (new Set([source.file, ...additional.map((item) => item.source.file)]).size > 2)
+          throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Choose at most two files.');
         let budget = 0;
         const combined = AbortSignal.any([selection, signal]);
-        let span;
+        let span: Awaited<ReturnType<NonNullable<typeof provider>['proposeEdit']>>;
         if (coding.method === 'local') {
           if (!literal) throw new DevAnalystError('AI_CONTEXT_REJECTED', 'Literal required.');
           span = await prepareLocalEdit(
@@ -1369,16 +1369,38 @@ export function createInspectionService(options: {
             if (file !== source.file) references.set(file, hash);
           }
         }
+        const changes = span.additional ?? [];
+        if (
+          changes.length !== additional.length ||
+          additional.some((a) => changes.filter((c) => c.targetId === a.targetId).length !== 1)
+        )
+          throw new DevAnalystError('AI_INVALID_OUTPUT', 'Missing selection.');
+        const forFile = (file: string) =>
+          changes.filter((c) =>
+            additional.some((a) => a.targetId === c.targetId && a.source.file === file),
+          );
         const edit = await previewEdit(
           await options.access,
           source,
           revision,
-          span,
+          { ...span, additional: forFile(source.file) },
           selection,
           references,
         );
+        const other = additional.find((a) => a.source.file !== source.file);
+        if (other) {
+          const [first, ...rest] = forFile(other.source.file);
+          if (!first) throw new DevAnalystError('AI_INVALID_OUTPUT', 'Missing selection.');
+          edit.peer = await previewEdit(
+            await options.access,
+            other.source,
+            other.revision,
+            { ...first, additional: rest },
+            selection,
+          );
+        }
         // Semantic checks are advisory. A stale snapshot, unlike a warning, invalidates review.
-        if (workers && checking < 2) {
+        if (!edit.peer && workers && checking < 2) {
           checking++;
           try {
             const check = await workers
@@ -1432,7 +1454,7 @@ export function createInspectionService(options: {
         return {
           edit: {
             ...edit,
-            impact: caller ? ('caller' as const) : ('shared' as const),
+            impact: caller && !edit.peer ? ('caller' as const) : ('shared' as const),
             instructionBytes: coding.method
               ? 0
               : budget - Buffer.byteLength(JSON.stringify(edit.after)),

@@ -14,7 +14,7 @@ type Action = 'write' | 'merge' | 'run';
 type State = 'conflict' | 'denied' | 'stale' | 'absent' | 'saved' | VitestMerge['kind'];
 const digest = (code: string) => createHash('sha256').update(code).digest('hex');
 interface Session {
-  draft: ReadyDraft;
+  draft: ReadyDraft & { subject?: string };
   check: (savedHash?: string) => Promise<boolean>;
   plan: ((original: string) => VitestMerge) | undefined;
   preview?: { original: string; change: VitestMerge };
@@ -49,18 +49,21 @@ export function createTestActions(
     draft: ReadyDraft,
     check: Session['check'],
     plan?: Session['plan'],
+    subject?: string,
   ) {
     revoke(client);
     const bound = port();
     if (!bound || (!source.writeTests && !source.runTests && !source.mergeTests)) return;
+    if (draft.runner || draft.file.endsWith('.component.test.ts')) plan = undefined;
+    if (!plan && !source.writeTests && !source.runTests) return;
     draft.actions = {
       port: bound,
       write: !!source.writeTests,
       run: !!source.runTests,
-      ...(source.mergeTests ? { merge: true } : {}),
+      ...(source.mergeTests && plan ? { merge: true } : {}),
     };
     sessions.set(client, {
-      draft,
+      draft: subject ? { ...draft, subject } : draft,
       check,
       plan,
       expires: Date.now() + 300000,

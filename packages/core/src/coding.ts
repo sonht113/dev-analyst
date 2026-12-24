@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { claudeModelSchema } from './config.js';
+import { claudeModelSchema, workspacePathSchema } from './config.js';
 import { sourceReferenceSchema } from './findings.js';
 
 export const editContextSchema = z.enum(['selection', 'component', 'related']);
@@ -49,6 +49,7 @@ export const editPreviewSchema = z.strictObject({
     .array(
       z.strictObject({
         targetId: z.string().regex(/^scope-\d{1,2}$/),
+        file: workspacePathSchema.optional(),
         fragment: z.string().min(1).max(8192),
       }),
     )
