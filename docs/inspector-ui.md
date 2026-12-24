@@ -89,7 +89,9 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 ## Kiểm thử
 
-Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
+Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest**. Khi chỉ duyệt trên máy hoặc xem Component Test, hướng dẫn kết thúc ở **Duyệt ca**.
+
+Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
 
 - Chọn tên hàm có nhãn **Unit Test** bằng chuột hoặc **Tab** và **Enter**. Mở **Nguồn và test liên quan** để xem khai báo, đường dẫn qua các vị trí mã nguồn và dấu hiệu dùng Vitest hoặc Jest. Lựa chọn chỉ tồn tại trong phiên hiện tại.
 - Trên React playground, chọn số tiền trong thẻ doanh thu để xem `activeRevenue` và `orderTotal`. Trên trang đơn hàng, chọn nút duyệt để xem `disabled={!canApprove}`. Hàm `isPending` chỉ kiểm tra trạng thái một đơn. Quyền duyệt, trạng thái lưu và callback cần kiểm tra qua component.
@@ -98,7 +100,7 @@ Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client r�
 ### Duyệt ca và xác nhận kỳ vọng
 
 1. Chọn `activeRevenue`. Mở **Điều kiện trong source** để đối chiếu vị trí phép lọc và cộng dồn. Các ca dùng dữ liệu giả lập. Nhãn **Suy ra từ source** mô tả hành vi dự đoán từ mã hiện tại, có thể khác yêu cầu của PM.
-2. Chọn hoặc bỏ từng ca. **Thêm ca** đặt ca mới ở đầu danh sách. Nhập mảng đối số JSON theo thứ tự tham số. Hàm nhận một mảng đơn hàng nên `[[]]` biểu diễn một đối số là danh sách rỗng. Sửa đầu vào sẽ xóa kỳ vọng đang nhập của ca đó.
+2. Chọn hoặc bỏ từng ca. Mở **Cách nhập dữ liệu** để xem định dạng. Bấm **Sửa** cạnh **Đối số JSON** để thay dữ liệu mẫu đã tô màu. **Thêm ca** đặt ca mới ở đầu danh sách. Nhập mảng đối số JSON theo thứ tự tham số. Hàm nhận một mảng đơn hàng nên `[[]]` biểu diễn một đối số là danh sách rỗng. Sửa đầu vào sẽ xóa kỳ vọng đang nhập của ca đó.
 3. Nhập kết quả mong đợi dạng JSON. `false`, `0`, `""` và `null` là giá trị riêng biệt nếu đúng kiểu. Để trống khi chưa rõ. Ghi yêu cầu hoặc câu hỏi ở ô ghi chú. Chỉ dùng dữ liệu giả và tránh thông tin nhạy cảm.
 4. Thử giả định PM chỉ muốn tính đơn đã giao. Ở R3, đổi `250` thành `50`. Giá trị `250` vẫn hiện để đối chiếu. Nếu hai ca có cùng đầu vào và khác kỳ vọng, sửa hoặc bỏ chọn một ca. Các ca trùng cả đầu vào lẫn kỳ vọng sẽ gộp khi xác nhận.
 5. Bấm **Xác nhận bộ ca**. Mỗi thay đổi đều yêu cầu xác nhận lại. Rời tab sẽ hủy bản nháp. Khi quay lại, các ca có thể được giữ nếu nguồn và đích chưa đổi. Đổi đích, đóng Inspector hoặc làm mới mã nguồn sẽ xóa phiên duyệt. Dữ liệu nhập nằm trong bộ nhớ trình duyệt cho đến khi bạn yêu cầu xem trước.
@@ -112,15 +114,17 @@ Với **Component Test**, chọn `canApprove` để xem bảng điều kiện v�
 1. Bật [quyền sinh test](configuration.md#vitest-drafts) và cấp quyền cho file chứa hàm. Chọn một hàm TypeScript đủ điều kiện rồi bấm **Xác nhận bộ ca**. Nút **Sinh Unit Test với AI** bên cạnh sẽ sáng lên.
 2. Bấm **Sinh Unit Test với AI** để mở bản xem trước trên máy. Kiểm tra khai báo hàm, từng ID, đối số và kết quả dự kiến trong JSON, provider, model, số byte và đường dẫn gợi ý. Ghi chú PM ở lại trình duyệt. Bạn có thể kiểm tra runner trong **Nguồn và test liên quan** trước khi quyết định dùng Vitest.
 3. Bấm **Gửi AI và tạo bản nháp Vitest** để chọn định dạng Vitest và gửi dữ liệu đã xem cho AI đặt tên nhóm và từng ca. Phiên xem trước dùng một lần trong hai phút. Inspector hiển thị thời gian chờ và cuộn đến kết quả. Nếu đang xem ca khác, bấm **Xem bản nháp** để quay lại. **Hủy** dừng chờ kết quả. Dữ liệu đã gửi tới provider không thể thu hồi.
-4. Bấm ID ca để chọn dòng assertion. Ví dụ, nếu đã xác nhận R3 là `50` thì assertion phải là `.toBe(50)`. Đổi kỳ vọng sẽ xóa bản nháp và yêu cầu xác nhận lại.
+4. Bản nháp có màu cú pháp và số dòng. Bấm ID ca để chọn toàn bộ assertion, kể cả khi dữ liệu trải trên nhiều dòng. Ví dụ, nếu đã xác nhận R3 là `50` thì assertion phải là `.toBe(50)`. Đổi kỳ vọng sẽ xóa bản nháp và yêu cầu xác nhận lại.
 5. Bấm **Sao chép mã** hoặc dùng **Ctrl/Cmd+C** nếu trình duyệt chặn clipboard. Kiểm tra import và tên trùng khi ghép vào test hiện có. DevAnalyst kiểm tra cú pháp và import đích, chưa kiểm tra đủ kiểu.
+
+Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xác nhận. Bấm **Thử lại** để gửi lại dữ liệu đã duyệt hoặc **Xem lại dữ liệu** để kiểm tra trước khi gửi. Nếu dữ liệu, file đích, provider hoặc model thay đổi, bạn cần duyệt lại. Nếu lỗi xảy ra ở bước xem trước, **Thử lại** chỉ kiểm tra trên máy.
 
 ### Ghi file và chạy Vitest
 
 1. Bật [quyền ghi và chạy](configuration.md#save-and-run-from-inspector) rồi khởi động lại dev server. Trong vòng 5 phút sau khi tạo bản nháp, bấm **Ghi file / Chạy Vitest**. Kiểm tra đường dẫn và mã trong cửa sổ xác nhận. Bấm **Đóng** nếu muốn quay lại.
 2. Bấm **Ghi file mới** để tạo file `.test.ts` cạnh module. Nếu đã có file, xem hướng dẫn ghép bên dưới.
 3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
-4. Khi mã nguồn thay đổi hoặc phiên hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
+4. Sau khi lưu, bấm **Đóng** rồi **Tải lại danh sách hàm** để thêm ca vào file vừa tạo. Chọn lại hàm và duyệt bộ ca mới. Thao tác tải lại xóa chỉnh sửa ca trong phiên hiện tại. Nếu phiên đã hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
 
 ### Ghép vào file Vitest đã có
 
