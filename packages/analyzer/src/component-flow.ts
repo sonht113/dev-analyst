@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { controlTemplate } from './control-template.js';
 import { savedSubmit } from './forwarding.js';
 import { collectDefinitions } from './source-definitions.js';
 import type {
@@ -274,6 +275,7 @@ class ScreenDescriber {
     {
       component: SourceReference;
       buttonExport?: SourceReference;
+      readonly controlExport?: SourceReference;
       complete: boolean;
       elements: SourceReference[];
     }[]
@@ -319,32 +321,19 @@ class ScreenDescriber {
     const complete = visit(node);
     this.scoped += elements.length + 1;
     const range = sourceOf(node);
+    const template = complete ? controlTemplate(node) : undefined;
     const buttonExport =
-      complete &&
-      elements.length === 1 &&
-      ts.isFunctionDeclaration(node) &&
-      node.name &&
-      node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
-      !node.modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) &&
-      node.body?.statements.some(
-        (stmt) =>
-          ts.isReturnStatement(stmt) && stmt.expression && isButton(unwrap(stmt.expression)),
-      )
-        ? sourceOf(node.name)
+      template?.kind === 'button' && elements.length === 1 ? sourceOf(template.name) : undefined;
+    const controlExport =
+      template && template.kind !== 'button' && elements.length === 2
+        ? sourceOf(template.name)
         : undefined;
-    function isButton(n: ts.Node) {
-      if (!ts.isJsxElement(n) || n.openingElement.tagName.getText() !== 'button') return false;
-      const attrs = n.openingElement.attributes.properties;
-      return (
-        attrs.some((a) => ts.isJsxAttribute(a) && a.name.getText() === 'disabled') &&
-        attrs.some((a) => ts.isJsxSpreadAttribute(a) || a.name.getText() === 'onClick')
-      );
-    }
     (this.componentScopes[range.file] ??= []).push({
       component: range,
       complete,
       elements,
       ...(buttonExport ? { buttonExport } : {}),
+      ...(controlExport ? { controlExport } : {}),
     });
   }
   private readonly previewed = new Set<ts.Node>();

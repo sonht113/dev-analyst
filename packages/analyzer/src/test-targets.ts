@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { controlTemplate } from './control-template.js';
 import { posix, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { SourceReference, TestTarget, TestPlan } from '@devanalyst/core';
@@ -202,23 +203,17 @@ async function inspectSources(
       ts.isVariableDeclaration(declaration) && declaration.initializer
         ? unwrap(declaration.initializer)
         : declaration;
-    const button =
-      ts.isFunctionDeclaration(value) &&
-      ts.isSourceFile(value.parent) &&
-      value.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
-      !value.modifiers.some(
-        (m) => m.kind === ts.SyntaxKind.DefaultKeyword || m.kind === ts.SyntaxKind.AsyncKeyword,
-      ) &&
-      /^[A-Z]/.test(name.text) &&
-      value.body?.statements.some((stmt) => {
-        if (!ts.isReturnStatement(stmt) || !stmt.expression) return false;
-        const jsx = unwrap(stmt.expression);
-        return ts.isJsxElement(jsx) && jsx.openingElement.tagName.getText() === 'button';
-      });
-    const type = button
-      ? { kind: 'component' as const, reason: 'standalone' as const, renderButton: true as const }
+    const template = controlTemplate(declaration);
+    const type = template
+      ? {
+          kind: 'component' as const,
+          reason: 'standalone' as const,
+          ...(template.kind === 'button'
+            ? { renderButton: true as const }
+            : { renderControl: template.kind }),
+        }
       : classifyTarget(project, symbol, value, budget);
-    if (scenarios && button) {
+    if (scenarios && template) {
       plan = {
         parameters: [{ name: 'disabled', shape: { kind: 'boolean' } }],
         returns: ['boolean'],
@@ -226,7 +221,18 @@ async function inspectSources(
           { kind: 'base', input: '[false]', rule: 0, expected: true },
           { kind: 'branch', input: '[true]', rule: 0, expected: false },
         ],
-        rules: [{ source: sourceOf(name), text: 'disabled → onClick' }],
+        rules: [
+          {
+            source: sourceOf(name),
+            text:
+              'disabled → ' +
+              (template.kind === 'button'
+                ? 'onClick'
+                : template.kind === 'submit'
+                  ? 'onSubmit'
+                  : 'onChange'),
+          },
+        ],
         omitted: 0,
         partial: false,
       };

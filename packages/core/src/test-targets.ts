@@ -25,6 +25,7 @@ export const testTargetSchema = z.strictObject({
   preview: z.string().max(640).optional(),
   async: z.literal(true).optional(),
   renderButton: z.literal(true).optional(),
+  renderControl: z.enum(['checkbox', 'text', 'submit']).optional(),
   manifests: z.array(z.strictObject({ file: workspacePathSchema, runners })).max(2),
   tests: z
     .array(

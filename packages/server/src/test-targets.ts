@@ -59,11 +59,12 @@ export function targetPaths(
     limited = true;
   }
   const owner = result.componentScopes?.[source.file]?.find(
-    (o) => o.buttonExport && o.elements.some((e) => sameStart(e, source)),
+    (o) => (o.buttonExport || o.controlExport) && o.elements.some((e) => sameStart(e, source)),
   );
-  if (owner?.buttonExport && !candidates.length) {
-    paths.set(JSON.stringify(owner.buttonExport), {
-      edge: { kind: 'function', token: source, target: owner.buttonExport, scope: owner.component },
+  const subject = owner?.buttonExport ?? owner?.controlExport;
+  if (owner && subject && !candidates.length) {
+    paths.set(JSON.stringify(subject), {
+      edge: { kind: 'function', token: source, target: subject, scope: owner.component },
       via: [source],
     });
   }
@@ -151,6 +152,8 @@ export async function discoverTests(
       signal.aborted ||
       !current ||
       current.name !== target.name ||
+      current.renderControl !== target.renderControl ||
+      current.renderButton !== target.renderButton ||
       !sameStart(current.source, target.source) ||
       current.revision !== target.revision ||
       current.kind !== target.kind ||

@@ -409,6 +409,10 @@ function validReport(value: unknown): boolean {
         uuid(t['id']) &&
         (t['async'] === undefined || t['async'] === true) &&
         (t['renderButton'] === undefined || t['renderButton'] === true) &&
+        (t['renderControl'] === undefined ||
+          (t['kind'] === 'component' &&
+            t['renderButton'] === undefined &&
+            ['submit', 'text', 'checkbox'].some((v) => v === t['renderControl']))) &&
         digest(t['revision']) &&
         text(t['name'], 160) &&
         source(t['source']) &&

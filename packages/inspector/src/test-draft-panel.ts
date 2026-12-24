@@ -248,15 +248,16 @@ export function draftPanel(
       anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - bar.offsetHeight - 12;
     focus.focus({ preventScroll: true });
   }
-  const label = target.renderButton
-    ? t(
-        'Sinh Component Test với AI',
-        'Generate component tests with AI',
-        'AI でコンポーネントテストを生成',
-      )
-    : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  const label =
+    target.renderButton || target.renderControl
+      ? t(
+          'Sinh Component Test với AI',
+          'Generate component tests with AI',
+          'AI でコンポーネントテストを生成',
+        )
+      : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
   const environment: NonNullable<Extract<TestDraftIntent, { action: 'preview' }>['local']> = {};
-  if (target.renderButton) {
+  if (target.renderButton || target.renderControl) {
     const options = add('details', '', parent);
     add(
       'summary',
