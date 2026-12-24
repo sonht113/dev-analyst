@@ -21,7 +21,9 @@ export function renderTestReview(
 ) {
   const { draft, origin, language, token, state, result, action } = options;
   const lang = language === 'vi' || language === 'ja' ? language : 'en';
-  const t = (vi: string, en: string, ja: string) => (lang === 'vi' ? vi : lang === 'ja' ? ja : en);
+  const runner = draft.runner === 'jest' ? 'Jest' : 'Vitest';
+  const t = (vi: string, en: string, ja: string) =>
+    (lang === 'vi' ? vi : lang === 'ja' ? ja : en).replaceAll('Vitest', runner);
   const change = options.change;
   const merge =
     change?.kind === 'merge' && (state === 'merge' || state === 'saved') ? change : undefined;
@@ -77,17 +79,18 @@ export function renderTestReview(
       'Path outside allowed sources.',
       '許可されていないパスです。',
     ),
-    conflict: !draft.actions?.merge
-      ? t(
-          'File đã tồn tại. Bật source.mergeTests để duyệt phần ghép.',
-          'File differs. Enable source.mergeTests to review a merge.',
-          '既存のファイルへの追加には source.mergeTests を有効にしてください。',
-        )
-      : t(
-          'File đã tồn tại với nội dung khác. Không ghi đè hoặc chạy.',
-          'File differs. Write and run blocked.',
-          '既存の内容が異なるため、上書きも実行もしません。',
-        ),
+    conflict:
+      !draft.runner && !draft.file.endsWith('.component.test.ts') && !draft.actions?.merge
+        ? t(
+            'File đã tồn tại. Bật source.mergeTests để duyệt phần ghép.',
+            'File differs. Enable source.mergeTests to review a merge.',
+            '既存のファイルへの追加には source.mergeTests を有効にしてください。',
+          )
+        : t(
+            'File đã tồn tại với nội dung khác. Không ghi đè hoặc chạy.',
+            'File differs. Write and run blocked.',
+            '既存の内容が異なるため、上書きも実行もしません。',
+          ),
     stale: t(
       'Nguồn đã thay đổi hoặc hết hạn. Hãy tạo lại bản nháp.',
       'Source changed or review expired. Generate a fresh draft.',
@@ -109,13 +112,36 @@ export function renderTestReview(
       '30秒でタイムアウトしました。',
     ),
     missing: t(
-      'Không tìm thấy Vitest trong dự án.',
-      'Vitest is not installed in this workspace.',
+      'Thiếu Vitest hoặc TypeScript trong dự án.',
+      'Check the Vitest and TypeScript installations in this workspace.',
       'Vitest が見つかりません。',
     ),
   };
   const completed = typeof result === 'object' ? result : undefined;
   const old = completed?.existing;
+  const cov = completed?.coverage;
+  const metrics = cov
+    ? ' · ' +
+      t('Độ phủ', 'Coverage', 'カバレッジ') +
+      ' · ' +
+      t('Dòng', 'Lines', '行') +
+      ' ' +
+      cov.lines +
+      ' · ' +
+      t('Nhánh', 'Branches', '分岐') +
+      ' ' +
+      cov.branches +
+      ' · ' +
+      t('Hàm', 'Functions', '関数') +
+      ' ' +
+      cov.functions +
+      ' · ' +
+      t('Lệnh', 'Statements', '命令') +
+      ' ' +
+      cov.statements
+    : completed
+      ? ' · ' + t('Không có độ phủ', 'Coverage unavailable', 'カバレッジなし')
+      : '';
   const totals = old
     ? ' · ' +
       t('Ca cũ', 'Existing', '既存') +
@@ -137,7 +163,8 @@ export function renderTestReview(
       ' · ' +
       completed.duration +
       ' ms' +
-      totals
+      totals +
+      metrics
     : result === 'error'
       ? t(
           'Vitest không trả đủ kết quả. Kiểm tra import và chạy lại trong terminal.',
@@ -167,7 +194,7 @@ export function renderTestReview(
     (summary || labels[state]) +
     (completed?.failed.length ? ' · FAIL ' + completed.failed.join(', ') : '');
   response.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-  <title>DevAnalyst · Vitest</title>
+  <title>DevAnalyst · ${runner}</title>
   <style nonce="${nonce}">
   :root{color-scheme:light dark;font:14px/1.5 system-ui;--accent:light-dark(#006c67,#63dfcc);--line:light-dark(#dfe3ea,#353b47);background:light-dark(#fff,#181b22);color:light-dark(#232d3d,#e3e7ef)}
   body{margin:0;padding:16px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;height:100dvh;overflow-wrap:anywhere}
@@ -180,7 +207,7 @@ export function renderTestReview(
   button{background:var(--accent);color:light-dark(white,#181b22);font:inherit;font-weight:600;padding:9px 18px;border:0;border-radius:8px;cursor:pointer}
   button:disabled{opacity:.65;cursor:default}form{text-align:right}#guard{margin-right:10px}#guard input{width:5em}b{display:inline-block;border:1px solid;padding:2px 6px;border-radius:5px;margin-top:4px;font:600 12px monospace}
   .ok{color:light-dark(#136135,#77e8ba)}.bad{color:light-dark(#ae241c,#ffa99d)}
-  </style><body><h2><strong>Vitest</strong> · ${escapeHtml(draft.file)}</h2>
+  </style><body><h2><strong>${runner}</strong> · ${escapeHtml(draft.file)}</h2>
   <div role="status">${labels[state]}${summary ? '<br><strong>' + summary + '</strong><br>' + report : ''}</div>
   ${merge ? `<p><strong>+ ${lines.length} ${t('ca mới', 'new cases', '件追加')}</strong> · ${t('Bỏ qua ca trùng', 'Duplicates skipped', '重複を除外')} ${merge.skipped.join(', ') || '0'}</p>` : ''}
   ${merge?.related?.length ? `<p>${t('Giữ lại vì cùng đầu vào nhưng chưa xác nhận trùng', 'Kept for review because only the inputs match', '入力のみ一致したため確認用に保持')} <strong>${escapeHtml(merge.related.join(', '))}</strong></p>` : ''}

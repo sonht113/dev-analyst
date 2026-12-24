@@ -298,7 +298,7 @@ export function createScreenService(options: {
         report.draft = await testDraft({
           request: draft,
           register: (ready, check, plan) =>
-            options.testActions?.register(client, ready, check, plan),
+            options.testActions?.register(client, ready, check, plan, target.source.file),
           target,
           range,
           graph: report.graph,

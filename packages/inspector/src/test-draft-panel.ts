@@ -76,7 +76,11 @@ export function draftPanel(
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
 ) {
-  const { t } = words(locale);
+  let runner: 'vitest' | 'jest' = 'vitest';
+  const t = (vi: string, en: string, ja: string) =>
+    words(locale)
+      .t(vi, en, ja)
+      .replaceAll('Vitest', runner === 'jest' ? 'Jest' : 'Vitest');
   const box = document.createElement('section');
   box.className = 'test-draft';
   box.tabIndex = -1;
@@ -157,7 +161,7 @@ export function draftPanel(
         data.type !== 'devanalyst.test' ||
         !('status' in data) ||
         typeof data.status !== 'string' ||
-        data.status.length > 300
+        data.status.length > 640
       )
         return;
       window.clearTimeout(timeout);
@@ -201,19 +205,36 @@ export function draftPanel(
       anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - bar.offsetHeight - 12;
     focus.focus({ preventScroll: true });
   }
-  const label = t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  const label = target.renderButton
+    ? t(
+        'Sinh Component Test với AI',
+        'Generate component tests with AI',
+        'AI でコンポーネントテストを生成',
+      )
+    : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
   function preview(approved?: Preview) {
     if (!review.locked || work || !report.generation) return;
     void run(
       {
         action: 'preview',
-        format: 'vitest',
+        format: runner,
         graph: review.locked.revision,
         language: locale,
         cases: review.locked.cases.map((c) => ({ ...c })),
       },
       approved,
     );
+  }
+  if (target.kind === 'unit' && report.generation) {
+    const select = add('select', '', bar);
+    select.setAttribute('aria-label', t('Trình chạy test', 'Test runner', 'テストランナー'));
+    for (const name of ['Vitest', 'Jest']) add('option', name, select).value = name.toLowerCase();
+    select.onchange = () => {
+      runner = select.value === 'jest' ? 'jest' : 'vitest';
+      guide.runner(runner === 'jest' ? 'Jest' : 'Vitest');
+      box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
+      start();
+    };
   }
   const entry = action(
     label,
@@ -253,9 +274,9 @@ export function draftPanel(
         report.generation ? 'preview' : 'review',
         report.generation
           ? t(
-              'Bấm “Sinh Unit Test với AI” để xem trước trên máy. Bạn sẽ duyệt dữ liệu trước khi gửi.',
-              'Choose “Generate unit tests with AI” to preview the data locally before sending.',
-              '「AI で単体テストを生成」で送信前にデータを確認できます。',
+              'Bấm “' + label + '” để xem trước trên máy. Bạn sẽ duyệt dữ liệu trước khi gửi.',
+              'Choose “' + label + '” to preview the data locally before sending.',
+              '「' + label + '」で送信前にデータを確認できます。',
             )
           : t(
               'Đã xác nhận bộ ca trên máy. Bạn có thể chỉnh sửa rồi xác nhận lại.',
@@ -377,6 +398,7 @@ export function draftPanel(
     if (
       !draft ||
       response.graph !== review.revision ||
+      (draft.runner ?? 'vitest') !== runner ||
       draft.target !== target.id ||
       (intent.action === 'generate'
         ? draft.stage !== 'ready' || draft.grant !== intent.grant

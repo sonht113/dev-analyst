@@ -37,7 +37,10 @@
   "devDependencies": {
     "@devanalyst/ai": "workspace:*",
     "@devanalyst/analyzer": "workspace:*",
+    "@devanalyst/cache": "workspace:*",
     "@devanalyst/core": "workspace:*",
+    "@devanalyst/next-plugin": "workspace:*",
+    "@devanalyst/server": "workspace:*",
     "@devanalyst/vite-plugin": "workspace:*",
     "@eslint/js": "^10.0.0",
     "@jridgewell/trace-mapping": "0.3.31",
@@ -47,17 +50,17 @@
     "@types/react-dom": "19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.0.5",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.1.8",
+    "jest": "30.5.2",
+    "jsdom": "26.1.0",
     "prettier": "3.9.9",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.3.5",
     "vitest": "5.0.5",
-    "ws": "8.23.2",
-    "@devanalyst/cache": "workspace:*",
-    "@devanalyst/next-plugin": "workspace:*",
-    "@devanalyst/server": "workspace:*"
+    "ws": "8.23.2"
   },
   "license": "MIT"
 }

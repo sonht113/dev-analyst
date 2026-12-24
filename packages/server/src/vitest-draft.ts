@@ -28,6 +28,7 @@ export interface TestGrant {
   destination: TestDraft['destination'];
   digest: string;
   input: TestNameInput;
+  format: 'vitest' | 'jest';
 }
 function reject(
   code:
@@ -61,16 +62,24 @@ export async function testDraft(options: {
   const { config, request, target, range, plan, graph, session, router, signal } = options;
   if (!config.ai.enabled || !config.ai.generateTests) reject('AI_DISABLED');
   if (
-    target.kind !== 'unit' ||
+    (target.kind !== 'unit' && !(target.kind === 'component' && target.renderButton)) ||
     !plan.returns.length ||
     range.file !== target.source.file ||
     request.action === 'cancel'
   )
     reject('AI_CONTEXT_REJECTED');
-  const { file: standard } = vitestLocation(target);
+  const prior = session.testGrant;
+  delete session.testGrant;
+  const format = request.action === 'preview' ? request.format : prior?.format;
+  if (!format) reject('SOURCE_CHANGED');
+  if (format === 'jest' && target.kind !== 'unit') reject('AI_CONTEXT_REJECTED');
+  const runner = format === 'jest' ? ({ runner: format } as const) : {};
+  const { file: standard } = vitestLocation(target, runner.runner);
   // Prefer the normal sibling. An unambiguous existing Vitest spec uses the same relative import.
   const sibling = target.tests.length === 1 ? target.tests[0] : undefined;
   const file =
+    format === 'vitest' &&
+    !target.renderButton &&
     config.source.mergeTests &&
     sibling?.runners.length === 1 &&
     sibling.runners[0] === 'vitest' &&
@@ -91,8 +100,6 @@ export async function testDraft(options: {
     return options.current(output, savedHash);
   }
   const destination = router.destination('qa');
-  const prior = session.testGrant;
-  delete session.testGrant;
   if (
     request.action === 'generate' &&
     (!prior ||
@@ -147,10 +154,12 @@ export async function testDraft(options: {
       graph,
       destination,
       digest,
+      format,
       input,
     };
     return {
       stage: 'preview',
+      ...runner,
       grant,
       target: target.id,
       destination,
@@ -164,10 +173,11 @@ export async function testDraft(options: {
     .provider()
     .nameTests({ ...input, destination, payload, current, signal });
   if (signal.aborted || !(await current())) reject('SOURCE_CHANGED');
-  const draft = buildVitestDraft(target, input.cases, names);
+  const draft = buildVitestDraft(target, input.cases, { ...names, ...runner });
   if (!isSafeCacheContent(draft.code)) reject('AI_INVALID_OUTPUT');
   const ready: TestDraft = {
     stage: 'ready',
+    ...runner,
     target: target.id,
     grant: prior.id,
     destination,

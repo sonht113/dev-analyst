@@ -1742,6 +1742,115 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
   }
 });
 
+for (const [target, runner] of [
+  ['ActionButton', 'Vitest'],
+  ['Button', 'Vitest'],
+  ['summarize', 'Vitest'],
+  ['summarize', 'Jest'],
+] as const) {
+  test(
+    'Inspector generates and runs ' + target + ' test cases with ' + runner,
+    async ({ page }) => {
+      test.setTimeout(90000);
+      const cli = await claudeFixture({});
+      let app: Awaited<ReturnType<typeof fixture>> | undefined;
+      try {
+        app = await fixture(
+          'react',
+          undefined,
+          'export default ' +
+            JSON.stringify({
+              inspector: { layout: 'ide', language: 'en' },
+              source: { writeTests: true, runTests: true },
+              ai: {
+                enabled: true,
+                autoTranslate: false,
+                generateTests: true,
+                permittedPaths: ['src/**'],
+                providers: { claude: { enabled: true, executable: cli.executable } },
+              },
+            }),
+          true,
+          async (root) => {
+            if (target === 'Button') {
+              await writeFile(
+                join(root, 'tsconfig.json'),
+                JSON.stringify({
+                  compilerOptions: {
+                    module: 'ESNext',
+                    moduleResolution: 'Bundler',
+                    jsx: 'react-jsx',
+                    paths: { '@/*': ['./src/*'] },
+                  },
+                }),
+              );
+              return;
+            }
+            await writeFile(
+              join(root, 'src/main.tsx'),
+              `import {createRoot} from 'react-dom/client';
+          import {ActionButton} from './ActionButton';
+          import {summarize} from './summary';
+          function App(){return <main><ActionButton disabled={false} onClick={()=>{}}/><button id="summary" onClick={()=>summarize(1)}>Summary</button></main>}
+          createRoot(document.getElementById('root')!).render(<App/>);`,
+            );
+            await writeFile(
+              join(root, 'src/ActionButton.tsx'),
+              `export function ActionButton({disabled,onClick}:{disabled:boolean,onClick:()=>void}){
+          return <button id="action" disabled={disabled} onClick={onClick}>Run</button>
+        }`,
+            );
+            await writeFile(
+              join(root, 'src/summary.ts'),
+              `export async function summarize(n:number):Promise<{n:number;items:number[]}>{return {n,items:[n,n+1]}}`,
+            );
+          },
+        );
+        await page.goto(app.url + (target === 'Button' ? '/orders' : ''));
+        await connected(page);
+        if (target === 'Button') await page.getByLabel('注文を選択: 42').check();
+        await select(
+          page,
+          target === 'Button'
+            ? '.bulk button:nth-of-type(1)'
+            : target === 'ActionButton'
+              ? '#action'
+              : '#summary',
+        );
+        const panel = page.locator('devanalyst-inspector #panel');
+        await panel.locator('.ide-tabs [data-icon=tests]').click();
+        await expect(panel.locator('.test-targets-panel .test-pick')).toContainText([target], {
+          timeout: 15000,
+        });
+        await panel.getByRole('button', { name: target, exact: true }).click({ timeout: 10000 });
+        const review = panel.locator('.test-review');
+        await review.getByRole('button', { name: 'Confirm cases' }).click({ timeout: 15000 });
+        if (runner === 'Jest') await review.getByLabel('Test runner').selectOption('jest');
+        await review.getByRole('button', { name: /Generate .*tests? with AI/i }).click();
+        const draft = review.locator('.test-draft');
+        await draft
+          .getByRole('button', { name: 'Send to AI and generate ' + runner + ' draft' })
+          .click();
+        await expect(draft.locator('pre.source-code')).toContainText(
+          target !== 'summarize'
+            ? 'toHaveBeenCalledTimes'
+            : 'expect(await subject(1)).toStrictEqual',
+          { timeout: 20000 },
+        );
+        await draft.getByRole('button', { name: 'Write file / Run ' + runner }).click();
+        const frame = draft.frameLocator('iframe');
+        await frame.getByRole('button', { name: 'Write new file' }).click();
+        await frame.getByRole('button', { name: 'Run ' + runner }).click();
+        await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
+        await expect(frame.getByRole('status')).toContainText(/Coverage · Lines \d/);
+      } finally {
+        await app?.close();
+        await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+      }
+    },
+  );
+}
+
 for (const { expected, matcher, suffix } of [
   { expected: '50', matcher: '', suffix: 'test.ts' },
   { expected: '250', matcher: '', suffix: 'test.ts' },
