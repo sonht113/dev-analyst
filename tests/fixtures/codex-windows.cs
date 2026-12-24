@@ -66,7 +66,8 @@ static class Fixture {
         Console.WriteLine("{\"type\":\"thread.started\"}");
         Console.WriteLine("{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.\"}}");
         Console.WriteLine("{\"type\":\"turn.started\"}");
-        Console.WriteLine(input.Contains("\"texts\"") ? Data.translation :
+        Console.WriteLine(input.Contains("\"unitTests\"") && input.Contains("\"expected\":50") && input.Contains("function total") ? Data.names :
+            input.Contains("\"texts\"") ? Data.translation :
             input.Contains("\"qaCase\"") ? Data.draft : input.Contains("\"fragment\"") ? Data.edit : Data.explanation);
         Console.WriteLine("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":36,\"output_tokens\":18}}");
         return 0;

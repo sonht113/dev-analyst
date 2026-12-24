@@ -62,6 +62,8 @@ export function mergeProjectPaths(
 }
 
 function parse(file: string): ts.ParsedCommandLine | undefined {
+  // TypeScript normalizes diagnostic filenames before attaching them to the config source.
+  const configFile = file.split(sep).join('/');
   const readFile = (name: string): string | undefined => {
     try {
       return statSync(name).size <= maxConfigBytes ? readFileSync(name, 'utf8') : undefined;
@@ -71,11 +73,11 @@ function parse(file: string): ts.ParsedCommandLine | undefined {
   };
   // `readDirectory` stays empty: only compiler options are needed, never the project's file list.
   return ts.getParsedCommandLineOfConfigFile(
-    file,
+    configFile,
     {},
     {
       useCaseSensitiveFileNames: true,
-      getCurrentDirectory: () => dirname(file),
+      getCurrentDirectory: () => dirname(configFile),
       fileExists: (name) => existsSync(name),
       readFile,
       readDirectory: () => [],

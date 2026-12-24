@@ -3,6 +3,9 @@ import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanaly
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import { createSourceLinks } from './source-links.js';
+import { discoverTests, targetPaths, type DiscoverTargets } from './test-targets.js';
+import { testDraft, type TestGrant } from './vitest-draft.js';
+import type { createTestActions } from './test-actions.js';
 import { sourceValidator } from './validate-sources.js';
 import { fileView, offered, type FileViewPolicy, type FileGrant } from './file-view.js';
 import { anchors, componentContext, flowContext, snippetFrames } from './flow-context.js';
@@ -106,6 +109,8 @@ export function createScreenService(options: {
   readonly config: DevAnalystConfig;
   readonly mapping: ReturnType<typeof createSourceMapping>;
   readonly analyze: ScreenAnalyzer;
+  readonly testTargets?: DiscoverTargets;
+  readonly testActions?: ReturnType<typeof createTestActions>;
   readonly persistence: ReturnType<typeof createViteAnalysisCache>;
   readonly router?: AIRouter;
   readonly claude?: Pick<ClaudeCodeOptions, 'executable' | 'model'>;
@@ -133,6 +138,10 @@ export function createScreenService(options: {
       items: ComponentItem[];
       grant?: FileGrant;
       navigation: ReturnType<typeof createSourceLinks>;
+      placement: string;
+      testReport?: NonNullable<ComponentUpdate['tests']>;
+      testDependencies?: (output?: string, savedHash?: string) => Promise<boolean>;
+      testGrant?: TestGrant;
       revision: Request['revision'];
       controls: ComponentControl[];
       route: string;
@@ -142,12 +151,175 @@ export function createScreenService(options: {
   const drafting = new Map<string, AbortController>();
   const previews = new Map<string, { next?: Request }>();
   const draftsStarted = new Map<string, number[]>();
+  const testing = new Map<string, { controller: AbortController; requestId: string }>();
   function clearView(client: string) {
+    options.testActions?.revoke(client);
+    testing.get(client)?.controller.abort();
     views.delete(client);
     const active = previews.get(client);
     if (active) delete active.next;
     drafting.get(client)?.abort();
     drafting.delete(client);
+  }
+  async function tests(client: string, request: Request) {
+    const view = views.get(client);
+    const { requestId, tests: intent } = request;
+    function reply(report?: ComponentUpdate['tests'], error = 'SOURCE_CHANGED') {
+      if (stopped) return;
+      const update: ComponentUpdate = {
+        requestId,
+        state: report ? 'READY' : 'FAILED',
+        error: report ? null : error,
+        completion: report && !report.limited ? 'complete' : 'partial',
+        limited: report?.limited ?? false,
+        candidates: report?.candidates.length ?? 0,
+        reset: true,
+        items: [],
+        ...(report ? { tests: report } : {}),
+      };
+      if (report) {
+        const fits = () =>
+          Buffer.byteLength(JSON.stringify(update)) <= options.maxMessageBytes - 256;
+        if (report.review) {
+          const plan = report.review.plan;
+          while (!fits() && plan.cases.length) {
+            plan.cases.pop();
+            plan.omitted++;
+            report.limited = update.limited = true;
+            update.completion = 'partial';
+          }
+        }
+        if (!fits()) for (const item of report.targets) delete item.preview;
+        while (!fits() && report.targets.length) {
+          report.targets.pop();
+          report.limited = update.limited = true;
+          update.completion = 'partial';
+        }
+        if (!fits()) return reply(undefined, 'ANALYSIS_LIMIT');
+        if (view && !report.review && !report.draft) view.testReport = report;
+      }
+      options.sendComponent(client, update);
+    }
+    if (
+      !options.access ||
+      !options.testTargets ||
+      !intent ||
+      request.qa ||
+      request.step ||
+      request.explore !== 'controls' ||
+      !view ||
+      view.id !== intent.snapshot ||
+      view.key !== componentKey(request.component) ||
+      view.route !== JSON.stringify(request.route) ||
+      view.revision !== request.revision ||
+      !runs.includes(view.run)
+    )
+      return reply();
+    const selection = options.fileSelection?.(client, intent.inspection, request.route);
+    if (
+      !selection?.component?.start ||
+      !selection.placement ||
+      selection.signal.aborted ||
+      selection.revision !== view.revision ||
+      selection.component.file !== request.component.file ||
+      selection.component.start.line !== request.component.start.line ||
+      selection.component.start.column !== request.component.start.column ||
+      JSON.stringify(selection.placement) !== view.placement ||
+      selection.source.file !== request.component.file ||
+      selection.revision !== view.run.result.hashes[selection.source.file] ||
+      options.mapping.revision(selection.source.file) !== selection.revision
+    )
+      return reply();
+    const previous = testing.get(client);
+    const draft = intent.draft;
+    if (draft?.action === 'cancel') {
+      if (previous?.requestId === draft.requestId) previous.controller.abort();
+      return;
+    }
+    if (previous && !previous.controller.signal.aborted) return reply(undefined, 'ANALYSIS_BUSY');
+    if (draft && (!ai.enabled || !ai.generateTests)) return reply(undefined, 'AI_DISABLED');
+    if (draft?.action === 'generate') {
+      const now = Date.now();
+      const recent = (draftsStarted.get(client) ?? []).filter((t) => now - t < 60000);
+      if (recent.length >= 10) return reply(undefined, 'AI_RATE_LIMITED');
+      draftsStarted.set(client, [...recent, now]);
+    }
+    options.testActions?.revoke(client);
+    if (draft?.action !== 'generate') delete view.testGrant;
+    const task = new AbortController();
+    testing.set(client, { controller: task, requestId });
+    const signal = AbortSignal.any([selection.signal, task.signal]);
+    try {
+      // Discovery also reads type dependencies and test manifests outside the screen graph.
+      if (intent.target && view.testDependencies && !(await view.testDependencies()))
+        return reply();
+      const report = await discoverTests(
+        options.workspaceRoot,
+        options.access,
+        options.testTargets,
+        view.run.result,
+        view.navigation.placement,
+        selection.source,
+        intent,
+        signal,
+        view.testReport,
+        (check) => {
+          view.testDependencies = check;
+        },
+      );
+      if (
+        signal.aborted ||
+        views.get(client) !== view ||
+        !runs.includes(view.run) ||
+        options.fileSelection?.(client, intent.inspection, request.route)?.signal !==
+          selection.signal
+      )
+        return reply();
+      if (report) report.generation = ai.enabled && ai.generateTests;
+      if (draft) {
+        const target = view.testReport?.targets.find((t) => t.id === intent.target);
+        const { result } = view.run;
+        const range =
+          target &&
+          targetPaths(result, selection.source, view.navigation.placement).paths.get(
+            JSON.stringify(target.source),
+          )?.edge.scope;
+        if (!target || !range || !report?.review || !report.graph) return reply();
+        const validate = sourceValidator(options.workspaceRoot, options.access);
+        const current = async (output?: string, savedHash?: string) =>
+          !signal.aborted &&
+          views.get(client) === view &&
+          runs.includes(view.run) &&
+          options.fileSelection?.(client, intent.inspection, request.route)?.signal ===
+            selection.signal &&
+          (await validate(result.hashes, result.missing, result.sourceAliases)) &&
+          !!view.testDependencies &&
+          (await view.testDependencies(output, savedHash));
+        report.draft = await testDraft({
+          request: draft,
+          register: (ready, check, plan) =>
+            options.testActions?.register(client, ready, check, plan),
+          target,
+          range,
+          graph: report.graph,
+          plan: report.review.plan,
+          session: view,
+          router,
+          signal,
+          config: options.config,
+          workspaceRoot: options.workspaceRoot,
+          access: options.access,
+          current,
+        });
+        delete report.review;
+        if (!(await current())) return reply();
+      }
+      reply(report);
+    } catch (error) {
+      reply(undefined, error instanceof DevAnalystError ? error.code : 'ANALYSIS_UNAVAILABLE');
+    } finally {
+      if (testing.get(client)?.controller === task) testing.delete(client);
+    }
   }
   async function preview(client: string, request: Request) {
     const { step, requestId } = request;
@@ -988,6 +1160,7 @@ export function createScreenService(options: {
       }
       views.set(client, {
         navigation,
+        placement: JSON.stringify({ ancestors, instance: request.instance }),
         revision,
         id: request.requestId,
         run: selected,
@@ -1161,6 +1334,10 @@ export function createScreenService(options: {
     },
     request(client: string, request: Request): void {
       if (stopped) return;
+      if (request.tests) {
+        track(tests(client, request));
+        return;
+      }
       if (request.step) {
         track(preview(client, request));
         return;

@@ -180,7 +180,7 @@ const labels = {
     undoNote: 'ファイル内容が同じ場合は5分以内に元に戻せます。',
   },
 };
-async function fields(request: IncomingMessage) {
+export async function fields(request: IncomingMessage) {
   const length = Number(request.headers['content-length']);
   if (
     !Number.isInteger(length) ||

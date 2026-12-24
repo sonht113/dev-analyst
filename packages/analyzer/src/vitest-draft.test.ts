@@ -1,0 +1,185 @@
+import { expect, it } from 'vitest';
+import type { TestTarget } from '@devanalyst/core';
+import { buildVitestDraft, verifyVitestDraft } from './vitest-draft.js';
+import { planVitestMerge } from './vitest-merge.js';
+
+const target: TestTarget = {
+  name: 'total',
+  kind: 'unit',
+  reason: 'standalone',
+  id: 'target',
+  revision: '1'.repeat(64),
+  via: [],
+  manifests: [],
+  tests: [],
+  source: { file: 'src/total.ts', start: { line: 1, column: 17 }, end: null },
+};
+const rows = [{ id: 'R1', input: '[1]', expected: '0' }];
+const names = { suite: 'Approved', cases: [{ id: 'R1', title: 'Single' }] };
+
+function compareMatchers(matchers: string[], expected = '0') {
+  const original = [
+    "import { test as run, expect as verify } from 'vitest';",
+    "import { total as invoke } from './total.js';",
+    ...matchers.map(
+      (matcher, i) => `run('manual ${i}',()=>verify(invoke(1), 'existing').${matcher});`,
+    ),
+  ].join('\n');
+  return planVitestMerge(
+    original,
+    'src/total.test.ts',
+    target,
+    [{ id: 'R1', input: '[1]', expected }],
+    names,
+  );
+}
+
+it.each([
+  ['toEqual(0)', '0'],
+  ['toStrictEqual(-3.5)', '-3.5'],
+  ["toStrictEqual('注文')", '"注文"'],
+  ['toEqual(false)', 'false'],
+  ['toBeNull()', 'null'],
+  ['toBeOneOf([true])', 'true'],
+])('recognizes an exact scalar result from %s', (matcher, expected) => {
+  expect(compareMatchers([matcher], expected)).toEqual({ kind: 'duplicate' });
+});
+
+it('compares values across matchers and gives conflicting exact results precedence', () => {
+  expect(compareMatchers(['toBe(0)', 'toStrictEqual(0)', 'toEqual(0)', 'toBeFalsy()'])).toEqual({
+    kind: 'duplicate',
+  });
+  for (const other of [
+    'toEqual("0")',
+    'toStrictEqual(-0)',
+    'toBeOneOf([1])',
+    'toBeNull()',
+    'toBeNaN()',
+    'toBeUndefined()',
+  ]) {
+    expect(compareMatchers(['toBe(0)', other])).toEqual({ kind: 'conflicting', ids: ['R1'] });
+  }
+  expect(compareMatchers(['toBeNull()'], '"null"').kind).toBe('conflicting');
+  expect(compareMatchers(['toBeUndefined()'], '"undefined"').kind).toBe('conflicting');
+});
+
+it.each([
+  'toBeFalsy()',
+  'toBeTruthy()',
+  'toBeDefined()',
+  'toBeCloseTo(0)',
+  'toBeGreaterThan(-1)',
+  'toContain(0)',
+  'toBeOneOf([0, 1])',
+  'toBeOneOf([])',
+  'toMatchObject({})',
+  'not.toEqual(1)',
+  'toEqual(lookup())',
+  'toStrictEqual(expect.any(Number))',
+  'toEqual()',
+  'toBeNull(0)',
+])('keeps the exact assertion when %s only shares its input', (matcher) => {
+  const result = compareMatchers([matcher]);
+  expect(result).toMatchObject({ kind: 'merge', skipped: [], related: ['R1'] });
+  if (result.kind === 'merge') expect(result.addition).toContain('verify(invoke(1)).toBe(0)');
+});
+
+it('ignores assertions for other targets, inputs, skipped tests and asynchronous chains', () => {
+  const original = [
+    "import {it,expect} from 'vitest';",
+    "import {total,other} from './total';",
+    "it('other',()=>expect(other(1)).toEqual(0));",
+    "it('different',()=>expect(total(2)).toStrictEqual(0));",
+    "it.skip('skipped',()=>expect(total(1)).toEqual(0));",
+    "it('async',()=>expect(total(1)).resolves.toEqual(0));",
+  ].join('\n');
+  const result = planVitestMerge(original, 'src/total.test.ts', target, rows, names);
+  expect(result.kind).toBe('merge');
+  expect(result).not.toHaveProperty('related');
+});
+
+it('appends only new assertions, reuses aliases and finds duplicates across regenerated titles', () => {
+  const original = [
+    '\uFEFF// leave me',
+    "import {test as run, expect as verify,describe as group} from 'vitest';",
+    "import {total as invoke} from './total';",
+    "group('earlier',()=>{run('old',()=>verify(invoke(1)).toBe(0))});",
+  ].join('\r\n');
+  const cases = [...rows, { id: 'R2', input: JSON.stringify([[{ key: 'value' }]]), expected: '2' }];
+  const labels = { suite: 'Approved', cases: [...names.cases, { id: 'R2', title: 'More' }] };
+  const file = 'src/total.spec.ts';
+  const result = planVitestMerge(original, file, target, cases, labels);
+  if (result.kind !== 'merge') throw Error('Expected a merge preview');
+  expect(result.skipped).toEqual(['R1']);
+  expect(result.addition).not.toContain('import ');
+  expect(result.addition).toContain('run("R2 · More"');
+  expect(result.addition.replaceAll('\r\n', '')).not.toContain('\n');
+  const updated = original + result.addition;
+  expect(updated.split('\r\n')[Number(result.lines[0]?.line) - 1]).toContain(
+    'verify(invoke([{"key":"value"}])).toBe(2)',
+  );
+  expect(planVitestMerge(updated, file, target, cases, { ...labels, suite: 'Other name' })).toEqual(
+    { kind: 'duplicate' },
+  );
+  expect(
+    planVitestMerge(updated, file, target, [{ id: 'R1', input: '[1]', expected: '42' }], names),
+  ).toEqual({ kind: 'conflicting', ids: ['R1'] });
+});
+
+it('avoids binding and suite collisions, skips identical generated cases and declines unsafe merges', () => {
+  const file = 'src/total.test.ts';
+  const original =
+    "import {it} from 'vitest'; const subject=0, describe=1, expect=2; it('DevAnalyst · total · Approved',()=>{});";
+  const change = planVitestMerge(original, file, target, rows, names);
+  if (change.kind !== 'merge') throw Error('Expected a merge preview');
+  expect(change.suite).toBe('DevAnalyst · total · Approved (2)');
+  expect(change.addition).toContain('expect1(subject1(1)).toBe(0)');
+  expect(change.addition).toContain('total as subject1');
+  const initial = buildVitestDraft(target, rows, names);
+  expect(planVitestMerge(initial.code, file, target, rows, names).kind).toBe('duplicate');
+  for (const code of [
+    "import {it} from '@jest/globals';",
+    "import {it} from 'vitest'; const x = ",
+    "it('unknown',()=>{});",
+    original + '\0',
+    original + ' '.repeat(262144),
+  ]) {
+    expect(planVitestMerge(code, file, target, rows, names).kind).toBe('unsupported');
+  }
+  expect(planVitestMerge(original, 'src/other.test.ts', target, rows, names).kind).toBe(
+    'unsupported',
+  );
+});
+
+it('checks every statement and assertion of a Vitest draft', () => {
+  const { file, code, lines } = buildVitestDraft(target, rows, names);
+  expect(file).toBe('src/total.test.ts');
+  expect(lines).toEqual([{ id: 'R1', line: 6 }]);
+  for (const bad of [
+    code.replace('it(', 'it.skip('),
+    code.replace('it(', 'it.only('),
+    code.replace('total.js', 'other.js'),
+    code.replace('total as', 'other as'),
+    code.replace('subject(1)', 'subject(2)'),
+    code.replace('toBe(0)', 'toBe(subject(1))'),
+    code.replace('toBe(0)', 'toBe(1)'),
+    code.replace('it(', 'process.exit(); it('),
+    code.replace('expect(subject(1)).toBe(0);', ''),
+    code + 'import "other";',
+    code.replace('it(', 'it(' + '('),
+  ])
+    expect(() => verifyVitestDraft(bad, target, rows, names)).toThrow();
+  expect(() => buildVitestDraft({ ...target, kind: 'hook' }, rows, names)).toThrow();
+  expect(() => buildVitestDraft(target, rows, { ...names, cases: [] })).toThrow();
+});
+
+it('quotes Unicode and executable-looking titles and data as literals in a Vitest draft', () => {
+  const title = '注文 "50"\n"); throw Error(); //\u2028';
+  const { code } = buildVitestDraft(
+    target,
+    [{ id: 'R1', input: JSON.stringify([title]), expected: JSON.stringify(title) }],
+    { suite: title, cases: [{ id: 'R1', title }] },
+  );
+  expect(code).toContain('\\u2028');
+  expect(code.split('\n')).toHaveLength(9);
+});

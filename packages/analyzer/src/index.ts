@@ -26,6 +26,8 @@ export type {
 export { mergeProjectPaths, readTsconfigPaths, workspaceTarget } from './project-paths.js';
 export type { ProjectPaths } from './project-paths.js';
 export { createWorkerAnalyzer } from './worker.js';
+export { buildVitestDraft, vitestLocation } from './vitest-draft.js';
+export { planVitestMerge, type VitestMerge } from './vitest-merge.js';
 export { createPageOrchestrator } from './preanalysis.js';
 export type { PageOrchestratorOptions, PageAnalysisSnapshot } from './preanalysis.js';
 

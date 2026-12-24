@@ -297,6 +297,37 @@ export default {
 
 For a Next project with client components under `app/`, use `app/**`. The source path policy and mandatory exclusions apply. Choose **Edit locally**, select a static value, enter the replacement and review the diff before applying. This works without a CLI or AI credentials. Enabling AI separately can start other requests such as translation. Only the AI editing permissions below enable AI proposals. See [ADR 0069](adr/0069-visual-coding.md).
 
+## Vitest drafts
+
+For the [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
+
+```ts
+export default {
+  source: { include: ['src/**'] },
+  ai: {
+    enabled: true,
+    autoTranslate: false,
+    generateTests: true,
+    permittedPaths: ['src/**'],
+  },
+};
+```
+
+`ai.generateTests` defaults to `false` and is independent of `ai.editSource`. **Generate unit tests with AI** opens a local preview. The server validates the confirmed synthetic arguments and expectations on the local server. **Send to AI and generate Vitest draft** sends the displayed declaration, case IDs, arguments, expectations and language to the displayed QA provider and model. PM notes stay in the browser. Enter only synthetic data. The provider supplies titles. DevAnalyst constructs the Vitest code locally. A preview expires after two minutes and is usable once. Source or destination changes require a fresh preview. See [ADR 0080](adr/0080-vitest-draft.md).
+
+### Save and run from Inspector
+
+Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the development server. For example, use `source: { include: ['src/**'], writeTests: true, mergeTests: true, runTests: true }`. Each flag defaults off. Allow iframe and form navigation to the loopback bridge in development.
+
+| Permission          | Action requiring approval                                                    | React playground setting      |
+| ------------------- | ---------------------------------------------------------------------------- | ----------------------------- |
+| `ai.generateTests`  | Generate a draft with the configured provider                                | `DEVANALYST_GENERATE_TESTS=1` |
+| `source.writeTests` | Create a new sibling test file                                               | `DEVANALYST_WRITE_TESTS=1`    |
+| `source.mergeTests` | [Append reviewed cases](adr/0082-vitest-merge.md) to an existing Vitest file | `DEVANALYST_MERGE_TESTS=1`    |
+| `source.runTests`   | Run the whole selected file, including existing tests                        | `DEVANALYST_RUN_TESTS=1`      |
+
+**Run only in trusted projects.** Vitest and application imports execute with your local privileges. Install Vitest locally before running. DevAnalyst uses a temporary Node test configuration and a 30-second limit. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
+
 ## Reviewed source edits
 
 `ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.10](releasing.md#010-beta10). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@devanalyst/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.

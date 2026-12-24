@@ -6,6 +6,7 @@ import type {
   AiDestination,
   CodingSelection,
   QaDraft,
+  ReviewedCases,
   SourceReference,
   Finding,
   SerializedError,
@@ -99,6 +100,33 @@ export interface QaDraftRequest {
   readonly files: readonly string[];
   readonly sourceHashes: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+}
+export interface TestNameInput extends EditSource {
+  readonly language: TranslationLanguage | 'ja';
+  readonly cases: ReviewedCases;
+}
+export interface TestNameRequest extends TestNameInput {
+  readonly payload: string;
+  readonly destination: AiDestination;
+  readonly signal?: AbortSignal;
+  readonly current: () => Promise<boolean>;
+}
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u);
+export const testNamesSchema = z.strictObject({
+  suite: title,
+  cases: z
+    .array(z.strictObject({ id: z.string().regex(/^[RM][1-9]\d{0,5}$/), title }))
+    .min(1)
+    .max(12),
+});
+export type TestNames = z.infer<typeof testNamesSchema>;
+export interface TestNamingProvider {
+  nameTests(request: TestNameRequest): Promise<TestNames>;
 }
 export interface EditSource {
   readonly source: SourceReference;

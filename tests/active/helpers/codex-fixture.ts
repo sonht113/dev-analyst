@@ -22,6 +22,7 @@ export async function codexFixture(
     translations: [{ id: 't1', text: 'Codex translation' }],
   });
   const edit = answer({ replacement: '<button>確認</button>' });
+  const names = answer({ suite: 'Codex review', cases: [{ id: 'R1', title: 'Approved result' }] });
   const draft = answer({
     kind: 'qaDraft',
     language: 'vi',
@@ -59,6 +60,7 @@ export async function codexFixture(
       login,
       version,
       translation,
+      names,
       edit,
       draft,
       explanation,
@@ -106,6 +108,7 @@ echo '{"type":"thread.started"}'
 echo '{"type":"turn.started"}'
 case "$input" in
   *'"texts"'*) printf '%s\\n' '${translation}' ;;
+  *'"unitTests"'*) printf '%s\\n' '${names}' ;;
   *'"qaCase"'*) printf '%s\\n' '${draft}' ;;
   *'"fragment"'*) case "$input" in
     *'P2 benchmark'*'function submit'*) expected=high ;;

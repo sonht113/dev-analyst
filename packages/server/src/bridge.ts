@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server, type IncomingMessage } from 'node:http';
 import type { createSourceReview } from './source-review.js';
+import type { createTestActions } from './test-actions.js';
 import type { Duplex } from 'node:stream';
 import { isIP } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -80,7 +81,7 @@ export interface LocalBridge {
   bootstrap(): BridgeBootstrap;
   clients(): readonly BridgeClient[];
   mappingInvalidated(change: { readonly moduleId: string; readonly revision: string }): void;
-  sourceChanged(file: string, kind: 'add' | 'change' | 'unlink'): void;
+  sourceChanged(file: string, kind: 'add' | 'change' | 'unlink', writer?: string): void;
   reportError(error: SerializedError): void;
   progress(clientId: string, payload: PageProgress): void;
   inspection(clientId: string, payload: InspectorUpdate): void;
@@ -160,6 +161,7 @@ export async function startLocalBridge(options: {
     >
   >;
   readonly review?: ReturnType<typeof createSourceReview>;
+  readonly testActions?: ReturnType<typeof createTestActions>;
   readonly settings: BridgeOptions;
   readonly origins: () => readonly string[];
   readonly onEvent: (event: BridgeLifecycleEvent) => void;
@@ -171,11 +173,14 @@ export async function startLocalBridge(options: {
   const peers = new Map<WebSocket, Peer>();
   const http = createServer((request, response) => {
     const host = port === 80 ? '127.0.0.1' : '127.0.0.1:' + port;
-    const review = request.url === '/__devanalyst/review';
+    const testReview = request.url === '/__devanalyst/test-review';
+    const testDecision = request.url === '/__devanalyst/test-decision';
+    const handler = testReview || testDecision ? options.testActions : options.review;
+    const review = testReview || request.url === '/__devanalyst/review';
     const refine = request.url === '/__devanalyst/refine';
     const origin = request.headers.origin;
     if (
-      !options.review ||
+      !handler ||
       request.method !== 'POST' ||
       !isLoopbackPeer(request.socket.remoteAddress) ||
       request.headers.host !== host ||
@@ -183,12 +188,13 @@ export async function startLocalBridge(options: {
       request.headers['sec-fetch-dest'] !== (refine ? 'empty' : 'iframe') ||
       (review
         ? !options.origins().includes(origin)
-        : (!refine && request.url !== '/__devanalyst/decision') || origin !== 'http://' + host)
+        : (!testDecision && !refine && request.url !== '/__devanalyst/decision') ||
+          origin !== 'http://' + host)
     ) {
       response.writeHead(404).end();
       return;
     }
-    void options.review
+    void handler
       .handle(request, response, review, options.origins())
       .catch(() => response.destroy());
   });
@@ -541,10 +547,11 @@ export async function startLocalBridge(options: {
       for (const socket of peers.keys())
         send(socket, { ...envelope(), type: 'mapping.invalidated', payload });
     },
-    sourceChanged(file, kind) {
+    sourceChanged(file, kind, writer) {
       options.onEvent({ type: 'source', file, kind });
-      for (const socket of peers.keys())
-        send(socket, { ...envelope(), type: 'source.changed', payload: { file, kind } });
+      for (const [socket, peer] of peers)
+        if (peer.id !== writer)
+          send(socket, { ...envelope(), type: 'source.changed', payload: { file, kind } });
     },
     progress(clientId, payload) {
       for (const [socket, peer] of peers)
@@ -588,6 +595,7 @@ export async function startLocalBridge(options: {
         }, 250);
         deadline.unref();
         options.review?.stop();
+        options.testActions?.stop();
         http.closeAllConnections();
         await Promise.all([
           new Promise<void>((resolve) => sockets.close(() => resolve())),

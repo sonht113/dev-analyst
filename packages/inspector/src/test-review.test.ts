@@ -1,0 +1,88 @@
+import { expect, it } from 'vitest';
+import type { TestPlan } from '@devanalyst/core';
+import { assessReview, createReview } from './test-review.js';
+
+const plan: TestPlan = {
+  parameters: [{ name: 'n', shape: { kind: 'number' } }],
+  returns: ['number', 'boolean', 'string', 'null'],
+  cases: [{ kind: 'base', rule: 0, input: '[1]', expected: 250 }],
+  rules: [],
+  partial: false,
+  omitted: 0,
+};
+it('keeps the original expectation and excludes notes from the immutable confirmation', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  const row = review.rows[0];
+  if (!row) throw Error();
+  review.edit(row, { note: 'PM requirement', expected: '50' });
+  expect(row.original?.expected).toBe(250);
+  expect(review.confirm()?.cases[0]?.expected).toBe('50');
+  expect(JSON.stringify(review.locked)).not.toContain('PM');
+  review.edit(row, { input: '[2]' });
+  expect(review.locked).toBeUndefined();
+  expect(review.confirm()).toBeUndefined();
+  for (const expected of ['false', '0', '""', 'null']) {
+    review.edit(row, { expected });
+    expect(review.confirm()?.cases[0]?.expected).toBe(expected);
+  }
+  review.edit(row, { expected: '' });
+  expect(review.confirm()).toBeUndefined();
+});
+
+it('puts manual cases first, merges equivalent arguments and blocks conflicts', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  const row = review.add();
+  if (!row) throw Error();
+  review.edit(row, { input: '[ 1.0 ]', expected: '250' });
+  expect(review.confirm()?.cases.map((c) => c.id)).toEqual([row.id]);
+  review.edit(row, { expected: '50' });
+  expect(assessReview(plan, review.rows).issues.get(row.id)).toBe('conflict');
+  expect(review.confirm()).toBeUndefined();
+  review.edit(row, { selected: false });
+  expect(review.confirm()?.cases).toHaveLength(1);
+  review.remove(row);
+  expect(review.locked).toBeUndefined();
+  for (let i = 0; i < 15; i++) review.add();
+  expect(review.rows).toHaveLength(12);
+});
+
+it('rejects malformed, oversized or sensitive input and incorrect return types', () => {
+  const review = createReview(
+    {
+      ...plan,
+      parameters: [
+        {
+          name: 'items',
+          shape: {
+            kind: 'array',
+            item: {
+              kind: 'record',
+              fields: { name: { kind: 'string' }, count: { kind: 'number' } },
+            },
+          },
+        },
+      ],
+      returns: ['boolean'],
+    },
+    'check',
+    'rev',
+  );
+  const row = review.rows[0];
+  if (!row) throw Error();
+  for (const input of [
+    '[[{"name":"secret","count":1}]]',
+    '[[{"name":"x"}]]',
+    '[[{"name":"x","count":1,"extra":0}]]',
+    '[[{"name":"x","count":1e999}]]',
+    '[undefined]',
+    ' '.repeat(5000),
+    '[]',
+  ]) {
+    review.edit(row, { input, expected: 'true' });
+    expect(review.confirm()).toBeUndefined();
+  }
+  review.edit(row, { input: '[[{"name":"test","count":0}]]', expected: '0' });
+  expect(review.confirm()).toBeUndefined();
+  review.edit(row, { expected: 'false' });
+  expect(review.confirm()?.cases).toHaveLength(1);
+});

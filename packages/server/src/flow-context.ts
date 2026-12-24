@@ -43,7 +43,7 @@ export function anchors(item: ComponentItem | undefined, step: Step): SourceRefe
   return gate ? [gate.source] : [];
 }
 
-function safeBlock(lines: string[], range: SourceReference) {
+export function safeBlock(lines: string[], range: SourceReference) {
   const { start, end } = range;
   if (!start || !end) return;
   const block = lines.slice(start.line - 1, end.line);
@@ -159,7 +159,7 @@ export async function flowContext(
   return step.expand === undefined ? snippets : [];
 }
 
-function contains(range: SourceReference, point: SourceReference['start']) {
+export function contains(range: SourceReference, point: SourceReference['start']) {
   const { start, end } = range;
   return (
     !!start &&

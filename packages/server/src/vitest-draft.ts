@@ -1,0 +1,183 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
+import {
+  buildVitestDraft,
+  planVitestMerge,
+  vitestLocation,
+  type VitestMerge,
+} from '@devanalyst/analyzer';
+import { previewTestNames, type AIRouter, type TestNameInput } from '@devanalyst/ai';
+import { isSafeCacheContent } from '@devanalyst/cache';
+import {
+  DevAnalystError,
+  type DevAnalystConfig,
+  type SourceReference,
+  type TestDraft,
+  type TestDraftIntent,
+  type TestPlan,
+  type TestTarget,
+} from '@devanalyst/core';
+import { assessReview } from '@devanalyst/inspector/test-review';
+
+export interface TestGrant {
+  id: string;
+  expires: number;
+  target: string;
+  graph: string;
+  destination: TestDraft['destination'];
+  digest: string;
+  input: TestNameInput;
+}
+function reject(
+  code:
+    | 'SOURCE_CHANGED'
+    | 'AI_CONTEXT_REJECTED'
+    | 'AI_DISABLED'
+    | 'AI_INVALID_OUTPUT'
+    | 'AI_BUDGET_EXCEEDED',
+): never {
+  throw new DevAnalystError(code, 'Cannot prepare the requested test draft.');
+}
+export async function testDraft(options: {
+  config: DevAnalystConfig;
+  workspaceRoot: string;
+  access: Promise<WorkspaceAccess>;
+  router: AIRouter;
+  request: TestDraftIntent;
+  target: TestTarget;
+  range: SourceReference;
+  plan: TestPlan;
+  graph: string;
+  signal: AbortSignal;
+  current: (output?: string, savedHash?: string) => Promise<boolean>;
+  register?: (
+    draft: Extract<TestDraft, { stage: 'ready' }>,
+    validate: (savedHash?: string) => Promise<boolean>,
+    plan: (original: string) => VitestMerge,
+  ) => void;
+  session: { testGrant?: TestGrant };
+}): Promise<TestDraft> {
+  const { config, request, target, range, plan, graph, session, router, signal } = options;
+  if (!config.ai.enabled || !config.ai.generateTests) reject('AI_DISABLED');
+  if (
+    target.kind !== 'unit' ||
+    !plan.returns.length ||
+    range.file !== target.source.file ||
+    request.action === 'cancel'
+  )
+    reject('AI_CONTEXT_REJECTED');
+  const { file: standard } = vitestLocation(target);
+  // Prefer the normal sibling. An unambiguous existing Vitest spec uses the same relative import.
+  const sibling = target.tests.length === 1 ? target.tests[0] : undefined;
+  const file =
+    config.source.mergeTests &&
+    sibling?.runners.length === 1 &&
+    sibling.runners[0] === 'vitest' &&
+    ['.spec.ts', '.test.tsx', '.spec.tsx'].some(
+      (ext) => sibling.file === standard.slice(0, -8) + ext,
+    )
+      ? sibling.file
+      : standard;
+  // A sibling JS implementation or a TS file shadowing TSX would make the
+  // proposed relative import ambiguous in a real runner.
+  const siblings = [range.file.replace(/\.tsx?$/, '.js')];
+  if (range.file.endsWith('.tsx')) siblings.push(range.file.slice(0, -1));
+  async function current(output?: string, savedHash?: string) {
+    const access = await options.access;
+    for (const path of siblings) {
+      if (await access.sourcePath(resolve(options.workspaceRoot, path))) return false;
+    }
+    return options.current(output, savedHash);
+  }
+  const destination = router.destination('qa');
+  const prior = session.testGrant;
+  delete session.testGrant;
+  if (
+    request.action === 'generate' &&
+    (!prior ||
+      request.grant !== prior.id ||
+      prior.expires <= Date.now() ||
+      prior.target !== target.id ||
+      prior.graph !== graph ||
+      destination.provider !== prior.destination.provider ||
+      destination.model !== prior.destination.model)
+  )
+    reject('SOURCE_CHANGED');
+  const rows = request.action === 'preview' ? request.cases : prior?.input.cases;
+  const language = request.action === 'preview' ? request.language : prior?.input.language;
+  if (!rows || !language || (request.action === 'preview' && request.graph !== graph))
+    reject('SOURCE_CHANGED');
+  const validation = assessReview(
+    plan,
+    rows.map((row) => ({ ...row, selected: true, note: '', edited: true })),
+  );
+  if (
+    !validation.ready ||
+    validation.cases.length !== rows.length ||
+    rows.some((row, i) => {
+      const normalized = validation.cases[i];
+      return (
+        !normalized ||
+        normalized.input !== row.input ||
+        normalized.expected !== row.expected ||
+        (row.id.startsWith('R') && Number(row.id.slice(1)) > plan.cases.length)
+      );
+    })
+  )
+    reject('AI_CONTEXT_REJECTED');
+  const input: TestNameInput = {
+    source: range,
+    revision: target.revision,
+    cases: validation.cases,
+    language,
+  };
+  const payload = await previewTestNames(
+    { ai: config.ai, source: config.source, workspaceRoot: options.workspaceRoot },
+    input,
+  );
+  if (signal.aborted || !(await current())) reject('SOURCE_CHANGED');
+  const digest = createHash('sha256').update(payload).digest('hex');
+  if (request.action === 'preview') {
+    const grant = randomUUID();
+    session.testGrant = {
+      id: grant,
+      expires: Date.now() + 120000,
+      target: target.id,
+      graph,
+      destination,
+      digest,
+      input,
+    };
+    return {
+      stage: 'preview',
+      grant,
+      target: target.id,
+      destination,
+      file,
+      payload,
+      bytes: Buffer.byteLength(payload),
+    };
+  }
+  if (!prior || prior.digest !== digest) reject('SOURCE_CHANGED');
+  const names = await router
+    .provider()
+    .nameTests({ ...input, destination, payload, current, signal });
+  if (signal.aborted || !(await current())) reject('SOURCE_CHANGED');
+  const draft = buildVitestDraft(target, input.cases, names);
+  if (!isSafeCacheContent(draft.code)) reject('AI_INVALID_OUTPUT');
+  const ready: TestDraft = {
+    stage: 'ready',
+    target: target.id,
+    grant: prior.id,
+    destination,
+    ...draft,
+    file,
+  };
+  options.register?.(
+    ready,
+    (hash) => current(file, hash),
+    (original) => planVitestMerge(original, file, target, input.cases, names),
+  );
+  return ready;
+}

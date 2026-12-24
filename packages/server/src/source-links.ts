@@ -29,6 +29,7 @@ export function createSourceLinks(
       : sites.length > 1 && flow.usages.length < maxUsages
         ? exactSite(sites, request.instance)
         : undefined;
+  const choice = selected ?? (place.sites.length === 1 ? place.sites[0] : undefined);
   function links(
     item: number,
     source: SourceReference,
@@ -93,6 +94,12 @@ export function createSourceLinks(
   }
   return {
     links,
+    placement: {
+      selected:
+        flow.usages.length < maxUsages && !place.refuted && !choice?.private ? choice : undefined,
+      sites: place.sites.filter((site) => !site.private),
+      limited: flow.usages.length >= maxUsages || place.refuted,
+    },
     verified(item: number, index: number) {
       const entry = table[index];
       return entry?.item === item && entry.verified;

@@ -42,6 +42,7 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Kế hoạch và bằng chứng kiểm thử
 
+- [Kế hoạch Unit Test từ phần tử đang chọn](unit-test-plan.md) đề xuất ba mốc tìm hàm, duyệt ca nghiệp vụ và tạo bản nháp Vitest.
 - [Hiệu năng beta.9](beta9-performance.md) đo lần mở đầu, nhiều tab và cập nhật chỉ mục sau khi lưu file trên React + Vite.
 - [Master plan phân tích nghiệp vụ](master-plan.md) trình bày hướng Hybrid, phạm vi từ phần tử đến ứng dụng, Record thủ công và đề xuất nghiệm thu beta.9.
 - [Progress](progress.md): trạng thái tính năng và các mục còn lại.

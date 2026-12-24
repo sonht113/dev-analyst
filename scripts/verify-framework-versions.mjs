@@ -6,6 +6,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
+import { pnpm, pnpmArgs } from './pnpm-command.mjs';
 
 /**
  * Runs the repository's own browser and production tests against other framework versions, in an
@@ -60,7 +61,7 @@ for (const name of selected)
 /** @param {string} cwd @param {string[]} command @returns {boolean} */
 function run(cwd, command) {
   console.log(`$ pnpm ${command.join(' ')}`);
-  const result = spawnSync('pnpm', command, {
+  const result = spawnSync(pnpm, [...pnpmArgs, ...command], {
     cwd,
     stdio: 'inherit',
     shell: false,

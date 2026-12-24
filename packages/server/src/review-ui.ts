@@ -1,6 +1,62 @@
 import { refinementScript, refinementStyle } from './review-chat.js';
+/** Shared approval logic for the bridge's isolated source and test forms. */
+export const approvalScript = `
+function guardApproval(form, primary, reject, onDecision) {
+    let visible = false, timer, locked = false;
+    let reset = () => {};
+    const sync = () => { primary.disabled = !visible || locked; };
+    const guard = document.querySelector('#guard');
+    if ('IntersectionObserverEntry' in window && 'isVisible' in IntersectionObserverEntry.prototype) {
+      let inView = false;
+      const settle = () => {
+        clearTimeout(timer);
+        primary.disabled = true;
+        visible = false;
+        if (inView) {
+          timer = setTimeout(() => { visible = true; sync(); }, 650);
+        }
+      };
+      reset = settle;
+      window.addEventListener('resize',settle);
+      const observer = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        inView = entry.isVisible && entry.intersectionRatio >= .99;
+        settle();
+      }, {trackVisibility:true,delay:100,threshold:[0,.99]});
+      observer.observe(form);
+    } else {
+      guard.hidden = false;
+      const input = guard.querySelector('input');
+      reset = () => {input.value=''; visible=false;};
+      input.addEventListener('input', () => {
+        visible = input.value === guard.querySelector('b').textContent;
+        sync();
+      });
+    }
+    let clicked = false;
+    primary.addEventListener('click',event => {
+      clicked = !locked && visible && event.isTrusted && document.hasFocus() && !document.hidden;
+      if (!clicked) event.preventDefault();
+    });
+    form.addEventListener('submit',event => {
+      if ((!reject || event.submitter !== reject) && (locked || !clicked || !visible || event.submitter !== primary)) {
+        event.preventDefault();
+        return;
+      }
+      clicked = false;
+      onDecision();
+    });
+    return value => {
+      if (locked && !value) reset();
+      locked = value;
+      sync();
+    };
+}
+`;
+
 /** Fixed frame code. Only status names cross the origin boundary. */
 export const reviewScript = `
+${approvalScript}
 const tell = state => window.parent.postMessage('devanalyst.edit.' + state, document.body.dataset.parent);
 function setupView() {
   const diff = document.querySelector('.diff');
@@ -64,55 +120,8 @@ function ready(state) {
     tell(large ? 'expand' : 'restore');
   });
   if(primary && form) {
-    let visible = false, timer, locked = false;
-    let reset = () => {};
-    const sync = () => { primary.disabled = !visible || locked; };
-    const guard = document.querySelector('#guard');
-    if ('IntersectionObserverEntry' in window && 'isVisible' in IntersectionObserverEntry.prototype) {
-      let inView = false;
-      const settle = () => {
-        clearTimeout(timer);
-        primary.disabled = true;
-        visible = false;
-        if (inView) {
-          timer = setTimeout(() => { visible = true; sync(); }, 650);
-        }
-      };
-      reset = settle;
-      window.addEventListener('resize',settle);
-      const observer = new IntersectionObserver(entries => {
-        const entry = entries.at(-1);
-        inView = entry.isVisible && entry.intersectionRatio >= .99;
-        settle();
-      }, {trackVisibility:true,delay:100,threshold:[0,.99]});
-      observer.observe(form);
-    } else {
-      guard.hidden = false;
-      const input = guard.querySelector('input');
-      reset = () => {input.value=''; visible=false;};
-      input.addEventListener('input', () => {
-        visible = input.value === guard.querySelector('b').textContent;
-        sync();
-      });
-    }
-    let clicked = false;
-    primary.addEventListener('click',event => {
-      clicked = !locked && visible && event.isTrusted && document.hasFocus() && !document.hidden;
-      if (!clicked) event.preventDefault();
-    });
-    form.addEventListener('submit',event => {
-      if (event.submitter !== reject && (locked || !clicked || !visible || event.submitter !== primary)) {
-        event.preventDefault();
-        return;
-      }
-      clicked = false;
-      tell('deciding');
-    });
-    if (state === 'ready') setupRefinement(value => {
-      if (locked && !value) reset();
-      locked = value;
-      sync();
-    },setupView());
+    const setLocked = guardApproval(form,primary,reject,()=>tell('deciding'));
+    if (state === 'ready') setupRefinement(setLocked,setupView());
   }
   tell(state==='ready' && document.querySelectorAll('.line').length<=6 ? 'compact' : state);
 }

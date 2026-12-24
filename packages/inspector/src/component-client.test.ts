@@ -40,6 +40,119 @@ function setup(send = vi.fn<(type: string, payload: unknown) => boolean>(() => t
   return { client, send, id: () => client.getSnapshot()?.requestId ?? '' };
 }
 
+it('limits Tests replies to the requested snapshot, inspection and revision', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const inspection = crypto.randomUUID();
+  const tests = {
+    snapshot: id(),
+    inspection,
+    revision: target('App').revision,
+    observedAt: new Date().toISOString(),
+    targets: [],
+    candidates: [],
+    context: [],
+    limited: false,
+  };
+  for (const change of [
+    { inspection: crypto.randomUUID() },
+    { snapshot: crypto.randomUUID() },
+    { revision: 'f'.repeat(64) },
+    {},
+  ]) {
+    const pending = client.testTargets(id(), inspection);
+    const payload = send.mock.calls.at(-1)?.[1];
+    if (!payload || typeof payload !== 'object') throw Error('Missing request');
+    const requestId = String(Reflect.get(payload, 'requestId'));
+    expect(
+      client.accept(
+        update(requestId, {
+          items: [],
+          tests: { ...tests, candidates: Array(9).fill(text.source) },
+        }),
+      ),
+    ).toBe(false);
+    client.accept(update(requestId, { items: [], tests: { ...tests, ...change } }));
+    expect(await pending).toEqual(Object.keys(change).length ? undefined : tests);
+  }
+  const pending = client.testTargets(id(), inspection);
+  client.cancel();
+  expect(await pending).toBeUndefined();
+});
+
+it('cancels only the active Vitest draft and ignores late or malformed preview data', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const snapshot = id(),
+    inspection = crypto.randomUUID(),
+    subject = crypto.randomUUID();
+  const failed = vi.fn();
+  const preview = (controller: AbortController) =>
+    client.testTargets(snapshot, inspection, subject, {
+      intent: {
+        action: 'preview',
+        format: 'vitest',
+        language: 'vi',
+        graph: 'a'.repeat(64),
+        cases: [{ id: 'R1', input: '[1]', expected: '0' }],
+      },
+      signal: controller.signal,
+      failed,
+    });
+  function requestId() {
+    const sent = send.mock.calls.at(-1)?.[1];
+    if (!sent || typeof sent !== 'object') throw Error('Missing request');
+    return String(Reflect.get(sent, 'requestId'));
+  }
+  const first = new AbortController();
+  const pending = preview(first);
+  const previous = requestId();
+  first.abort();
+  expect(await pending).toBeUndefined();
+  expect(failed).toHaveBeenCalledWith('CANCELLED');
+  expect(send.mock.calls.at(-1)?.[1]).toMatchObject({
+    tests: {
+      snapshot,
+      inspection,
+      target: subject,
+      draft: { action: 'cancel', requestId: previous },
+    },
+  });
+  const next = preview(new AbortController());
+  const current = requestId();
+  const draft = {
+    stage: 'preview',
+    target: subject,
+    grant: crypto.randomUUID(),
+    file: 'src/total.test.ts',
+    destination: { provider: 'claude', model: 'sonnet' },
+    payload: '注文',
+    bytes: 6,
+  };
+  const tests = {
+    snapshot,
+    inspection,
+    revision: target('App').revision,
+    observedAt: new Date().toISOString(),
+    targets: [],
+    candidates: [],
+    context: [],
+    limited: false,
+    draft,
+  };
+  client.accept(update(previous, { items: [], tests }));
+  expect(
+    client.accept(
+      update(current, { items: [], tests: { ...tests, draft: { ...draft, bytes: 2 } } }),
+    ),
+  ).toBe(false);
+  client.accept(update(current, { items: [], tests }));
+  expect(await next).toEqual(tests);
+  expect(JSON.stringify(client.getSnapshot())).not.toContain(draft.payload);
+});
+
 it('only resolves the current diagram selection and drops late or oversized snippets', async () => {
   const { client, send, id } = setup();
   client.describe({ ...target('App'), explore: 'controls' });

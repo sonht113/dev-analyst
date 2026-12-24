@@ -14,6 +14,7 @@ import {
 import type {
   EditRequest,
   EditingProvider,
+  TestNamingProvider,
   ClaudeReadiness,
   ExplanationRequest,
   ExplanationResult,
@@ -43,6 +44,7 @@ import {
   explanationContract,
   translationContracts,
   qaContract,
+  testNamesContract,
   attributeContract,
   editContract,
   inferenceArguments,
@@ -51,6 +53,7 @@ import {
 import {
   prepareContext,
   prepareCase,
+  prepareTestNames,
   prepareEdit,
   replaceLiteral,
   prepareTranslation,
@@ -67,18 +70,20 @@ function samePlaceholders(source: string, translation: string): boolean {
 const globalGate = new RequestGate(4, 32);
 const authSchema = z.looseObject({ loggedIn: z.boolean() });
 /** No side effects at import/factory time. AI context transmission requires explicit enabled + permitted paths. */
-export function createClaudeCodeProvider(input: ClaudeCodeOptions): EditingProvider {
+export function createClaudeCodeProvider(
+  input: ClaudeCodeOptions,
+): EditingProvider & TestNamingProvider {
   return createProvider(input, 'claude-code');
 }
 
-export function createCodexProvider(input: CodexOptions): EditingProvider {
+export function createCodexProvider(input: CodexOptions): EditingProvider & TestNamingProvider {
   return createProvider({ ...input, executable: input.executable ?? 'codex' }, 'codex');
 }
 
 function createProvider(
   input: ClaudeCodeOptions,
   id: ExplanationResult['provider'],
-): EditingProvider {
+): EditingProvider & TestNamingProvider {
   const parsed = claudeOptionsSchema.safeParse(input);
   if (!parsed.success || (parsed.data.ai.enabled && !parsed.data.ai.permittedPaths.length))
     throw new DevAnalystError(
@@ -258,6 +263,7 @@ function createProvider(
     deadline: Deadline,
     cwd: string,
     edit?: EditRequest,
+    current?: () => Promise<boolean>,
   ): Promise<{ response: T; attempts: number; inputTokens: number; outputTokens: number }> {
     edit?.onStage?.('startup');
     const found = await discover(deadline, cwd);
@@ -265,7 +271,7 @@ function createProvider(
     let attempts = 0,
       inputTokens = 0,
       outputTokens = 0;
-    while (attempts <= options.retries) {
+    while (attempts <= (current ? 0 : options.retries)) {
       deadline.check();
       if (
         (attempts + 1) * (context.tokenUpperBound + options.maxOutputTokens) >
@@ -274,6 +280,7 @@ function createProvider(
         throw aiError('AI_BUDGET_EXCEEDED');
       attempts++;
       try {
+        if (current && !(await current())) throw aiError('SOURCE_CHANGED');
         await verifySnapshots(context, deadline);
         const result = await invoke(
           contract,
@@ -303,6 +310,7 @@ function createProvider(
         if (
           !(error instanceof DevAnalystError) ||
           !['AI_RATE_LIMITED', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code) ||
+          current !== undefined ||
           attempts > options.retries ||
           (edit?.maxAttempts !== undefined && attempts >= edit.maxAttempts)
         )
@@ -358,7 +366,7 @@ function createProvider(
     }
     return { findings, citations };
   }
-  const provider: EditingProvider = {
+  const provider: EditingProvider & TestNamingProvider = {
     id,
     async checkReadiness(input = {}): Promise<ClaudeReadiness> {
       const diagnostics = id === 'codex' ? new CodexCheck() : undefined;
@@ -542,6 +550,33 @@ function createProvider(
         },
         request,
       );
+    },
+    async nameTests(request) {
+      guard(true);
+      if (!options.ai.generateTests) throw aiError('AI_DISABLED');
+      return job(request.signal, async (deadline, cwd) => {
+        const context = await prepareTestNames(options, request);
+        if (context.prompt !== request.payload) throw aiError('AI_CONTEXT_REJECTED');
+        const { response } = await converse(
+          testNamesContract,
+          context,
+          deadline,
+          cwd,
+          undefined,
+          request.current,
+        );
+        const ids = new Set(request.cases.map((c) => c.id));
+        if (
+          sensitiveText(response.suite) ||
+          !isSafeSourceContent(response.suite) ||
+          response.cases.some(
+            (c) => !ids.delete(c.id) || sensitiveText(c.title) || !isSafeSourceContent(c.title),
+          ) ||
+          ids.size
+        )
+          throw aiError('AI_INVALID_OUTPUT');
+        return response;
+      });
     },
     async draftCase(request) {
       guard(true);

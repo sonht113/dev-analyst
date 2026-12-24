@@ -80,7 +80,8 @@ export interface ElementInspectorOptions {
   readonly components?: Pick<
     ReturnType<typeof createComponentClient>,
     'draft' | 'describe' | 'cancel' | 'getSnapshot' | 'getTranslations' | 'previewStep'
-  >;
+  > &
+    Partial<Pick<ReturnType<typeof createComponentClient>, 'testTargets'>>;
   readonly onProvider?: (selection: 'claude' | 'codex' | 'auto' | 'check') => boolean;
   /** Target language of translations: once at start with the saved choice, then on each change. */
   readonly onTranslationLanguage?: (language: TranslationLanguage) => void;
@@ -820,6 +821,7 @@ export function startElementInspector(
             notice = 'preferencesMemory';
           },
           options.components?.previewStep,
+          options.components?.testTargets,
         )
       : null;
   const quickEdit = button('', body, () => {
@@ -1501,7 +1503,7 @@ export function startElementInspector(
       exactPreview?.source,
       context,
     );
-    if (ide?.business || ide?.sourceTab) {
+    if (ide?.business || ide?.sourceTab || ide?.testsTab) {
       const allowed =
         metadata &&
         !metadata.redacted &&
@@ -1509,7 +1511,8 @@ export function startElementInspector(
         inspection?.analysis.error !== 'ROUTE_EXCLUDED' &&
         inspection?.analysis.error !== 'PRIVATE_CONTEXT';
       const controls = allowed && view?.requestControls() ? components?.getSnapshot() : null;
-      if (ide.sourceTab) ide.evidence(displayLanguage, metadata, controls ?? null, inspection);
+      if (ide.testsTab) ide.tests.update(displayLanguage, metadata, controls ?? null, inspection);
+      else if (ide.sourceTab) ide.evidence(displayLanguage, metadata, controls ?? null, inspection);
       else
         ide.flow.update(
           displayLanguage,

@@ -10,6 +10,9 @@ export default defineConfig({
   source: {
     include: ['src/**'],
     editLiterals: env['DEVANALYST_EDIT_LITERALS'] === '1',
+    writeTests: env['DEVANALYST_WRITE_TESTS'] === '1',
+    mergeTests: env['DEVANALYST_MERGE_TESTS'] === '1',
+    runTests: env['DEVANALYST_RUN_TESTS'] === '1',
     // Exposes whole files to page scripts, so list only synthetic demo sources.
     ...(env['DEVANALYST_FULL_FILE'] === '1'
       ? {
@@ -26,6 +29,7 @@ export default defineConfig({
   // Only "auto" grants both CLIs access to permitted evidence and screen texts.
   ai: {
     enabled,
+    generateTests: enabled && env['DEVANALYST_GENERATE_TESTS'] === '1',
     editSource: enabled && env['DEVANALYST_EDIT_SOURCE'] === '1',
     translateRuntimeText: enabled && env['DEVANALYST_RUNTIME_TEXT'] === '1',
     permittedPaths: ['src/**'],

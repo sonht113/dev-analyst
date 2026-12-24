@@ -85,6 +85,7 @@ function session(
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(maxMessageBytes - 200);
   const access = createWorkspaceAccess(f.root, config.source);
   const mapping = createSourceMapping(access, '/__devanalyst/mapping-runtime.js');
+  const worker = createWorkerAnalyzer({ workspaceRoot: f.root, source: config.source });
   const service = createScreenService({
     access,
     workspaceRoot: f.root,
@@ -95,7 +96,8 @@ function session(
       ...mapping,
       revision: (path: string) => f.revisions.get(path) ?? null,
     },
-    analyze: createWorkerAnalyzer({ workspaceRoot: f.root, source: config.source }).analyzeScreen,
+    analyze: worker.analyzeScreen,
+    testTargets: worker.testTargets,
     persistence,
     claude: { executable: f.executable },
     onAiFailure: (code) => void failures.push(code),
@@ -426,10 +428,14 @@ it('returns the same screen from the worker as in process', async () => {
   expect(remote.hashes).toEqual(local.hashes);
 });
 
-it('survives cancelling an analysis while its worker is still loading', async () => {
-  const f = await project();
-  // Node aborted the whole process here, so the check needs a process of its own.
-  const script = `
+// Each delay starts a fresh Node worker and loads TypeScript before termination.
+const cancellationTimeout = process.platform === 'win32' ? 90_000 : 30_000;
+it(
+  'survives cancelling an analysis while its worker is still loading',
+  async () => {
+    const f = await project();
+    // Node aborted the whole process here, so the check needs a process of its own.
+    const script = `
     const { createWorkerAnalyzer } = await import(${JSON.stringify(pathToFileURL(resolve('packages/analyzer/dist/index.js')).href)});
     let cancelled = 0;
     for (let delay = 0; delay < 200; delay += 8) {
@@ -437,22 +443,29 @@ it('survives cancelling an analysis while its worker is still loading', async ()
       const controller = new AbortController();
       const work = analyzer
         .analyzeScreen([{ file: 'src/App.tsx', start: null, end: null }], controller.signal)
-        .catch(() => cancelled++);
+        .catch(error => {
+          if (error.code !== 'CANCELLED') throw error;
+          cancelled++;
+        });
       await new Promise((done) => setTimeout(done, delay));
       controller.abort();
       await work;
       await analyzer.close();
     }
     if (!cancelled) throw new Error('Nothing was cancelled');`;
-  const exit = await new Promise((done, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-      stdio: 'ignore',
+    const exit = await new Promise((done, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: cancellationTimeout - 3000,
+      });
+      child.once('error', reject);
+      child.once('exit', (code, signal) => done(code ?? signal));
     });
-    child.once('error', reject);
-    child.once('exit', (code, signal) => done(code ?? signal));
-  });
-  expect(exit).toBe(0);
-}, 30000);
+    expect(exit).toBe(0);
+  },
+  cancellationTimeout,
+);
 
 it('translates a selected text that is not in the source only when allowed, and keeps it in memory', async () => {
   const f = await project();
@@ -686,6 +699,153 @@ it('accepts only explicit frontend names and file ordinals without client ranges
   ])
     expect(schema.safeParse({ ...step, ...change }).success).toBe(false);
 });
+
+it.each([false, true])(
+  'binds Tests to the live controls and rechecks the graph (generation %s)',
+  async (generateTests) => {
+    const f = await project();
+    const code = `import {total} from './math';
+export function App(){return <button>{total(1)}<span>{other()}</span></button>}
+function other(){return 0}`;
+    await f.edit(file, code);
+    await f.edit('src/math.ts', 'export function total(n:number){return n+1}');
+    const inspection = randomUUID();
+    const controller = new AbortController();
+    const start = { line: 2, column: 1 };
+    const source = {
+      file,
+      start: { line: 2, column: (code.split('\n')[1]?.indexOf('<button>') ?? 0) + 1 },
+      end: null,
+    };
+    const current = session(
+      f,
+      { enabled: true, generateTests, autoTranslate: false },
+      16384,
+      undefined,
+      (client, id, route) =>
+        client === 'browser' && id === inspection && route.pathname === '/'
+          ? {
+              source,
+              revision: sha(code),
+              signal: controller.signal,
+              component: { file, start, end: null },
+              placement: { ancestors: [], instance: null },
+            }
+          : undefined,
+    );
+    await current.mapping.transform(code, join(f.root, file));
+    const { last } = await current.describe('App', file, 2, 1, undefined, 'controls');
+    const request = {
+      requestId: randomUUID(),
+      component: { name: 'App', file, start },
+      revision: sha(code),
+      ancestors: [],
+      instance: null,
+      explore: 'controls',
+      tests: { inspection, snapshot: last?.requestId },
+    };
+    for (const change of [
+      { tests: { ...request.tests, file: 'other.ts' } },
+      { revision: null },
+      { explore: 'impact' },
+      { tests: { inspection, snapshot: 'bad' } },
+    ])
+      expect(componentRequestSchema.safeParse({ ...request, ...change }).success).toBe(false);
+    async function get(change: Record<string, unknown> = {}, client = 'browser', pathname = '/') {
+      const requestId = randomUUID();
+      current.service.request(client, {
+        ...componentRequestSchema.parse({ ...request, ...change, requestId }),
+        route: { pathname, hashPath: null },
+      });
+      const answer = () => current.components.find((c) => c.requestId === requestId);
+      await expect.poll(answer, { interval: 10, timeout: 12000 }).toBeDefined();
+      return answer();
+    }
+    const report = (await get())?.tests;
+    expect(report?.targets).toMatchObject([
+      { name: 'total', kind: 'unit', source: { file: 'src/math.ts' } },
+    ]);
+    const choose = { tests: { ...request.tests, target: report?.targets[0]?.id } };
+    const review = await get(choose);
+    expect(review?.tests?.review?.plan.cases[0]).toMatchObject({ input: '[1]', expected: 2 });
+    expect(review?.tests?.graph).toBe(report?.graph);
+    expect(report?.generation).toBe(generateTests);
+    const row = { id: 'R1', input: '[1]', expected: '50' };
+    const preview = {
+      action: 'preview',
+      graph: report?.graph,
+      language: 'en',
+      format: 'vitest',
+      cases: [row],
+    };
+    const submit = (draft: unknown) => get({ tests: { ...choose.tests, draft } });
+    expect(
+      componentRequestSchema.safeParse({
+        ...request,
+        tests: { ...choose.tests, draft: { ...preview, cases: [{ ...row, note: 'private' }] } },
+      }).success,
+    ).toBe(false);
+    if (generateTests) {
+      expect((await submit({ ...preview, graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');
+      for (const change of [{ id: 'R999' }, { input: '["wrong"]' }, { expected: '{}' }]) {
+        expect((await submit({ ...preview, cases: [{ ...row, ...change }] }))?.error).toBe(
+          'AI_CONTEXT_REJECTED',
+        );
+      }
+      await f.edit('src/math.js', 'export function total(){ return 42 }');
+      expect((await submit(preview))?.error).toBe('SOURCE_CHANGED');
+      await rm(join(f.root, 'src/math.js'));
+      const expiring = (await submit(preview))?.tests?.draft;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 121000);
+      try {
+        expect((await submit({ action: 'generate', grant: expiring?.grant }))?.error).toBe(
+          'SOURCE_CHANGED',
+        );
+      } finally {
+        clock.mockRestore();
+      }
+      const draft = (await submit(preview))?.tests?.draft;
+      if (draft?.stage !== 'preview') throw Error('Missing preview');
+      expect(draft.payload).toContain('"expected":50');
+      expect(await f.inferences()).toEqual([]);
+      const generate = { action: 'generate', grant: draft.grant };
+      expect((await submit(generate))?.tests?.draft).toMatchObject({
+        stage: 'ready',
+        code: expect.stringContaining('expect(subject(1)).toBe(50)'),
+      });
+      expect((await submit(generate))?.error).toBe('SOURCE_CHANGED');
+      expect(await f.inferences()).toEqual([draft.payload]);
+    } else expect((await submit(preview))?.error).toBe('AI_DISABLED');
+    expect((await get({ tests: { ...request.tests, target: randomUUID() } }))?.error).toBe(
+      'SOURCE_CHANGED',
+    );
+    expect(
+      componentRequestSchema.safeParse({
+        ...request,
+        tests: { ...choose.tests, note: 'never sent' },
+      }).success,
+    ).toBe(false);
+    for (const change of [
+      { revision: sha('old') },
+      { tests: { inspection, snapshot: randomUUID() } },
+      { tests: { ...request.tests, inspection: randomUUID() } },
+    ])
+      expect((await get(change))?.error).toBe('SOURCE_CHANGED');
+    expect((await get({}, 'elsewhere'))?.error).toBe('SOURCE_CHANGED');
+    expect((await get({}, 'browser', '/other'))?.error).toBe('SOURCE_CHANGED');
+    const pending = generateTests ? (await submit(preview))?.tests?.draft : undefined;
+    await f.edit('src/math.ts', 'export function total(n:number){return n-1}');
+    if (generateTests)
+      expect((await submit({ action: 'generate', grant: pending?.grant }))?.error).toBe(
+        'SOURCE_CHANGED',
+      );
+    expect((await get(choose))?.error).toBe('SOURCE_CHANGED');
+    expect((await get())?.error).toBe('SOURCE_CHANGED');
+    controller.abort();
+    expect((await get())?.error).toBe('SOURCE_CHANGED');
+    expect(await f.inferences()).toHaveLength(generateTests ? 1 : 0);
+  },
+);
 
 it('returns the enclosing component only to the live selection and narrows blocked blocks', async () => {
   const f = await project();

@@ -6,6 +6,7 @@ import {
   type StaticAnalysisResult,
 } from '@devanalyst/core';
 import type { DraftCheck, DraftInput } from './draft-check.js';
+import type { TargetAnalysis } from './test-targets.js';
 import type { EditLookup, EditRanges } from './edit-ranges.js';
 import type { AnalysisRequest } from './index.js';
 import {
@@ -117,6 +118,8 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
     message: {
       readonly options: ResolvedAnalyzerOptions;
       readonly screen?: true;
+      readonly tests?: true;
+      readonly scenarios?: boolean;
       readonly edits?: EditLookup;
       readonly draft?: DraftInput;
     },
@@ -190,6 +193,12 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
         sources,
         signal,
       )) satisfies ScreenAnalyzer as ScreenAnalyzer,
+    testTargets: (sources: readonly SourceReference[], signal?: AbortSignal, scenarios = false) =>
+      run<TargetAnalysis>(
+        { options: { ...options, limits: screenLimits }, tests: true, scenarios },
+        sources,
+        signal,
+      ),
     checkDraft: (source: SourceReference, draft: DraftInput, signal?: AbortSignal) =>
       run<DraftCheck>({ options, draft }, [source], signal),
     editRanges: (sources: readonly SourceReference[], edits: EditLookup, signal?: AbortSignal) =>

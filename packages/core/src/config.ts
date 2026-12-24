@@ -155,6 +155,11 @@ export const configSchema = z
           .max(64)
           .optional(),
         editLiterals: z.boolean().default(false).optional(),
+        /** Independent, explicit approvals for generated Vitest files in trusted workspaces. */
+        writeTests: z.boolean().optional(),
+        /** Allow a separately reviewed addition to an existing Vitest file. */
+        mergeTests: z.boolean().optional(),
+        runTests: z.boolean().optional(),
         include: z.array(workspacePathSchema).min(1).max(100).default(['src/**']),
         exclude: z
           .array(workspacePathSchema)
@@ -204,6 +209,8 @@ export const configSchema = z
         translateRuntimeText: z.boolean().default(false),
         /** Allow explicit proposals and developer-approved edits of selected source ranges. */
         editSource: z.boolean().default(false),
+        /** Explicit opt-in for naming reviewed Vitest cases. Never grants write access. */
+        generateTests: z.boolean().default(false),
         effort: z
           .strictObject({ coding: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional() })
           .optional(),

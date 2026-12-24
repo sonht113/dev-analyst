@@ -1,5 +1,59 @@
 # DevAnalyst progress
 
+## Vitest matcher comparison · 2026-12-23
+
+[Merge review](adr/0082-vitest-merge.md) now compares exact scalar results across matchers. Matching inputs with weaker assertions keep their new tests and appear in the preview. On Windows, 29 focused tests and three Chromium merge journeys passed with real Vitest and a fixture provider.
+
+## Inspector Vitest merge · 2026-12-23
+
+[Reviewed additions](adr/0082-vitest-merge.md) use separate permission, an append-only preview and a checked file replacement. The React + Vite Chromium scenario verified a preserved original, one duplicate skipped, seven new passing cases and a separate existing failure with real Vitest and a fixture provider.
+
+On Windows, `pnpm check` passed with 789 tests and two skips. In a temporary React + Vite copy, the Vietnamese Inspector sent the approved synthetic cases for `activeRevenue` to Codex `gpt-6-luna`. The merge preserved the original CRLF test, skipped R1, and appended the other seven cases. Vitest reported seven new passes and one existing pass. The separate fixture journeys covered both `.test.ts` and `.spec.ts`.
+
+## Inspector Vitest actions · 2026-12-23
+
+[Local approval](adr/0081-vitest-actions.md) introduced create-only saves and targeted runs of reviewed drafts. Two Chromium journeys on Windows used temporary React + Vite playground copies, a simulated provider and real Vitest. R3 failed alone with the deliberately conflicting expectation of 50. All eight cases passed with 250. The later merge feature above has a separate permission.
+
+## Unit Test draft workflow · 2026-12-23
+
+The IDE puts the draft action beside case confirmation. It opens a local preview, and the final send action explicitly chooses Vitest. The inspector scrolls within its own panel, shows the current step and elapsed wait, and provides cancellation and copy controls. The source details section remains optional.
+
+On Windows, `pnpm check` passed with 784 Vitest passes and two platform-specific skips. The six focused Chromium journeys passed across React + Vite and both Next.js bundlers. A live React playground check using Codex with `gpt-6-luna` returned a draft for all eight approved `activeRevenue` cases in 11.3 seconds from dispatch. The assertions retained the reviewed values including 50 for R3, and clipboard text matched after line ending normalization. This was one interactive sample. The Inspector did not execute the draft.
+
+## Windows verification · 2026-12-23
+
+The Vite workspace alias test now exercises a real directory junction on Windows. The cancellation test keeps its 25 cold worker starts, checks the cancellation error and bounds the child process separately. Apply and Undo revalidate the source and staged file before retrying a transient Windows rename failure. The verification scripts use the pnpm executable or its Node entry point directly.
+
+On Windows with Node 24.22.1 and pnpm 10.33.0, all nine independent builds passed. `pnpm check` passed with 784 Vitest passes across 74 files, two platform-specific Codex skips and zero failures. Lint, type checking, both production builds, package validation and CLI smoke checks passed. All 131 Chromium tests passed in 12.2 minutes with one worker. The three previously failing Undo journeys also passed twice each in a separate run. These results cover the pinned workspace versions.
+
+## Unit Test Phase 3 · Vitest drafts · 2026-12-23
+
+The IDE [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest) supports opt-in Vitest drafts from confirmed cases. The local preview shows the JSON payload and destination. The configured QA provider names the cases. DevAnalyst constructs each assertion with its approved arguments and expectation, checks the syntax and target import and shows a read-only draft with copy controls. See [ADR 0080](adr/0080-vitest-draft.md).
+
+The controlled fixture passed all four original cases, detected all three deliberate errors and isolated the R3 mismatch when the expected result changed to 50. Automated checks use simulated CLIs. Live provider quality, Linux and application-level type compatibility remain unverified.
+
+On Windows, 13 focused Vitest checks passed with simulated Claude Code and Codex. The six focused Chromium scenarios passed in 1.9 minutes. React + Vite covered the complete draft journey including clipboard fallback and HMR during generation. Next.js webpack and Turbopack covered client target selection and parent invalidation. These timings include fixture startup and test actions.
+
+The aggregate Vitest run recorded 772 passes, two skips, a Windows symlink permission failure and a worker cancellation timeout. The worker test passed separately. Both playground builds, all nine package checks and CLI smoke checks passed.
+
+The full Chromium run recorded 127 passes and four failures. One failure was cleanup of a still-running fake CLI after cancellation. Closing the fixture server before cleanup and bounding file removal retries resolved it in two repeat runs and in the focused group. Three Quick Edit scenarios failed on Undo. Each passed at least once on rerun, with one intermittent failure in three repeats of the diagnostics scenario. Using the same workspace fixture location, the unmodified baseline at `17cfcd5` also reproduced a Windows EPERM on file replacement during Undo.
+
+## Unit Test Phase 2 · Review test cases · 2026-12-23
+
+The IDE [Tests tab](inspector-ui.md#duyệt-ca-và-xác-nhận-kỳ-vọng) now proposes up to 12 cases for a selected target with AI off. The worker uses synthetic fixtures and bounded AST analysis. The inspector keeps inferred expectations visible when the developer supplies different requirements, merges equivalent selected cases, blocks conflicts and invalidates confirmation after changes. Component conditions have a separate table with a copy action. [ADR 0079](adr/0079-unit-test-review.md) describes the worker and browser boundaries. Draft generation remains in Phase 3.
+
+Windows verification included lint, type checking, both playground builds, the nine package checks and CLI smoke checks. The aggregate Vitest run recorded 763 passes and two skips. The existing Vite symbolic link test failed with EPERM on Windows. The final focused analyzer and review run passed 12 tests, and the live selection integration test passed. After narrowing the revision fingerprint to the selected paths and worker dependencies, two repeated React review journeys passed followed by five selected Chromium scenarios across React + Vite and both Next.js bundlers. Linux and the complete browser suite were not run.
+
+A local worker sample for `activeRevenue` returned eight cases each time. The first request took 582 ms and the next three took 19, 16 and 16 ms. These timings exclude screen preparation, server validation and rendering.
+
+## Unit Test Phase 1 · IDE test targets · 2026-12-23
+
+The IDE [Tests tab](inspector-ui.md#kiểm-thử) follows a live JSX selection through mapped call sites, handlers and helpers. The analyzer classifies supported synchronous exports, component logic, hooks and dependencies, and checks adjacent test files and allowed manifests for Vitest or Jest. The server binds requests to the active controls and inspection IDs, rechecks source evidence and bounds the response. [ADR 0078](adr/0078-unit-test-targets.md) records the limits. [Phases 2 and 3](unit-test-plan.md) remain proposals. The tab does not write or run tests or request AI inference.
+
+Windows checks passed for lint, boundaries, type checking, builds of both playgrounds, packaging of nine packages, the CLI smoke check and five selected Chromium scenarios across React + Vite and Next.js with both bundlers. The aggregate Vitest run recorded 755 passes, two skips and the existing Windows symlink permission failure in `packages/vite-plugin/src/aliases.test.ts` (EPERM). After adding a further classifier regression case, all 47 tests across the three affected test files passed in a focused run. Linux and the full browser suite were not run.
+
+A local timing sample for eight React playground declarations took 900 ms on the first worker request and 274, 269 and 261 ms on the next three requests. This measured only `worker.testTargets`, excluding screen preparation, server validation and rendering.
+
 ## Tidier Source tab — 2026-12-22
 
 The owner found the technical sections of the IDE Source tab confusing. The tab now has the code reader, **Related locations** and one closed **Diagnostics** section at the end. The AST cards are gone from the IDE. The content source and the points that static analysis could not resolve became rows in Related locations, without repeating conditions that the component analysis already follows to their caller. Diagnostics holds the analysis and cache state, DOM metadata and a raw list with one line per finding. The tab has one editor button and one edit button. Both follow the selected position. The classic layout, the analyzer and the data sent to AI did not change. The [inspector guide](inspector-ui.md#mã-nguồn) describes the tab.

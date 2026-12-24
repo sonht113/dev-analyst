@@ -1530,6 +1530,447 @@ test('React playground: every page, lazy route and order workflow works', async 
   expect(errors).toEqual([]);
 });
 
+test('Unit Test previews the exact AI payload and copies the confirmed expectation', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90000);
+  const cli = await claudeFixture({ delay: 1500 });
+  let app: Awaited<ReturnType<typeof fixture>> | undefined;
+  try {
+    app = await fixture(
+      'react',
+      undefined,
+      'export default ' +
+        JSON.stringify({
+          inspector: { layout: 'ide', language: 'en' },
+          ai: {
+            enabled: true,
+            autoTranslate: false,
+            generateTests: true,
+            permittedPaths: ['src/**'],
+            providers: { claude: { enabled: true, executable: cli.executable } },
+          },
+        }),
+      true,
+    );
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const card = page.locator('devanalyst-inspector #panel');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    const tests = card.locator('.test-targets-panel');
+    await tests
+      .getByRole('button', { name: 'activeRevenue', exact: true })
+      .click({ timeout: 15000 });
+    const review = tests.locator('.test-review'),
+      r3 = review.locator('[data-case=R3]');
+    await expect(r3).toBeVisible({ timeout: 15000 });
+    await r3.locator('input:not([type=checkbox])').fill('50');
+    await r3.locator('textarea').last().fill('private PM note');
+    const draft = review.locator('.test-draft');
+    const toolbar = review.locator('.test-review-actions');
+    const confirm = toolbar.getByRole('button', { name: 'Confirm cases' });
+    const preview = toolbar.getByRole('button', { name: 'Generate unit tests with AI' });
+    const generate = draft.getByRole('button', { name: 'Send to AI and generate Vitest draft' });
+    const hostScroll = await page.evaluate(() => window.scrollY);
+    await expect(preview).toBeDisabled();
+    await confirm.click();
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeInViewport({ ratio: 0.95 });
+    await expect(draft).toBeInViewport({ ratio: 0.95 });
+    await expect(tests.locator('article:has([aria-pressed=true]) details')).not.toHaveAttribute(
+      'open',
+      '',
+    );
+    const calls = async () => (await cli.calls()).filter((c) => c.input?.includes('"unitTests"'));
+    await preview.press('Enter');
+    const payload = draft.locator('pre');
+    await expect(payload).toContainText('function activeRevenue', { timeout: 15000 });
+    await expect(payload).toContainText('"expected":50');
+    await expect(payload).not.toContainText('private PM note');
+    await expect(payload).not.toContainText('function countByStatus');
+    const exact = await payload.textContent();
+    expect(await calls()).toHaveLength(0);
+    await expect(generate).toBeInViewport({ ratio: 0.95 });
+    await expect(draft.locator('[aria-current=step]')).toHaveText('Preview');
+    await generate.press('Enter');
+    await expect(draft.locator('[aria-current=step]')).toHaveText('Generate');
+    await expect(draft.getByRole('timer')).toContainText(/Waiting [1-9]/);
+    await expect(draft.getByRole('button', { name: 'Cancel' })).toBeInViewport();
+    const code = draft.locator('textarea');
+    await expect(code).toBeVisible({ timeout: 20000 });
+    await expect(code).toBeInViewport({ ratio: 0.8 });
+    await expect(draft.locator('[aria-current=step]')).toHaveText('Result');
+    await expect(draft.getByRole('timer')).toHaveCount(0);
+    await expect(draft.getByRole('button', { name: 'Copy code' })).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(hostScroll);
+    expect((await calls()).map((c) => c.input)).toEqual([exact]);
+    await expect(code).toHaveValue(/activeRevenue as subject/);
+    await expect(code).toHaveValue(/\.toBe\(50\)/);
+    await expect(draft).toContainText('Not run');
+    await expect(draft.getByRole('button', { name: /Write file|Run Vitest/ })).toHaveCount(0);
+    await draft.getByRole('button', { name: /R3 · L/ }).click();
+    expect(
+      await code.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      ),
+    ).toContain('.toBe(50)');
+    await draft.getByRole('button', { name: 'Copy code' }).press('Enter');
+    await expect
+      .poll(async () =>
+        (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'),
+      )
+      .toBe(await code.inputValue());
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(Error('denied')) },
+        configurable: true,
+      }),
+    );
+    await draft.getByRole('button', { name: 'Copied' }).click();
+    await expect(draft).toContainText('Ctrl/Cmd+C');
+    await r3.locator('input:not([type=checkbox])').fill('250');
+    await expect(code).toHaveCount(0);
+    await expect(preview).toBeDisabled();
+    await page.setViewportSize({ width: 375, height: 640 });
+    await confirm.click();
+    await expect(preview).toBeInViewport({ ratio: 0.95 });
+    await preview.click();
+    await expect(generate).toBeVisible();
+    expect(await tests.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await generate.click();
+    await draft.getByRole('button', { name: 'Cancel' }).click();
+    await expect(draft).toContainText('Cancelled');
+    await expect(draft.getByRole('timer')).toHaveCount(0);
+    await expect(preview).toBeFocused();
+    await expect(code).toHaveCount(0);
+    await preview.click();
+    const before = (await calls()).length;
+    await generate.click();
+    await expect.poll(async () => (await calls()).length, { timeout: 15000 }).toBe(before + 1);
+    const selectors = join(app.root, 'src/entities/order/selectors.ts');
+    const original = await readFile(selectors, 'utf8');
+    await writeFile(
+      selectors,
+      original.replace('order.quantity * order.unitPrice', 'order.unitPrice'),
+    );
+    await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
+    await expect(code).toHaveCount(0);
+    await expect(draft.getByRole('button', { name: 'Copy code' })).toHaveCount(0);
+  } finally {
+    // Windows holds the fixture executable until the cancelled provider exits.
+    try {
+      await app?.close();
+    } finally {
+      await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+    }
+  }
+});
+
+for (const { expected, matcher, suffix } of [
+  { expected: '50', matcher: '', suffix: 'test.ts' },
+  { expected: '250', matcher: '', suffix: 'test.ts' },
+  { expected: '250', matcher: 'toEqual(0)', suffix: 'test.ts' },
+  { expected: '50', matcher: 'toStrictEqual(0)', suffix: 'spec.ts' },
+  { expected: '250', matcher: 'toBeFalsy()', suffix: 'spec.ts' },
+]) {
+  const merge = !!matcher;
+  const partial = matcher === 'toBeFalsy()';
+  test(
+    merge
+      ? 'Unit Test merges cases alongside ' + matcher + ' in ' + suffix
+      : 'Unit Test writes only after approval and runs only the saved draft with R3 = ' + expected,
+    async ({ page }) => {
+      test.setTimeout(90000);
+      const cli = await claudeFixture({});
+      let app: Awaited<ReturnType<typeof fixture>> | undefined;
+      try {
+        app = await fixture(
+          'react',
+          undefined,
+          'export default ' +
+            JSON.stringify({
+              inspector: { layout: 'ide', language: 'en' },
+              source: { writeTests: true, mergeTests: merge, runTests: true },
+              ai: {
+                enabled: true,
+                autoTranslate: false,
+                generateTests: true,
+                permittedPaths: ['src/**'],
+                providers: { claude: { enabled: true, executable: cli.executable } },
+              },
+            }),
+          true,
+        );
+        const file = join(app.root, 'src/entities/order/selectors.' + suffix);
+        const original = [
+          '// Keep my tests and aliases',
+          "import { test as check, describe, expect } from 'vitest';",
+          "import { activeRevenue as sum } from './selectors';",
+          `check('empty orders', () => expect(sum([])).${matcher});`,
+          "check('R3 · previous failure', () => expect(1).toBe(2));",
+        ].join('\r\n');
+        if (merge) await writeFile(file, original, { flag: 'wx' });
+        await writeFile(
+          join(app.root, 'src/unrelated.test.ts'),
+          "throw new Error('unrelated test executed')",
+        );
+        await page.goto(app.url);
+        await connected(page);
+        await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+        const card = page.locator('devanalyst-inspector #panel');
+        await card.locator('.ide-tabs [data-icon=tests]').click();
+        const tests = card.locator('.test-targets-panel');
+        await tests
+          .getByRole('button', { name: 'activeRevenue', exact: true })
+          .click({ timeout: 15000 });
+        const review = tests.locator('.test-review');
+        await review
+          .locator('[data-case=R3] input:not([type=checkbox])')
+          .fill(expected, { timeout: 15000 });
+        await review.getByRole('button', { name: 'Confirm cases' }).click();
+        await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+        await review.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
+        const draft = review.locator('.test-draft');
+        const open = draft.getByRole('button', {
+          name: merge ? 'Review and merge tests' : 'Write file / Run Vitest',
+        });
+        await open.click({ timeout: 20000 });
+        const frame = draft.frameLocator('iframe');
+        const save = frame.getByRole('button', {
+          name: merge ? 'Merge into existing file' : 'Write new file',
+        });
+        await expect(save).toBeEnabled();
+        await draft.locator('iframe').evaluate((el) => {
+          if (el instanceof HTMLElement) el.style.opacity = '0';
+        });
+        await expect(save).toBeDisabled();
+        await draft.locator('iframe').evaluate((el) => {
+          if (el instanceof HTMLElement) el.style.removeProperty('opacity');
+        });
+        await expect(save).toBeEnabled();
+        await save.evaluate((button) => {
+          if (button instanceof HTMLButtonElement) button.click();
+        });
+        if (merge) {
+          expect(await readFile(file, 'utf8')).toBe(original);
+          await expect(frame.locator('body')).toContainText(
+            partial ? 'Kept for review because only the inputs match R1' : 'Duplicates skipped R1',
+          );
+          await expect(frame.locator('pre')).not.toContainText('previous failure');
+        } else await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+        await draft.getByRole('button', { name: 'Close' }).click();
+        await open.click();
+        await save.click();
+        const run = frame.getByRole('button', { name: 'Run Vitest' });
+        await expect(run).toBeVisible();
+        if (merge) {
+          const saved = await readFile(file, 'utf8');
+          expect(saved.startsWith(original + '\r\n\r\n')).toBe(true);
+          expect(saved.match(/from 'vitest'/g)).toHaveLength(1);
+          expect(saved.match(/expect\(sum\(\[\]\)\)/g)).toHaveLength(partial ? 2 : 1);
+          if (partial) expect(saved).toContain('expect(sum([])).toBe(0);');
+          expect(saved).toContain('check("R3 · ');
+        } else
+          expect(await readFile(file, 'utf8')).toBe(await draft.locator('textarea').inputValue());
+        await run.click();
+        const total = merge && !partial ? 7 : 8;
+        const summary =
+          (merge ? 'New ' : '') + (expected === '50' ? total - 1 : total) + '/' + total + ' passed';
+        await expect(frame.getByRole('status')).toContainText(summary, { timeout: 35000 });
+        if (merge)
+          await expect(frame.getByRole('status')).toContainText('Existing 1 PASS · 1 FAIL');
+        await expect(frame.getByRole('status')).toContainText(
+          expected === '50' ? /R3 · L\d+ FAIL/ : /R3 · L\d+ PASS/,
+        );
+        await draft.getByRole('button', { name: 'Close' }).click();
+        await expect(draft.getByRole('status')).toContainText(summary);
+        await open.click();
+        await expect(run).toBeVisible();
+        await writeFile(file, '// existing manual test');
+        await expect(draft.locator('iframe')).toHaveCount(0);
+        expect(await readFile(file, 'utf8')).toBe('// existing manual test');
+      } finally {
+        await app?.close();
+        await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+      }
+    },
+  );
+}
+
+test('Unit Test invalidates confirmed cases on helper and caller changes with the same JSX', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},ai:{enabled:false}}",
+  );
+  const parent = join(app.root, 'src/App.tsx');
+  const helper = join(app.root, 'src/helper.ts');
+  const code = (n: number) => `import {price} from './price';import {Card} from './Card';
+ export default function App(){return <main><Card value={price(${n})}/></main>}`;
+  await writeFile(
+    join(app.root, 'src/Card.tsx'),
+    'export function Card({value}){return <p id="price">{value}</p>}',
+  );
+  await writeFile(helper, 'export function unit(n:number){return n+1}');
+  await writeFile(
+    join(app.root, 'src/price.ts'),
+    "import {unit} from './helper';export function price(n:number){return unit(n)}",
+  );
+  await writeFile(parent, code(2));
+  await page.goto(app.url);
+  await connected(page);
+  const card = page.locator('devanalyst-inspector #panel');
+  const tab = card.locator('[data-icon=tests]');
+  const review = card.locator('.test-review');
+  const status = review.locator('[role=status]');
+  const confirm = async () => {
+    await select(page, '#price');
+    await tab.click();
+    await card
+      .locator('.test-targets-panel')
+      .getByRole('button', { name: 'price', exact: true })
+      .click({ timeout: 15000 });
+    await expect(status).toContainText('Unconfirmed');
+    await review.getByRole('button', { name: 'Confirm cases' }).click();
+    await expect(status).toContainText('Confirmed');
+  };
+  await confirm();
+  await writeFile(helper, 'export function unit(n:number){return n+2}');
+  await expect(page.locator('#price')).toHaveText('4', { timeout: 15000 });
+  await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
+  await page.keyboard.press('Escape');
+  await confirm();
+  await writeFile(parent, code(3));
+  await expect(page.locator('#price')).toHaveText('5', { timeout: 15000 });
+  await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
+});
+
+test('Unit Test leaves indistinguishable callers unresolved', async ({ page }) => {
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},ai:{enabled:false}}",
+  );
+  await writeFile(
+    join(app.root, 'src/App.tsx'),
+    `function Value({value}){return <p>{value}</p>}
+  export function left(){return 1}
+  export function right(){return 2}
+  export default function App(){return <main>{[1].map(i=><Value key={i} value={left()}/>)}<Value value={right()}/></main>}`,
+  );
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, 'main > p:first-child');
+  const card = page.locator('devanalyst-inspector #panel');
+  await card.locator('.ide-tabs [data-icon=tests]').click();
+  const tests = card.locator('.test-targets-panel');
+  await expect(tests).toContainText('Ambiguous caller', { timeout: 15000 });
+  await expect(tests.locator('code')).toHaveCount(2);
+  await expect(tests.locator('[data-kind=unit]')).toHaveCount(0);
+});
+
+test('Unit Test targets follow the selected revenue card and approval button with AI off', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'vi'},ai:{enabled:false}}",
+    true,
+  );
+  const card = page.locator('devanalyst-inspector #panel');
+  const tests = card.locator('.test-targets-panel');
+  const tab = card.locator('.ide-tabs [data-icon=tests]');
+  const calls: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith('/api/'))
+      calls.push(req.method());
+  });
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+  await tab.press('Enter');
+  const revenue = tests.getByRole('button', { name: 'activeRevenue', exact: true });
+  await expect(revenue).toBeVisible({ timeout: 20000 });
+  await expect(tests).toContainText('orderTotal');
+  await expect(tests).toContainText('value={formatMoney(activeRevenue(orders))}');
+  await expect(tests).not.toContainText('countByStatus');
+  await revenue.press('Enter');
+  await expect(revenue).toHaveAttribute('aria-pressed', 'true');
+  const review = tests.locator('.test-review');
+  const r3 = review.locator('[data-case=R3]');
+  const result = r3.locator('input:not([type=checkbox])');
+  await expect(result).toHaveValue('250', { timeout: 15000 });
+  await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('280');
+  await result.fill('50');
+  await r3.locator('textarea').last().fill('PM chỉ tính đơn đã giao');
+  await expect(r3).toContainText('Suy ra từ source · 250');
+  await expect(r3).toContainText('Kỳ vọng khác source');
+  const confirm = review.getByRole('button', { name: 'Xác nhận bộ ca' });
+  await confirm.click();
+  await expect(review.locator('[role=status]')).toContainText('Đã xác nhận');
+  await expect(review.getByRole('button', { name: 'Sinh Unit Test với AI' })).toBeDisabled();
+  await expect(review.locator('.test-draft')).toContainText('ai.generateTests');
+  await tests.locator('article:has([aria-pressed=true]) summary').click();
+  await expect(tests.locator('pre:visible')).toContainText('orderTotal(order)');
+  const format = tests.getByRole('checkbox', { name: /Vitest/ });
+  await format.check();
+  await expect(tests.locator('output:visible')).toContainText('selectors.test.ts');
+  await card.locator('.ide-tabs [data-icon=overview]').click();
+  await tab.click();
+  await expect(revenue).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+  await tests.locator('article:has([aria-pressed=true]) summary').click();
+  await expect(format).toBeChecked();
+  await expect(result).toHaveValue('50');
+  await expect(review.locator('[role=status]')).toContainText('Đã xác nhận');
+  await result.fill('');
+  await expect(confirm).toBeDisabled();
+  await result.fill('50');
+  await expect(confirm).toBeEnabled();
+  await review.getByRole('button', { name: 'Thêm ca' }).click();
+  const manual = review.locator('fieldset').first();
+  await manual.locator('input:not([type=checkbox])').fill('1');
+  await expect(manual).toContainText('Cùng đầu vào');
+  await manual.getByRole('button', { name: /Xóa ca/ }).click();
+  await confirm.click();
+  await tests.getByRole('button', { name: 'orderTotal', exact: true }).click();
+  await expect(review.locator('h4')).toContainText('orderTotal');
+  await expect(review.locator('[role=status]')).toContainText('Chưa xác nhận');
+  await page.setViewportSize({ width: 375, height: 640 });
+  await expect.poll(() => tests.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(app.url + '/orders');
+  await connected(page);
+  await page.getByLabel('注文を選択: 42').check();
+  await select(page, '.bulk button:nth-of-type(1)');
+  await tab.click();
+  await expect(tests).toContainText('isPending', { timeout: 15000 });
+  await expect(tests).toContainText('disabled={!canApprove}');
+  await expect(tests.locator('[data-kind=unit]')).toContainText(['isPending']);
+  await expect(tests.locator('[data-kind=component]')).toContainText(['handleApprove']);
+  await expect(tests.locator('[data-kind=component]')).toContainText(['canApprove']);
+  await expect(tests).not.toContainText('handleShip');
+  await tests.getByRole('button', { name: 'isPending', exact: true }).click();
+  await expect(review.locator('[data-case=R1] input:not([type=checkbox])')).toHaveValue('true');
+  await expect(review.locator('[data-case=R2] input:not([type=checkbox])')).toHaveValue('false');
+  await tests.getByRole('button', { name: 'canApprove', exact: true }).click();
+  await expect(review.locator('table')).toContainText('selected.length > 0');
+  await expect(review.locator('table')).toContainText('Trạng thái trộn');
+  await expect(review.locator('table')).toContainText('!saving');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await review.getByRole('button', { name: 'Sao chép bảng' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('canEdit');
+  expect(calls).toEqual([]);
+});
+
 test('React playground: the inspector follows aliases, barrels, hooks and wrapped components', async ({
   page,
 }) => {
@@ -1911,7 +2352,7 @@ for (const bundler of ['webpack', 'turbopack']) {
   test(
     'next ' +
       bundler +
-      ': IDE follows the approval prop to its client API and invalidates a changed parent',
+      ': IDE follows the approval prop to its client API and invalidates a changed parent · Unit Test targets',
     async ({ page }) => {
       test.setTimeout(100000);
       const app = await fixture(
@@ -1933,6 +2374,18 @@ for (const bundler of ['webpack', 'turbopack']) {
       });
       const inspect = async () => {
         await select(page, '.bulk button');
+        await card.locator('.ide-tabs [data-icon=tests]').click();
+        await expect(card.locator('.test-targets-panel [data-kind=component]')).toContainText(
+          ['canApprove'],
+          { timeout: 20000 },
+        );
+        await card
+          .locator('.test-targets-panel')
+          .getByRole('button', { name: 'canApprove', exact: true })
+          .click();
+        await expect(card.locator('.test-review table')).toContainText("role === 'reviewer'", {
+          timeout: 15000,
+        });
         await card.locator('.ide-tabs [data-icon=source]').click();
         await expect(pre).toContainText('disabled={!canApprove}', { timeout: 15000 });
         await reader.getByRole('link', { name: / · onApprove$/ }).press('Enter');
@@ -1952,10 +2405,12 @@ for (const bundler of ['webpack', 'turbopack']) {
       await writeFile(
         parent,
         (await readFile(parent, 'utf8'))
+          .replace('className="demo-shell"', 'className="demo-shell" data-updated="true"')
           .replace('function approve()', 'function reviewOrders()')
           .replace('onApprove={approve}', 'onApprove={reviewOrders}'),
       );
       await expect(reader).not.toContainText('/api/next-orders', { timeout: 20000 });
+      await expect(page.locator('.demo-shell[data-updated]')).toBeVisible({ timeout: 20000 });
       await page.keyboard.press('Escape');
       await inspect();
       await expect(pre).toHaveText('onApprove={reviewOrders}');

@@ -5,12 +5,17 @@ import { createSourceReview } from './source-review.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createWorkspaceAccess } from '@devanalyst/analyzer';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DevAnalystError, bridgeOptionsSchema } from '@devanalyst/core';
 import { reviewSessions } from './review-session.js';
 import { commitEdit, previewEdit } from './source-edit.js';
+
+vi.mock(import('node:fs/promises'), async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, rename: vi.fn(fs.rename) };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -33,7 +38,7 @@ async function fixture() {
   const edit = await preview('2 +\n  3');
   const shutdown = new AbortController();
   const write = (undo = false) => commitEdit(root, access, edit, undo, shutdown.signal);
-  return { root, access, path, original, preview, write, selection, edit };
+  return { root, access, path, original, preview, write, selection, shutdown, edit };
 }
 
 it('rejects invalid syntax, unchanged responses and invisible control characters', async () => {
@@ -72,6 +77,69 @@ it('serializes competing approvals and rejects undo over a later save', async ()
   await expect(f.write(true)).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
   expect(await readFile(f.path, 'utf8')).toBe('// developer save');
 });
+function locked() {
+  return Object.assign(new Error('Temporary file lock'), { code: 'EPERM' });
+}
+
+it('retries a transient undo lock only on Windows', async () => {
+  const f = await fixture();
+  await f.write();
+  vi.mocked(rename).mockClear().mockRejectedValueOnce(locked());
+  if (process.platform === 'win32') {
+    await f.write(true);
+    expect(rename).toHaveBeenCalledTimes(2);
+    expect(await readFile(f.path, 'utf8')).toBe(f.original);
+  } else {
+    await expect(f.write(true)).rejects.toMatchObject({ code: 'EPERM' });
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(await readFile(f.path, 'utf8')).toBe(f.edit.updated);
+  }
+  expect(await readdir(f.root)).toEqual(['action.ts']);
+});
+
+it
+  .runIf(process.platform === 'win32')
+  .each(['save', 'selection', 'shutdown', 'reference', 'staged'])(
+  'revalidates the edit after a Windows lock (%s)',
+  async (cause) => {
+    const f = await fixture();
+    const undo = cause === 'save';
+    if (undo) await f.write();
+    if (cause === 'reference') {
+      await writeFile(join(f.root, 'other.ts'), 'old');
+      f.edit.references = new Map([['other.ts', createHash('sha256').update('old').digest('hex')]]);
+    }
+    vi.mocked(rename)
+      .mockClear()
+      .mockImplementationOnce(async (staged) => {
+        if (cause === 'save') await writeFile(f.path, '// developer save');
+        if (cause === 'reference') await writeFile(join(f.root, 'other.ts'), 'new');
+        if (cause === 'selection') f.selection.abort();
+        if (cause === 'shutdown') f.shutdown.abort();
+        if (cause === 'staged') await writeFile(staged, 'changed');
+        throw locked();
+      });
+    await expect(f.write(undo)).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(await readFile(f.path, 'utf8')).toBe(undo ? '// developer save' : f.original);
+    expect((await readdir(f.root)).some((file) => file.endsWith('.tmp'))).toBe(false);
+  },
+);
+
+it.each(['EPERM', 'ENOSPC'])('bounds Windows lock retries and propagates %s', async (code) => {
+  const f = await fixture();
+  const failure = Object.assign(new Error(), { code });
+  const replace = vi.mocked(rename).mockClear().mockRejectedValue(failure);
+  try {
+    await expect(f.write()).rejects.toBe(failure);
+    expect(replace).toHaveBeenCalledTimes(process.platform === 'win32' && code === 'EPERM' ? 7 : 1);
+    expect(await readFile(f.path, 'utf8')).toBe(f.original);
+    expect(await readdir(f.root)).toEqual(['action.ts']);
+  } finally {
+    replace.mockReset();
+  }
+});
+
 it('refuses a stale proposal or an invalidated selection', async () => {
   const f = await fixture();
   await writeFile(f.path, '// concurrent save');

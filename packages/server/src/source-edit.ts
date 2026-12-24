@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { validSourceSyntax, type DraftCheck, type WorkspaceAccess } from '@devanalyst/analyzer';
 import { DevAnalystError, type SourceReference } from '@devanalyst/core';
 
@@ -119,6 +120,17 @@ export async function checkDraft(access: WorkspaceAccess, edit: SourceEdit) {
     throw changed();
 }
 
+// A Windows watcher can briefly hold a handle without delete sharing after a save.
+const renameDelays = [20, 40, 80, 160, 320, 400];
+function retryableRename(error: unknown): boolean {
+  return (
+    process.platform === 'win32' &&
+    error instanceof Error &&
+    'code' in error &&
+    (error.code === 'EPERM' || error.code === 'EBUSY' || error.code === 'EACCES')
+  );
+}
+
 // Serialize compare-and-replace across tabs and development servers in this process.
 const writing = new Set<string>();
 export async function commitEdit(
@@ -161,29 +173,42 @@ export async function commitEdit(
     const handle = await open(temporary, 'wx', 0o600);
     let committed = false;
     try {
+      let written: typeof initial;
       try {
         await handle.writeFile(replacement, 'utf8');
         await handle.chmod(initial.mode & 0o777);
         await handle.sync();
-        if (!undo) {
-          await checkReferences(access, edit);
-        }
-        const written = await handle.stat();
-        await check();
-        const staged = await lstat(temporary);
-        if (
-          staged.dev !== written.dev ||
-          staged.ino !== written.ino ||
-          staged.ctimeMs !== written.ctimeMs ||
-          staged.nlink !== 1
-        )
-          throw changed();
+        written = await handle.stat();
       } finally {
         await handle.close();
       }
-      if (shutdown.aborted || (!undo && edit.signal.aborted)) throw changed();
-      await rename(temporary, path);
-      committed = true;
+      for (let attempt = 0; ; attempt++) {
+        // Never reuse approval checks across a wait. The user may have saved another revision.
+        if (!undo) await checkReferences(access, edit);
+        await check();
+        const staged = await lstat(temporary);
+        if (
+          !staged.isFile() ||
+          staged.dev !== written.dev ||
+          staged.ino !== written.ino ||
+          staged.ctimeMs !== written.ctimeMs ||
+          staged.mtimeMs !== written.mtimeMs ||
+          staged.size !== written.size ||
+          staged.nlink !== 1 ||
+          shutdown.aborted ||
+          (!undo && edit.signal.aborted)
+        )
+          throw changed();
+        try {
+          await rename(temporary, path);
+          committed = true;
+          break;
+        } catch (error) {
+          const wait = renameDelays[attempt];
+          if (wait === undefined || !retryableRename(error)) throw error;
+          await delay(wait);
+        }
+      }
     } finally {
       if (!committed) await unlink(temporary);
     }

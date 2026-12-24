@@ -4,6 +4,7 @@ import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options
 import { checkDraftSource, draftSchema } from './draft-check.js';
 import { editRanges, lookupSchema } from './edit-ranges.js';
 import { analyzeScreen } from './component-flow.js';
+import { analyzeTestTargets } from './test-targets.js';
 
 // The parent stops this worker only after its modules are loaded.
 parentPort?.postMessage({ loaded: true });
@@ -28,14 +29,20 @@ parentPort?.on('message', async (input: unknown) => {
     const result =
       'draft' in input && sources[0]
         ? await checkDraftSource(options, sources[0], draftSchema.parse(input.draft))
-        : 'edits' in input
-          ? await editRanges(options, sources, lookupSchema.parse(input.edits))
-          : 'screen' in input && input.screen === true
-            ? await analyzeScreen(options, sources)
-            : await createStaticAnalyzer(options).analyzeDetailed({
-                requestId: 'page-worker',
-                sources,
-              });
+        : 'tests' in input && input.tests === true
+          ? await analyzeTestTargets(
+              options,
+              sources,
+              'scenarios' in input && input.scenarios === true,
+            )
+          : 'edits' in input
+            ? await editRanges(options, sources, lookupSchema.parse(input.edits))
+            : 'screen' in input && input.screen === true
+              ? await analyzeScreen(options, sources)
+              : await createStaticAnalyzer(options).analyzeDetailed({
+                  requestId: 'page-worker',
+                  sources,
+                });
     const limit = 'components' in result ? 8 : 2;
     if (Buffer.byteLength(JSON.stringify(result)) > limit * 1024 * 1024)
       throw new Error('Result limit');
