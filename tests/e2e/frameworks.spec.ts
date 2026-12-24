@@ -2189,6 +2189,33 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await review.getByRole('button', { name: 'Sao chép bảng' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('canEdit');
+  const runtime = tests.locator('.test-runtime');
+  await runtime.locator('summary').click();
+  await runtime.getByRole('button', { name: 'Bắt đầu theo dõi' }).click();
+  await page.route('**/api/orders/approve?**', (route) =>
+    route.fulfill({ status: 200, body: '{}' }),
+  );
+  await page
+    .locator('.bulk button')
+    .first()
+    .evaluate(async (el) => {
+      el.setAttribute('aria-expanded', 'true');
+      await fetch('/api/orders/approve?secret=never-display');
+    });
+  await expect(runtime.locator('ol')).toContainText('aria-expanded=true');
+  await expect(runtime.locator('ol')).toContainText('/api/orders/approve');
+  await runtime.getByRole('button', { name: 'Dừng theo dõi' }).click();
+  await runtime.getByRole('button', { name: 'Tạo test Playwright' }).click();
+  await runtime.getByRole('button', { name: 'Sao chép Playwright' }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("toHaveAttribute('aria-expanded', 'true')");
+  await page
+    .locator('.bulk button')
+    .first()
+    .evaluate((el) => el.setAttribute('aria-expanded', 'false'));
+  await expect(runtime).not.toContainText('aria-expanded=false');
+  await expect(runtime).not.toContainText('never-display');
   await card.locator('.ide-tabs [data-icon=source]').click();
   const api = card.locator('.src-row[data-kind=api]').filter({ hasText: '/api/orders/approve' });
   await expect(api).toContainText('Suy luận');

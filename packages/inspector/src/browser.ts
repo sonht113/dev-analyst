@@ -1511,7 +1511,8 @@ export function startElementInspector(
         inspection?.analysis.error !== 'ROUTE_EXCLUDED' &&
         inspection?.analysis.error !== 'PRIVATE_CONTEXT';
       const controls = allowed && view?.requestControls() ? components?.getSnapshot() : null;
-      if (ide.testsTab) ide.tests.update(displayLanguage, metadata, controls ?? null, inspection);
+      if (ide.testsTab)
+        ide.tests.update(displayLanguage, selected, metadata, controls ?? null, inspection);
       else if (ide.sourceTab) ide.evidence(displayLanguage, metadata, controls ?? null, inspection);
       else
         ide.flow.update(

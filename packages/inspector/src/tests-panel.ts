@@ -8,6 +8,8 @@ import { createReview } from './test-review.js';
 import { paintBlock } from './code-view.js';
 import { showScenarios, testGuide } from './scenario-panel.js';
 import { draftPanel } from './test-draft-panel.js';
+import { runtimeChecks } from './runtime-checks.js';
+import { controlsAt } from './overview.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '') {
   const node = document.createElement(tag);
@@ -29,6 +31,7 @@ export function createTestsPanel(
   section.className = 'test-targets-panel';
   section.hidden = true;
   const status = add(section, 'p');
+  const live = runtimeChecks(section);
   status.setAttribute('role', 'status');
   const list = add(section, 'div');
   let identity = '',
@@ -135,6 +138,7 @@ export function createTestsPanel(
   let locale: DisplayLanguage = 'en';
   let loading = false;
   function reset() {
+    live.reset();
     epoch++;
     discard();
     graph = undefined;
@@ -410,6 +414,7 @@ export function createTestsPanel(
   }
   function update(
     language: DisplayLanguage,
+    element: Element | null,
     metadata: ElementMetadata | null,
     snapshot: ComponentSnapshot | null,
     inspection: InspectionSnapshot | null,
@@ -447,6 +452,14 @@ export function createTestsPanel(
       draft?.abort();
       return;
     }
+    if (metadata.source)
+      live.update(
+        element,
+        controlsAt(snapshot.items, metadata.source),
+        language,
+        snapshot.requestId,
+      );
+    else live.reset();
     if (key === snapshot.requestId) {
       if (changed) render();
       return;
@@ -477,6 +490,7 @@ export function createTestsPanel(
     reset,
     update,
     leave() {
+      live.reset();
       draft?.abort();
       key = '';
       generation++;

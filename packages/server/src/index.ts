@@ -947,6 +947,7 @@ export function createDevelopmentIntegration(
     'source-model.js': '@devanalyst/inspector/source-model',
     'source-navigation.js': '@devanalyst/inspector/source-navigation',
     'source-panel.js': '@devanalyst/inspector/source-panel',
+    'runtime-checks.js': '@devanalyst/inspector/runtime-checks',
     'tests-panel.js': '@devanalyst/inspector/tests-panel',
     'test-draft-panel.js': '@devanalyst/inspector/test-draft-panel',
     'scenario-panel.js': '@devanalyst/inspector/scenario-panel',

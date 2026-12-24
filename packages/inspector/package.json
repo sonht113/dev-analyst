@@ -125,6 +125,11 @@
       "import": "./dist/test-draft-panel.js",
       "default": "./dist/test-draft-panel.js"
     },
+    "./runtime-checks": {
+      "types": "./dist/runtime-checks.d.ts",
+      "import": "./dist/runtime-checks.js",
+      "default": "./dist/runtime-checks.js"
+    },
     "./tests-panel": {
       "types": "./dist/tests-panel.d.ts",
       "import": "./dist/tests-panel.js",
