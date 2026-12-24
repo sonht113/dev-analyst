@@ -61,10 +61,13 @@ export async function testDraft(options: {
 }): Promise<TestDraft> {
   const { config, request, target, range, plan, graph, session, router, signal } = options;
   const local = request.action === 'preview' ? request.local : undefined;
-  if (local && !target.renderButton && Object.keys(local).length) reject('AI_CONTEXT_REJECTED');
+  if (local?.response && !local.fetch && !local.axios) reject('AI_CONTEXT_REJECTED');
+  if (local && !(target.renderButton || target.renderControl) && Object.keys(local).length)
+    reject('AI_CONTEXT_REJECTED');
   if (!local && (!config.ai.enabled || !config.ai.generateTests)) reject('AI_DISABLED');
   if (
-    (target.kind !== 'unit' && !(target.kind === 'component' && target.renderButton)) ||
+    (target.kind !== 'unit' &&
+      !(target.kind === 'component' && (target.renderButton || target.renderControl))) ||
     !plan.returns.length ||
     range.file !== target.source.file ||
     request.action === 'cancel'
@@ -81,7 +84,7 @@ export async function testDraft(options: {
   const sibling = target.tests.length === 1 ? target.tests[0] : undefined;
   const file =
     format === 'vitest' &&
-    !target.renderButton &&
+    !(target.renderButton || target.renderControl) &&
     config.source.mergeTests &&
     sibling?.runners.length === 1 &&
     sibling.runners[0] === 'vitest' &&
@@ -159,17 +162,18 @@ export async function testDraft(options: {
         suite: target.name,
         cases: input.cases.map((row) => ({
           id: row.id,
-          title: target.renderButton
-            ? row.expected === 'true'
-              ? 'fires the click handler'
-              : 'skips the click handler'
-            : language === 'vi'
-              ? 'Đúng kết quả đã duyệt'
-              : language === 'ja'
-                ? '確認済みの期待値と一致する'
-                : 'matches the approved result',
+          title:
+            target.renderButton || target.renderControl
+              ? row.expected === 'true'
+                ? 'calls the handler once'
+                : 'skips the handler'
+              : language === 'vi'
+                ? 'Đúng kết quả đã duyệt'
+                : language === 'ja'
+                  ? '確認済みの期待値と一致する'
+                  : 'matches the approved result',
         })),
-        ...(target.renderButton ? { environment: local } : {}),
+        ...(target.renderButton || target.renderControl ? { environment: local } : {}),
       },
       null,
       randomUUID(),

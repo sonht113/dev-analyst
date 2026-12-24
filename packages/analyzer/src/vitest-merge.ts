@@ -166,7 +166,7 @@ export function planVitestMerge(
 ): VitestMerge {
   const { specifier, file: standard } = vitestLocation(target);
   const unsupported = { kind: 'unsupported' } as const;
-  if (target.renderButton) return unsupported;
+  if (target.renderButton || target.renderControl) return unsupported;
   if (
     !['.test.ts', '.spec.ts', '.test.tsx', '.spec.tsx'].some(
       (suffix) => file === standard.slice(0, -8) + suffix,

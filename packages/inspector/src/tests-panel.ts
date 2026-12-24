@@ -303,19 +303,24 @@ export function createTestsPanel(
       add(
         card,
         'p',
-        target.renderButton
-          ? t(
-              'Kiểm tra disabled và onClick bằng React + jsdom.',
-              'Check disabled and onClick in React + jsdom.',
-              'React + jsdom で disabled と onClick を確認します。',
-            )
-          : target.async
+        target.renderControl
+          ? 'React + jsdom · ' +
+              target.renderControl +
+              ' · ' +
+              (target.renderControl === 'submit' ? 'onSubmit' : 'onChange')
+          : target.renderButton
             ? t(
-                'Hàm async với kết quả Promise có kiểu.',
-                'Async function with a typed Promise result.',
-                '戻り値の型が指定された非同期関数です。',
+                'Kiểm tra disabled và onClick bằng React + jsdom.',
+                'Check disabled and onClick in React + jsdom.',
+                'React + jsdom で disabled と onClick を確認します。',
               )
-            : reasons[target.reason],
+            : target.async
+              ? t(
+                  'Hàm async với kết quả Promise có kiểu.',
+                  'Async function with a typed Promise result.',
+                  '戻り値の型が指定された非同期関数です。',
+                )
+              : reasons[target.reason],
       );
       const ref = locationOf(target.source);
       if (open) {

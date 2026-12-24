@@ -69,7 +69,10 @@ export function showScenarios(
   const { t, expected } = words(locale);
   host.replaceChildren();
   host.className = 'test-review';
-  const guide = testGuide(locale, generation && (target.kind === 'unit' || !!target.renderButton));
+  const guide = testGuide(
+    locale,
+    generation && (target.kind === 'unit' || !!(target.renderButton || target.renderControl)),
+  );
   host.append(guide.element);
   const heading = add(
     host,
@@ -113,6 +116,21 @@ export function showScenarios(
         plan.omitted,
     );
   }
+  if (target.renderControl) {
+    const event = target.renderControl === 'submit' ? 'onSubmit' : 'onChange';
+    add(
+      host,
+      'p',
+      target.renderControl +
+        ' · ' +
+        t(
+          'Đầu vào [disabled]. Kỳ vọng true khi thao tác gọi đúng một lần hàm ',
+          'Input [disabled]. Expect true when the interaction calls this handler once — ',
+          '入力 [disabled]。操作で次の関数が一度呼ばれた場合は true — ',
+        ) +
+        event,
+    );
+  }
   if (target.renderButton)
     add(
       host,
@@ -123,7 +141,7 @@ export function showScenarios(
         'React + jsdom · 入力 [disabled]。クリックで onClick が一度呼ばれれば true。合成 props で検証します。',
       ),
     );
-  if (target.kind === 'component' && !target.renderButton) {
+  if (target.kind === 'component' && !(target.renderButton || target.renderControl)) {
     guide.show(
       'review',
       t(

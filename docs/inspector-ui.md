@@ -119,13 +119,21 @@ Với **Component Test**, chọn `canApprove` để xem bảng điều kiện v�
 
 Để ghép nhiều bước, chọn phần tử đầu tiên, mở **Theo dõi API và trạng thái · Playwright** rồi nhập `data-testid` tĩnh nếu có. Chỉ dùng mã kiểm thử công khai, không nhập ID người dùng. Inspector kiểm tra mã khớp duy nhất với phần tử đã chọn. Để trống nếu muốn dùng đường dẫn theo cấu trúc DOM.
 
-Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. Tự thao tác trên ứng dụng, chọn phần tử tiếp theo rồi lặp lại. Tại trạng thái cuối, bấm **Tạo test Playwright**. Đặt `TEST_URL` trỏ tới màn hình ban đầu. Chỉ chạy với dữ liệu thử vì script sẽ bấm nút thật. Danh sách tối đa 12 bước trong cùng tài liệu, tự xóa sau 5 phút kể từ lần thêm cuối hoặc khi tải lại trang.
+Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. Tự thao tác trên ứng dụng, chọn phần tử tiếp theo rồi lặp lại. Tại trạng thái cuối, bấm **Tạo test Playwright**. Đặt `TEST_URL` trỏ tới màn hình ban đầu. Chỉ chạy với dữ liệu thử vì script sẽ bấm nút thật. Danh sách giữ tối đa 40 bước trong bộ nhớ. Danh sách tự xóa khi tải lại trang hoặc sau 5 phút kể từ lần thêm hay nhập gần nhất.
+
+- Nếu có API tĩnh, chọn **Kiểm tra API sau khi bấm**, nhập mã HTTP mong đợi rồi bấm **Thêm bước bấm**. Khi chạy, Playwright chờ phản hồi cùng origin, phương thức và đường dẫn. Một request khác trùng điều kiện cũng có thể khớp.
+- Trước khi chuyển trang, mở **Tiếp tục sau khi chuyển trang**, bấm **Xuất các bước** rồi sao chép JSON đã chọn. Tại trang tiếp theo, chọn một phần tử, mở lại mục này, dán JSON và bấm **Nhập các bước** khi danh sách trống. Kiểm tra từng bước trước khi chạy. Bản sao bên ngoài trình duyệt không tự hết hạn.
+- Với trang cần đăng nhập, dùng phiên thử do dự án Playwright thiết lập. Không dán cookie hay thông tin đăng nhập vào Inspector. Chỉ dùng JSON tin cậy.
 
 ### Tạo bản nháp Vitest
 
 1. Mở một hàm trong **Tests**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
 2. Bấm **Xác nhận bộ ca** rồi **Tạo test không dùng AI**. Bộ sinh chạy trên máy và không cần đăng nhập Claude. Nếu sửa ca, hãy xác nhận lại.
-3. Với Button đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Mock fetch và Axios trả JSON rỗng, chỉ hỗ trợ các lệnh phổ biến. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
+3. Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn. Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
+
+#### Component Test với form và trường nhập
+
+Chọn nút gửi trong form hoặc chọn phần chữ của nhãn bao quanh checkbox hay ô nhập văn bản. Component cần có tên và được export trực tiếp bằng hàm hoặc `const` với hàm mũi tên. Form có một nút gửi, nhãn có một input. Truyền trực tiếp `disabled` và `onSubmit` hoặc `onChange` từ props. Các ca mặc định kiểm tra cả hai trạng thái của `disabled`. Kỳ vọng `true` là callback chạy đúng một lần. Ô văn bản dùng chuỗi mẫu trong jsdom. Form thử chặn gửi thật.
 
 #### Tùy chọn đặt tên bằng AI
 

@@ -31,7 +31,8 @@ export function vitestLocation(target: TestTarget, runner?: 'jest') {
   if (runner && target.kind !== 'unit') invalid();
   const file = target.source.file;
   if (
-    (target.kind !== 'unit' && !(target.kind === 'component' && target.renderButton)) ||
+    (target.kind !== 'unit' &&
+      !(target.kind === 'component' && (target.renderButton || target.renderControl))) ||
     !/\.(?:ts|tsx)$/.test(file) ||
     /\.d\.ts$|\.(?:test|spec)\.tsx?$/.test(file) ||
     !/^[A-Za-z_$][\w$]*$/.test(target.name)
@@ -41,7 +42,11 @@ export function vitestLocation(target: TestTarget, runner?: 'jest') {
   if (!stem || /[?#\\]/.test(stem)) invalid();
   const output = file.replace(
     /\.tsx?$/,
-    target.renderButton ? '.component.test.ts' : runner ? '.jest.test.ts' : '.test.ts',
+    target.renderButton || target.renderControl
+      ? '.component.test.ts'
+      : runner
+        ? '.jest.test.ts'
+        : '.test.ts',
   );
   const specifier = './' + stem + '.js';
   // The declaration was checked for a named export in the worker. Resolve the
@@ -94,8 +99,8 @@ export function verifyVitestDraft(
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).diagnostics;
   if (diagnostics?.length) invalid();
-  if (target.renderButton) {
-    const checked = buttonDraft(target, rows, names);
+  if (target.renderButton || target.renderControl) {
+    const checked = controlDraft(target, rows, names);
     if (checked.code !== code) invalid();
     return checked.lines;
   }
@@ -156,10 +161,89 @@ export function verifyVitestDraft(
   });
 }
 
-function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
+function mockSetup(env: Names['environment']) {
+  if (!env?.fetch && !env?.axios) return [];
+  const reply = {
+    empty: { status: 200, body: {} },
+    list: { status: 200, body: { items: [{ id: 1, name: 'Sample' }], total: 1 } },
+    unauthorized: { status: 401, body: { message: 'Unauthorized' } },
+    invalid: { status: 422, body: { message: 'Invalid input' } },
+    serverError: { status: 500, body: { message: 'Server error' } },
+    offline: { status: 0, body: {} },
+  }[env.response ?? 'empty'];
+  if (!reply) invalid();
+  const { status, body } = reply;
+  const json = quote(body);
+  const parts: string[] = [];
+  if (env.fetch)
+    parts.push(
+      '',
+      'vi.hoisted(() => {',
+      "  vi.stubGlobal('fetch', vi.fn(async () => {",
+      status
+        ? '    return Response.json(' + json + ', { status: ' + status + ' });'
+        : "    throw new TypeError('Failed to fetch');",
+      '  }));',
+      '});',
+      'afterAll(() => { vi.unstubAllGlobals(); });',
+    );
+  if (env.axios)
+    parts.push(
+      '',
+      "vi.mock('axios', () => {",
+      '  const request = vi.fn(async () => {',
+      ...(status
+        ? [
+            '    const response = { data: ' + json + ', status: ' + status + ' };',
+            status >= 400
+              ? "    throw Object.assign(new Error('HTTP " +
+                status +
+                "'), { isAxiosError: true, response });"
+              : '    return response;',
+          ]
+        : [
+            "    throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' });",
+          ]),
+      '  });',
+      '  const api = Object.assign(request, {',
+      '    request, get: request, post: request, put: request, patch: request, delete: request,',
+      "    create: vi.fn(), isAxiosError: (error: unknown) => error instanceof Error && 'isAxiosError' in error,",
+      '  });',
+      '  api.create.mockReturnValue(api);',
+      '  return { default: api, isAxiosError: api.isAxiosError };',
+      '});',
+    );
+  return parts;
+}
+
+function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { specifier } = vitestLocation(target);
   if (names.cases.length !== rows.length) invalid();
   const env = names.environment;
+  const kind = target.renderControl ?? 'button';
+  const event = kind === 'button' ? 'onClick' : kind === 'submit' ? 'onSubmit' : 'onChange';
+  const element = kind === 'button' || kind === 'submit' ? 'button' : 'input';
+  const interact =
+    kind === 'text'
+      ? [
+          "      expect(control.type).toBe('text');",
+          '      if (!control.disabled) {',
+          "        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;",
+          "        if (!set) throw new Error('Input setter unavailable');",
+          "        set.call(control, 'Sample input');",
+          "        control.dispatchEvent(new Event('input', { bubbles: true }));",
+          '      }',
+        ]
+      : [
+          ...(kind === 'checkbox' ? ["      expect(control.type).toBe('checkbox');"] : []),
+          ...(kind === 'submit'
+            ? [
+                "      expect(control.type).toBe('submit');",
+                '      expect(control.form).not.toBeNull();',
+              ]
+            : []),
+          '      control.click();',
+        ];
   const imports: string[] = [];
   const setup: string[] = [];
   let tree = 'subject';
@@ -203,29 +287,7 @@ function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
     ...imports,
     ...(env?.fetch ? ["import { afterAll } from 'vitest';"] : []),
     'import { ' + target.name + ' as Subject } from ' + quote(specifier) + ';',
-    ...(env?.fetch
-      ? [
-          '',
-          'vi.hoisted(() => {',
-          "  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));",
-          '});',
-          'afterAll(() => { vi.unstubAllGlobals(); });',
-        ]
-      : []),
-    ...(env?.axios
-      ? [
-          '',
-          "vi.mock('axios', () => {",
-          '  const request = vi.fn(async () => ({ data: {}, status: 200 }));',
-          '  const api = Object.assign(request, {',
-          '    request, get: request, post: request, put: request, patch: request, delete: request,',
-          '    create: vi.fn(),',
-          '  });',
-          '  api.create.mockReturnValue(api);',
-          '  return { default: api };',
-          '});',
-        ]
-      : []),
+    ...mockSetup(env),
     '',
     'describe(' + quote(names.suite) + ', () => {',
   ];
@@ -244,21 +306,27 @@ function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
       "    const host = document.createElement('div');",
       '    document.body.append(host);',
       '    const root = createRoot(host);',
-      '    const onClick = vi.fn();',
+      kind === 'submit'
+        ? '    const onSubmit = vi.fn((event: { preventDefault(): void }) => event.preventDefault());'
+        : '    const ' + event + ' = vi.fn();',
       ...setup,
       '    try {',
-      '      const props = { disabled: ' + disabled + ", onClick, children: 'Test' };",
+      '      const props = { disabled: ' + disabled + ', ' + event + ", children: 'Test' };",
       '      const subject = createElement(Subject, props);',
       ...wrap,
       '      flushSync(() => root.render(' + tree + '));',
-      "      const button = host.querySelector('button');",
-      "      if (!button) throw new Error('Expected a button');",
-      '      expect(button.disabled).toBe(' + disabled + ');',
-      '      button.click();',
+      "      const control = host.querySelector('" + element + "');",
+      "      if (!control) throw new Error('Expected a " + element + "');",
+      '      expect(control.disabled).toBe(' + disabled + ');',
+      ...interact,
     );
     lines.push({ id: row.id, line: parts.length + 1 });
     parts.push(
-      '      expect(onClick).toHaveBeenCalledTimes(' + (row.expected === 'true' ? 1 : 0) + ');',
+      '      expect(' +
+        event +
+        ').toHaveBeenCalledTimes(' +
+        (row.expected === 'true' ? 1 : 0) +
+        ');',
       '    } finally {',
       '      root.unmount();',
       ...(env?.query ? ['      client.clear();'] : []),
@@ -271,8 +339,8 @@ function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
 }
 export function buildVitestDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { file, specifier } = vitestLocation(target, names.runner);
-  if (target.renderButton) {
-    const { code } = buttonDraft(target, rows, names);
+  if (target.renderButton || target.renderControl) {
+    const { code } = controlDraft(target, rows, names);
     return { file, code, lines: verifyVitestDraft(code, target, rows, names) };
   }
   function render(compact: boolean) {

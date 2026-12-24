@@ -189,7 +189,10 @@ export const ideStyles = `
 .test-runtime {padding:8px 10px;margin:0 0 12px;background:var(--surface);border-radius:8px;border:1px solid var(--line)}
 .test-runtime summary {color:var(--active);cursor:pointer;font-weight:600}
 .test-runtime label {display:grid;gap:4px;margin-bottom:8px}
-.test-runtime input {width:100%;min-width:0;padding:6px;border-radius:6px;border:1px solid var(--line);color:inherit;background:var(--bg)}
+.test-runtime [hidden] {display:none}
+.test-runtime details {margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:6px}
+.test-runtime textarea {font:12px/1.45 var(--mono);resize:vertical;margin:4px 0}
+.test-runtime input,.test-runtime select,.test-runtime textarea {box-sizing:border-box;width:100%;min-width:0;padding:6px;border-radius:6px;border:1px solid var(--line);color:inherit;background:var(--bg)}
 .test-runtime button {margin:2px}
 .test-runtime ul,.test-runtime ol {list-style-position:inside;padding-left:0;overflow-wrap:anywhere;max-height:170px;overflow:auto;font:12px/1.65 var(--mono)}
 .test-runtime pre {overflow:auto;max-height:300px}

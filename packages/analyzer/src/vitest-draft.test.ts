@@ -248,3 +248,38 @@ it('pins provider wrappers and API mocks to the selected local component templat
     verifyVitestDraft(draft.code.replace('retry: false', 'retry: true'), button, cases, options),
   ).toThrow();
 });
+
+it.each([
+  ['list', 200],
+  ['unauthorized', 401],
+  ['invalid', 422],
+  ['serverError', 500],
+  ['offline', 0],
+] as const)('verifies both HTTP mock templates for %s', (response, status) => {
+  const subject = {
+    ...target,
+    kind: 'component' as const,
+    name: 'Submit',
+    renderControl: 'submit' as const,
+  };
+  const options = { ...names, environment: { fetch: true, axios: true, response } as const };
+  const cases = [{ id: 'R1', input: '[false]', expected: 'true' }];
+  const { code } = buildVitestDraft(subject, cases, options);
+  if (status) {
+    expect(code.match(new RegExp('status: ' + status, 'g'))).toHaveLength(2);
+    expect(code.includes('isAxiosError: true, response')).toBe(status >= 400);
+  } else {
+    expect(code).toContain('Failed to fetch');
+    expect(code).toContain('ERR_NETWORK');
+  }
+  expect(() =>
+    verifyVitestDraft(
+      code
+        .replace('preventDefault();', 'skip();')
+        .replace('event.preventDefault()', 'event.skip()'),
+      subject,
+      cases,
+      options,
+    ),
+  ).toThrow();
+});

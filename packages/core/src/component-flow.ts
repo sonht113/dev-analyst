@@ -486,6 +486,7 @@ export interface ScreenAnalysisResult {
       readonly {
         readonly component: SourceReference;
         readonly buttonExport?: SourceReference;
+        readonly controlExport?: SourceReference;
         readonly complete: boolean;
         /** Enclosing elements come before the elements inside them. */
         readonly elements: readonly SourceReference[];
