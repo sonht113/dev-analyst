@@ -2250,11 +2250,27 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await expect(runtime.locator('ol')).toContainText('aria-expanded=true');
   await expect(runtime.locator('ol')).toContainText('/api/orders/approve');
   await runtime.getByRole('button', { name: 'Dừng theo dõi' }).click();
+  const qaId = runtime.getByLabel(/data-testid/);
+  await qaId.fill('wrong');
+  await runtime.getByRole('button', { name: 'Thêm bước bấm' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(0);
+  await page
+    .locator('.bulk button')
+    .first()
+    .evaluate((el) => el.setAttribute('data-testid', 'approve-order'));
+  await qaId.fill('approve-order');
+  await runtime.getByRole('button', { name: 'Thêm bước kiểm tra hiển thị' }).click();
+  await runtime.getByRole('button', { name: 'Thêm bước bấm' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(2);
   await runtime.getByRole('button', { name: 'Tạo test Playwright' }).click();
   await runtime.getByRole('button', { name: 'Sao chép Playwright' }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain("toHaveAttribute('aria-expanded', 'true')");
+  const script = await page.evaluate(() => navigator.clipboard.readText());
+  expect(script).toContain('await expect(page.getByTestId("approve-order")).toBeVisible();');
+  expect(script).toContain('await page.getByTestId("approve-order").click();');
+  expect(script).not.toContain('never-display');
   await page
     .locator('.bulk button')
     .first()
@@ -2792,3 +2808,84 @@ for (const bundler of ['Vite', 'webpack', 'turbopack']) {
     },
   );
 }
+
+test('Local component drafts and Playwright steps follow two distinct selections', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        `import {createRoot} from 'react-dom/client';
+      import {useState} from 'react';
+      export function Save({disabled,onClick,children}){
+        return <button data-testid="order-save" disabled={disabled} onClick={onClick}>{children}</button>
+      }
+      function App(){
+        const [done,setDone]=useState(false);
+        return <main><Save disabled={done} onClick={()=>setDone(true)}>Save</Save>
+          {done&&<button data-testid="order-done" aria-pressed="true">Done</button>}</main>
+      }
+      createRoot(document.getElementById('root')).render(<App/>);`,
+      );
+    },
+  );
+  await page.goto(app.url);
+  await connected(page);
+  const card = page.locator('devanalyst-inspector #panel');
+  const tab = card.locator('.ide-tabs [data-icon=tests]');
+  const tests = card.locator('.test-targets-panel');
+  const runtime = tests.locator('.test-runtime');
+  await select(page, '[data-testid=order-save]');
+  await tab.click();
+  await tests.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 15000 });
+  const review = tests.locator('.test-review');
+  await review.locator('summary').filter({ hasText: 'Local Vitest setup' }).click();
+  for (const name of [
+    'Redux Toolkit',
+    'TanStack Query',
+    'MemoryRouter',
+    'Mock fetch',
+    'Mock Axios',
+  ])
+    await review.getByRole('checkbox', { name }).check();
+  await review.getByRole('button', { name: 'Confirm cases' }).click();
+  await review.getByRole('button', { name: 'Generate without AI' }).click();
+  const code = review.locator('.test-draft pre');
+  for (const token of [
+    'configureStore',
+    'QueryClientProvider',
+    'MemoryRouter',
+    'stubGlobal',
+    "vi.mock('axios'",
+  ])
+    await expect(code).toContainText(token);
+  await runtime.locator('summary').click();
+  await runtime.getByLabel(/data-testid/).fill('order-save');
+  await runtime.getByRole('button', { name: 'Add click' }).click();
+  await expect(page.getByTestId('order-done')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('order-save').click();
+  await select(page, '[data-testid=order-done]');
+  await tab.click();
+  await runtime.locator('summary').click();
+  await expect(runtime.locator('ul li')).toHaveCount(1);
+  await runtime.getByLabel(/data-testid/).fill('order-done');
+  await runtime.getByRole('button', { name: 'Generate Playwright test' }).click();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await runtime.getByRole('button', { name: 'Copy Playwright' }).click();
+  const script = await page.evaluate(() => navigator.clipboard.readText());
+  expect(script).toContain('await page.getByTestId("order-save").click()');
+  expect(script).toContain('const control = page.getByTestId("order-done")');
+  expect(script).toContain("toHaveAttribute('aria-pressed', 'true')");
+
+  await testInfo.attach('workflow', { body: script, contentType: 'text/plain' });
+  await runtime.getByRole('button', { name: 'Clear steps' }).click();
+  await expect(runtime.locator('ul li')).toHaveCount(0);
+  await expect(runtime.locator('pre')).toBeHidden();
+});
