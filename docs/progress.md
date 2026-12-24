@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Control templates and Playwright handoff · 2026-12-24
+
+[ADR 0087](adr/0087-control-tests-and-workflow-handoff.md) extends local component drafts to labelled fields and submit forms, introduces HTTP and network error fixtures, and adds explicit JSON handoff and optional response assertions. A local fixture tests a protected POST across a page load. Screen and test discovery skip lower-priority files after confirming a single-base extensionless TypeScript import.
+
 ## Local drafts and screen regression coverage · 2026-12-24
 
 [ADR 0086](adr/0086-local-tests-and-screen-limits.md) covers shared conditional controls, custom mutation hooks, partial-result diagnostics, bounded caches, floating IDE placement, independent expectations, local generation and optional component fixtures. The Tests tab can compose Playwright steps across selections in one document. The [screen benchmark](testing.md#screen-regression-benchmark) uses synthetic cases. User trials, broader project validation and publication remain separate.

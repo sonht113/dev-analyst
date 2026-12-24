@@ -299,7 +299,11 @@ For a Next project with client components under `app/`, use `app/**`. The source
 
 ## Vitest drafts
 
-**Generate without AI** uses the local development bridge and works with AI disabled. Confirm synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
+**Generate without AI** uses the local development bridge and works with AI disabled. Confirm synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button, labelled field or submit form export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
+
+Select **Local Vitest setup** to mock fetch or Axios. Choose one response for both transports. Supported profiles are empty success, a sample list, HTTP 401, 422, 500 and network failure. A profile only affects requests through the selected transports. Use isolated test data.
+
+For protected Playwright workflows, configure authentication in your own Playwright project using a dedicated test account. Keep any storage state outside version control. Start with a trusted test URL. The inspector never exports the login session.
 
 For AI-assisted case names in the [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
 
@@ -328,7 +332,7 @@ Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the 
 | `source.mergeTests` | [Append reviewed cases](adr/0082-vitest-merge.md) to an existing Vitest file | `DEVANALYST_MERGE_TESTS=1`    |
 | `source.runTests`   | Run the whole selected file, including existing tests                        | `DEVANALYST_RUN_TESTS=1`      |
 
-**Run only in trusted projects.** Vitest, Jest, installed plugins and application imports execute with your local privileges. Install Vitest locally for the default runner. For coverage install the matching version of `@vitest/coverage-v8`. React button tests require React, React DOM and jsdom. The Jest unit option requires local Jest and TypeScript. Use `@jest/globals` for project type checking. Jest uses a temporary CommonJS transform and built-in V8 coverage. Only Vitest unit files can be merged. See [ADR 0083](adr/0083-inspector-testing.md). DevAnalyst uses a temporary Node test configuration and a 30-second limit. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
+**Run only in trusted projects.** Vitest, Jest, installed plugins and application imports execute with your local privileges. Install Vitest locally for the default runner. For coverage install the matching version of `@vitest/coverage-v8`. React component tests require React, React DOM and jsdom. The Jest unit option requires local Jest and TypeScript. Use `@jest/globals` for project type checking. Jest uses a temporary CommonJS transform and built-in V8 coverage. Only Vitest unit files can be merged. See [ADR 0083](adr/0083-inspector-testing.md). DevAnalyst uses a temporary Node test configuration and a 30-second limit. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
 
 ## Reviewed source edits
 
