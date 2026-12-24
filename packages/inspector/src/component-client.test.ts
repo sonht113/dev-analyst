@@ -76,9 +76,15 @@ it('limits Tests replies to the requested snapshot, inspection and revision', as
     client.accept(update(requestId, { items: [], tests: { ...tests, ...change } }));
     expect(await pending).toEqual(Object.keys(change).length ? undefined : tests);
   }
+  expect(client.accept(update(id(), { items: [], tests }))).toBe(false);
   const pending = client.testTargets(id(), inspection);
+  const payload = send.mock.calls.at(-1)?.[1];
+  if (!payload || typeof payload !== 'object') throw Error('Missing request');
+  const cancelled = String(Reflect.get(payload, 'requestId'));
   client.cancel();
   expect(await pending).toBeUndefined();
+  expect(client.accept(update(cancelled, { items: [], tests }))).toBe(true);
+  expect(client.getSnapshot()).toBeNull();
 });
 
 it('cancels only the active Vitest draft and ignores late or malformed preview data', async () => {
@@ -142,7 +148,7 @@ it('cancels only the active Vitest draft and ignores late or malformed preview d
     limited: false,
     draft,
   };
-  client.accept(update(previous, { items: [], tests }));
+  expect(client.accept(update(previous, { items: [], tests }))).toBe(true);
   expect(
     client.accept(
       update(current, { items: [], tests: { ...tests, draft: { ...draft, bytes: 2 } } }),

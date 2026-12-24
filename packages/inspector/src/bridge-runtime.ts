@@ -670,7 +670,8 @@ export function startBridgeRuntime(options: {
           } else throw new Error('Unsupported frame');
         } catch {
           publish({ lastError: 'INVALID_MESSAGE' });
-          connection.close(1008, 'Invalid bridge message');
+          // Browser close() accepts 1000 or an application code in 3000–4999.
+          connection.close(4008, 'Invalid bridge message');
         }
       };
       connection.onerror = () => {

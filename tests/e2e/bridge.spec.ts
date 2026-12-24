@@ -354,3 +354,39 @@ test('restores a fresh bridge after a real Vite restart', async ({ page }) => {
     .poll(async () => (await snapshot(page))?.serverRoute?.pathname)
     .toBe('/after-restart');
 });
+
+test('a malformed bridge frame reconnects without an invalid browser close code', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.name));
+  await page.addInitScript(() => {
+    const NativeSocket = window.WebSocket;
+    window.WebSocket = class extends NativeSocket {
+      constructor(...args: ConstructorParameters<typeof NativeSocket>) {
+        super(...args);
+        this.addEventListener('open', () => {
+          if (this.protocol === 'devanalyst.v1')
+            window.addEventListener(
+              'fixture-invalid-frame',
+              () => {
+                this.dispatchEvent(new MessageEvent('message', { data: '{}' }));
+              },
+              { once: true },
+            );
+        });
+      }
+    };
+  });
+  await page.reload();
+  await expect.poll(async () => (await snapshot(page))?.status).toBe('connected');
+  const id = (await snapshot(page))?.clientId;
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-invalid-frame')));
+  await expect
+    .poll(async () => {
+      const next = await snapshot(page);
+      return next?.status === 'connected' && next.clientId !== id;
+    })
+    .toBe(true);
+  expect(errors).toEqual([]);
+});

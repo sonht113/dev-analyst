@@ -927,7 +927,14 @@ export function createComponentClient(options: {
         );
         return true;
       }
-      if (input.tests) return false;
+      // A valid Tests reply can arrive after cancellation or a selection change.
+      // Drop it without fulfilling another request or tearing down the bridge.
+      if (input.tests)
+        return (
+          input.requestId !== preview?.id &&
+          input.requestId !== pending?.id &&
+          input.requestId !== current?.requestId
+        );
       if (preview?.id === input.requestId) {
         preview.accept(input);
         return true;
