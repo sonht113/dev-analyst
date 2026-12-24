@@ -1,10 +1,68 @@
-import type { TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
+import type { TestDraft, TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
 import type { createReview } from './test-review.js';
 import type { createComponentClient } from './component-client.js';
-import type { DisplayLanguage } from './inspection-strings.js';
+import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
 import type { testGuide } from './scenario-panel.js';
 import { paintBlock, inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
+
+type Preview = Extract<TestDraft, { stage: 'preview' }>;
+
+function providerName(preview?: Preview) {
+  if (!preview) return 'AI';
+  return preview.destination.provider === 'claude' ? 'Claude' : 'Codex';
+}
+
+function connectionMessage(error: string, locale: DisplayLanguage, provider: string) {
+  const { t } = words(locale);
+  switch (error) {
+    case 'AI_PROVIDER_UNAVAILABLE':
+      return t(
+        `Chưa kết nối được với ${provider}. Kiểm tra mạng hoặc đợi một lát rồi thử lại.`,
+        `Couldn’t reach ${provider}. Check your connection or wait a moment and try again.`,
+        `${provider} に接続できません。ネットワークを確認するか、少し待ってから再試行してください。`,
+      );
+    case 'AI_TIMEOUT':
+      return t(
+        `${provider} chưa phản hồi kịp. Hãy thử lại sau ít phút.`,
+        `${provider} took too long to respond. Try again in a few minutes.`,
+        `${provider} の応答がタイムアウトしました。数分後に再試行してください。`,
+      );
+    case 'AI_AUTH_UNAVAILABLE':
+      return t(
+        `Hãy đăng nhập lại vào ${provider} trong terminal rồi thử lại.`,
+        `Sign in to ${provider} again in your terminal, then retry.`,
+        `ターミナルで ${provider} に再ログインしてから再試行してください。`,
+      );
+    case 'AI_RATE_LIMITED':
+      return t(
+        'Đã gửi quá nhiều yêu cầu. Đợi một lát rồi thử lại.',
+        'Too many requests. Wait a moment and try again.',
+        'リクエストが多すぎます。少し待ってから再試行してください。',
+      );
+    case 'AI_QUOTA_EXHAUSTED':
+      return t(
+        `Đã hết lượt sử dụng ${provider}. Thử lại khi tài khoản có thêm lượt.`,
+        `The ${provider} usage limit was reached. Retry when quota is available.`,
+        `${provider} の利用上限に達しました。利用枠が回復してから再試行してください。`,
+      );
+    case 'AI_CLI_FAILED':
+      return t(
+        `Không chạy được yêu cầu. Kiểm tra ${provider} trong terminal rồi thử lại.`,
+        `The request failed. Check ${provider} in your terminal and try again.`,
+        `リクエストに失敗しました。ターミナルで ${provider} を確認してから再試行してください。`,
+      );
+    case 'ANALYSIS_BUSY':
+    case 'AI_QUEUE_FULL':
+      return t(
+        'DevAnalyst đang bận. Đợi một lát rồi thử lại.',
+        'DevAnalyst is busy. Try again shortly.',
+        'DevAnalyst は処理中です。少し待ってから再試行してください。',
+      );
+    case 'BRIDGE_DISCONNECTED':
+      return uiLabel(locale, 'followupDisconnected');
+  }
+}
 
 export function draftPanel(
   parent: HTMLElement,
@@ -144,18 +202,24 @@ export function draftPanel(
     focus.focus({ preventScroll: true });
   }
   const label = t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
-  const entry = action(
-    label,
-    () => {
-      if (!review.locked || work || !report.generation) return;
-      if (box.dataset['stage'] !== 'idle') return reveal(box);
-      void run({
+  function preview(approved?: Preview) {
+    if (!review.locked || work || !report.generation) return;
+    void run(
+      {
         action: 'preview',
         format: 'vitest',
         graph: review.locked.revision,
         language: locale,
         cases: review.locked.cases.map((c) => ({ ...c })),
-      });
+      },
+      approved,
+    );
+  }
+  const entry = action(
+    label,
+    () => {
+      if (box.dataset['stage'] !== 'idle') return reveal(box);
+      preview();
     },
     bar,
   );
@@ -218,7 +282,41 @@ export function draftPanel(
     guide.show(stage === 'generating' ? 'preview' : stage, hint);
   }
   const cancel = t('Hủy', 'Cancel', 'キャンセル');
-  async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>) {
+  function showRetry(message: string, approved: Preview | undefined, focused: boolean) {
+    steps(
+      'preview',
+      t(
+        'Bộ ca đã xác nhận vẫn được giữ trong tab này.',
+        'Your confirmed cases are still here.',
+        '確定済みのケースはこのタブに保持されています。',
+      ),
+    );
+    entry.disabled = false;
+    entry.textContent = t('Xem lỗi', 'View error', 'エラーを表示');
+    const alert = add('div');
+    alert.className = 'test-retry';
+    alert.setAttribute('role', 'alert');
+    add('strong', message, alert);
+    if (approved) {
+      const destination = providerName(approved) + ' · ' + approved.destination.model;
+      add(
+        'p',
+        t(
+          `“Thử lại” sẽ gửi lại dữ liệu đã duyệt cho ${destination} để tạo bản nháp Vitest.`,
+          `Retry sends the approved data to ${destination} again to generate the Vitest draft.`,
+          `「再試行」で承認済みデータを ${destination} に再送し、Vitest 下書きを生成します。`,
+        ),
+        alert,
+      );
+    }
+    const retry = action(uiLabel(locale, 'retry'), () => {
+      if (retry.isConnected) preview(approved);
+    });
+    retry.className = 'test-primary';
+    if (approved) action(t('Xem lại dữ liệu', 'Review data', '送信内容を確認'), () => preview());
+    if (focused) reveal(retry);
+  }
+  async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>, approved?: Preview) {
     if (signal.aborted || !review.locked || work) return;
     const controller = new AbortController();
     work = controller;
@@ -296,6 +394,8 @@ export function draftPanel(
         action(reload, refreshTargets);
         return;
       }
+      const message = connectionMessage(error, locale, providerName(approved));
+      if (message) return showRetry(message, generating ? approved : undefined, focused);
       const limit = ['AI_BUDGET_EXCEEDED', 'ANALYSIS_LIMIT'].includes(error);
       return start(
         error +
@@ -313,6 +413,18 @@ export function draftPanel(
               )),
         focused,
       );
+    }
+    // Retry is explicit consent for the same request. The previous grant was consumed.
+    if (
+      draft.stage === 'preview' &&
+      approved &&
+      draft.payload === approved.payload &&
+      draft.file === approved.file &&
+      draft.destination.provider === approved.destination.provider &&
+      draft.destination.model === approved.destination.model
+    ) {
+      void run({ action: 'generate', grant: draft.grant }, draft);
+      return;
     }
     steps(
       draft.stage,
@@ -371,7 +483,7 @@ export function draftPanel(
           'Send to AI and generate Vitest draft',
           'AI に送信して Vitest 下書きを作成',
         ),
-        () => void run({ action: 'generate', grant: draft.grant }),
+        () => void run({ action: 'generate', grant: draft.grant }, draft),
       ).className = 'test-primary';
       action(cancel, () => start('', true));
       if (focused) reveal(box);

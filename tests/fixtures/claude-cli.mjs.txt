@@ -42,7 +42,9 @@ process.stdin.on('end',()=>{
  if(context.draft && context.instruction==='Quota test'){
   emit({type:'result',subtype:'error_during_execution',is_error:true,result:'credit balance exhausted',permission_denials:[],usage:{input_tokens:5,output_tokens:0}});process.exitCode=1;return;
  }
- if(scenario.mode==='rate'&&count<=(scenario.failures??1)||['quota','auth-failure','overload'].includes(scenario.mode)){
+ const firstDraftOverloaded=scenario.mode==='overload-once'&&context.unitTests&&!existsSync(join(root,'draft-overloaded'));
+ if(firstDraftOverloaded)writeFileSync(join(root,'draft-overloaded'),'1');
+ if(firstDraftOverloaded||scenario.mode==='rate'&&count<=(scenario.failures??1)||['quota','auth-failure','overload'].includes(scenario.mode)){
   const message=scenario.mode==='rate'?'429 rate limit':scenario.mode==='quota'?'credit balance exhausted':scenario.mode==='auth-failure'?'401 authentication required':'503 overloaded';
   emit({type:'result',subtype:'error_during_execution',is_error:true,result:message,permission_denials:[],usage:{input_tokens:5,output_tokens:0}});process.exitCode=1;return;
  }

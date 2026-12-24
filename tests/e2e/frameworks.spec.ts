@@ -1536,6 +1536,68 @@ test('React playground: every page, lazy route and order workflow works', async 
   expect(errors).toEqual([]);
 });
 
+test('Unit Test retries a failed Claude request only on explicit approval', async ({ page }) => {
+  test.setTimeout(90000);
+  const cli = await claudeFixture({ mode: 'overload-once', delay: 500 });
+  let app: Awaited<ReturnType<typeof fixture>> | undefined;
+  try {
+    app = await fixture(
+      'react',
+      undefined,
+      'export default ' +
+        JSON.stringify({
+          inspector: { layout: 'ide', language: 'vi', theme: 'dark' },
+          ai: {
+            enabled: true,
+            autoTranslate: false,
+            generateTests: true,
+            permittedPaths: ['src/**'],
+            providers: { claude: { enabled: true, executable: cli.executable } },
+          },
+        }),
+      true,
+    );
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const panel = page.locator('devanalyst-inspector #panel');
+    await panel.locator('.ide-tabs [data-icon=tests]').click();
+    await panel
+      .getByRole('button', { name: 'activeRevenue', exact: true })
+      .click({ timeout: 20000 });
+    const review = panel.locator('.test-review');
+    const draft = review.locator('.test-draft');
+    const r3 = review.locator('[data-case=R3]');
+    await r3.locator('input:not([type=checkbox])').fill('50', { timeout: 15000 });
+    await r3.locator('textarea').last().fill('local only note');
+    await review.getByRole('button', { name: 'Xác nhận bộ ca' }).click();
+    await review.getByRole('button', { name: 'Sinh Unit Test với AI' }).click();
+    const send = draft.getByRole('button', { name: 'Gửi AI và tạo bản nháp Vitest' });
+    await expect(send).toBeVisible({ timeout: 15000 });
+    const exact = await draft.locator('pre').textContent();
+    const calls = async () =>
+      (await cli.calls()).flatMap((c) => (c.input?.includes('"unitTests"') ? [c.input] : []));
+    await send.click();
+    const retry = draft.getByRole('button', { name: 'Thử lại', exact: true });
+    await expect(draft.getByRole('alert')).toContainText('Chưa kết nối được với Claude', {
+      timeout: 20000,
+    });
+    await expect(draft).not.toContainText('AI_PROVIDER_UNAVAILABLE');
+    await expect(retry).toBeFocused();
+    await expect(retry).toBeInViewport();
+    await expect(draft.getByRole('button', { name: 'Xem lại dữ liệu' })).toBeVisible();
+    expect(await calls()).toEqual([exact]);
+    await retry.press('Enter');
+    await expect(retry).toHaveCount(0);
+    await expect(draft.locator('pre.source-code')).toContainText('.toBe(50)', { timeout: 20000 });
+    expect(await calls()).toEqual([exact, exact]);
+    await expect(r3.locator('textarea').last()).toHaveValue('local only note');
+  } finally {
+    await app?.close();
+    await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+  }
+});
+
 test('Unit Test previews the exact AI payload and copies the confirmed expectation', async ({
   page,
   context,

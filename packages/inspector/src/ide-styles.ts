@@ -183,6 +183,8 @@ export const ideStyles = `
 .test-review :is(td,th):nth-child(2){width:50%}
 .test-draft {margin:10px 0}
 .test-draft:empty {display:none}
+.test-retry {margin:10px 0;padding:11px 13px;border-radius:8px;border-left:3px solid var(--error);background:color-mix(in srgb,var(--error) 8%,var(--bg))}
+#panel.ide .test-retry p {margin:5px 0 0;color:var(--fg);font-weight:400}
 .test-draft .test-dialog[open]{display:flex;flex-direction:column}
 .test-draft .test-dialog > button{align-self:flex-end;margin:6px 12px}
 .test-draft .test-dialog iframe{flex:1;min-height:0}

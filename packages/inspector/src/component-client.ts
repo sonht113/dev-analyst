@@ -701,7 +701,7 @@ export function createComponentClient(options: {
               route,
               tests: { snapshot, inspection, target, draft: { action: 'cancel', requestId: id } },
             });
-          finish(undefined, 'CANCELLED');
+          finish(undefined, draft?.signal.aborted ? 'CANCELLED' : 'AI_TIMEOUT');
         };
         const timer = setTimeout(
           () => {
@@ -742,7 +742,7 @@ export function createComponentClient(options: {
             },
           })
         )
-          finish();
+          finish(undefined, 'BRIDGE_DISCONNECTED');
       });
     },
     previewStep(
