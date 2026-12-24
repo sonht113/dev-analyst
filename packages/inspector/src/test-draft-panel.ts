@@ -267,12 +267,31 @@ export function draftPanel(
     add(
       'p',
       t(
-        'Cần cài thư viện đã chọn và jsdom. Mock trả JSON rỗng, chỉ dùng với fixture độc lập.',
-        'Install selected libraries and jsdom. Mocks return empty JSON. Use isolated fixtures only.',
-        '選択したライブラリと jsdom が必要です。空の JSON を返すモックは独立したテスト用です。',
+        'Cần cài thư viện đã chọn và jsdom. Chọn phản hồi giả cho mọi request của thư viện đã chọn. Chỉ dùng dữ liệu thử.',
+        'Install selected libraries and jsdom. One response applies to all mocked requests. Use isolated fixtures only.',
+        '選択したライブラリと jsdom が必要です。選択した全リクエストに同じ応答を使用します。テスト専用です。',
       ),
       options,
     );
+    const profile = add('select', '', options);
+    const responseLabel = t('Phản hồi API giả', 'Mock API response', 'モック API 応答');
+    profile.setAttribute('aria-label', responseLabel);
+    profile.disabled = true;
+    const profiles = [
+      ['', '200 · {}'],
+      ['list', '200 · items'],
+      ['unauthorized', '401 · Unauthorized'],
+      ['invalid', '422 · Invalid input'],
+      ['serverError', '500 · Server error'],
+      ['offline', t('Mất mạng', 'Network error', 'ネットワークエラー')],
+    ] as const;
+    for (const [value, name] of profiles) add('option', name, profile).value = value;
+    profile.onchange = () => {
+      const value = profiles.find(([key]) => key === profile.value)?.[0];
+      if (value && !profile.disabled) environment.response = value;
+      else delete environment.response;
+      start();
+    };
     for (const [key, name] of [
       ['redux', 'Redux Toolkit'],
       ['query', 'TanStack Query'],
@@ -287,9 +306,16 @@ export function draftPanel(
       check.onchange = () => {
         if (check.checked) environment[key] = true;
         else delete environment[key];
+        profile.disabled = !environment.fetch && !environment.axios;
+        if (profile.disabled) {
+          profile.value = '';
+          delete environment.response;
+        }
         start();
       };
     }
+    const profileLabel = add('label', responseLabel + ' ', options);
+    profileLabel.append(profile);
     box.before(options);
   }
   function preview(approved?: Preview, local = false) {

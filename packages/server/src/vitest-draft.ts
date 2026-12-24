@@ -61,6 +61,7 @@ export async function testDraft(options: {
 }): Promise<TestDraft> {
   const { config, request, target, range, plan, graph, session, router, signal } = options;
   const local = request.action === 'preview' ? request.local : undefined;
+  if (local?.response && !local.fetch && !local.axios) reject('AI_CONTEXT_REJECTED');
   if (local && !(target.renderButton || target.renderControl) && Object.keys(local).length)
     reject('AI_CONTEXT_REJECTED');
   if (!local && (!config.ai.enabled || !config.ai.generateTests)) reject('AI_DISABLED');

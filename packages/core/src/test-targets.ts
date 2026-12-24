@@ -101,6 +101,7 @@ export const testDraftIntentSchema = z.discriminatedUnion('action', [
         redux: z.literal(true).optional(),
         query: z.literal(true).optional(),
         router: z.literal(true).optional(),
+        response: z.enum(['list', 'unauthorized', 'invalid', 'serverError', 'offline']).optional(),
         fetch: z.literal(true).optional(),
         axios: z.literal(true).optional(),
       })

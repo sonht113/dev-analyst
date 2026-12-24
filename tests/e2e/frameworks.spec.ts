@@ -2889,3 +2889,77 @@ test('Local component drafts and Playwright steps follow two distinct selections
   await expect(runtime.locator('ul li')).toHaveCount(0);
   await expect(runtime.locator('pre')).toBeHidden();
 });
+
+for (const [name, jsx, selector, event] of [
+  [
+    'Consent',
+    '<label id="target">Accept<input type="checkbox" disabled={disabled} onChange={onChange}/></label>',
+    '#target',
+    'onChange',
+  ],
+  [
+    'SearchBox',
+    '<label id="target">Search<input type="text" disabled={disabled} onChange={onChange}/></label>',
+    '#target',
+    'onChange',
+  ],
+  [
+    'SaveForm',
+    '<form onSubmit={onSubmit}><button id="target" type="submit" disabled={disabled}>Save</button></form>',
+    '#target',
+    'onSubmit',
+  ],
+] as const) {
+  test(
+    'Local component runs ' + name + ' with synthetic props and a mocked HTTP failure',
+    async ({ page }) => {
+      test.setTimeout(70000);
+      const app = await fixture(
+        'react',
+        undefined,
+        "export default {inspector:{layout:'ide',language:'en'},source:{writeTests:true,runTests:true},ai:{enabled:false}}",
+        true,
+        async (root) => {
+          await writeFile(
+            join(root, 'src/Control.tsx'),
+            'export const ' + name + '=({disabled,' + event + '})=>(' + jsx + ');',
+          );
+          await writeFile(
+            join(root, 'src/main.tsx'),
+            "import {createRoot} from 'react-dom/client';import {" +
+              name +
+              "} from './Control';function App(){return <main><" +
+              name +
+              ' disabled={false} ' +
+              event +
+              "={()=>{}}/></main>}createRoot(document.getElementById('root')).render(<App/>);",
+          );
+        },
+      );
+      await page.goto(app.url);
+      await connected(page);
+      await select(page, selector);
+      const panel = page.locator('devanalyst-inspector #panel');
+      await panel.locator('.ide-tabs [data-icon=tests]').click();
+      await panel.getByRole('button', { name, exact: true }).click({ timeout: 15000 });
+      const review = panel.locator('.test-review');
+      await review.locator('summary').filter({ hasText: 'Local Vitest setup' }).click();
+      const profile = review.getByLabel('Mock API response');
+      await expect(profile).toBeDisabled();
+      await review.getByRole('checkbox', { name: 'Mock fetch' }).check();
+      await profile.selectOption('unauthorized');
+      await review.getByRole('button', { name: 'Confirm cases' }).click();
+      await review.getByRole('button', { name: 'Generate without AI' }).click();
+      const draft = review.locator('.test-draft');
+      await expect(draft.locator('pre')).toContainText('status: 401');
+      await expect(draft.locator('pre')).toContainText(
+        'expect(' + event + ').toHaveBeenCalledTimes',
+      );
+      await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
+      const frame = draft.frameLocator('iframe');
+      await frame.getByRole('button', { name: 'Write new file' }).click();
+      await frame.getByRole('button', { name: 'Run Vitest' }).click();
+      await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
+    },
+  );
+}

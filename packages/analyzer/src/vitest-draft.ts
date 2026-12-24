@@ -161,6 +161,61 @@ export function verifyVitestDraft(
   });
 }
 
+function mockSetup(env: Names['environment']) {
+  if (!env?.fetch && !env?.axios) return [];
+  const reply = {
+    empty: { status: 200, body: {} },
+    list: { status: 200, body: { items: [{ id: 1, name: 'Sample' }], total: 1 } },
+    unauthorized: { status: 401, body: { message: 'Unauthorized' } },
+    invalid: { status: 422, body: { message: 'Invalid input' } },
+    serverError: { status: 500, body: { message: 'Server error' } },
+    offline: { status: 0, body: {} },
+  }[env.response ?? 'empty'];
+  if (!reply) invalid();
+  const { status, body } = reply;
+  const json = quote(body);
+  const parts: string[] = [];
+  if (env.fetch)
+    parts.push(
+      '',
+      'vi.hoisted(() => {',
+      "  vi.stubGlobal('fetch', vi.fn(async () => {",
+      status
+        ? '    return Response.json(' + json + ', { status: ' + status + ' });'
+        : "    throw new TypeError('Failed to fetch');",
+      '  }));',
+      '});',
+      'afterAll(() => { vi.unstubAllGlobals(); });',
+    );
+  if (env.axios)
+    parts.push(
+      '',
+      "vi.mock('axios', () => {",
+      '  const request = vi.fn(async () => {',
+      ...(status
+        ? [
+            '    const response = { data: ' + json + ', status: ' + status + ' };',
+            status >= 400
+              ? "    throw Object.assign(new Error('HTTP " +
+                status +
+                "'), { isAxiosError: true, response });"
+              : '    return response;',
+          ]
+        : [
+            "    throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' });",
+          ]),
+      '  });',
+      '  const api = Object.assign(request, {',
+      '    request, get: request, post: request, put: request, patch: request, delete: request,',
+      "    create: vi.fn(), isAxiosError: (error: unknown) => error instanceof Error && 'isAxiosError' in error,",
+      '  });',
+      '  api.create.mockReturnValue(api);',
+      '  return { default: api, isAxiosError: api.isAxiosError };',
+      '});',
+    );
+  return parts;
+}
+
 function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { specifier } = vitestLocation(target);
   if (names.cases.length !== rows.length) invalid();
@@ -232,29 +287,7 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
     ...imports,
     ...(env?.fetch ? ["import { afterAll } from 'vitest';"] : []),
     'import { ' + target.name + ' as Subject } from ' + quote(specifier) + ';',
-    ...(env?.fetch
-      ? [
-          '',
-          'vi.hoisted(() => {',
-          "  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));",
-          '});',
-          'afterAll(() => { vi.unstubAllGlobals(); });',
-        ]
-      : []),
-    ...(env?.axios
-      ? [
-          '',
-          "vi.mock('axios', () => {",
-          '  const request = vi.fn(async () => ({ data: {}, status: 200 }));',
-          '  const api = Object.assign(request, {',
-          '    request, get: request, post: request, put: request, patch: request, delete: request,',
-          '    create: vi.fn(),',
-          '  });',
-          '  api.create.mockReturnValue(api);',
-          '  return { default: api };',
-          '});',
-        ]
-      : []),
+    ...mockSetup(env),
     '',
     'describe(' + quote(names.suite) + ', () => {',
   ];
