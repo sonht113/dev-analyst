@@ -137,7 +137,7 @@ async function inspectSources(
       )
         limited = true;
     },
-    { partial: true, strictNullChecks: true },
+    { selectedExports: true, partial: true, strictNullChecks: true },
   );
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source);
   const hashes = { ...project.dependencyHashes };

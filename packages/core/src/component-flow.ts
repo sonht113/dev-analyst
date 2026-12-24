@@ -24,6 +24,7 @@ export const componentReferenceSchema = z.strictObject({
 export type ComponentReference = z.infer<typeof componentReferenceSchema>;
 
 export const componentApiSchema = z.strictObject({
+  inferred: z.literal(true).optional(),
   method: z.string().max(16).nullable(),
   /** Source literal, or the source expression when the endpoint is computed. */
   endpoint: code,

@@ -129,6 +129,7 @@ const step = (value: unknown): boolean =>
   (value['source'] === null || source(value['source']));
 const api = (value: unknown): boolean =>
   record(value) &&
+  (value['inferred'] === undefined || value['inferred'] === true) &&
   optional(value['method'], 16) &&
   text(value['endpoint'], 320) &&
   optional(value['response'], 320) &&

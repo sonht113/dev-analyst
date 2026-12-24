@@ -46,6 +46,8 @@ export class SemanticModel {
   readonly functions: ts.FunctionLikeDeclaration[] = [];
   readonly calls: ts.CallExpression[] = [];
   readonly mutated = new Set<ts.Symbol>();
+  /** A single observed assignment, invalidated by any subsequent write in this snapshot. */
+  readonly soleAssignment = new Map<ts.Symbol, ts.BinaryExpression>();
   readonly setters = new Map<ts.Symbol, string[]>();
   constructor(
     readonly project: StaticProject,
@@ -336,14 +338,21 @@ export class SemanticModel {
           node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
         ) {
           const symbol = this.symbol(node.left);
-          if (symbol) this.mutated.add(symbol);
+          if (symbol) {
+            if (this.mutated.has(symbol)) this.soleAssignment.delete(symbol);
+            else this.soleAssignment.set(symbol, node);
+            this.mutated.add(symbol);
+          }
         }
         if (
           (ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) &&
           [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator)
         ) {
           const symbol = this.symbol(node.operand);
-          if (symbol) this.mutated.add(symbol);
+          if (symbol) {
+            this.soleAssignment.delete(symbol);
+            this.mutated.add(symbol);
+          }
         }
         if (isFunction(node) && node.body) this.functions.push(node);
         if (ts.isCallExpression(node)) this.calls.push(node);

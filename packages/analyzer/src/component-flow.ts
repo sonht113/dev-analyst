@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { savedSubmit } from './forwarding.js';
 import { collectDefinitions } from './source-definitions.js';
 import type {
   ComponentAction,
@@ -22,7 +23,7 @@ import {
 } from './analysis-options.js';
 import { loadProject } from './project.js';
 import { SemanticModel, type ComponentInfo } from './semantic.js';
-import { navigationOf } from './extract.js';
+import { defaultFetchMethod, navigationOf } from './extract.js';
 import {
   conditionsOf,
   isFunction,
@@ -1576,7 +1577,7 @@ class ScreenDescriber {
       node: ts.Node,
       type: ComponentEffect['type'],
       text: string,
-      context: Pick<Context, 'guards' | 'moment' | 'via' | 'inferred'>,
+      context: Pick<Context, 'guards' | 'moment' | 'via' | 'inferred' | 'mutation'>,
       extra: Partial<
         Pick<
           ComponentEffect,
@@ -1584,6 +1585,7 @@ class ScreenDescriber {
         >
       > = {},
     ) => {
+      if (context.mutation && type !== 'api') return;
       const owner = this.tracer.placeOf(node);
       this.preview(node);
       const item: (typeof result)[number] = {
@@ -1598,7 +1600,7 @@ class ScreenDescriber {
         ...(extra.stateKey ? { stateKey: extra.stateKey } : {}),
         moment: context.moment ?? settled ?? 'start',
         response: extra.response ?? null,
-        payload: extra.payload ?? null,
+        payload: context.mutation ? context.mutation.variables : (extra.payload ?? null),
         goesTo: extra.goesTo ?? null,
         affects: extra.affects ?? [],
         source: sourceOf(node),
@@ -1620,6 +1622,7 @@ class ScreenDescriber {
     type Context = {
       via?: ComponentEffect['via'];
       inferred?: true;
+      mutation?: { variables: string | null };
       bindings?: ReadonlyMap<ts.Symbol, ts.Node>;
       guards: readonly string[];
       /** Set inside error and finally branches, which outrank the position in the function. */
@@ -1867,10 +1870,10 @@ class ScreenDescriber {
           add(
             node,
             'api',
-            `${request.method ?? '?'} ${resolvedPath ?? request.endpoint}`,
+            `${request.method ?? (resolvedPath ? defaultFetchMethod(node) : null) ?? '?'} ${resolvedPath ?? request.endpoint}`,
             context,
             {
-              ...(resolvedPath ? { inferred: true } : {}),
+              ...(resolvedPath || request.inferred ? { inferred: true } : {}),
               response: request.response,
               payload: this.tracer.payloadOf(node),
             },
@@ -1880,13 +1883,29 @@ class ScreenDescriber {
         const mutation = this.tracer.mutationOf(callee);
         if (mutation) {
           const variables = node.arguments[0] ? codeOf(node.arguments[0], 200) : null;
-          const apis = mutation.request ? this.tracer.requestsIn(mutation.request).slice(0, 2) : [];
-          for (const api of apis)
-            add(node, 'api', `${api.method ?? '?'} ${api.endpoint}`, context, {
-              response: api.response,
-              payload: variables,
+          // Follow the actual mutation function with the same branch guards and
+          // cycle limits as other handlers. An uncalled nested function is not a request.
+          const size = result.length;
+          if (mutation.request && !context.mutation) {
+            const before = settled,
+              previousLeft = left,
+              previousWaits = waits;
+            invoke(mutation.request, null, {
+              ...context,
+              mutation: { variables },
+              ...(mutation.inferred ? { inferred: true } : {}),
+              via: [
+                ...(context.via ?? []),
+                { name: codeOf(callee), source: sourceOf(callee) },
+              ].slice(-8),
             });
-          if (!apis.length) add(node, 'call', codeOf(node), context, { payload: variables });
+            settled = before;
+            left = previousLeft;
+            waits = previousWaits;
+          }
+          if (context.mutation) return;
+          if (result.length === size)
+            add(node, 'call', codeOf(node), context, { payload: variables });
           // Callbacks of the hook and of this call run after the request settles.
           const options = [mutation.options, node.arguments[1]].filter(
             (value): value is ts.Expression => value !== undefined,
@@ -2012,7 +2031,10 @@ class ScreenDescriber {
       else visit(root);
     };
     const start: Context = { guards: [], moment: null, depth: 0 };
-    const value = unwrap(handler);
+    const original = unwrap(handler);
+    const submit = savedSubmit(this.model, original);
+    if (submit) start.inferred = true;
+    const value = submit ? unwrap(submit) : original;
     if (isFunction(value)) {
       if (value.body) body(value.body, start);
     } else if (!invoke(value, null, start)) {
@@ -2235,7 +2257,7 @@ export async function analyzeScreen(
         if (/LIMIT$/.test(value.code)) completion = 'partial';
         if (diagnostics.size < 32) diagnostics.add(value.code);
       },
-      { partial: true },
+      { selectedExports: true, partial: true },
     );
     hashes = project.dependencyHashes;
     missing = project.missingDependencies;

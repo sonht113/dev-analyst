@@ -5,6 +5,7 @@ import { DevAnalystError, type AnalysisDiagnostic, type SourceReference } from '
 import { createWorkspaceAccess } from './workspace.js';
 import type { AnalysisBudget } from './analysis-options.js';
 import { AnalysisStop, type ResolvedAnalyzerOptions } from './analysis-options.js';
+import { barrelEdges, importedNames, type Bindings } from './barrel.js';
 import { sourceOf, virtualRoot } from './syntax.js';
 export interface ModuleImport {
   readonly specifier: string;
@@ -31,7 +32,11 @@ export async function loadProject(
   budget: AnalysisBudget,
   diagnostic: (value: AnalysisDiagnostic) => void,
   /** Screen analysis keeps the sources nearest to its roots when a size limit is reached. */
-  mode: { readonly partial?: boolean; readonly strictNullChecks?: boolean } = {},
+  mode: {
+    readonly selectedExports?: boolean;
+    readonly partial?: boolean;
+    readonly strictNullChecks?: boolean;
+  } = {},
 ): Promise<StaticProject> {
   const access = await createWorkspaceAccess(options.workspaceRoot, options.source).catch(
     (cause: unknown) => {
@@ -303,6 +308,16 @@ export async function loadProject(
     asts = new Map<string, ts.SourceFile>(),
     queue: { file: string; depth: number }[] = roots.map((root) => ({ file: root.file, depth: 0 }));
   const visited = new Set<string>();
+  const requested = new Map<string, Set<string> | null>();
+  const deferred = new Map<string, Map<ts.Node, Bindings>>();
+  function enqueue(file: string, depth: number, names: string[] | null) {
+    const known = requested.get(file);
+    if (known === null || (known && names?.every((name) => known.has(name)))) return;
+    const needed = names ? (known ?? new Set<string>()) : null;
+    if (names) for (const name of names) needed?.add(name);
+    requested.set(file, needed);
+    if (!visited.has(file) || deferred.has(file)) queue.push({ file, depth });
+  }
   function bases(specifier: string, importer: string): string[] {
     if (specifier.startsWith('.')) return [posix.join(posix.dirname(importer), specifier)];
     const alias = Object.entries(options.aliases)
@@ -387,7 +402,43 @@ export async function loadProject(
       });
       continue;
     }
-    if (visited.has(file)) continue;
+    // Multiple parents can need different exports, including after a cycle.
+    // Revisit only deferred edges, without reparsing or charging the AST twice.
+    const needed = item.depth === 0 ? null : requested.get(file);
+    async function follow(node: ts.Node, depth: number, bindings?: Bindings) {
+      if (
+        !(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ||
+        !node.moduleSpecifier ||
+        !ts.isStringLiteralLike(node.moduleSpecifier)
+      )
+        return;
+      let names = mode.selectedExports ? importedNames(node) : null;
+      if (bindings) {
+        names = [];
+        for (const [name, original] of bindings) {
+          if (needed && !needed.has(name)) continue;
+          names.push(...original);
+          bindings.delete(name);
+        }
+        if (bindings.size) {
+          const held = deferred.get(file) ?? new Map<ts.Node, Bindings>();
+          held.set(node, bindings);
+          deferred.set(file, held);
+        } else deferred.get(file)?.delete(node);
+        if (!names.length) return;
+      }
+      const specifier = node.moduleSpecifier.text;
+      const previous = imports.get(file)?.find((edge) => edge.node === node);
+      const target = previous ? previous.target : await resolveImport(specifier, file);
+      if (!previous) imports.get(file)?.push({ specifier, node, target });
+      if (target) enqueue(target, depth + 1, names);
+    }
+    if (visited.has(file)) {
+      const pending = deferred.get(file);
+      if (pending) for (const [node, bindings] of pending) await follow(node, item.depth, bindings);
+      if (!pending?.size) deferred.delete(file);
+      continue;
+    }
     visited.add(file);
     if (!/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(file)) {
       diagnostic({
@@ -419,7 +470,9 @@ export async function loadProject(
       continue;
     }
     asts.set(file, sf);
-    const moduleImports: ModuleImport[] = [];
+    imports.set(file, []);
+    const edges = needed ? barrelEdges(sf, budget) : null;
+    let count = 0;
     const stack: ts.Node[] = [sf];
     while (stack.length) {
       const node = stack.pop();
@@ -430,11 +483,8 @@ export async function loadProject(
         node.moduleSpecifier &&
         ts.isStringLiteralLike(node.moduleSpecifier)
       ) {
-        if (moduleImports.length >= 128) throw new AnalysisStop('IMPORT_COUNT_LIMIT');
-        const specifier = node.moduleSpecifier.text,
-          target = await resolveImport(specifier, file);
-        moduleImports.push({ specifier, node, target });
-        if (target && !visited.has(target)) queue.push({ file: target, depth: item.depth + 1 });
+        if (++count > 128) throw new AnalysisStop('IMPORT_COUNT_LIMIT');
+        await follow(node, item.depth, edges?.get(node));
       }
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
         diagnostic({
@@ -446,7 +496,6 @@ export async function loadProject(
         stack.push(child);
       });
     }
-    imports.set(file, moduleImports);
   }
   const invalid = new Set<string>();
   const byVirtualName = new Map([...asts].map(([file, sf]) => [sf.fileName, file]));

@@ -1,7 +1,8 @@
 import ts from 'typescript';
 import type { ComponentApi, ComponentReference, ComponentStep } from '@devanalyst/core';
 import type { ComponentInfo, SemanticModel } from './semantic.js';
-import { requestOf } from './extract.js';
+import { forwardedAxios, forwardsMutation, queryMutation, pathOf } from './forwarding.js';
+import { defaultFetchMethod, requestOf } from './extract.js';
 import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
 import { ContextReducers } from './context-reducer.js';
 import { attributeName, isPrivateElement, privateAncestor } from './component-text.js';
@@ -552,17 +553,20 @@ export class ComponentTracer {
   mutationOf(callee: ts.Node): {
     readonly options: ts.Expression | undefined;
     readonly request: ts.Node | undefined;
+    readonly inferred: boolean;
   } | null {
     const node = unwrap(callee);
     let declaration: ts.Node | undefined,
       member = '';
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      const receiver = this.model.valueSymbol(node.expression);
+      if (!receiver || this.model.mutated.has(receiver)) return null;
       member = node.name.text;
-      declaration = this.model
-        .valueSymbol(node.expression)
-        ?.declarations?.find(ts.isVariableDeclaration);
+      declaration = receiver.declarations?.find(ts.isVariableDeclaration);
     } else if (ts.isIdentifier(node)) {
-      const binding = this.model.valueSymbol(node)?.declarations?.find(ts.isBindingElement);
+      const symbol = this.model.valueSymbol(node);
+      if (!symbol || this.model.mutated.has(symbol)) return null;
+      const binding = symbol.declarations?.find(ts.isBindingElement);
       if (binding && ts.isObjectBindingPattern(binding.parent)) {
         member = textOf(binding.propertyName ?? binding.name);
         declaration = binding.parent.parent;
@@ -574,14 +578,10 @@ export class ComponentTracer {
     const call = initializer ? unwrap(initializer) : undefined;
     if (!call || !ts.isCallExpression(call)) return null;
     const origin = this.model.external(call.expression);
-    const hook = origin?.member ?? origin?.name;
     const [first, second, third] = call.arguments;
     let options: ts.Expression | undefined, request: ts.Expression | undefined;
-    if (
-      hook === 'useMutation' &&
-      origin &&
-      /^(?:@tanstack\/react-query|react-query)$/.test(origin.module)
-    ) {
+    let inferred = false;
+    if (queryMutation(this.model, call)) {
       // `useMutation({ mutationFn, onSuccess })` and the older `useMutation(fn, options)`.
       const object = first && unwrap(first);
       if (object && ts.isObjectLiteralExpression(object)) {
@@ -594,10 +594,14 @@ export class ComponentTracer {
     } else if (origin && origin.module === 'swr/mutation') {
       request = second;
       options = third;
+    } else if (first && member !== 'trigger' && forwardsMutation(this.model, call)) {
+      request = property(first, 'mutationFn');
+      if (!request) return null;
+      inferred = true;
     } else return null;
     const target = request ? unwrap(request) : undefined;
     const fn = target && (isFunction(target) ? target : this.model.target(target)?.fn);
-    return { options, request: fn ?? undefined };
+    return { options, request: fn ?? undefined, inferred };
   }
   /** Requests reachable from a function body through statically resolved calls. */
   requestsIn(root: ts.Node, depth = 0, seen = new Set<ts.Node>()): ComponentApi[] {
@@ -633,20 +637,35 @@ export class ComponentTracer {
     return result;
   }
   request(call: ts.CallExpression): ComponentApi | null {
-    const request = requestOf(this.model, call);
+    const direct = requestOf(this.model, call);
+    const request = direct ?? forwardedAxios(this.model, call);
     if (!request) return null;
     const generic = call.typeArguments?.[0];
     const argument = call.arguments[0];
+    const mapped =
+      direct &&
+      !direct.endpoint &&
+      argument &&
+      (direct.client === 'fetch' ||
+        (direct.client === 'axios' &&
+          ts.isPropertyAccessExpression(call.expression) &&
+          call.expression.name.text !== 'request'))
+        ? pathOf(this.model, argument)
+        : undefined;
     const template =
       argument && ts.isTemplateExpression(argument) && argument.head.text.startsWith('/')
         ? codeOf(argument, 320)
         : null;
     const path =
       request.endpoint ??
+      mapped ??
       (template?.endsWith('`') ? template.slice(1, -1) : codeOf(argument ?? call, 200));
     const base = request.baseURL && path.startsWith('/') ? request.baseURL : '';
     return {
-      method: request.method?.slice(0, 16) ?? null,
+      ...(!direct || mapped ? { inferred: true as const } : {}),
+      method:
+        request.method?.slice(0, 16) ??
+        (mapped && direct?.client === 'fetch' ? defaultFetchMethod(call) : null),
       endpoint: clip(base.replace(/\/$/, '') + path, 320),
       response: this.responseOf(generic) ?? this.decodedResponse(call),
       source: sourceOf(call),
