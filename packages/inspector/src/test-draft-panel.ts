@@ -75,6 +75,7 @@ export function draftPanel(
   signal: AbortSignal,
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
+  ask?: (question: string) => void,
 ) {
   let runner: 'vitest' | 'jest' = 'vitest';
   const t = (vi: string, en: string, ja: string) =>
@@ -166,6 +167,47 @@ export function draftPanel(
         return;
       window.clearTimeout(timeout);
       status.textContent = data.status;
+      box.querySelector('.test-diagnose')?.remove();
+      const ids =
+        'failed' in data && Array.isArray(data.failed) && data.failed.length <= 12
+          ? data.failed
+          : [];
+      const rows = review.locked?.cases.filter((row) => ids.includes(row.id));
+      if (ask && rows?.length && rows.length === ids.length) {
+        const intro = t(
+          'Phân tích các ca lỗi và đề xuất sửa mã. Giữ nguyên kỳ vọng. Nêu rõ nếu thiếu bằng chứng.',
+          'Diagnose the failed cases and propose a source fix. Preserve expectations. Identify missing evidence.',
+          '失敗の原因と修正案を示し、期待値は変更しないでください。根拠不足を明記してください。',
+        );
+        const details = rows
+          .map(
+            (r) =>
+              r.id +
+              ' ' +
+              (r.expected.length < 200
+                ? (r.input.length + r.expected.length < 320 ? r.input : '…') + ' → ' + r.expected
+                : ''),
+          )
+          .join('\n');
+        const question =
+          intro +
+          '\n' +
+          target.name +
+          '\n' +
+          (intro.length + target.name.length + details.length + 2 <= 500
+            ? details
+            : rows.map((r) => r.id).join(', '));
+        const diagnose = action(
+          t(
+            'Xem câu hỏi phân tích lỗi với AI',
+            'Review failure question for AI',
+            'AI への失敗分析の質問を確認',
+          ),
+          () => ask(question),
+        );
+        diagnose.className = 'test-diagnose';
+        status.after(diagnose);
+      }
       if ('saved' in data && data.saved === true && !box.querySelector('.test-refresh')) {
         guide.show(
           'ready',

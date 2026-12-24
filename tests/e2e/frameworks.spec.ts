@@ -1986,6 +1986,24 @@ for (const { expected, matcher, suffix } of [
         }
         await open.click();
         await expect(run).toBeVisible();
+        if (!merge && expected === '50') {
+          await draft.getByRole('button', { name: 'Close' }).click();
+          await draft.getByRole('button', { name: 'Review failure question for AI' }).click();
+          await expect(page.getByRole('textbox', { name: 'Follow-up question' })).toHaveValue(
+            /Preserve expectations[\s\S]*R3 .*→ 50/,
+          );
+          expect(
+            (await cli.calls()).some((c) => c.input?.includes('Diagnose the failed cases')),
+          ).toBe(false);
+          await page.getByRole('textbox', { name: 'Follow-up question' }).press('Enter');
+          await expect
+            .poll(
+              async () =>
+                (await cli.calls()).some((c) => c.input?.includes('Diagnose the failed cases')),
+              { timeout: 15000 },
+            )
+            .toBe(true);
+        }
         await writeFile(file, '// existing manual test');
         await expect(draft.locator('iframe')).toHaveCount(0);
         expect(await readFile(file, 'utf8')).toBe('// existing manual test');

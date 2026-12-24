@@ -23,6 +23,7 @@ export function createTestsPanel(
   body: HTMLElement,
   request: ReturnType<typeof createComponentClient>['testTargets'] | undefined,
   open: ((source: SourceReference) => Promise<void>) | undefined,
+  ask?: (question: string) => void,
 ) {
   const section = add(body, 'section');
   section.className = 'test-targets-panel';
@@ -97,6 +98,7 @@ export function createTestsPanel(
             session.signal,
             guide,
             refreshTargets,
+            ask,
           ),
         !!snapshot.generation,
       );

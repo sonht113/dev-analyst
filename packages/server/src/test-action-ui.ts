@@ -223,7 +223,7 @@ export function renderTestReview(
       : ''
   }
   <script nonce="${nonce}">
-  parent.postMessage({type:'devanalyst.test',saved:${state === 'saved'},status:${JSON.stringify(message)}},${JSON.stringify(origin)});
+  parent.postMessage({type:'devanalyst.test',saved:${state === 'saved'},failed:${JSON.stringify(completed?.failed ?? [])},status:${JSON.stringify(message)}},${JSON.stringify(origin)});
   ${approvalScript}
   const form=document.querySelector('form');
   if(form) guardApproval(form,form.querySelector('button'),null,()=>{const b=form.querySelector('button');b.disabled=true;b.textContent='${action === 'run' ? t('Đang chạy Vitest…', 'Running Vitest…', '実行中…') : t('Đang ghi…', 'Saving…', '保存中…')}';});
