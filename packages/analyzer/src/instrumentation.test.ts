@@ -187,3 +187,29 @@ it('does not invent a component for JSX constants and bounds skip diagnostics', 
   expect(result.diagnostics).toEqual([{ code: 'LIMIT_EXCEEDED', source: null }]);
   expect(result.manifest.sites).toEqual([]);
 });
+
+describe('Ant Design button provenance', () => {
+  it('maps a named alias with forwarded props and composes a supplied ref', () => {
+    const code = `import { Button as Save } from 'antd';
+      export function Controls(props){return <><Save {...props}/><Save ref={props.inner}/></>}`;
+    const result = instrument(code);
+    expect(result.manifest.sites.map((s) => [s.tag, s.component?.name])).toEqual([
+      ['button', 'Controls'],
+      ['button', 'Controls'],
+    ]);
+    expect(result.code).toContain('.keep(props, true)');
+    expect(result.code).toContain('.ref(1, (props.inner))');
+    expect(result.manifest.sites[0]?.source.start?.column).toBe(
+      (code.split('\n')[1] ?? '').indexOf('<Save') + 1,
+    );
+  });
+  it.each([
+    "import { Button } from 'other';const App=()=> <Button/>",
+    "import type { Button } from 'antd';const App=()=> <Button/>",
+    "import { Button } from 'antd';function Row({Button}){return <Button/>}",
+    "import { Button } from 'antd';const App=()=> <Button href='/go'/>",
+    "import { Button } from 'antd';const App=()=> <Button.Group/>",
+  ])('skips unsafe or non-button uses: %s', (code) =>
+    expect(instrument(code).manifest.sites).toEqual([]),
+  );
+});
