@@ -418,6 +418,7 @@ export class ComponentTracer {
     let found: ts.Expression | null = null;
     let returns = 0;
     const visit = (node: ts.Node): void => {
+      this.model.budget.check();
       if (isFunction(node) || returns > 1) return;
       if (ts.isReturnStatement(node)) {
         returns++;
@@ -577,11 +578,42 @@ export class ComponentTracer {
       declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
     const call = initializer ? unwrap(initializer) : undefined;
     if (!call || !ts.isCallExpression(call)) return null;
-    const origin = this.model.external(call.expression);
-    const [first, second, third] = call.arguments;
+    // A custom hook can own the options object instead of forwarding
+    // options supplied by its caller. Follow only a unique direct return.
+    let hook = call;
+    for (
+      let depth = 0;
+      depth < 4 && member !== 'trigger' && !queryMutation(this.model, hook);
+      depth++
+    ) {
+      const target = this.model.target(hook.expression);
+      if (
+        !target ||
+        target.confidence !== 'VERIFIED' ||
+        target.fn.asteriskToken ||
+        target.fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+      )
+        break;
+      const result = this.returned(target.fn);
+      if (!result) break;
+      const value = unwrap(result);
+      if (!ts.isCallExpression(value)) break;
+      if (hook.arguments.length && forwardsMutation(this.model, hook)) break;
+      const options = value.arguments[0];
+      if (
+        options &&
+        ts.isObjectLiteralExpression(options) &&
+        options.properties.some(ts.isSpreadAssignment)
+      )
+        break;
+      if (!queryMutation(this.model, value) && !this.model.target(value.expression)) break;
+      hook = value;
+    }
+    const origin = this.model.external(hook.expression);
+    const [first, second, third] = hook.arguments;
     let options: ts.Expression | undefined, request: ts.Expression | undefined;
-    let inferred = false;
-    if (queryMutation(this.model, call)) {
+    let inferred = hook !== call;
+    if (queryMutation(this.model, hook)) {
       // `useMutation({ mutationFn, onSuccess })` and the older `useMutation(fn, options)`.
       const object = first && unwrap(first);
       if (object && ts.isObjectLiteralExpression(object)) {
@@ -594,7 +626,7 @@ export class ComponentTracer {
     } else if (origin && origin.module === 'swr/mutation') {
       request = second;
       options = third;
-    } else if (first && member !== 'trigger' && forwardsMutation(this.model, call)) {
+    } else if (first && member !== 'trigger' && forwardsMutation(this.model, hook)) {
       request = property(first, 'mutationFn');
       if (!request) return null;
       inferred = true;

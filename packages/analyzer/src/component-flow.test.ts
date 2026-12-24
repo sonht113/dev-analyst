@@ -666,6 +666,22 @@ describe('static request forwarding', () => {
       expect.objectContaining({ text: 'POST /api/orders', inferred: true, payload: 'data' }),
     ]);
   });
+  it('traces a hook-owned mutation via a second hook and excludes ambiguous alternatives', async () => {
+    const wrapped = `import {useMutation} from '@tanstack/react-query';
+      const useInner=()=>useMutation({mutationFn:()=>fetch('/saved',{method:'POST'}),onSuccess:()=>fetch('/refresh')});
+      export function useSave(){return useInner()}`;
+    const apis = await submit(client, wrapped, app.replace(/useSave\(\{.*\}\)/, 'useSave()'));
+    expect(apis?.map((api) => api.text)).toEqual(['POST /saved', 'GET /refresh']);
+    expect(
+      await submit(
+        client,
+        wrapped.replace('return useInner()', 'if(flag)return useInner();return other()'),
+      ),
+    ).toEqual([]);
+    expect(await submit(client, wrapped.replace('mutationFn:', '...unknown,mutationFn:'))).toEqual(
+      [],
+    );
+  });
   it('rejects intercepted operations, overwritten options and computed paths', async () => {
     expect(await submit(client.replace('this.client.post(url', 'this.client.post(other'))).toEqual(
       [],
