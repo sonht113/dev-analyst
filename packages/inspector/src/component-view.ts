@@ -841,7 +841,9 @@ export function createComponentView(
   function notes(snapshot: ComponentSnapshot): void {
     const values = [
       ...(snapshot.candidates > 1 ? [fill('ambiguousPlace', { count: snapshot.candidates })] : []),
-      ...(snapshot.completion === 'partial' || snapshot.limited ? [t('partialAnalysis')] : []),
+      ...(snapshot.completion === 'partial' || snapshot.limited
+        ? [t(snapshot.reason ?? 'partialAnalysis')]
+        : []),
     ];
     for (const value of values) make('p', container, 'section-note', value);
   }

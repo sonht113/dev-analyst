@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ComponentFlow, ComponentUsage } from '@devanalyst/core';
+import { partialReason } from './partial-reason.js';
 import { componentKey } from '@devanalyst/analyzer';
 import {
   describeComponent,
@@ -272,4 +273,27 @@ it('tells pages with the same header apart only by elements that prove one of th
   // Nothing indexed yet, or both seen since the screen opened.
   expect(chosen(button, inside('Header'), on('Button', 'Header'))).toBe(2);
   expect(chosen(button, inside('Header'), on('Header', 'Table', 'Chart'))).toBe(2);
+});
+
+it('marks a truncated list of controls as partial in the selected component view', () => {
+  const item = flow('App', [], { controlsLimited: true });
+  expect(describeComponent(index(item), item, { ancestors: [], instance: null }).limited).toBe(
+    true,
+  );
+});
+
+it('reports a bounded reason for truncated screens without passing through diagnostic text', () => {
+  const result = {
+    completion: 'partial' as const,
+    components: [],
+    hashes: {},
+    missing: [],
+    durationMs: 1,
+    diagnostics: [],
+  };
+  expect(partialReason({ ...result, diagnostics: ['FILE_LIMIT'] }, true)).toBe('fileBudget');
+  expect(partialReason({ ...result, diagnostics: ['TIME_LIMIT'] }, true)).toBe('timeBudget');
+  expect(partialReason(result, false)).toBe('analysisBudget');
+  expect(partialReason({ ...result, completion: 'complete' }, true)).toBe('resultBudget');
+  expect(partialReason({ ...result, completion: 'complete' }, false)).toBeUndefined();
 });

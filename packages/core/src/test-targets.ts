@@ -138,7 +138,16 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
 ]);
 export type TestDraft = z.infer<typeof testDraftSchema>;
 
+export const partialReasonSchema = z.enum([
+  'fileBudget',
+  'timeBudget',
+  'analysisBudget',
+  'resultBudget',
+  'callerUnknown',
+  'testScope',
+]);
 export const testReportSchema = z.strictObject({
+  reason: partialReasonSchema.optional(),
   generation: z.boolean().optional(),
   draft: testDraftSchema.optional(),
   graph: digest.optional(),

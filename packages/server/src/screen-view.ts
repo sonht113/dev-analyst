@@ -248,8 +248,13 @@ export function describeComponent(
   const { usage, candidates } = selectUsage(flow, request, files && { index, files });
   const { nodes, limited: treeLimited } = componentTree(index, flow);
   const texts = screenTexts(index, [flow]);
-  const limited = treeLimited || texts.length > maxTexts;
   const facts = usage ?? flow;
+  const limited =
+    treeLimited ||
+    texts.length > maxTexts ||
+    !!facts.controlsLimited ||
+    facts.actions.some((a) => a.limited) ||
+    facts.actions.length >= 24;
   const all = [
     ...texts.slice(0, maxTexts),
     ...nodes,

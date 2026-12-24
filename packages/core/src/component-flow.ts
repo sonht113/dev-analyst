@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { testReportSchema, testDraftIntentSchema } from './test-targets.js';
+import { partialReasonSchema, testReportSchema, testDraftIntentSchema } from './test-targets.js';
 import { aiDestinationSchema, workspacePathSchema } from './config.js';
 import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
@@ -345,6 +345,7 @@ export const componentRequestSchema = z
 export type ComponentRequest = z.infer<typeof componentRequestSchema>;
 
 export const componentUpdateSchema = z.strictObject({
+  reason: partialReasonSchema.optional(),
   tests: testReportSchema.optional(),
   requestId: z.uuid(),
   state: z.enum(['ANALYZING', 'READY', 'FAILED']),

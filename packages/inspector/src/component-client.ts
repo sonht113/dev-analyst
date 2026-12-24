@@ -34,6 +34,7 @@ export interface ComponentSnapshot {
   readonly error: string | null;
   readonly completion: ComponentUpdate['completion'];
   readonly limited: boolean;
+  readonly reason?: ComponentUpdate['reason'];
   readonly candidates: number;
   readonly items: readonly ComponentItem[];
   readonly version: number;
@@ -363,12 +364,24 @@ function validPlan(value: unknown): boolean {
     )
   );
 }
+const validReason = (v: unknown) =>
+  v === undefined ||
+  (typeof v === 'string' &&
+    [
+      'fileBudget',
+      'timeBudget',
+      'analysisBudget',
+      'resultBudget',
+      'callerUnknown',
+      'testScope',
+    ].includes(v));
 function validReport(value: unknown): boolean {
   const uuid = (v: unknown) => typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v);
   const runnerFile = (f: unknown) =>
     record(f) && file(f['file']) && list(f['runners'], 2, (r) => r === 'vitest' || r === 'jest');
   return (
     record(value) &&
+    validReason(value['reason']) &&
     (value['graph'] === undefined || digest(value['graph'])) &&
     (value['generation'] === undefined || typeof value['generation'] === 'boolean') &&
     (value['draft'] === undefined || validDraft(value['draft'])) &&
@@ -471,6 +484,7 @@ export function isComponentUpdate(value: unknown): value is ComponentUpdate {
     errorCode(value['error']) &&
     ['complete', 'partial'].includes(String(value['completion'])) &&
     typeof value['limited'] === 'boolean' &&
+    validReason(value['reason']) &&
     typeof value['reset'] === 'boolean' &&
     count(value['candidates'], 999) &&
     list(value['items'], 32, item) &&
@@ -960,6 +974,7 @@ export function createComponentClient(options: {
         error: input.error,
         completion: input.completion,
         limited: input.limited,
+        reason: input.reason,
         candidates: input.candidates,
         items,
         version: ++version,

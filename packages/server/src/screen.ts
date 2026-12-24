@@ -1,3 +1,4 @@
+import { partialReason } from './partial-reason.js';
 import { randomUUID } from 'node:crypto';
 import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanalyst/ai';
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
@@ -178,6 +179,8 @@ export function createScreenService(options: {
         ...(report ? { tests: report } : {}),
       };
       if (report) {
+        if (report.limited)
+          report.reason ??= report.candidates.length ? 'callerUnknown' : 'testScope';
         const fits = () =>
           Buffer.byteLength(JSON.stringify(update)) <= options.maxMessageBytes - 256;
         if (report.review) {
@@ -185,6 +188,7 @@ export function createScreenService(options: {
           while (!fits() && plan.cases.length) {
             plan.cases.pop();
             plan.omitted++;
+            report.reason = 'resultBudget';
             report.limited = update.limited = true;
             update.completion = 'partial';
           }
@@ -192,6 +196,7 @@ export function createScreenService(options: {
         if (!fits()) for (const item of report.targets) delete item.preview;
         while (!fits() && report.targets.length) {
           report.targets.pop();
+          report.reason = 'resultBudget';
           report.limited = update.limited = true;
           update.completion = 'partial';
         }
@@ -1177,6 +1182,10 @@ export function createScreenService(options: {
         completion,
         candidates: view.candidates,
         limited: view.limited || delivered.length !== view.items.length,
+        reason: partialReason(
+          selected.result,
+          view.limited || delivered.length !== view.items.length,
+        ),
       });
       reset = false;
     });

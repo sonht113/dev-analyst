@@ -666,7 +666,8 @@ export function createBusinessFlow(
         scopeName + ' · ' + snapshot.component.name;
     const chooser = make(controls, 'div', 'business-chooser');
     const zoomTools = make(root, 'div', 'business-scale');
-    if (snapshot.limited || snapshot.completion === 'partial') note(t('partialAnalysis'));
+    if (snapshot.limited || snapshot.completion === 'partial')
+      note(t(snapshot.reason ?? 'partialAnalysis'));
     if (snapshot.candidates > 1)
       note(t('ambiguousPlace').replace('{count}', String(snapshot.candidates)));
     const body = make(root, 'div', 'business-map');
