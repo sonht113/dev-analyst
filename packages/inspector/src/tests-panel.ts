@@ -293,7 +293,23 @@ export function createTestsPanel(
         });
       } else add(head, 'strong', target.name);
       add(head, 'span', kinds[target.kind]);
-      add(card, 'p', reasons[target.reason]);
+      add(
+        card,
+        'p',
+        target.renderButton
+          ? t(
+              'Kiểm tra disabled và onClick bằng React + jsdom.',
+              'Check disabled and onClick in React + jsdom.',
+              'React + jsdom で disabled と onClick を確認します。',
+            )
+          : target.async
+            ? t(
+                'Hàm async với kết quả Promise có kiểu.',
+                'Async function with a typed Promise result.',
+                '戻り値の型が指定された非同期関数です。',
+              )
+            : reasons[target.reason],
+      );
       const ref = locationOf(target.source);
       if (open) {
         const jump = add(card, 'button', ref);

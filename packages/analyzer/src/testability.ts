@@ -3,8 +3,9 @@ import type { TestTarget } from '@devanalyst/core';
 import type { StaticProject } from './project.js';
 import type { AnalysisBudget } from './analysis-options.js';
 import { sourceOf, unwrap } from './syntax.js';
+import { shapeReader } from './scenario-values.js';
 
-type Classification = Pick<TestTarget, 'kind' | 'reason'>;
+type Classification = Pick<TestTarget, 'kind' | 'reason' | 'async'>;
 type Callable = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 function callable(node: ts.Node): node is Callable {
   return (
@@ -118,6 +119,22 @@ const dataMethods = new Set([
   'startsWith',
   'endsWith',
 ]);
+// The closed compiler has no ambient Promise declaration. Only unwrap an explicit
+// return type on an async function, never a user-defined class or an arbitrary thenable.
+export function resultAnnotation(fn: Callable, checker: ts.TypeChecker) {
+  const type = fn.type;
+  if (!fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return type;
+  if (
+    type &&
+    ts.isTypeReferenceNode(type) &&
+    ts.isIdentifier(type.typeName) &&
+    type.typeName.text === 'Promise' &&
+    type.typeArguments?.length === 1 &&
+    !checker.getSymbolAtLocation(type.typeName)?.declarations?.length
+  )
+    return type.typeArguments[0];
+  return undefined;
+}
 function inspectCalls(
   project: StaticProject,
   fn: Callable,
@@ -125,7 +142,10 @@ function inspectCalls(
   stack: Set<ts.Node>,
 ): Classification['reason'] {
   if (stack.has(fn) || stack.size >= 8) return 'limit';
-  if (fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) || fn.asteriskToken)
+  if (
+    fn.asteriskToken ||
+    (stack.size > 0 && fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword))
+  )
     return 'effects';
   stack.add(fn);
   let reason: Classification['reason'] = 'standalone';
@@ -134,7 +154,6 @@ function inspectCalls(
     budget.check();
     if (
       ts.isNewExpression(node) ||
-      ts.isAwaitExpression(node) ||
       ts.isThrowStatement(node) ||
       ts.isDeleteExpression(node) ||
       ts.isPostfixUnaryExpression(node) ||
@@ -165,7 +184,9 @@ function inspectCalls(
         parent.name === node
       )
         return;
-      const ref = project.checker.getSymbolAtLocation(node);
+      const ref = ts.isShorthandPropertyAssignment(parent)
+        ? project.checker.getShorthandAssignmentValueSymbol(parent)
+        : project.checker.getSymbolAtLocation(node);
       const symbol =
         ref && ref.flags & ts.SymbolFlags.Alias ? project.checker.getAliasedSymbol(ref) : ref;
       const decl = symbol?.valueDeclaration;
@@ -227,21 +248,27 @@ export function classifyTarget(
       )
   )
     return { kind: 'component', reason: 'local' };
-  if (value.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword))
-    return { kind: 'dependency', reason: 'async' };
+  const asynchronous = value.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+  const result = resultAnnotation(value, checker);
+  if (asynchronous && !result) return { kind: 'dependency', reason: 'async' };
   if (!inertModule(project, sourceOf(value).file, new Set()))
     return { kind: 'dependency', reason: 'effects' };
   const reason = inspectCalls(project, value, budget, new Set());
   if (reason !== 'standalone')
     return { kind: reason === 'effects' ? 'dependency' : 'unknown', reason };
   const signature = checker.getSignatureFromDeclaration(value);
+  const shape = shapeReader(checker, budget)(result);
   if (
     !signature ||
     value.asteriskToken ||
     value.typeParameters ||
-    !simpleResult(checker.getReturnTypeOfSignature(signature)) ||
+    (!simpleResult(
+      result ? checker.getTypeFromTypeNode(result) : checker.getReturnTypeOfSignature(signature),
+    ) &&
+      shape?.kind !== 'array' &&
+      shape?.kind !== 'record') ||
     !value.parameters.every((p) => !p.dotDotDotToken && simpleInput(p.type, checker, budget))
   )
     return { kind: 'unknown', reason: 'types' };
-  return { kind: 'unit', reason: 'standalone' };
+  return { kind: 'unit', reason: 'standalone', ...(asynchronous ? { async: true } : {}) };
 }

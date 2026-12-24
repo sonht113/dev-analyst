@@ -86,3 +86,34 @@ it('rejects malformed, oversized or sensitive input and incorrect return types',
   review.edit(row, { expected: 'false' });
   expect(review.confirm()?.cases).toHaveLength(1);
 });
+
+it('validates every nested result field and normalizes approved records', () => {
+  const review = createReview(
+    {
+      ...plan,
+      returns: ['record'],
+      resultShape: {
+        kind: 'record',
+        fields: { count: { kind: 'number' }, items: { kind: 'array', item: { kind: 'string' } } },
+      },
+      cases: [{ kind: 'base', rule: 0, input: '[1]', expectedJson: '{"count":1,"items":["a"]}' }],
+    },
+    'summary',
+    'rev',
+  );
+  const row = review.rows[0];
+  if (!row) throw Error();
+  expect(review.confirm()?.cases[0]?.expected).toBe('{"count":1,"items":["a"]}');
+  for (const expected of [
+    '[]',
+    '{"count":1}',
+    '{"count":1,"items":[false]}',
+    '{"count":1,"items":["secret"]}',
+    '{"count":1,"items":[],"unreviewed":true}',
+  ]) {
+    review.edit(row, { expected });
+    expect(review.confirm()).toBeUndefined();
+  }
+  review.edit(row, { expected: '{"items":[],"count":0}' });
+  expect(review.confirm()?.cases[0]?.expected).toBe('{"count":0,"items":[]}');
+});

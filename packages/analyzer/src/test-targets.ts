@@ -202,8 +202,35 @@ async function inspectSources(
       ts.isVariableDeclaration(declaration) && declaration.initializer
         ? unwrap(declaration.initializer)
         : declaration;
-    const type = classifyTarget(project, symbol, value, budget);
-    if (scenarios && (type.kind === 'unit' || type.kind === 'component'))
+    const button =
+      ts.isFunctionDeclaration(value) &&
+      ts.isSourceFile(value.parent) &&
+      value.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
+      !value.modifiers.some(
+        (m) => m.kind === ts.SyntaxKind.DefaultKeyword || m.kind === ts.SyntaxKind.AsyncKeyword,
+      ) &&
+      /^[A-Z]/.test(name.text) &&
+      value.body?.statements.some((stmt) => {
+        if (!ts.isReturnStatement(stmt) || !stmt.expression) return false;
+        const jsx = unwrap(stmt.expression);
+        return ts.isJsxElement(jsx) && jsx.openingElement.tagName.getText() === 'button';
+      });
+    const type = button
+      ? { kind: 'component' as const, reason: 'standalone' as const, renderButton: true as const }
+      : classifyTarget(project, symbol, value, budget);
+    if (scenarios && button) {
+      plan = {
+        parameters: [{ name: 'disabled', shape: { kind: 'boolean' } }],
+        returns: ['boolean'],
+        cases: [
+          { kind: 'base', input: '[false]', rule: 0, expected: true },
+          { kind: 'branch', input: '[true]', rule: 0, expected: false },
+        ],
+        rules: [{ source: sourceOf(name), text: 'disabled → onClick' }],
+        omitted: 0,
+        partial: false,
+      };
+    } else if (scenarios && (type.kind === 'unit' || type.kind === 'component'))
       plan = suggestCases(project, value, type.kind, budget);
     const tests: Target['tests'] = [];
     for (const candidate of neighbors(source.file)) {

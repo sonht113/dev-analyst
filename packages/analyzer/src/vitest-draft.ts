@@ -2,7 +2,11 @@ import ts from 'typescript';
 import { posix } from 'node:path';
 import { DevAnalystError, type ReviewedCases, type TestTarget } from '@devanalyst/core';
 
-export type Names = { suite: string; cases: readonly { id: string; title: string }[] };
+export type Names = {
+  runner?: 'jest';
+  suite: string;
+  cases: readonly { id: string; title: string }[];
+};
 function invalid(): never {
   throw new DevAnalystError('AI_INVALID_OUTPUT', 'The draft failed its structural checks.');
 }
@@ -12,10 +16,16 @@ export function quote(value: unknown, indent?: number) {
   return json.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
-export function vitestLocation(target: TestTarget) {
+function runnerImport(names: Names) {
+  return names.runner === 'jest'
+    ? "import { describe, expect, it } from '@jest/globals';"
+    : "import { describe, expect, it } from 'vitest';";
+}
+export function vitestLocation(target: TestTarget, runner?: 'jest') {
+  if (runner && target.kind !== 'unit') invalid();
   const file = target.source.file;
   if (
-    target.kind !== 'unit' ||
+    (target.kind !== 'unit' && !(target.kind === 'component' && target.renderButton)) ||
     !/\.(?:ts|tsx)$/.test(file) ||
     /\.d\.ts$|\.(?:test|spec)\.tsx?$/.test(file) ||
     !/^[A-Za-z_$][\w$]*$/.test(target.name)
@@ -23,7 +33,10 @@ export function vitestLocation(target: TestTarget) {
     invalid();
   const stem = posix.basename(file).replace(/\.tsx?$/, '');
   if (!stem || /[?#\\]/.test(stem)) invalid();
-  const output = file.replace(/\.tsx?$/, '.test.ts');
+  const output = file.replace(
+    /\.tsx?$/,
+    target.renderButton ? '.component.test.ts' : runner ? '.jest.test.ts' : '.test.ts',
+  );
   const specifier = './' + stem + '.js';
   // The declaration was checked for a named export in the worker. Resolve the
   // generated relative import in a closed host with only that exact module.
@@ -44,11 +57,14 @@ export function formatAssertion(
   expect = 'expect',
   subject = 'subject',
   compact = false,
+  asynchronous = false,
 ) {
   const args: unknown = JSON.parse(row.input);
   if (!Array.isArray(args)) invalid();
-  const start = expect + '(' + subject + '(';
-  const end = ')).toBe(' + quote(JSON.parse(row.expected)) + ');';
+  const start = expect + '(' + (asynchronous ? 'await ' : '') + subject + '(';
+  const value: unknown = JSON.parse(row.expected);
+  const matcher = value !== null && typeof value === 'object' ? 'toStrictEqual' : 'toBe';
+  const end = ')).' + matcher + '(' + quote(value) + ');';
   const inline = start + args.map((value) => quote(value)).join(', ') + end;
   if (compact || inline.length <= 88 || !args.some((value) => value && typeof value === 'object'))
     return inline;
@@ -63,7 +79,7 @@ export function verifyVitestDraft(
   rows: ReviewedCases,
   names: Names,
 ) {
-  const { file, specifier } = vitestLocation(target);
+  const { file, specifier } = vitestLocation(target, names.runner);
   if (Buffer.byteLength(code) > 32768 || !rows.length || rows.length > 12) invalid();
   const ast = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const diagnostics = ts.transpileModule(code, {
@@ -72,6 +88,11 @@ export function verifyVitestDraft(
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).diagnostics;
   if (diagnostics?.length) invalid();
+  if (target.renderButton) {
+    const checked = buttonDraft(target, rows, names);
+    if (checked.code !== code) invalid();
+    return checked.lines;
+  }
   const [runner, subject, suite] = ast.statements;
   if (
     ast.statements.length !== 3 ||
@@ -79,7 +100,7 @@ export function verifyVitestDraft(
     !subject ||
     !suite ||
     !ts.isImportDeclaration(runner) ||
-    runner.getText() !== "import { describe, expect, it } from 'vitest';" ||
+    runner.getText() !== runnerImport(names) ||
     !ts.isImportDeclaration(subject) ||
     subject.getText() !== 'import { ' + target.name + ' as subject } from ' + quote(specifier) + ';'
   )
@@ -99,7 +120,10 @@ export function verifyVitestDraft(
       title.text !== label ||
       !callback ||
       !ts.isArrowFunction(callback) ||
-      callback.modifiers?.length ||
+      (fn === 'it' && target.async
+        ? callback.modifiers?.length !== 1 ||
+          callback.modifiers[0]?.kind !== ts.SyntaxKind.AsyncKeyword
+        : !!callback.modifiers?.length) ||
       callback.parameters.length ||
       !ts.isBlock(callback.body)
     )
@@ -118,19 +142,73 @@ export function verifyVitestDraft(
       statements.length !== 1 ||
       !assertion ||
       !ts.isExpressionStatement(assertion) ||
-      (assertion.getText() !== formatAssertion(row) &&
-        assertion.getText() !== formatAssertion(row, 'expect', 'subject', true))
+      (assertion.getText() !== formatAssertion(row, 'expect', 'subject', false, target.async) &&
+        assertion.getText() !== formatAssertion(row, 'expect', 'subject', true, target.async))
     )
       invalid();
     return { id: row.id, line: ast.getLineAndCharacterOfPosition(assertion.getStart()).line + 1 };
   });
 }
 
+function buttonDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
+  const { specifier } = vitestLocation(target);
+  if (names.cases.length !== rows.length) invalid();
+  const parts = [
+    '// @vitest-environment jsdom',
+    "import { describe, expect, it, vi } from 'vitest';",
+    "import { createElement } from 'react';",
+    "import { flushSync } from 'react-dom';",
+    "import { createRoot } from 'react-dom/client';",
+    'import { ' + target.name + ' as Subject } from ' + quote(specifier) + ';',
+    '',
+    'describe(' + quote(names.suite) + ', () => {',
+  ];
+  const lines = [];
+  for (const row of rows) {
+    const title = names.cases.find((n) => n.id === row.id);
+    if (
+      !title ||
+      !['[true]', '[false]'].includes(row.input) ||
+      !['true', 'false'].includes(row.expected)
+    )
+      invalid();
+    const disabled = row.input === '[true]';
+    parts.push(
+      '  it(' + quote(row.id + ' · ' + title.title) + ', () => {',
+      "    const host = document.createElement('div');",
+      '    document.body.append(host);',
+      '    const root = createRoot(host);',
+      '    const onClick = vi.fn();',
+      '    try {',
+      '      flushSync(() => root.render(createElement(Subject, { disabled: ' +
+        disabled +
+        ", onClick }, 'Test')));",
+      "      const button = host.querySelector('button');",
+      "      if (!button) throw new Error('Expected a button');",
+      '      expect(button.disabled).toBe(' + disabled + ');',
+      '      button.click();',
+    );
+    lines.push({ id: row.id, line: parts.length + 1 });
+    parts.push(
+      '      expect(onClick).toHaveBeenCalledTimes(' + (row.expected === 'true' ? 1 : 0) + ');',
+      '    } finally {',
+      '      root.unmount();',
+      '      host.remove();',
+      '    }',
+      '  });',
+    );
+  }
+  return { code: [...parts, '});', ''].join('\n'), lines };
+}
 export function buildVitestDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
-  const { file, specifier } = vitestLocation(target);
+  const { file, specifier } = vitestLocation(target, names.runner);
+  if (target.renderButton) {
+    const { code } = buttonDraft(target, rows, names);
+    return { file, code, lines: verifyVitestDraft(code, target, rows, names) };
+  }
   function render(compact: boolean) {
     const parts = [
-      "import { describe, expect, it } from 'vitest';",
+      runnerImport(names),
       'import { ' + target.name + ' as subject } from ' + quote(specifier) + ';',
       '',
       'describe(' + quote(names.suite) + ', () => {',
@@ -139,8 +217,12 @@ export function buildVitestDraft(target: TestTarget, rows: ReviewedCases, names:
       const name = names.cases.find((item) => item.id === row.id);
       if (!name) invalid();
       parts.push(
-        '  it(' + quote(row.id + ' · ' + name.title) + ', () => {',
-        '    ' + formatAssertion(row, 'expect', 'subject', compact),
+        '  it(' +
+          quote(row.id + ' · ' + name.title) +
+          ', ' +
+          (target.async ? 'async ' : '') +
+          '() => {',
+        '    ' + formatAssertion(row, 'expect', 'subject', compact, target.async),
         '  });',
       );
     }

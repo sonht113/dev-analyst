@@ -56,7 +56,7 @@ function literals(nodes: readonly ts.Expression[], depth: number): string | unde
   return undefined;
 }
 
-// Return a canonical scalar expectation only when the matcher pins down one value.
+// Return a literal expectation only when the matcher pins down one value.
 // undefined and NaN are distinct from the quoted JSON strings "undefined" and "NaN".
 function exactResult(name: string, args: readonly ts.Expression[]): string | undefined {
   if (!args.length) {
@@ -71,11 +71,16 @@ function exactResult(name: string, args: readonly ts.Expression[]): string | und
     if (!value || !ts.isArrayLiteralExpression(value) || value.elements.length !== 1) return;
     value = value.elements[0];
   } else if (name !== 'toBe' && name !== 'toEqual' && name !== 'toStrictEqual') return;
-  if (!value || ts.isArrayLiteralExpression(value) || ts.isObjectLiteralExpression(value)) return;
+  if (
+    !value ||
+    (name !== 'toStrictEqual' &&
+      (ts.isArrayLiteralExpression(value) || ts.isObjectLiteralExpression(value)))
+  )
+    return;
   return literal(value);
 }
 
-function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>) {
+function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asynchronous = false) {
   const known = new Map<string, Set<string>>();
   function visit(node: ts.Node) {
     if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return;
@@ -127,7 +132,9 @@ function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>) {
         ))
     )
       return;
-    const subject = expect.arguments[0];
+    const actual = expect.arguments[0];
+    if (!actual || ts.isAwaitExpression(actual) !== asynchronous) return;
+    const subject = ts.isAwaitExpression(actual) ? actual.expression : actual;
     if (
       !subject ||
       !ts.isCallExpression(subject) ||
@@ -159,6 +166,7 @@ export function planVitestMerge(
 ): VitestMerge {
   const { specifier, file: standard } = vitestLocation(target);
   const unsupported = { kind: 'unsupported' } as const;
+  if (target.renderButton) return unsupported;
   if (
     !['.test.ts', '.spec.ts', '.test.tsx', '.spec.tsx'].some(
       (suffix) => file === standard.slice(0, -8) + suffix,
@@ -207,7 +215,7 @@ export function planVitestMerge(
     }
   }
   if (!vitest && ast.statements.length) return unsupported;
-  const known = knownAssertions(ast, bindings);
+  const known = knownAssertions(ast, bindings, target.async);
   const skipped: string[] = [],
     related: string[] = [],
     conflicts: string[] = [];
@@ -263,9 +271,14 @@ export function planVitestMerge(
       const name = names.cases.find((n) => n.id === row.id);
       if (!name) return unsupported;
       const title = row.id + ' · ' + name.title;
-      parts.push('  ' + it + '(' + quote(title) + ', () => {');
+      parts.push(
+        '  ' + it + '(' + quote(title) + ', ' + (target.async ? 'async ' : '') + '() => {',
+      );
       lines.push({ id: row.id, line: firstLine + parts.length, title });
-      parts.push(...('    ' + formatAssertion(row, expect, subject, compact)).split('\n'), '  });');
+      parts.push(
+        ...('    ' + formatAssertion(row, expect, subject, compact, target.async)).split('\n'),
+        '  });',
+      );
     }
     parts.push('});', '');
     return { kind: 'merge' as const, addition: prefix + parts.join(eol), lines };

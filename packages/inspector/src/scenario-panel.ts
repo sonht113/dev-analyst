@@ -41,7 +41,11 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
     });
     hint.textContent = instruction;
   }
-  return { element, show };
+  function runner(name: 'Vitest' | 'Jest') {
+    const final = items.find((i) => i.stage === 'ready');
+    if (final) final.node.textContent = name;
+  }
+  return { element, show, runner };
 }
 
 export function showScenarios(
@@ -58,7 +62,7 @@ export function showScenarios(
   const { t, expected } = words(locale);
   host.replaceChildren();
   host.className = 'test-review';
-  const guide = testGuide(locale, generation && target.kind === 'unit');
+  const guide = testGuide(locale, generation && (target.kind === 'unit' || !!target.renderButton));
   host.append(guide.element);
   const heading = add(
     host,
@@ -102,7 +106,17 @@ export function showScenarios(
         plan.omitted,
     );
   }
-  if (target.kind === 'component') {
+  if (target.renderButton)
+    add(
+      host,
+      'p',
+      t(
+        'React + jsdom · Đầu vào [disabled]. Kỳ vọng true nếu bấm nút gọi onClick đúng một lần. Chỉ kiểm tra component nút với props mẫu.',
+        'React + jsdom · Input [disabled]. Expect true for one onClick call. Tests the button with synthetic props.',
+        'React + jsdom · 入力 [disabled]。クリックで onClick が一度呼ばれれば true。合成 props で検証します。',
+      ),
+    );
+  if (target.kind === 'component' && !target.renderButton) {
     guide.show(
       'review',
       t(
@@ -182,7 +196,11 @@ export function showScenarios(
     ),
   );
   const names = plan.parameters.map((p) => p.name).join(', ');
-  inlineCode(heading, '[' + names + '] → ' + plan.returns.join(' | '));
+  const outputType = plan.returns.join(' | ');
+  inlineCode(
+    heading,
+    '[' + names + '] → ' + (target.async ? 'Promise<' + outputType + '>' : outputType),
+  );
   const help = add(host, 'details');
   add(help, 'summary', t('Cách nhập dữ liệu', 'How to enter data', '入力方法'));
   add(
@@ -324,15 +342,10 @@ export function showScenarios(
         });
         edit.setAttribute('aria-label', row.id + ' · ' + edit.textContent + ' ' + inputLabel);
       }
-      const baseline = row.original?.expected;
+      const baseline = row.original?.expectedJson ?? JSON.stringify(row.original?.expected);
       const title = add(result, 'span');
-      const output = add(result, 'input');
-      if (row.original)
-        add(
-          result,
-          'p',
-          inferred + ' · ' + (baseline === undefined ? unknown : JSON.stringify(baseline)),
-        );
+      const output = plan.resultShape ? add(result, 'textarea') : add(result, 'input');
+      if (row.original) add(result, 'p', inferred + ' · ' + (baseline ?? unknown));
       output.autocomplete = 'off';
       output.value = row.expected;
       output.setAttribute('aria-label', row.id + ' ' + expected);
@@ -362,9 +375,7 @@ export function showScenarios(
               'Input changed. Inference applies to the original case.',
               '入力変更済み。推定は元のケースに対応します。',
             )
-          : baseline !== undefined &&
-              row.expected.trim() &&
-              row.expected.trim() !== JSON.stringify(baseline)
+          : baseline !== undefined && row.expected.trim() && row.expected.trim() !== baseline
             ? t(
                 'Kỳ vọng khác source. Xác nhận nếu đây là yêu cầu mong muốn.',
                 'Differs from source. Confirm if this is the intended requirement.',

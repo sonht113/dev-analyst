@@ -270,7 +270,12 @@ class ScreenDescriber {
   }
   readonly componentScopes: Record<
     string,
-    { component: SourceReference; complete: boolean; elements: SourceReference[] }[]
+    {
+      component: SourceReference;
+      buttonExport?: SourceReference;
+      complete: boolean;
+      elements: SourceReference[];
+    }[]
   > = {};
   private scoped = 0;
   /** Coordinates only. A block holding a private element is never offered as a whole. */
@@ -313,7 +318,33 @@ class ScreenDescriber {
     const complete = visit(node);
     this.scoped += elements.length + 1;
     const range = sourceOf(node);
-    (this.componentScopes[range.file] ??= []).push({ component: range, complete, elements });
+    const buttonExport =
+      complete &&
+      elements.length === 1 &&
+      ts.isFunctionDeclaration(node) &&
+      node.name &&
+      node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
+      !node.modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) &&
+      node.body?.statements.some(
+        (stmt) =>
+          ts.isReturnStatement(stmt) && stmt.expression && isButton(unwrap(stmt.expression)),
+      )
+        ? sourceOf(node.name)
+        : undefined;
+    function isButton(n: ts.Node) {
+      if (!ts.isJsxElement(n) || n.openingElement.tagName.getText() !== 'button') return false;
+      const attrs = n.openingElement.attributes.properties;
+      return (
+        attrs.some((a) => ts.isJsxAttribute(a) && a.name.getText() === 'disabled') &&
+        attrs.some((a) => ts.isJsxSpreadAttribute(a) || a.name.getText() === 'onClick')
+      );
+    }
+    (this.componentScopes[range.file] ??= []).push({
+      component: range,
+      complete,
+      elements,
+      ...(buttonExport ? { buttonExport } : {}),
+    });
   }
   private readonly previewed = new Set<ts.Node>();
   private preview(anchor: ts.Node, kind: 'handler' | 'gate' | 'hook' = 'handler'): void {

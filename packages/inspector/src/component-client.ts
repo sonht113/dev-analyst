@@ -341,7 +341,10 @@ function validPlan(value: unknown): boolean {
     typeof value['partial'] === 'boolean' &&
     count(value['omitted'], 100000) &&
     list(value['parameters'], 8, (p) => record(p) && text(p['name'], 64) && shape(p['shape'])) &&
-    list(value['returns'], 4, (k) => ['number', 'boolean', 'string', 'null'].includes(String(k))) &&
+    list(value['returns'], 6, (k) =>
+      ['number', 'boolean', 'string', 'null', 'record', 'array'].includes(String(k)),
+    ) &&
+    (value['resultShape'] === undefined || shape(value['resultShape'])) &&
     list(value['rules'], 16, (r) => record(r) && source(r['source']) && text(r['text'], 180)) &&
     list(
       value['cases'],
@@ -353,7 +356,9 @@ function validPlan(value: unknown): boolean {
         ['base', 'branch', 'boundary', 'empty', 'single', 'mixed', 'uniform'].includes(
           String(c['kind']),
         ) &&
-        (c['expected'] === undefined || scalar(c['expected'])),
+        (c['expected'] === undefined || scalar(c['expected'])) &&
+        (c['expectedJson'] === undefined ||
+          (c['expected'] === undefined && text(c['expectedJson'], 1024))),
     )
   );
 }
@@ -388,6 +393,8 @@ function validReport(value: unknown): boolean {
       (t) =>
         record(t) &&
         uuid(t['id']) &&
+        (t['async'] === undefined || t['async'] === true) &&
+        (t['renderButton'] === undefined || t['renderButton'] === true) &&
         digest(t['revision']) &&
         text(t['name'], 160) &&
         source(t['source']) &&
@@ -421,6 +428,7 @@ function validReport(value: unknown): boolean {
 function validDraft(d: unknown) {
   if (
     !record(d) ||
+    (d['runner'] !== undefined && d['runner'] !== 'jest') ||
     !text(d['target'], 36) ||
     !text(d['grant'], 36) ||
     !file(d['file']) ||

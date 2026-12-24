@@ -143,6 +143,24 @@ export function read(a:number){return a+1}`);
   ]);
 });
 
+it('models typed arrays and pure async records without executing application code', async () => {
+  const inspect = await project(
+    `
+  export async function summarize(n:number):Promise<{n:number; values:number[]}>{return {n,values:[n,n+1]}}
+  export function doubled(ns:number[]):number[]{return ns.map(n=>n*2)}
+  export async function remote(n:number):Promise<number>{await fetch('/x');return n}
+  `,
+    {},
+    ['**/*'],
+    true,
+  );
+  const summary = await inspect('summarize');
+  expect(summary.targets[0]).toMatchObject({ kind: 'unit', async: true });
+  expect(summary.plan?.cases[0]?.expectedJson).toBe('{"n":1,"values":[1,2]}');
+  expect((await inspect('doubled')).plan?.cases.some((c) => c.expectedJson === '[]')).toBe(true);
+  expect((await inspect('remote')).targets[0]?.kind).not.toBe('unit');
+});
+
 it('resolves named imports through a barrel, distinguishes shadowing and keeps workspace evidence separate', async () => {
   const inspect = await project('export function total(n:number){return n+1}', {
     'package.json': '{"devDependencies":{"vitest":"*"}}',

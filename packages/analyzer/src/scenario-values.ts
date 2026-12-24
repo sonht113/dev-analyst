@@ -128,7 +128,7 @@ export function inferValue(
   root: ts.Node,
   args: Data[],
   budget: AnalysisBudget,
-): Scalar | undefined {
+): Data | undefined {
   type Env = Map<string, Data>;
   let steps = 0;
   const stop = Symbol();
@@ -175,6 +175,23 @@ export function inferValue(
     const sub = (n: ts.Node): Data => read(unwrap(n), env, depth);
     const value = literal(node);
     if (value !== undefined) return value;
+    if (ts.isAwaitExpression(node)) return sub(node.expression);
+    if (ts.isArrayLiteralExpression(node) && node.elements.length <= 32)
+      return node.elements.map(sub);
+    if (ts.isObjectLiteralExpression(node) && node.properties.length <= 32) {
+      const result: Record<string, Data> = {};
+      for (const prop of node.properties) {
+        if (
+          !(ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) ||
+          !ts.isIdentifier(prop.name) ||
+          !safeName(prop.name.text) ||
+          Object.hasOwn(result, prop.name.text)
+        )
+          throw stop;
+        result[prop.name.text] = sub(ts.isPropertyAssignment(prop) ? prop.initializer : prop.name);
+      }
+      return result;
+    }
     if (ts.isIdentifier(node)) {
       const item = env.get(node.text);
       if (item !== undefined) return item;
@@ -211,6 +228,8 @@ export function inferValue(
       if (!Array.isArray(array)) throw stop;
       const apply = (...values: Data[]) => call(callback, values, env, depth + 1);
       switch (fn.name.text) {
+        case 'map':
+          return array.map((v, i) => apply(v, i));
         case 'filter':
           return array.filter((v, i) => apply(v, i));
         case 'every':
@@ -224,7 +243,16 @@ export function inferValue(
   }
   try {
     const result = call(root, args, new Map(), 0);
-    if (result === null || typeof result !== 'object') return result;
+    // Bound expansion before JSON serialization, including reused nested values.
+    let left = 128;
+    function bounded(v: Data, depth: number): boolean {
+      return (
+        --left >= 0 &&
+        depth <= 8 &&
+        (!v || typeof v !== 'object' || Object.values(v).every((item) => bounded(item, depth + 1)))
+      );
+    }
+    if (bounded(result, 0) && JSON.stringify(result).length <= 1024) return result;
   } catch (error) {
     if (error !== stop) throw error;
   }

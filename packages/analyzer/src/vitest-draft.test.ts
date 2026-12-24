@@ -16,6 +16,16 @@ const target: TestTarget = {
 };
 const rows = [{ id: 'R1', input: '[1]', expected: '0' }];
 const names = { suite: 'Approved', cases: [{ id: 'R1', title: 'Single' }] };
+it('awaits typed async results and merges only exact structured assertions', () => {
+  const asyncTarget = { ...target, async: true as const };
+  const cases = [{ id: 'R1', input: '[1]', expected: '{"values":[1,2]}' }];
+  const draft = buildVitestDraft(asyncTarget, cases, names);
+  expect(draft.code).toContain('expect(await subject(1)).toStrictEqual({"values":[1,2]})');
+  expect(() =>
+    verifyVitestDraft(draft.code.replace('await ', ''), asyncTarget, cases, names),
+  ).toThrow();
+  expect(planVitestMerge(draft.code, draft.file, asyncTarget, cases, names).kind).toBe('duplicate');
+});
 
 function compareMatchers(matchers: string[], expected = '0') {
   const original = [

@@ -3,6 +3,7 @@ import type { TestPlan, TestShape, TestScenario } from '@devanalyst/core';
 import type { StaticProject } from './project.js';
 import type { AnalysisBudget } from './analysis-options.js';
 import { sourceOf, unwrap } from './syntax.js';
+import { resultAnnotation } from './testability.js';
 import {
   callable,
   declaration,
@@ -191,7 +192,17 @@ export function suggestCases(
     plan.parameters.push({ name: parameter.name.text, shape });
   }
   if (!signature) return { ...plan, partial: true };
-  plan.returns = resultTypes(checker.getReturnTypeOfSignature(signature));
+  const annotation = resultAnnotation(node, checker);
+  const result = read(annotation);
+  if (result?.kind === 'record' || result?.kind === 'array') {
+    plan.resultShape = result;
+    plan.returns = [result.kind];
+  } else
+    plan.returns = resultTypes(
+      annotation
+        ? checker.getTypeFromTypeNode(annotation)
+        : checker.getReturnTypeOfSignature(signature),
+    );
   const base = plan.parameters.map((p) => sample(p.shape));
   const unique = new Set<string>();
   function add(args: Data[], kind: TestScenario['kind'], rule = 0) {
@@ -204,7 +215,16 @@ export function suggestCases(
     }
     const expected = inferValue(checker, node, args, budget);
     if (expected === undefined) plan.partial = true;
-    plan.cases.push({ kind, input, rule, ...(expected === undefined ? {} : { expected }) });
+    plan.cases.push({
+      kind,
+      input,
+      rule,
+      ...(expected === undefined
+        ? {}
+        : expected !== null && typeof expected === 'object'
+          ? { expectedJson: JSON.stringify(expected) }
+          : { expected }),
+    });
   }
   // Start with a satisfying literal for each independent equality guard.
   for (const [i, p] of plan.parameters.entries()) {
