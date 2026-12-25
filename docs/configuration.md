@@ -301,7 +301,7 @@ For a Next project with client components under `app/`, use `app/**`. The source
 
 **Generate without AI** uses the local development bridge and works with AI disabled. Confirm synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button, labelled field or submit form export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
 
-Select **Local Vitest setup** to mock fetch or Axios. Choose one response for both transports. Supported profiles are empty success, a sample list, HTTP 401, 422, 500 and network failure. A profile only affects requests through the selected transports. Use isolated test data.
+Select **Local Vitest setup** to mock fetch or Axios. Choose one response for both transports, or select **Per endpoint** to define methods, paths, replies and call counts. Supported profiles are empty success, a sample list, HTTP 401, 422, 500 and network failure. A shared profile only affects requests through the selected transports. **Per endpoint** also refuses other fetch and XMLHttpRequest calls. See [the steps](inspector-ui.md#mock-api-theo-từng-endpoint). Use isolated test data.
 
 For protected Playwright workflows, configure authentication in your own Playwright project using a dedicated test account. Keep any storage state outside version control. Start with a trusted test URL. The inspector never exports the login session.
 

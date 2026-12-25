@@ -1,5 +1,9 @@
 # DevAnalyst architecture
 
+[ADR 0092](adr/0092-endpoint-response-tables.md) adds per-endpoint responses and call counts to local component drafts.
+
+[ADR 0091](adr/0091-module-load-and-library-selects.md) separates unit target purity from the effects of importing its module, and maps Ant Design selects through their ref handles.
+
 [ADR 0085](adr/0085-screen-dependencies-and-library-controls.md) covers selective named dependency traversal for screens and Tests, Ant Design button refs and conditional request traces.
 
 [ADR 0084](adr/0084-submit-controls-and-request-forwarding.md) describes explicit navigation from nested button content to mapped controls and inferred source traces across local React Query and Axios wrappers.

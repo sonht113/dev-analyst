@@ -1,6 +1,6 @@
 # 0087 · Control tests, response fixtures and Playwright handoff
 
-Accepted · 2026-12-24
+Accepted · 2026-12-24. [ADR 0092](0092-endpoint-response-tables.md) adds responses per endpoint.
 
 ## Context
 

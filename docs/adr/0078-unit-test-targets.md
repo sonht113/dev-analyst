@@ -1,6 +1,6 @@
 # ADR 0078 · Find test targets from a selected JSX element
 
-Accepted on 2026-12-23 for [Unit Test Phase 1](../unit-test-plan.md).
+Accepted on 2026-12-23 for [Unit Test Phase 1](../unit-test-plan.md). [ADR 0090](0090-pure-module-data-and-calls.md) and [ADR 0091](0091-module-load-and-library-selects.md) revise which module data, calls and types a target may use.
 
 ## Context
 

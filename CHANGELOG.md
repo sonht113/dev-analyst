@@ -8,12 +8,18 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Added
 
+- Nhập quy tắc nghiệp vụ từ Markdown hoặc JSON vào tab Kiểm thử. Tên test sinh ra có ID và phiên bản của quy tắc.
+- Kiểm tra khả năng bắt lỗi của test. Sau khi Vitest đạt, Inspector có thể thử các lỗi giả lập trong hàm và chỉ ra lỗi nào bị lọt, không ghi vào file nguồn.
 - Tab Mã nguồn hiện cả component chứa phần tử. Bấm tên hàm để tới khai báo, quay lại vị trí cũ, tìm trong đoạn mã và xem toàn file khi được cấp quyền.
 - Tự nhận alias từ Vite hoặc tsconfig, nên phần lớn dự án không cần khai báo lại trong cấu hình DevAnalyst.
 - Với component dùng chung như Button, Inspector chỉ tới handler, nhãn và điều kiện khóa ở nơi gọi.
 
 ### Changed
 
+- Nhận thêm hàm có thể kiểm thử độc lập, kể cả khi module import thư viện. Inspector ghi chú khi việc nạp module chạy mã khác hoặc kết quả có thể phụ thuộc múi giờ.
+- Nhập được ca test có trường tùy chọn, kiểu hợp, enum và từ điển. Với kiểu chưa mô tả được, nhập giá trị bằng JSON.
+- Mock API theo từng endpoint trong Component Test. Khai báo method, đường dẫn, body, các phản hồi nối tiếp, timeout, số lần query thử lại và số lượt gọi mong đợi. Request ngoài danh sách làm test thất bại.
+- Thêm lối tắt **Xem ô chọn** khi bấm vào `Select` của Ant Design. Tab Kiểm thử tìm được hàm truyền qua props của ô chọn.
 - Tab Mã nguồn gộp các mục kỹ thuật thành một mục Chẩn đoán đóng sẵn. Nguồn nội dung và chỗ chưa xác định trở thành dòng trong Vị trí liên quan. Một nút mở editor và một nút sửa áp dụng cho vị trí đang chọn.
 - Quick Edit chỉ dịch nhãn còn thiếu khi người dùng yêu cầu.
 - Playground React được tổ chức lại theo các lớp app, pages, features, entities và shared.
