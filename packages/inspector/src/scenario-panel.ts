@@ -2,6 +2,7 @@ import type { SourceReference, TestTarget } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 import { inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
+import { specificationPanel } from './specification-panel.js';
 import { assessReview, type createReview, type ReviewRow } from './test-review.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, content = '') {
@@ -221,7 +222,8 @@ export function showScenarios(
     ),
   );
   const names = plan.parameters.map((p) => p.name).join(', ');
-  const outputType = plan.returns.join(' | ');
+  // All six kinds mean that the declared type gives no usable structure.
+  const outputType = plan.returns.length === 6 ? 'JSON' : plan.returns.join(' | ');
   inlineCode(
     heading,
     '[' + names + '] → ' + (target.async ? 'Promise<' + outputType + '>' : outputType),
@@ -264,6 +266,11 @@ export function showScenarios(
       'Hide suggestions and clear inferred results. Your own edits stay.',
       '推定結果を消去し、提案を隠します。入力済みの値は保持されます。',
     ),
+  );
+  host.append(
+    specificationPanel(locale, target, review, () => {
+      draw();
+    }),
   );
   const bar = add(host, 'div');
   bar.className = 'test-review-actions';
@@ -351,7 +358,10 @@ export function showScenarios(
       const select = add(label, 'input');
       select.type = 'checkbox';
       select.checked = row.selected;
-      label.append(row.id + ' · ' + (row.original ? kinds[row.original.kind] : manual));
+      const caseName = document.createElement('span');
+      label.append(caseName);
+      const requirement = add(box, 'p', row.rule);
+      requirement.className = 'test-rule';
       const rule = row.original && plan.rules[row.original.rule];
       if (rule && !review.independent) {
         inlineCode(box, rule.text);
@@ -419,7 +429,15 @@ export function showScenarios(
       const message = add(footer, 'span');
       messages.set(row, message);
       function refresh() {
-        title.textContent = row.edited ? expected + ' · ' + manual : expected;
+        const rules = row.requirements?.join(', ');
+        caseName.textContent =
+          row.id + ' · ' + (rules ?? (row.original ? kinds[row.original.kind] : manual));
+        requirement.hidden = !rules;
+        title.textContent = rules
+          ? expected + ' · ' + t('Theo đặc tả', 'From specification', '仕様')
+          : row.edited
+            ? expected + ' · ' + manual
+            : expected;
         const changed = !!row.original && row.input !== row.original.input;
         diff.textContent = review.independent
           ? ''

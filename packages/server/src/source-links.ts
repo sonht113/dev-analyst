@@ -54,6 +54,7 @@ export function createSourceLinks(
       if (
         !a ||
         !b ||
+        edge.spread ||
         a.line !== b.line ||
         a.line < start.line ||
         b.line > end.line ||

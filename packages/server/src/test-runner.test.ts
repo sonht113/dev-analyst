@@ -1,0 +1,106 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { planMutants } from '@devanalyst/analyzer';
+import { expect, it } from 'vitest';
+import { runMutants, runVitest } from './test-runner.js';
+
+const source = [
+  'export function fee(total: number) {',
+  '  if (total >= 100) return 0;',
+  '  return 20;',
+  '}',
+  '',
+].join('\n');
+const draftFor = (rows: readonly [string, number, number][]) => {
+  const code = [
+    "import { describe, expect, it } from 'vitest';",
+    "import { fee as subject } from './fee.js';",
+    "describe('fee', () => {",
+    ...rows.map(
+      ([id, input, expected]) =>
+        `  it('${id} · case', () => { expect(subject(${input})).toBe(${expected}); });`,
+    ),
+    '});',
+    '',
+  ].join('\n');
+  return {
+    stage: 'ready' as const,
+    target: randomUUID(),
+    grant: randomUUID(),
+    destination: null,
+    file: 'fee.test.ts',
+    code,
+    subject: 'fee.ts',
+    lines: rows.map(([id], index) => ({ id, line: index + 4 })),
+  };
+};
+
+it('separates caught, missed, stuck and unusable faults without changing the source', async () => {
+  // Vitest resolves from the workspace, so the isolated project stays inside it.
+  const root = await mkdtemp(resolve('tests/fixtures/.mutants-'));
+  const signal = new AbortController().signal;
+  const current = () => Promise.resolve(true);
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'fee.ts'), source);
+    const weak = draftFor([
+      ['R1', 50, 20],
+      ['R2', 150, 0],
+    ]);
+    await writeFile(join(root, weak.file), weak.code);
+    expect(await runVitest(root, weak, signal, current)).toMatchObject({ failed: [] });
+    const plan = planMutants(source, 'fee.ts', 'fee');
+    expect(plan.mutants.map((m) => m.after)).toEqual(['false', 'total > 100']);
+    const before = await runMutants(root, weak, signal, current, plan);
+    expect(before.results.map(({ outcome, by }) => ({ outcome, by }))).toEqual([
+      { outcome: 'caught', by: ['R2'] },
+      { outcome: 'missed', by: [] },
+    ]);
+    // The missing boundary case closes the gap.
+    const strong = draftFor([
+      ['R1', 50, 20],
+      ['R2', 150, 0],
+      ['R3', 100, 0],
+    ]);
+    await writeFile(join(root, strong.file), strong.code);
+    const after = await runMutants(root, strong, signal, current, plan);
+    expect(after.results.map((r) => r.outcome)).toEqual(['caught', 'caught']);
+    expect(after.results[1]?.by).toEqual(['R3']);
+
+    const fault = { id: 'X1', line: 1, before: 'a', after: 'b' };
+    const unusual = {
+      omitted: 3,
+      mutants: [
+        { ...fault, code: "throw new Error('broken module')" },
+        { ...fault, code: 'export function fee() { while (true); }' },
+        { ...fault, code: source },
+      ],
+    };
+    const report = await runMutants(root, strong, signal, current, unusual, {
+      each: 4000,
+      total: 11000,
+    });
+    expect(report.omitted).toBe(3);
+    expect(report.results.map((r) => r.outcome).slice(0, 2)).toEqual(['failed', 'timeout']);
+    // A replacement that the test never imports must not count as missed.
+    const unused = await runMutants(
+      root,
+      { ...strong, subject: 'other.ts' },
+      signal,
+      current,
+      plan,
+    );
+    expect(unused.results.map((r) => r.outcome)).toEqual(['failed', 'failed']);
+    const aborted = await runMutants(root, strong, AbortSignal.abort(), current, plan);
+    expect(aborted.results.map((r) => r.outcome)).toEqual(['skipped', 'skipped']);
+    const exhausted = await runMutants(root, strong, signal, current, plan, {
+      each: 1000,
+      total: 0,
+    });
+    expect(exhausted.results.map((r) => r.outcome)).toEqual(['skipped', 'skipped']);
+    expect(await readFile(join(root, 'fee.ts'), 'utf8')).toBe(source);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60000);

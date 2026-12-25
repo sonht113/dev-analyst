@@ -203,12 +203,23 @@ describe('Ant Design button provenance', () => {
       (code.split('\n')[1] ?? '').indexOf('<Save') + 1,
     );
   });
+  it('maps a select to its root element and keeps forwarded and explicit refs', () => {
+    const code = `import { Select as Pick } from 'antd';import Plain from 'antd/es/select';
+      export function Controls(props){return <div><Pick {...props} options={[]}/><Plain ref={props.inner}/></div>}`;
+    const result = instrument(code);
+    expect(result.manifest.sites.map((s) => s.tag)).toEqual(['div', 'div', 'div']);
+    expect(result.code).toContain('.keep(props, true)');
+    expect(result.code).toContain('.ref(2, (props.inner))');
+  });
   it.each([
     "import { Button } from 'other';const App=()=> <Button/>",
     "import type { Button } from 'antd';const App=()=> <Button/>",
     "import { Button } from 'antd';function Row({Button}){return <Button/>}",
     "import { Button } from 'antd';const App=()=> <Button href='/go'/>",
     "import { Button } from 'antd';const App=()=> <Button.Group/>",
+    "import { Select } from 'other';const App=()=> <Select/>",
+    "import { Select } from 'antd';const App=()=> <Select.Option/>",
+    "import { Select } from 'antd';function Row({Select}){return <Select/>}",
   ])('skips unsafe or non-button uses: %s', (code) =>
     expect(instrument(code).manifest.sites).toEqual([]),
   );

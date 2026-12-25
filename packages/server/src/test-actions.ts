@@ -4,13 +4,19 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import type { DevAnalystConfig } from '@devanalyst/core';
-import type { VitestMerge } from '@devanalyst/analyzer';
+import type { MutationPlan, VitestMerge } from '@devanalyst/analyzer';
 import { commitEdit } from './source-edit.js';
 import { fields } from './source-review.js';
-import { runVitest, type ReadyDraft, type Outcome } from './test-runner.js';
+import {
+  runMutants,
+  runVitest,
+  type MutationReport,
+  type Outcome,
+  type ReadyDraft,
+} from './test-runner.js';
 import { renderTestReview } from './test-action-ui.js';
 
-type Action = 'write' | 'merge' | 'run';
+type Action = 'write' | 'merge' | 'run' | 'mutate';
 type State = 'conflict' | 'denied' | 'stale' | 'absent' | 'saved' | VitestMerge['kind'];
 const digest = (code: string) => createHash('sha256').update(code).digest('hex');
 interface Session {
@@ -22,10 +28,15 @@ interface Session {
   expires: number;
   controller: AbortController;
   timer: NodeJS.Timeout;
-  decision?: { key: string; action: Action; origin: string };
+  decisions?: { key: string; action: Action; origin: string }[];
   result?: Outcome;
+  mutants: ((source: string) => MutationPlan) | undefined;
+  mutation?: MutationReport;
   writing?: { hash: string; until: number };
 }
+
+const passed = (result: Outcome | undefined) =>
+  typeof result === 'object' && !result.failed.length && !result.existing?.failed;
 
 // No file, contents, command or arguments come from the browser.
 export function createTestActions(
@@ -50,6 +61,7 @@ export function createTestActions(
     check: Session['check'],
     plan?: Session['plan'],
     subject?: string,
+    mutants?: Session['mutants'],
   ) {
     revoke(client);
     const bound = port();
@@ -66,6 +78,7 @@ export function createTestActions(
       draft: subject ? { ...draft, subject } : draft,
       check,
       plan,
+      mutants: draft.runner || !subject ? undefined : mutants,
       expires: Date.now() + 300000,
       controller: new AbortController(),
       timer: setTimeout(() => revoke(client), 300000).unref(),
@@ -121,8 +134,11 @@ export function createTestActions(
     const body = await fields(request);
     const key = body?.get('key');
     const session =
-      key && [...sessions.values()].find((s) => (review ? s.draft.grant : s.decision?.key) === key);
-    const decision = session && session.decision;
+      key &&
+      [...sessions.values()].find((s) =>
+        review ? s.draft.grant === key : s.decisions?.some((d) => d.key === key),
+      );
+    const decision = session ? session.decisions?.find((d) => d.key === key) : undefined;
     const origin = review ? request.headers.origin : decision && decision.origin;
     if (
       !session ||
@@ -135,22 +151,26 @@ export function createTestActions(
       response.writeHead(403).end();
       return;
     }
-    // Consume the frame-only capability synchronously, including on failure.
-    delete session.decision;
+    // Consume every frame-only capability synchronously, including on failure.
+    delete session.decisions;
     const language = body.get('language');
     const { draft, controller } = session;
     const render = (state: State | 'error' | 'busy', action?: Action) => {
-      const token = randomUUID();
-      if (action) session.decision = { key: token, origin, action };
+      const result = state === 'saved' ? session.result : undefined;
+      // A fault is only informative when every test passed on the original source.
+      const actions: Action[] = action ? [action] : [];
+      if (action === 'run' && session.mutants && passed(result)) actions.push('mutate');
+      const decisions = actions.map((action) => ({ key: randomUUID(), origin, action }));
+      session.decisions = decisions;
       renderTestReview(response, {
         origin,
         language,
         draft,
         change: session.preview?.change,
         state,
-        action,
-        token,
-        result: state === 'saved' ? session.result : undefined,
+        decisions,
+        result,
+        mutation: state === 'saved' ? session.mutation : undefined,
       });
     };
     if (busy) return render('busy');
@@ -198,11 +218,30 @@ export function createTestActions(
           session.savedHash = session.writing.hash;
           state = await inspect(session);
         } else if (decision.action === 'run' && source.runTests && state === 'saved') {
+          delete session.mutation;
           session.result = await runVitest(
             await realpath(root),
             preview?.change.kind === 'merge' ? { ...draft, merged: preview.change } : draft,
             signal,
             async () => (await inspect(session)) === 'saved',
+          );
+          state = await inspect(session);
+        } else if (
+          decision.action === 'mutate' &&
+          source.runTests &&
+          state === 'saved' &&
+          session.mutants &&
+          draft.subject &&
+          passed(session.result)
+        ) {
+          delete session.mutation;
+          const plan = session.mutants(await (await access).readSource(draft.subject));
+          session.mutation = await runMutants(
+            await realpath(root),
+            preview?.change.kind === 'merge' ? { ...draft, merged: preview.change } : draft,
+            signal,
+            async () => (await inspect(session)) === 'saved',
+            plan,
           );
           state = await inspect(session);
         } else return render(state === 'saved' ? 'stale' : state);

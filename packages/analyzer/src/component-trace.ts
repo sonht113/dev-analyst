@@ -302,7 +302,7 @@ export class ComponentTracer {
     return this.model.components.get(fn) ?? null;
   }
   /** Component whose remaining props an expression holds: `...rest`, `props`, or `rest` taken from it. */
-  private restOf(
+  restOf(
     expression: ts.Expression,
   ): { readonly component: ComponentInfo; readonly taken: ReadonlySet<string> } | null {
     const node = unwrap(expression);

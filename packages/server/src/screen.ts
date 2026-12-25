@@ -303,8 +303,8 @@ export function createScreenService(options: {
           (await view.testDependencies(output, savedHash));
         report.draft = await testDraft({
           request: draft,
-          register: (ready, check, plan) =>
-            options.testActions?.register(client, ready, check, plan, target.source.file),
+          register: (ready, check, plan, mutants) =>
+            options.testActions?.register(client, ready, check, plan, target.source.file, mutants),
           target,
           range,
           graph: report.graph,

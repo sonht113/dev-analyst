@@ -3,15 +3,15 @@ import type { TestPlan, TestShape, TestScenario } from '@devanalyst/core';
 import type { StaticProject } from './project.js';
 import type { AnalysisBudget } from './analysis-options.js';
 import { sourceOf, unwrap } from './syntax.js';
-import { resultAnnotation } from './testability.js';
+import { parameterShape, resultPlan } from './test-results.js';
 import {
   callable,
   declaration,
   inferValue,
   literal,
+  mainShape,
   safeName,
   safeText,
-  shapeReader,
   type Data,
   type Scalar,
 } from './scenario-values.js';
@@ -32,20 +32,17 @@ function sample(shape: TestShape): Data {
       return true;
     case 'null':
       return null;
+    case 'union':
+      return sample(mainShape(shape));
+    case 'json':
+      return 'sample';
+    case 'map':
+      return { sample: sample(shape.item) };
   }
 }
 function record(value: Data | undefined): value is Record<string, Data> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
-function resultTypes(type: ts.Type): TestPlan['returns'] {
-  if (type.isUnion()) return [...new Set(type.types.flatMap(resultTypes))];
-  if (type.flags & ts.TypeFlags.BooleanLike) return ['boolean'];
-  if (type.flags & ts.TypeFlags.NumberLike) return ['number'];
-  if (type.flags & ts.TypeFlags.StringLike) return ['string'];
-  if (type.flags & ts.TypeFlags.Null) return ['null'];
-  return [];
-}
-
 export function suggestCases(
   project: StaticProject,
   node: ts.Node,
@@ -183,26 +180,17 @@ export function suggestCases(
     return plan;
   }
   if (!callable(node) || node.parameters.length > 8) return { ...plan, partial: true };
-  const signature = checker.getSignatureFromDeclaration(node);
-  const read = shapeReader(checker, budget);
-  for (const parameter of node.parameters) {
-    const shape = read(parameter.type);
-    if (!shape || !ts.isIdentifier(parameter.name) || !safeName(parameter.name.text))
-      return { ...plan, parameters: [], partial: true };
-    plan.parameters.push({ name: parameter.name.text, shape });
+  for (const [index, parameter] of node.parameters.entries()) {
+    const shape = parameterShape(checker, parameter, budget);
+    // A destructured input has no name of its own.
+    const name = ts.isIdentifier(parameter.name) ? parameter.name.text : 'arg' + (index + 1);
+    if (!shape || !safeName(name)) return { ...plan, parameters: [], partial: true };
+    plan.parameters.push({ name, shape });
   }
-  if (!signature) return { ...plan, partial: true };
-  const annotation = resultAnnotation(node, checker);
-  const result = read(annotation);
-  if (result?.kind === 'record' || result?.kind === 'array') {
-    plan.resultShape = result;
-    plan.returns = [result.kind];
-  } else
-    plan.returns = resultTypes(
-      annotation
-        ? checker.getTypeFromTypeNode(annotation)
-        : checker.getReturnTypeOfSignature(signature),
-    );
+  const result = resultPlan(checker, node, budget);
+  if (!result) return { ...plan, partial: true };
+  plan.returns = [...result.returns];
+  if (result.shape) plan.resultShape = result.shape;
   const base = plan.parameters.map((p) => sample(p.shape));
   const unique = new Set<string>();
   function add(args: Data[], kind: TestScenario['kind'], rule = 0) {
@@ -227,7 +215,12 @@ export function suggestCases(
     });
   }
   // Start with a satisfying literal for each independent equality guard.
-  for (const [i, p] of plan.parameters.entries()) {
+  const inputs = plan.parameters.map(({ name, shape }) => ({
+    name,
+    shape: mainShape(shape),
+    nullable: shape.kind === 'union' && shape.options.some((option) => option.kind === 'null'),
+  }));
+  for (const [i, p] of inputs.entries()) {
     if (p.shape.kind === 'boolean' && negative.has(p.name)) base[i] = false;
     const guard = comparisons.find((c) => c.name === p.name);
     if (!guard) continue;
@@ -239,7 +232,7 @@ export function suggestCases(
         base[i] = Array<Data>(n).fill(sample(p.shape.item));
     }
   }
-  for (const [i, { name, shape }] of plan.parameters.entries()) {
+  for (const [i, { name, shape, nullable }] of inputs.entries()) {
     const change = (value: Data, kind: TestScenario['kind'], index = 0) =>
       add(
         base.map((v, j) => (i === j ? value : v)),
@@ -247,6 +240,10 @@ export function suggestCases(
         index,
       );
     const arg = base[i];
+    if (nullable) {
+      change(arg ?? null, 'base');
+      change(null, 'branch');
+    }
     if (shape.kind === 'array') {
       const item = sample(shape.item);
       const method = methods.get('filter') ?? methods.get('every') ?? 0;
@@ -323,7 +320,14 @@ export function suggestCases(
         );
     } else {
       change(arg ?? null, 'base');
+      if (shape.kind === 'map') change({}, 'empty');
       if (shape.kind === 'record' && record(arg)) {
+        const { optional } = shape;
+        if (optional)
+          change(
+            Object.fromEntries(Object.entries(arg).filter(([key]) => !optional.includes(key))),
+            'branch',
+          );
         for (const [key, field] of Object.entries(shape.fields)) {
           const related = comparisons.find((c) => c.name === name + '.' + key);
           if (field.kind === 'enum' && related)

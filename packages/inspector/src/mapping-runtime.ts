@@ -17,6 +17,8 @@ interface Binding {
   readonly module: ModuleRecord;
   readonly site: MappingSite;
   ambiguous: boolean;
+  /** The library returned a handle, so the application did not write this DOM element. */
+  control?: boolean;
 }
 /** A React ref callback; React 19 lets it return a cleanup function. */
 export type MappingRefCallback = (node: MappingElement | null) => void | (() => void);
@@ -39,6 +41,27 @@ export interface SourceModuleBinding {
   invalidateSource(message: unknown): void;
 }
 const noop = (): void => undefined;
+function isElement(value: unknown): value is MappingElement {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'nodeType' in value &&
+    value.nodeType === 1 &&
+    'localName' in value &&
+    typeof value.localName === 'string'
+  );
+}
+/** Library controls can return a handle that names its own root element. */
+function handleElement(value: unknown): MappingElement | null {
+  if (typeof value !== 'object' || value === null || isElement(value)) return null;
+  try {
+    const native: unknown = 'nativeElement' in value ? value.nativeElement : null;
+    return isElement(native) ? native : null;
+  } catch {
+    // A throwing getter must not break the application's render.
+    return null;
+  }
+}
 const isObjectRef = (value: unknown): value is { current: unknown } =>
   typeof value === 'object' && value !== null;
 /** Keeps whatever the application passed as `ref` working when no mapping is available. */
@@ -209,14 +232,16 @@ export function createMappingRegistry() {
         const entry = nodes.get(node);
         if (entry) entry.bindings = entry.bindings.filter((item) => item !== binding);
       }
-      return (node) => {
-        if (node === null) {
+      return (value) => {
+        if (value === null) {
           if (last) remove(last);
           last = null;
           return;
         }
-        if (typeof node !== 'object' || node.nodeType !== 1 || typeof node.localName !== 'string')
-          return;
+        const inner = handleElement(value);
+        const node = inner ?? value;
+        if (!isElement(node)) return;
+        binding.control = inner !== null;
         // One React element/ref reused at multiple live positions is ambiguous. Never invent an instance.
         if (track && last && last !== node && last.isConnected) binding.ambiguous = true;
         else if (last && last !== node) remove(last);
@@ -341,6 +366,16 @@ export function createMappingRegistry() {
     const hit = lookup(element);
     return typeof hit === 'string' ? null : (hit.binding.site.component?.id ?? null);
   }
+  /** The mapped library control around an element that the library rendered itself. */
+  function control(element: Element): Element | null {
+    let current = element.parentElement;
+    for (let depth = 0; current && depth < 16; depth += 1) {
+      const hit = lookup(current);
+      if (typeof hit !== 'string') return hit.binding.control ? current : null;
+      current = current.parentElement;
+    }
+    return null;
+  }
   function resolve(element: MappingElement): ElementSourceMapping {
     const observedAt = new Date().toISOString();
     const hit = lookup(element);
@@ -376,7 +411,7 @@ export function createMappingRegistry() {
         window.dispatchEvent(new Event('devanalyst:mapping-invalidated'));
     }
   }
-  return { register, resolve, component, componentId, invalidateSource };
+  return { register, resolve, component, componentId, control, invalidateSource };
 }
 
 type Registry = ReturnType<typeof createMappingRegistry>;
@@ -408,6 +443,11 @@ export function resolveComponentId(element: Element): string | null {
   return active.componentId
     ? active.componentId(element)
     : (active.resolve(element).component?.id ?? null);
+}
+export function resolveControl(element: Element): Element | null {
+  const active = registry();
+  // An older same-origin frame may have initialized the shared registry.
+  return (active as Partial<Registry>).control?.(element) ?? null;
 }
 export function resolveComponentBoundary(element: Element): ComponentBoundary | null {
   return registry().component(element);

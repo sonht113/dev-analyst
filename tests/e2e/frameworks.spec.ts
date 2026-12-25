@@ -2045,6 +2045,198 @@ for (const { expected, matcher, suffix, offline = false } of [
   );
 }
 
+test('Unit Test imports a specification, finds the mismatch and keeps rule text local', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const cli = await claudeFixture({});
+  let app: Awaited<ReturnType<typeof fixture>> | undefined;
+  try {
+    app = await fixture(
+      'react',
+      undefined,
+      'export default ' +
+        JSON.stringify({
+          inspector: { layout: 'ide', language: 'en' },
+          source: { writeTests: true, runTests: true },
+          ai: {
+            enabled: true,
+            autoTranslate: false,
+            generateTests: true,
+            permittedPaths: ['src/**'],
+            providers: { claude: { enabled: true, executable: cli.executable } },
+          },
+        }),
+      true,
+    );
+    const order = (status: string, unitPrice: number) => ({
+      id: 1,
+      customerId: 'sample',
+      customer: 'sample',
+      productId: 'sample',
+      product: 'sample',
+      quantity: 1,
+      unitPrice,
+      status,
+      priority: false,
+      note: '',
+      date: 'sample',
+    });
+    const orders = JSON.stringify([[order('pending', 200), order('shipped', 50)]]);
+    const spec = (version: string) =>
+      [
+        '# Revenue',
+        `## REV-01 · ${version} · activeRevenue`,
+        'Count shipped orders only.',
+        '',
+        '| input | expected |',
+        '| --- | --- |',
+        '| `' + orders + '` | `50` |',
+        '| `[[]]` | `0` |',
+        '',
+        '## REV-02 · v1 · src/entities/order/selectors.ts#activeRevenue',
+        'Refunds need a separate decision.',
+        '',
+        '## CNT-01 · v1 · countByStatus',
+        'Counts one status.',
+      ].join('\n');
+    const frames: string[] = [];
+    page.on('websocket', (socket) =>
+      socket.on('framesent', ({ payload }) => frames.push(String(payload))),
+    );
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const card = page.locator('devanalyst-inspector #panel');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    const tests = card.locator('.test-targets-panel');
+    await tests
+      .getByRole('button', { name: 'activeRevenue', exact: true })
+      .click({ timeout: 15000 });
+    const review = tests.locator('.test-review');
+    const panel = review.locator('.test-spec');
+    await panel.locator('summary').click({ timeout: 15000 });
+    const text = panel.getByRole('textbox', { name: 'Specification text' });
+    await text.fill(spec(''));
+    await panel.getByRole('button', { name: 'Import rules' }).click();
+    await expect(panel.getByRole('listitem')).toContainText(['Missing version']);
+    await expect(review.locator('[data-case=R1]')).toBeVisible();
+    await panel.locator('input[type=file]').setInputFiles({
+      name: 'orders.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(spec('v2')),
+    });
+    await expect(text).toHaveValue(spec('v2'));
+    await panel.getByRole('button', { name: 'Import rules' }).click();
+    await expect(panel.locator('.test-spec-status')).toContainText('rules 1 · examples 2');
+    await expect(panel.locator('.test-spec-status')).toContainText('For other functions 1');
+    await expect(panel.getByRole('listitem')).toContainText(['REV-02 v1 · No example']);
+    const cases = review.locator('[data-case]');
+    await expect(cases).toHaveCount(2);
+    await expect(cases.first().locator('legend')).toContainText('REV-01 v2');
+    await expect(cases.first()).toContainText('Count shipped orders only.');
+    await review.getByRole('button', { name: 'Confirm cases' }).click();
+    const draft = review.locator('.test-draft');
+    await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+    const payload = draft.locator('pre').first();
+    await expect(payload).toContainText('unitTests', { timeout: 15000 });
+    await expect(payload).not.toContainText('REV-01');
+    await review.getByRole('button', { name: 'Generate without AI' }).click();
+    await expect(draft.locator('pre.source-code')).toContainText('[REV-01 v2]', {
+      timeout: 20000,
+    });
+    expect(frames.join('\n')).toContain('REV-01 v2');
+    expect(frames.join('\n')).not.toContain('Count shipped orders only.');
+    // Selecting an element may request its usual explanation. No call may carry the specification.
+    const sent = JSON.stringify(await cli.calls());
+    for (const text of ['REV-01', 'Count shipped orders only.', 'unitTests'])
+      expect(sent).not.toContain(text);
+    await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
+    const frame = draft.frameLocator('iframe');
+    await frame.getByRole('button', { name: 'Write new file' }).click();
+    await frame.getByRole('button', { name: 'Run Vitest' }).click();
+    // The playground also counts pending orders. The specification must expose that.
+    await expect(frame.getByRole('status')).toContainText('1/2 passed', { timeout: 35000 });
+    expect(
+      await readFile(join(app.root, 'src/entities/order/selectors.test.ts'), 'utf8'),
+    ).toContain('[REV-01 v2]');
+    await draft.getByRole('button', { name: 'Close' }).click();
+    await cases.first().locator('input:not([type=checkbox])').fill('250');
+    await expect(cases.first().locator('legend')).not.toContainText('REV-01');
+  } finally {
+    await app?.close();
+    await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+  }
+});
+
+test('Unit Test reports injected faults that the approved cases miss', async ({ page }) => {
+  test.setTimeout(120000);
+  const app = await fixture(
+    'react',
+    undefined,
+    'export default ' +
+      JSON.stringify({
+        inspector: { layout: 'ide', language: 'en' },
+        source: { writeTests: true, runTests: true },
+        ai: { enabled: false },
+      }),
+    true,
+  );
+  try {
+    const subject = join(app.root, 'src/entities/order/selectors.ts');
+    const original = await readFile(subject, 'utf8');
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const card = page.locator('devanalyst-inspector #panel');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    const tests = card.locator('.test-targets-panel');
+    await tests
+      .getByRole('button', { name: 'activeRevenue', exact: true })
+      .click({ timeout: 15000 });
+    const review = tests.locator('.test-review');
+    // An empty list alone passes on the original and on every injected fault.
+    const spec = [
+      '## REV-01 · v1 · activeRevenue',
+      'No orders means no revenue.',
+      '',
+      '| input | expected |',
+      '| --- | --- |',
+      '| `[[]]` | `0` |',
+    ].join('\n');
+    await review.locator('.test-spec summary').click({ timeout: 15000 });
+    await review.getByRole('textbox', { name: 'Specification text' }).fill(spec);
+    await review.getByRole('button', { name: 'Import rules' }).click();
+    await review.getByRole('button', { name: 'Confirm cases' }).click();
+    await review.getByRole('button', { name: 'Generate without AI' }).click();
+    const draft = review.locator('.test-draft');
+    await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
+    const frame = draft.frameLocator('iframe');
+    await frame.getByRole('button', { name: 'Write new file' }).click();
+    const check = frame.getByRole('button', { name: 'Check fault detection' });
+    const run = frame.getByRole('button', { name: 'Run Vitest' });
+    await expect(run).toBeVisible();
+    await expect(check).toHaveCount(0);
+    await run.click();
+    await expect(frame.getByRole('status')).toContainText('1/1 passed', { timeout: 35000 });
+    await expect(run).toBeVisible();
+    await check.click();
+    await expect(frame.getByRole('status')).toContainText(
+      'Injected faults 4 · Caught 0 · Missed 4',
+      {
+        timeout: 65000,
+      },
+    );
+    await expect(frame.getByRole('listitem').first()).toContainText('X1 · L11 Missed');
+    await expect(frame.getByRole('listitem').first()).toContainText('(order) => true');
+    await draft.getByRole('button', { name: 'Close' }).click();
+    await expect(draft.getByRole('status')).toContainText('Missed 4');
+    expect(await readFile(subject, 'utf8')).toBe(original);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Unit Test invalidates confirmed cases on helper and caller changes with the same JSX', async ({
   page,
 }) => {
@@ -2964,6 +3156,98 @@ for (const [name, jsx, selector, event] of [
     },
   );
 }
+
+test('Local component answers each endpoint in order and checks how often it is called', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},source:{writeTests:true,runTests:true},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'src/SaveOrder.tsx'),
+        `export function SaveOrder({ disabled, onClick }: { disabled: boolean; onClick(): void }) {
+  async function save() {
+    const response = await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ name: 'Sample', note: '' }) });
+    if (response.ok) onClick();
+  }
+  return <button id="target" disabled={disabled} onClick={() => save()}>Save</button>;
+}
+`,
+      );
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        "import {createRoot} from 'react-dom/client';import {SaveOrder} from './SaveOrder';function App(){return <main><SaveOrder disabled={false} onClick={()=>{}}/></main>}createRoot(document.getElementById('root')).render(<App/>);",
+      );
+    },
+  );
+  const posts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/api/')) posts.push(request.url());
+  });
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#target');
+  const panel = page.locator('devanalyst-inspector #panel');
+  await panel.locator('.ide-tabs [data-icon=tests]').click();
+  await panel.getByRole('button', { name: 'SaveOrder', exact: true }).click({ timeout: 15000 });
+  const review = panel.locator('.test-review');
+  await review.locator('summary').filter({ hasText: 'Local Vitest setup' }).click();
+  await review.getByRole('checkbox', { name: 'Mock fetch' }).check();
+  await review.getByLabel('Mock API response').selectOption('endpoints');
+  const api = review.locator('.test-api');
+  // The request found in source prefills the first endpoint.
+  await expect(api.getByLabel('Method 1')).toHaveValue('POST');
+  await expect(api.getByLabel('Path 1')).toHaveValue('/api/orders');
+  await review.getByRole('button', { name: 'Confirm cases' }).click();
+  const generate = review.getByRole('button', { name: 'Generate without AI' });
+  await api.getByLabel('Body must contain (JSON, optional) 1').fill('{"name":');
+  await expect(api.getByRole('status')).toContainText('API 1 · The body must be a JSON object');
+  await expect(generate).toBeDisabled();
+  await api.getByLabel('Body must contain (JSON, optional) 1').fill('{"name":"Sample"}');
+  await api.getByLabel('Response 1.1').selectOption('422');
+  await api.getByLabel('JSON body 1.1').fill('{"message":"Invalid input"}');
+  await api.getByRole('button', { name: '+ Next response 1' }).click();
+  await api.getByLabel('Response 1.2').selectOption('201');
+  await expect(api.getByLabel('Response 1.2')).toBeFocused();
+  await api.getByLabel('Delay (ms) 1.2').fill('40');
+  await api.getByLabel('Calls when enabled 1').fill('2');
+  await api.getByLabel('Interactions').fill('2');
+  await expect(api.getByRole('status')).toHaveText('Endpoints ready · 1');
+  await panel.screenshot({ path: test.info().outputPath('endpoints.png') });
+  await generate.click();
+  const draft = review.locator('.test-draft');
+  await expect(draft.locator('pre')).toContainText('"2 × POST /api/orders"');
+  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
+  const frame = draft.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Write new file' }).click();
+  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
+  // The generated file must notice a component that stops sending the reviewed payload.
+  const file = join(app.root, 'src/SaveOrder.tsx');
+  expect(await readFile(join(app.root, 'src/SaveOrder.component.test.ts'), 'utf8')).toContain(
+    'api.settled([2])',
+  );
+  await writeFile(file, (await readFile(file, 'utf8')).replace("name: 'Sample'", "name: 'Other'"));
+  await writeFile(
+    join(app.root, 'check.config.mjs'),
+    "export default {oxc:{jsx:{runtime:'automatic'}},test:{include:['src/SaveOrder.component.test.ts']}}",
+  );
+  const outcome = await promisify(execFile)(
+    process.execPath,
+    [resolve('node_modules/vitest/vitest.mjs'), 'run', '--config', 'check.config.mjs'],
+    { cwd: app.root, env: { ...process.env, NO_COLOR: '1' } },
+  ).then(
+    ({ stdout }) => stdout,
+    (error: { stdout: string; stderr: string }) => error.stdout + error.stderr,
+  );
+  expect(outcome).toContain('POST /api/orders');
+  expect(outcome).toMatch(/1 failed \| 1 passed/);
+  expect(posts).toEqual([]);
+});
 
 test('Playwright handoff replays an authenticated local POST across a full navigation', async ({
   page,

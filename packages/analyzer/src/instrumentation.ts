@@ -174,9 +174,10 @@ export function instrumentReactSource(
     return null;
   }
   const editor = new MagicString(code);
-  // Ant Design's Button forwards a native ref. Only trust a direct, unshadowed
-  // value import. The runtime still requires a matching live DOM tag.
-  const buttons = new Set<string>();
+  // Ant Design's Button forwards a native ref. Its Select returns a handle whose
+  // `nativeElement` is the root div. Only trust a direct, unshadowed value import.
+  // The runtime still requires a matching live DOM tag.
+  const library = new Map<string, 'button' | 'div'>();
   for (const statement of ast.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue;
@@ -185,10 +186,15 @@ export function instrumentReactSource(
     const from = statement.moduleSpecifier.text;
     if (from === 'antd' && clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
       for (const item of clause.namedBindings.elements)
-        if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'Button')
-          buttons.add(item.name.text);
+        if (!item.isTypeOnly) {
+          const imported = (item.propertyName ?? item.name).text;
+          if (imported === 'Button') library.set(item.name.text, 'button');
+          if (imported === 'Select') library.set(item.name.text, 'div');
+        }
     }
-    if (clause.name && /^antd\/(es|lib)\/button$/.test(from)) buttons.add(clause.name.text);
+    const direct = /^antd\/(?:es|lib)\/(button|select)$/.exec(from)?.[1];
+    if (clause.name && direct)
+      library.set(clause.name.text, direct === 'button' ? 'button' : 'div');
   }
   const identifierNames = new Set<string>();
   function names(node: ts.Node): void {
@@ -196,7 +202,7 @@ export function instrumentReactSource(
       identifierNames.add(node.text);
       const parent = node.parent;
       if (
-        buttons.has(node.text) &&
+        library.has(node.text) &&
         (ts.isVariableDeclaration(parent) ||
           ts.isParameter(parent) ||
           ts.isBindingElement(parent) ||
@@ -209,7 +215,7 @@ export function instrumentReactSource(
           ts.isImportEqualsDeclaration(parent)) &&
         parent.name === node
       )
-        buttons.delete(node.text);
+        library.delete(node.text);
     }
     ts.forEachChild(node, names);
   }
@@ -227,9 +233,9 @@ export function instrumentReactSource(
   function visit(node: ts.Node): void {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const name = node.tagName.getText(ast);
-      const button = buttons.has(name) && /^[A-Z]/.test(name);
+      const control = /^[A-Z]/.test(name) ? library.get(name) : undefined;
       if (
-        button &&
+        control === 'button' &&
         node.attributes.properties.some(
           (attr) => ts.isJsxAttribute(attr) && attr.name.getText(ast) === 'href',
         )
@@ -237,7 +243,7 @@ export function instrumentReactSource(
         ts.forEachChild(node, visit);
         return;
       }
-      const tag = button ? 'button' : name;
+      const tag = control ?? name;
       if (/^[a-z][a-zA-Z0-9-]*$/.test(tag)) {
         const component = owner(node);
         const scope = `${component?.id ?? 'module'}:${tag}`;

@@ -7,14 +7,39 @@ export type ReviewRow = {
   expected: string;
   note: string;
   edited: boolean;
+  // Rule IDs with versions. Present only while both values match the specification.
+  requirements?: string[] | undefined;
+  rule?: string;
 };
-function safe(value: string) {
+export function safe(value: string) {
   return (
     value.length <= 160 &&
     !/\p{Cc}|@|:\/\/|bearer\s|password|passwd|secret|token|credential|[A-Za-z0-9+/=_-]{32,}/iu.test(
       value,
     )
   );
+}
+const sensitive =
+  /password|secret|token|credential|authorization|api_?key|private_?key|__proto__|^constructor$|^prototype$/i;
+// The declared type gives no structure here, so only size, text and names can be checked.
+export function cleanJson(value: unknown, depth = 0): unknown {
+  if (depth > 8) throw Error();
+  if (Array.isArray(value) && value.length <= 32) return value.map((v) => cleanJson(v, depth + 1));
+  if (value && typeof value === 'object' && !Array.isArray(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([name, item]) => {
+        if (name.length > 64 || sensitive.test(name)) throw Error();
+        return [name, cleanJson(item, depth + 1)];
+      }),
+    );
+  if (
+    value === null ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' && safe(value))
+  )
+    return value;
+  throw Error();
 }
 function clean(value: unknown, shape: TestShape): unknown {
   if (
@@ -23,6 +48,28 @@ function clean(value: unknown, shape: TestShape): unknown {
   )
     throw Error();
   switch (shape.kind) {
+    case 'json':
+      return cleanJson(value);
+    case 'map':
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const entries = Object.entries(value);
+        if (
+          entries.length > 32 ||
+          entries.some(([name]) => name.length > 64 || sensitive.test(name))
+        )
+          break;
+        return Object.fromEntries(entries.map(([name, item]) => [name, clean(item, shape.item)]));
+      }
+      break;
+    case 'union':
+      for (const option of shape.options) {
+        try {
+          return clean(value, option);
+        } catch {
+          // Try the next declared alternative.
+        }
+      }
+      break;
     case 'array':
       if (Array.isArray(value) && value.length <= 32) return value.map((v) => clean(v, shape.item));
       break;
@@ -31,18 +78,13 @@ function clean(value: unknown, shape: TestShape): unknown {
         value &&
         typeof value === 'object' &&
         !Array.isArray(value) &&
-        Object.keys(value).length === Object.keys(shape.fields).length
+        Object.keys(value).every((name) => Object.hasOwn(shape.fields, name))
       ) {
         return Object.fromEntries(
-          Object.entries(shape.fields).map(([name, item]) => {
-            if (
-              !Object.hasOwn(value, name) ||
-              /password|secret|token|credential|authorization|api_?key|private_?key|__proto__|^constructor$|^prototype$/i.test(
-                name,
-              )
-            )
-              throw Error();
-            return [name, clean(Reflect.get(value, name), item)];
+          Object.entries(shape.fields).flatMap(([name, item]) => {
+            if (!Object.hasOwn(value, name) && shape.optional?.includes(name)) return [];
+            if (!Object.hasOwn(value, name) || sensitive.test(name)) throw Error();
+            return [[name, clean(Reflect.get(value, name), item)]];
           }),
         );
       }
@@ -73,8 +115,9 @@ function validExpected(raw: string, plan: TestPlan) {
   try {
     const value: unknown = JSON.parse(raw);
     if (plan.resultShape) return JSON.stringify(clean(value, plan.resultShape));
-    if (!plan.returns.some((type) => (type === 'null' ? value === null : typeof value === type)))
-      return;
+    const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+    if (!plan.returns.some((type) => type === (kind === 'object' ? 'record' : kind))) return;
+    if (typeof value === 'object') return JSON.stringify(cleanJson(value));
     if (
       (typeof value === 'string' && !safe(value)) ||
       (typeof value === 'number' && !Number.isFinite(value))
@@ -85,9 +128,10 @@ function validExpected(raw: string, plan: TestPlan) {
     return;
   }
 }
+type ReviewedCase = { id: string; input: string; expected: string; requirements?: string[] };
 export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
   const issues = new Map<string, 'invalid' | 'conflict' | 'duplicate' | 'missing'>();
-  const unique = new Map<string, { id: string; input: string; expected: string }>();
+  const unique = new Map<string, ReviewedCase>();
   for (const row of rows) {
     if (!row.selected) continue;
     const input = validArgs(row.input, plan);
@@ -97,9 +141,20 @@ export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
       continue;
     }
     const prior = unique.get(input);
-    if (!prior) unique.set(input, { id: row.id, input, expected });
-    else if (prior.expected === expected) issues.set(row.id, 'duplicate');
-    else {
+    const { requirements } = row;
+    if (!prior)
+      unique.set(input, {
+        id: row.id,
+        input,
+        expected,
+        ...(requirements ? { requirements: [...requirements] } : {}),
+      });
+    else if (prior.expected === expected) {
+      issues.set(row.id, 'duplicate');
+      // Merging equal cases must not lose the second rule.
+      if (requirements)
+        prior.requirements = [...new Set([...(prior.requirements ?? []), ...requirements])];
+    } else {
       issues.set(prior.id, 'conflict');
       issues.set(row.id, 'conflict');
     }
@@ -125,7 +180,7 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     | Readonly<{
         target: string;
         revision: string;
-        cases: ReadonlyArray<Readonly<{ id: string; input: string; expected: string }>>;
+        cases: ReadonlyArray<Readonly<ReviewedCase>>;
       }>
     | undefined;
   function edit(
@@ -139,6 +194,13 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
       row.edited = true;
     }
     if (change.expected !== undefined) row.edited = true;
+    if (
+      (change.input !== undefined && change.input !== row.input) ||
+      (change.expected !== undefined && change.expected !== row.expected)
+    ) {
+      delete row.requirements;
+      delete row.rule;
+    }
     Object.assign(row, change);
   }
   function add() {
@@ -162,6 +224,33 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
       locked = undefined;
     }
   }
+  /** Replace the previous import and unanswered suggestions. Keep the user's own cases. */
+  function applyRequirements(
+    imported: readonly { label: string; rule: string; input: string; expected: string }[],
+  ) {
+    const own = rows.filter(
+      (row) =>
+        !row.requirements &&
+        (row.note.trim() || (row.edited && (!row.original || row.expected.trim()))),
+    );
+    if (!imported.length || imported.length + own.length > 12) return false;
+    independent = true;
+    locked = undefined;
+    const added = imported.map(({ label, rule, input, expected }): ReviewRow => ({
+      id: 'M' + ++counter,
+      selected: true,
+      input,
+      expected,
+      note: '',
+      edited: true,
+      requirements: [label],
+      rule,
+    }));
+    rows.splice(0, rows.length, ...added, ...own);
+    // An inferred answer kept only for its note is still inferred.
+    for (const row of own) if (!row.edited) edit(row, { expected: '', selected: false });
+    return true;
+  }
   function confirm() {
     const { ready, cases } = assessReview(plan, rows);
     locked = ready
@@ -181,6 +270,7 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     edit,
     add,
     remove,
+    applyRequirements,
     confirm,
     get independent() {
       return independent;

@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { TestDraft } from '@devanalyst/core';
-import type { VitestMerge } from '@devanalyst/analyzer';
+import type { MutationPlan, VitestMerge } from '@devanalyst/analyzer';
 
 export type ReadyDraft = Extract<TestDraft, { stage: 'ready' }>;
 type RunDraft = ReadyDraft & { subject?: string; merged?: Extract<VitestMerge, { kind: 'merge' }> };
@@ -149,13 +149,17 @@ export async function runVitest(
   draft: RunDraft,
   signal: AbortSignal,
   verify: () => Promise<boolean>,
+  // Replace one module in the temporary process. The workspace file is never written.
+  mutation?: { code: string; timeout: number },
 ): Promise<Outcome> {
   // include is a glob. Accept only literal paths, even if the project supports other filenames.
   if (!/^[\p{L}\p{N}_. @$/-]+\.(test|spec)\.tsx?$/u.test(draft.file)) return 'error';
   const jest = draft.runner === 'jest';
   const req = createRequire(join(root, 'package.json'));
   const subject = draft.subject;
+  if (mutation && (jest || !subject)) return 'error';
   const coverage =
+    !mutation &&
     subject &&
     /^[\p{L}\p{N}_. @$/-]+\.tsx?$/u.test(subject) &&
     !subject.startsWith('/') &&
@@ -236,9 +240,25 @@ export async function runVitest(
             testTimeout: 5000,
           },
         };
+    const loaded = join(temp, 'mutant-loaded');
+    // Without the marker an unused replacement would look like an undetected fault.
+    const plugin =
+      mutation && subject
+        ? "import { writeFileSync } from 'node:fs';\nconst file=" +
+          JSON.stringify(resolve(root, subject).replaceAll('\\', '/')) +
+          ';\nconst plugins=[{name:"devanalyst-mutant",enforce:"pre",load(id){' +
+          'if(id.split("?")[0].replaceAll("\\\\","/")!==file)return;' +
+          'writeFileSync(' +
+          JSON.stringify(loaded) +
+          ',"");return ' +
+          JSON.stringify(mutation.code) +
+          ';}}];\n'
+        : '';
     await writeFile(
       config,
-      (jest ? 'module.exports=' : 'export default ') + JSON.stringify(settings),
+      plugin +
+        (jest ? 'module.exports=' : 'export default ') +
+        (plugin ? '{plugins,...' + JSON.stringify(settings) + '}' : JSON.stringify(settings)),
       {
         flag: 'wx',
         mode: 0o600,
@@ -254,7 +274,7 @@ export async function runVitest(
     if (process.env['SystemRoot']) env['SystemRoot'] = process.env['SystemRoot'];
     if (!(await verify()) || signal.aborted) return 'error';
     const started = Date.now();
-    const limit = AbortSignal.timeout(30000);
+    const limit = AbortSignal.timeout(mutation?.timeout ?? 30000);
     const output = join(temp, 'report.json');
     const exit = await new Promise<number | null>((done) => {
       execFile(
@@ -298,6 +318,7 @@ export async function runVitest(
     });
     if (limit.aborted) return 'timeout';
     if (signal.aborted || exit === null) return 'error';
+    if (mutation) await access(loaded);
     // Vitest 5 defaults to writing its report in the project. Keep it private and bounded.
     const report = await open(output, 'r');
     try {
@@ -327,4 +348,49 @@ export async function runVitest(
   } finally {
     await rm(temp, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+export interface MutationReport {
+  results: {
+    id: string;
+    line: number;
+    before: string;
+    after: string;
+    outcome: 'caught' | 'missed' | 'timeout' | 'failed' | 'skipped';
+    /** New case IDs that failed. Empty when only an existing test noticed. */
+    by: string[];
+  }[];
+  omitted: number;
+  duration: number;
+}
+/** Run each fault separately against a test file that already passed on the original source. */
+export async function runMutants(
+  root: string,
+  draft: RunDraft,
+  signal: AbortSignal,
+  verify: () => Promise<boolean>,
+  plan: MutationPlan,
+  limits = { each: 10000, total: 60000 },
+): Promise<MutationReport> {
+  const started = Date.now();
+  const results: MutationReport['results'] = [];
+  for (const { code, id, line, before, after } of plan.mutants) {
+    let outcome: MutationReport['results'][number]['outcome'] = 'skipped';
+    let by: string[] = [];
+    // Too little time left would report a slow start as a timeout.
+    if (Date.now() - started + limits.each <= limits.total && !signal.aborted) {
+      const result = await runVitest(root, draft, signal, verify, {
+        code,
+        timeout: limits.each,
+      });
+      if (result === 'timeout') outcome = 'timeout';
+      else if (typeof result === 'string') outcome = 'failed';
+      else {
+        by = result.failed;
+        outcome = by.length || result.existing?.failed ? 'caught' : 'missed';
+      }
+    }
+    results.push({ id, line, before, after, outcome, by });
+  }
+  return { results, omitted: plan.omitted, duration: Date.now() - started };
 }

@@ -42,46 +42,250 @@ export function literal(node: ts.Node): Scalar | undefined {
   if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (node.kind === ts.SyntaxKind.NullKeyword) return null;
 }
+const utilities = new Set([
+  'Array',
+  'NonNullable',
+  'Omit',
+  'Partial',
+  'Pick',
+  'Readonly',
+  'ReadonlyArray',
+  'Record',
+  'Required',
+]);
+/** The closed host has no standard library, so built-in utility types have no symbol. */
+export function utilityName(checker: ts.TypeChecker, node: ts.TypeNode): string | undefined {
+  return ts.isTypeReferenceNode(node) &&
+    ts.isIdentifier(node.typeName) &&
+    utilities.has(node.typeName.text) &&
+    !checker.getSymbolAtLocation(node.typeName)?.declarations?.length
+    ? node.typeName.text
+    : undefined;
+}
+type RecordShape = Extract<TestShape, { kind: 'record' }>;
+/** The first usable alternative of a union. Null is covered by a separate case. */
+export function mainShape(shape: TestShape): TestShape {
+  if (shape.kind !== 'union') return shape;
+  return shape.options.find((option) => option.kind !== 'null') ?? shape;
+}
 export function shapeReader(checker: ts.TypeChecker, budget: AnalysisBudget) {
-  let count = 0;
-  function read(node: ts.TypeNode | undefined, depth = 0): TestShape | undefined {
+  let visits = 0;
+  // The browser accepts up to 80 nested shapes. Larger records are not practical to fill in.
+  function size(shape: TestShape): number {
+    if (shape.kind === 'array' || shape.kind === 'map') return 1 + size(shape.item);
+    const parts =
+      shape.kind === 'record'
+        ? Object.values(shape.fields)
+        : shape.kind === 'union'
+          ? shape.options
+          : [];
+    return parts.reduce((total, part) => total + size(part), 1);
+  }
+  /** Only `keyof` can exceed the enum limit, and only as an intermediate step. */
+  function fits(shape: TestShape): boolean {
+    if (shape.kind === 'enum') return shape.values.length <= 16;
+    if (shape.kind === 'array' || shape.kind === 'map') return fits(shape.item);
+    if (shape.kind === 'union') return shape.options.every(fits);
+    return shape.kind !== 'record' || Object.values(shape.fields).every(fits);
+  }
+  function read(node: ts.TypeNode | undefined): TestShape | undefined {
+    const shape = visit(node, 0);
+    return shape && size(shape) <= 80 && fits(shape) ? shape : undefined;
+  }
+  function visit(node: ts.TypeNode | undefined, depth: number): TestShape | undefined {
     budget.check();
-    if (!node || depth > 8 || ++count > 80) return;
-    if (ts.isTypeOperatorNode(node) || ts.isParenthesizedTypeNode(node))
-      return read(node.type, depth + 1);
+    if (!node || depth > 8 || ++visits > 512) return;
+    if (ts.isParenthesizedTypeNode(node)) return visit(node.type, depth + 1);
+    if (ts.isTypeOperatorNode(node))
+      return node.operator === ts.SyntaxKind.ReadonlyKeyword
+        ? visit(node.type, depth + 1)
+        : node.operator === ts.SyntaxKind.KeyOfKeyword
+          ? keysOf(node.type, depth)
+          : literals(node);
     if (ts.isArrayTypeNode(node)) {
-      const item = read(node.elementType, depth + 1);
+      const item = visit(node.elementType, depth + 1);
       return item ? { kind: 'array', item } : undefined;
     }
     if (node.kind === ts.SyntaxKind.NumberKeyword) return { kind: 'number' };
     if (node.kind === ts.SyntaxKind.BooleanKeyword) return { kind: 'boolean' };
     if (node.kind === ts.SyntaxKind.StringKeyword) return { kind: 'string' };
-    if (ts.isLiteralTypeNode(node) || ts.isUnionTypeNode(node)) {
-      const values: Scalar[] = [];
-      for (const part of ts.isUnionTypeNode(node) ? node.types : [node]) {
-        const value = ts.isLiteralTypeNode(part) ? literal(part.literal) : undefined;
-        if (value === undefined || values.length >= 16) return;
-        values.push(value);
-      }
-      return { kind: 'enum', values };
+    if (node.kind === ts.SyntaxKind.UnknownKeyword) return { kind: 'json' };
+    if (ts.isLiteralTypeNode(node)) {
+      if (node.literal.kind === ts.SyntaxKind.NullKeyword) return { kind: 'null' };
+      const value = literal(node.literal);
+      return value === undefined ? undefined : { kind: 'enum', values: [value] };
     }
-    const decl = ts.isTypeReferenceNode(node) ? declaration(checker, node.typeName) : node;
+    if (ts.isUnionTypeNode(node)) return union(node.types, depth);
+    if (ts.isIntersectionTypeNode(node)) return merge(node.types, depth);
+    if (ts.isIndexedAccessTypeNode(node)) return member(node, depth) ?? literals(node);
+    if (ts.isTypeQueryNode(node)) return literals(node);
+    if (ts.isTypeLiteralNode(node)) return members(node.members, depth);
+    if (!ts.isTypeReferenceNode(node)) return;
+    const utility = utilityName(checker, node);
+    if (utility) return builtIn(utility, node.typeArguments ?? [], depth);
+    if (node.typeArguments?.length) return;
+    const decl = declaration(checker, node.typeName);
     if (!decl) return;
-    if (ts.isTypeAliasDeclaration(decl)) return read(decl.type, depth + 1);
-    if (!ts.isInterfaceDeclaration(decl) && !ts.isTypeLiteralNode(decl)) return;
+    if (ts.isTypeAliasDeclaration(decl)) return visit(decl.type, depth + 1);
+    if (ts.isEnumDeclaration(decl)) return enumeration(decl.members);
+    if (ts.isEnumMember(decl)) return enumeration([decl]);
+    if (!ts.isInterfaceDeclaration(decl) || decl.typeParameters) return;
+    const own = members(decl.members, depth);
+    const bases = decl.heritageClauses?.flatMap((clause) => [...clause.types]) ?? [];
+    if (!own || !bases.length) return own;
+    const inherited: RecordShape[] = [];
+    for (const base of bases) {
+      const parent = base.typeArguments ? undefined : declaration(checker, base.expression);
+      const shape =
+        parent && ts.isInterfaceDeclaration(parent) && !parent.heritageClauses
+          ? members(parent.members, depth + 1)
+          : parent && ts.isTypeAliasDeclaration(parent)
+            ? visit(parent.type, depth + 1)
+            : undefined;
+      if (shape?.kind !== 'record') return;
+      inherited.push(shape);
+    }
+    return combine([...inherited, own]);
+  }
+  function members(list: readonly ts.TypeElement[], depth: number): RecordShape | undefined {
     const fields: Record<string, TestShape> = {};
-    for (const field of decl.members) {
+    const optional: string[] = [];
+    for (const field of list) {
       if (
         !ts.isPropertySignature(field) ||
         !ts.isIdentifier(field.name) ||
         !safeName(field.name.text)
       )
         return;
-      const shape = read(field.type, depth + 1);
+      const shape = visit(field.type, depth + 1);
       if (!shape) return;
       fields[field.name.text] = shape;
+      if (field.questionToken) optional.push(field.name.text);
     }
-    return { kind: 'record', fields };
+    return { kind: 'record', fields, ...(optional.length ? { optional } : {}) };
+  }
+  function keysOf(node: ts.TypeNode, depth: number): TestShape | undefined {
+    const shape = visit(node, depth + 1);
+    const names = shape?.kind === 'record' ? Object.keys(shape.fields) : [];
+    return names.length && names.length <= 80 ? { kind: 'enum', values: names } : undefined;
+  }
+  /** Follow `Detail['items'][number]` through the declared record or array. */
+  function member(node: ts.IndexedAccessTypeNode, depth: number): TestShape | undefined {
+    const shape = visit(node.objectType, depth + 1);
+    if (shape?.kind === 'array' && node.indexType.kind === ts.SyntaxKind.NumberKeyword)
+      return shape.item;
+    if (shape?.kind !== 'record' || !ts.isLiteralTypeNode(node.indexType)) return;
+    const name = literal(node.indexType.literal);
+    return typeof name === 'string' && Object.hasOwn(shape.fields, name)
+      ? shape.fields[name]
+      : undefined;
+  }
+  function combine(shapes: readonly RecordShape[]): RecordShape {
+    const fields: Record<string, TestShape> = {};
+    const optional = new Set<string>();
+    for (const shape of shapes)
+      for (const [name, field] of Object.entries(shape.fields)) {
+        fields[name] = field;
+        if (shape.optional?.includes(name)) optional.add(name);
+        else optional.delete(name);
+      }
+    return { kind: 'record', fields, ...(optional.size ? { optional: [...optional] } : {}) };
+  }
+  function merge(nodes: readonly ts.TypeNode[], depth: number): RecordShape | undefined {
+    const shapes: RecordShape[] = [];
+    for (const node of nodes) {
+      const shape = visit(node, depth + 1);
+      if (shape?.kind !== 'record') return;
+      shapes.push(shape);
+    }
+    return combine(shapes);
+  }
+  // JSON cannot carry undefined, so that alternative is left to the caller to report.
+  function union(nodes: readonly ts.TypeNode[], depth: number): TestShape | undefined {
+    const values: Scalar[] = [];
+    const options: TestShape[] = [];
+    for (const node of nodes) {
+      if (node.kind === ts.SyntaxKind.UndefinedKeyword) continue;
+      const shape = visit(node, depth + 1);
+      if (!shape) return;
+      if (shape.kind === 'enum') values.push(...shape.values);
+      else if (shape.kind === 'null') values.push(null);
+      else if (shape.kind === 'union') options.push(...shape.options);
+      else options.push(shape);
+    }
+    if (values.length > 16) return;
+    if (!options.length) return values.length ? { kind: 'enum', values } : undefined;
+    if (values.length)
+      options.push(
+        values.every((value) => value === null) ? { kind: 'null' } : { kind: 'enum', values },
+      );
+    return options.length === 1
+      ? options[0]
+      : options.length <= 8
+        ? { kind: 'union', options }
+        : undefined;
+  }
+  function enumeration(list: readonly ts.EnumMember[]): TestShape | undefined {
+    const values = list.map((member) => checker.getConstantValue(member));
+    if (values.some((value) => typeof value === 'string' && !safeText(value))) return;
+    const known = values.filter((value) => value !== undefined);
+    if (!known.length || known.length !== values.length) return;
+    if (known.length <= 16) return { kind: 'enum', values: known };
+    if (known.every((value) => typeof value === 'string')) return { kind: 'string' };
+    return known.every((value) => typeof value === 'number') ? { kind: 'number' } : undefined;
+  }
+  /** Resolve forms such as `keyof T` or `(typeof options)[number]['value']` to literals. */
+  function literals(node: ts.TypeNode): TestShape | undefined {
+    const type = checker.getTypeFromTypeNode(node);
+    const values: Scalar[] = [];
+    for (const part of type.isUnion() ? type.types : [type]) {
+      if (part.isStringLiteral() && safeText(part.value)) values.push(part.value);
+      else if (part.isNumberLiteral()) values.push(part.value);
+      else if (part.flags & ts.TypeFlags.Null) values.push(null);
+      else if (part.flags & ts.TypeFlags.Undefined) continue;
+      else if (type.isUnion()) return;
+      else if (part.flags & ts.TypeFlags.String) return { kind: 'string' };
+      else if (part.flags & ts.TypeFlags.Number) return { kind: 'number' };
+      else return;
+    }
+    return values.length && values.length <= 16 ? { kind: 'enum', values } : undefined;
+  }
+  function builtIn(
+    name: string,
+    args: readonly ts.TypeNode[],
+    depth: number,
+  ): TestShape | undefined {
+    const [subject, second] = args;
+    if (name === 'Record') {
+      const keys = visit(subject, depth + 1);
+      const item = visit(second, depth + 1);
+      if (!keys || !item) return;
+      if (keys.kind === 'string') return { kind: 'map', item };
+      if (keys.kind !== 'enum') return;
+      const names = keys.values.filter((key) => typeof key === 'string');
+      if (names.length !== keys.values.length || !names.every(safeName)) return;
+      return { kind: 'record', fields: Object.fromEntries(names.map((key) => [key, item])) };
+    }
+    const shape = visit(subject, depth + 1);
+    if (!shape) return;
+    if (name === 'Array' || name === 'ReadonlyArray') return { kind: 'array', item: shape };
+    if (name === 'NonNullable') return mainShape(shape);
+    if (name === 'Readonly' || shape.kind === 'json' || shape.kind === 'map') return shape;
+    if (shape.kind !== 'record') return;
+    if (name === 'Partial') return { ...shape, optional: Object.keys(shape.fields) };
+    if (name === 'Required') return { kind: 'record', fields: shape.fields };
+    const keys = visit(second, depth + 1);
+    if (keys?.kind !== 'enum') return;
+    const listed = new Set(keys.values);
+    const kept = Object.keys(shape.fields).filter((key) => listed.has(key) === (name === 'Pick'));
+    const optional = shape.optional?.filter((key) => kept.includes(key));
+    return {
+      kind: 'record',
+      fields: Object.fromEntries(
+        Object.entries(shape.fields).filter(([key]) => kept.includes(key)),
+      ),
+      ...(optional?.length ? { optional } : {}),
+    };
   }
   return read;
 }

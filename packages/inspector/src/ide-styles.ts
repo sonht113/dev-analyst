@@ -183,6 +183,25 @@ export const ideStyles = `
 .test-review th {background:var(--tint);color:var(--active)}
 .test-review tr:nth-child(even){background:var(--surface)}
 .test-review :is(td,th):nth-child(2){width:50%}
+.test-spec {margin:8px 0;padding:4px 12px;border:1px solid var(--line);border-radius:8px}
+.test-spec[open] {padding-bottom:10px}
+.test-spec textarea {min-height:120px}
+.test-spec > button {margin-top:8px}
+.test-spec ul {margin:6px 0;padding-left:18px;max-height:180px;overflow:auto;font:12px/1.6 var(--ui);overflow-wrap:anywhere}
+.test-spec-status[data-state=error] {color:var(--error);font-weight:600}
+.test-review .test-rule {margin:4px 0 8px;color:var(--fg);overflow-wrap:anywhere}
+.test-review .test-rule[hidden] {display:none}
+.test-api {margin:8px 0;padding-top:8px;border-top:1px solid var(--line)}
+.test-api[hidden],.test-api label[hidden] {display:none}
+.test-api-row {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;margin:6px 0}
+.test-api-reply {border-left:2px solid var(--line);padding-left:10px}
+.test-targets-panel .test-api label {display:grid;gap:4px;font-size:12px;min-width:0}
+.test-api label:has(textarea) {flex:1 1 220px}
+.test-api-row > label:has(input:not([type=number])) {flex:1 1 200px}
+#panel.ide .test-review .test-api input[type=number] {width:90px}
+.test-api textarea {min-height:52px}
+.test-api > [role=status] {white-space:pre-line}
+.test-api > [data-state=error] {color:var(--error);font-weight:600}
 .test-draft {margin:10px 0}
 .test-draft:empty {display:none}
 .test-review select {font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 7px;max-width:100%}

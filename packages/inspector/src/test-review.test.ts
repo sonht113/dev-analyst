@@ -117,3 +117,52 @@ it('validates every nested result field and normalizes approved records', () => 
   review.edit(row, { expected: '{"items":[],"count":0}' });
   expect(review.confirm()?.cases[0]?.expected).toBe('{"count":0,"items":[]}');
 });
+
+it('accepts declared alternatives, omitted optional fields and free-form JSON only within limits', () => {
+  const typed: TestPlan = {
+    ...plan,
+    parameters: [
+      {
+        name: 'row',
+        shape: {
+          kind: 'union',
+          options: [
+            {
+              kind: 'record',
+              fields: { id: { kind: 'string' }, note: { kind: 'string' } },
+              optional: ['note'],
+            },
+            { kind: 'null' },
+          ],
+        },
+      },
+      { name: 'counts', shape: { kind: 'map', item: { kind: 'number' } } },
+      { name: 'extra', shape: { kind: 'json' } },
+    ],
+    returns: ['record', 'array', 'null'],
+  };
+  const check = (input: unknown, expected: unknown = null) =>
+    assessReview(typed, [
+      {
+        id: 'M1',
+        selected: true,
+        input: JSON.stringify(input),
+        expected: JSON.stringify(expected),
+        note: '',
+        edited: true,
+      },
+    ]).ready;
+  expect(check([{ id: 'a' }, { x: 1 }, { any: [1, null, 'b'] }], { total: 1 })).toBe(true);
+  expect(check([null, {}, 'text'], [1])).toBe(true);
+  for (const input of [
+    [{ note: 'missing id' }, {}, 1],
+    [{ id: 'a', other: 1 }, {}, 1],
+    [null, { x: 'text' }, 1],
+    [null, [], 1],
+    [null, {}, { password: 'x' }],
+    [null, {}, 'https://example.com'],
+  ])
+    expect(check(input), JSON.stringify(input)).toBe(false);
+  expect(check([null, {}, 1], 'text')).toBe(false);
+  expect(check([null, {}, 1], { token: 'x' })).toBe(false);
+});
