@@ -178,10 +178,10 @@ async function fixture(
   }
   return { root, url, close, logs: () => logs, child };
 }
-async function connected(page: Page) {
+async function connected(page: Page, timeout = 30000) {
   await expect
     .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status), {
-      timeout: 30000,
+      timeout,
     })
     .toBe('connected');
 }
@@ -2745,11 +2745,17 @@ export function ProbeBadge(){return <span>Probe badge</span>}`,
   await card.locator('.ide-tabs [data-icon=source]').click();
   const reader = card.locator('.src-reader'),
     whole = reader.locator('.src-whole'),
-    pre = reader.locator('pre');
+    pre = reader.locator('pre'),
+    history = reader.locator('.src-nav nav button');
+  // The component contains every text below, so wait for it and for each step in the history. A key
+  // pressed while the reader repaints is lost.
+  await expect(pre).toContainText('function InspectorLab', { timeout: 15000 });
   await reader
     .locator('.src-symbol')
     .filter({ hasText: /^save$/ })
     .press('Enter');
+  await expect(history).toHaveCount(2);
+  await expect(reader).toHaveAttribute('data-state', 'ready');
   await expect(pre).toContainText('function save');
   await expect(whole).toBeHidden();
   await reader
@@ -2966,12 +2972,17 @@ for (const bundler of ['Vite', 'webpack', 'turbopack']) {
         await writeFile(file, code);
         const page = await browser.newPage();
         try {
-          await page.goto(app.url);
-          await connected(page);
-          if (title === 'final-save') await page.locator('#counter').click();
-          const mapping = await select(page, '#save');
-          expect(mapping).toMatchObject({ status: 'VERIFIED', revision });
-          await expect(page.locator('#save')).toHaveAttribute('title', title);
+          const open = async () => {
+            await page.goto(app.url);
+            await connected(page, bundler === 'webpack' ? 10000 : undefined);
+            if (title === 'final-save') await page.locator('#counter').click();
+            expect(await select(page, '#save')).toMatchObject({ status: 'VERIFIED', revision });
+            await expect(page.locator('#save')).toHaveAttribute('title', title);
+          };
+          // During a rebuild, webpack in Next can serve the previous or a partly written chunk, also
+          // without DevAnalyst. Load the page again, as a developer would. See ADR 0075.
+          if (bundler === 'webpack') await expect(open).toPass({ timeout: 45000 });
+          else await open();
           const panel = page.locator('devanalyst-inspector #panel');
           await panel.locator('.ide-tabs [data-icon=source]').click();
           await expect(panel.locator('.src-reader pre')).toContainText('title="' + title + '"', {
