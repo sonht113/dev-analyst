@@ -17,3 +17,7 @@ Concurrent document requests share the pending check. The 300 ms budget includes
 ## Trade-offs
 
 A navigation just after a save can take longer. Files outside the recent set, missing fetch metadata, a further write while loading, or a slow compiler may still leave the page without a current binding. The inspector must keep unavailable evidence out of the reader. The document check cannot guarantee freshness and does not extend access to server modules.
+
+## Webpack in Next.js
+
+Added on 2026-12-25. The loader reports a module before webpack writes its chunk, so releasing the document at that point does not guarantee a current chunk. In 160 saves followed at once by a new page, 10 warm pages kept the previous code for the full eight seconds of observation. A control with plain Next.js 16.4.6 and no DevAnalyst had 8. Both also served a few chunks that were only partly written, and such a page never starts the inspector. Loading the page again gives the current code. The browser test therefore allows another load for webpack only. Vite and Turbopack must still be current on the first load. Waiting for webpack to finish writing is a possible improvement and has not been built.
