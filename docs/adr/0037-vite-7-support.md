@@ -36,4 +36,5 @@ Before the product changes the 7.3.8 set had 8 and then 11 failing integration t
 - Vite 7.2.x and the other 7.1.x and 7.3.x releases are inside the range but were not run. Vite 7.0 and earlier stay excluded.
 - A host on Vite 7 now gets one Vite: `server` accepts the host's version instead of installing Vite 8.
 - The Full verification workflow runs both Vite 7 sets next to the Vite 8 and Next sets.
+- Added on 2026-12-25: Vite 7 compiles with esbuild and has no `resolve.tsconfigPaths`, so it ignored both options that the [test runner](0081-vitest-actions.md) wrote for component tests. The runner now reads the version of the Vite that the project's Vitest loads. Below version 8 it sets the esbuild JSX option and resolves tsconfig `paths` that point inside the project.
 - The published `0.1.0-beta.4` keeps the Vite 8 range until the next release.

@@ -10,6 +10,7 @@ import { showScenarios, testGuide } from './scenario-panel.js';
 import { draftPanel } from './test-draft-panel.js';
 import { runtimeChecks } from './runtime-checks.js';
 import { controlsAt } from './overview.js';
+import { suggestedEndpoints } from './api-fixtures-panel.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '') {
   const node = document.createElement(tag);
@@ -44,6 +45,7 @@ export function createTestsPanel(
   let graph: string | undefined;
   let generation = 0;
   let running = false;
+  let suggestions: ReturnType<typeof suggestedEndpoints> = [];
   let next: (() => Promise<void>) | undefined;
   async function schedule(load: () => Promise<void>) {
     if (running) {
@@ -102,6 +104,7 @@ export function createTestsPanel(
             guide,
             refreshTargets,
             ask,
+            suggestions,
           ),
         !!snapshot.generation,
       );
@@ -322,6 +325,26 @@ export function createTestsPanel(
                 )
               : reasons[target.reason],
       );
+      if (target.notes?.includes('load'))
+        add(
+          card,
+          'p',
+          t(
+            'Khi chạy test, import file này sẽ chạy thêm mã khởi tạo hoặc thư viện.',
+            'Importing this file in a test also runs setup code or packages.',
+            'テストでこのファイルを読み込むと、初期化コードやライブラリも実行されます。',
+          ),
+        );
+      if (target.notes?.includes('timezone'))
+        add(
+          card,
+          'p',
+          t(
+            'Kết quả có thể đổi theo múi giờ của máy chạy test.',
+            'The result can change with the time zone of the test machine.',
+            '結果はテストを実行する環境のタイムゾーンによって変わることがあります。',
+          ),
+        );
       const ref = locationOf(target.source);
       if (open) {
         const jump = add(card, 'button', ref);
@@ -458,13 +481,9 @@ export function createTestsPanel(
       draft?.abort();
       return;
     }
-    if (metadata.source)
-      live.update(
-        element,
-        controlsAt(snapshot.items, metadata.source),
-        language,
-        snapshot.requestId,
-      );
+    const controls = metadata.source ? controlsAt(snapshot.items, metadata.source) : [];
+    suggestions = suggestedEndpoints(controls);
+    if (metadata.source) live.update(element, controls, language, snapshot.requestId);
     else live.reset();
     if (key === snapshot.requestId) {
       if (changed) render();

@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { posix } from 'node:path';
+import { callSummary, endpointMocks } from './api-mocks.js';
 import {
   DevAnalystError,
   type ReviewedCases,
@@ -163,6 +164,7 @@ export function verifyVitestDraft(
 
 function mockSetup(env: Names['environment']) {
   if (!env?.fetch && !env?.axios) return [];
+  if (env.endpoints) return endpointMocks(env, env.endpoints, quote);
   const reply = {
     empty: { status: 200, body: {} },
     list: { status: 200, body: { items: [{ id: 1, name: 'Sample' }], total: 1 } },
@@ -220,6 +222,10 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { specifier } = vitestLocation(target);
   if (names.cases.length !== rows.length) invalid();
   const env = names.environment;
+  const endpoints = env?.endpoints;
+  const attempts = env?.attempts ?? 1;
+  if ((endpoints && !env.fetch && !env.axios) || (!endpoints && (env?.attempts || env?.callbacks)))
+    invalid();
   const kind = target.renderControl ?? 'button';
   const event = kind === 'button' ? 'onClick' : kind === 'submit' ? 'onSubmit' : 'onChange';
   const element = kind === 'button' || kind === 'submit' ? 'button' : 'input';
@@ -230,7 +236,9 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
           '      if (!control.disabled) {',
           "        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;",
           "        if (!set) throw new Error('Input setter unavailable');",
-          "        set.call(control, 'Sample input');",
+          attempts > 1
+            ? "        set.call(control, 'Sample input ' + attempt);"
+            : "        set.call(control, 'Sample input');",
           "        control.dispatchEvent(new Event('input', { bubbles: true }));",
           '      }',
         ]
@@ -270,7 +278,9 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
     imports.push("import { QueryClient, QueryClientProvider } from '@tanstack/react-query';");
     setup.push(
       '    const client = new QueryClient({',
-      '      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },',
+      '      defaultOptions: { queries: { retry: ' +
+        (env.retry ? env.retry + ', retryDelay: 0' : 'false') +
+        ' }, mutations: { retry: false } },',
       '    });',
     );
     wrap.push(
@@ -285,7 +295,7 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
     "import { flushSync } from 'react-dom';",
     "import { createRoot } from 'react-dom/client';",
     ...imports,
-    ...(env?.fetch ? ["import { afterAll } from 'vitest';"] : []),
+    ...(env?.fetch || endpoints ? ["import { afterAll } from 'vitest';"] : []),
     'import { ' + target.name + ' as Subject } from ' + quote(specifier) + ';',
     ...mockSetup(env),
     '',
@@ -302,7 +312,12 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
       invalid();
     const disabled = row.input === '[true]';
     parts.push(
-      '  it(' + quote(row.id + ' · ' + title.title) + ', () => {',
+      '  it(' +
+        quote(row.id + ' · ' + title.title) +
+        ', ' +
+        (endpoints ? 'async ' : '') +
+        '() => {',
+      ...(endpoints ? ['    api.reset();'] : []),
       "    const host = document.createElement('div');",
       '    document.body.append(host);',
       '    const root = createRoot(host);',
@@ -315,24 +330,44 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
       '      const subject = createElement(Subject, props);',
       ...wrap,
       '      flushSync(() => root.render(' + tree + '));',
+    );
+    const steps = [
       "      const control = host.querySelector('" + element + "');",
       "      if (!control) throw new Error('Expected a " + element + "');",
       '      expect(control.disabled).toBe(' + disabled + ');',
       ...interact,
-    );
+    ];
+    if (endpoints) {
+      const expected = endpoints.map((item) => item.calls[disabled ? 'disabled' : 'enabled']);
+      parts.push(
+        '      await api.settled();',
+        ...(attempts > 1
+          ? [
+              '      for (let attempt = 1; attempt <= ' + attempts + '; attempt++) {',
+              ...[...steps, '      await api.settled();'].map((line) => '  ' + line),
+              '      }',
+            ]
+          : steps),
+        '      await api.settled(' + quote(expected) + ');',
+        '      expect(api.unexpected()).toEqual([]);',
+        '      expect(api.calls()).toEqual([',
+        ...callSummary(endpoints, disabled).map((line) => '        ' + quote(line) + ','),
+        '      ]);',
+      );
+    } else parts.push(...steps);
     lines.push({ id: row.id, line: parts.length + 1 });
     parts.push(
       '      expect(' +
         event +
         ').toHaveBeenCalledTimes(' +
-        (row.expected === 'true' ? 1 : 0) +
+        (row.expected === 'true' ? (env?.callbacks ?? 1) : 0) +
         ');',
       '    } finally {',
       '      root.unmount();',
       ...(env?.query ? ['      client.clear();'] : []),
       '      host.remove();',
       '    }',
-      '  });',
+      endpoints ? '  }, 15000);' : '  });',
     );
   }
   return { code: [...parts, '});', ''].join('\n'), lines };

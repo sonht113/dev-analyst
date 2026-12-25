@@ -283,3 +283,71 @@ it.each([
     ),
   ).toThrow();
 });
+
+it('pins the endpoint table, the call counts and the query retries', () => {
+  const subject = {
+    ...target,
+    kind: 'component' as const,
+    name: 'Save',
+    renderButton: true as const,
+  };
+  const environment = {
+    fetch: true,
+    query: true,
+    attempts: 2,
+    callbacks: 1,
+    retry: 2,
+    endpoints: [
+      {
+        method: 'POST',
+        path: '/api/orders',
+        body: '{"name":"Sample"}',
+        replies: [
+          { status: 422, body: '{"a":1}' },
+          { fail: 'timeout', delay: 40 },
+          { status: 204 },
+        ],
+        calls: { enabled: 2, disabled: 0 },
+      },
+    ],
+  } satisfies NonNullable<Parameters<typeof buildVitestDraft>[2]['environment']>;
+  const cases = [
+    { id: 'R1', input: '[false]', expected: 'true' },
+    { id: 'R2', input: '[true]', expected: 'false' },
+  ];
+  const options = {
+    suite: 'Save',
+    cases: cases.map(({ id }) => ({ id, title: 'case' })),
+    environment,
+  };
+  const draft = buildVitestDraft(subject, cases, options);
+  for (const part of [
+    '{ status: 422, body: {"a":1} }',
+    '{ fail: "timeout", delay: 40 }',
+    '{ status: 204 }',
+    'retry: 2, retryDelay: 0',
+    'attempt <= 2',
+    '"2 × POST /api/orders"',
+    '"0 × POST /api/orders"',
+  ])
+    expect(draft.code).toContain(part);
+  // Axios was not selected. Its transport is refused instead of mocked.
+  expect(draft.code).not.toContain("vi.mock('axios'");
+  expect(draft.code).toContain("'XMLHttpRequest'");
+  const text = draft.code.split('\n');
+  expect(draft.lines.map(({ line }) => text[line - 1]?.trim())).toEqual([
+    'expect(onClick).toHaveBeenCalledTimes(1);',
+    'expect(onClick).toHaveBeenCalledTimes(0);',
+  ]);
+  for (const [from, to] of [
+    ['2 × POST', '1 × POST'],
+    ['status: 422', 'status: 200'],
+    ['expect(api.unexpected()).toEqual([]);', ''],
+  ] as const)
+    expect(() =>
+      verifyVitestDraft(draft.code.replace(from, to), subject, cases, options),
+    ).toThrow();
+  const { endpoints, ...shared } = environment;
+  expect(endpoints).toHaveLength(1);
+  expect(() => buildVitestDraft(subject, cases, { ...options, environment: shared })).toThrow();
+});

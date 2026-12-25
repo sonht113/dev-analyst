@@ -71,6 +71,41 @@ describe('committed DOM provenance registry', () => {
     module.ref(0)(a);
     expect(registry.resolve(a).runtimeId).toBe(first.runtimeId);
   });
+  it('binds the root element named by a library handle and leaves the handle to the application', () => {
+    const registry = createMappingRegistry(),
+      module = registry.register(fixture()),
+      root = { ...element(), parentElement: null },
+      inner = { ...element('span'), parentElement: root };
+    const own: { current: unknown } = { current: null };
+    const ref = module.ref(0, own) as (value: unknown) => void;
+    const handle = { focus: () => undefined, nativeElement: root };
+    ref(handle);
+    expect(own.current).toBe(handle);
+    expect(registry.resolve(root).status).toBe('VERIFIED');
+    expect(registry.control(inner as unknown as Element)).toBe(root);
+    // A new handle for the same element replaces the previous one on every render.
+    ref(null);
+    expect(registry.resolve(root).status).toBe('UNKNOWN');
+    ref({ nativeElement: root });
+    expect(registry.resolve(root).status).toBe('VERIFIED');
+    ref(null);
+    for (const value of [
+      { focus: () => undefined },
+      { nativeElement: null },
+      {
+        get nativeElement(): unknown {
+          throw new Error('unavailable');
+        },
+      },
+    ])
+      expect(() => {
+        ref(value);
+      }).not.toThrow();
+    expect(registry.resolve(root).status).toBe('UNKNOWN');
+    // An element written by the application is not a library control.
+    module.ref(0)(root);
+    expect(registry.control(inner as unknown as Element)).toBeNull();
+  });
   it('gives the node to the application ref too, as callback, object or cleanup callback', () => {
     const registry = createMappingRegistry(),
       module = registry.register(fixture());

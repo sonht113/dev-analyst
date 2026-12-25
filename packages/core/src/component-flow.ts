@@ -201,6 +201,10 @@ export interface SourceDefinition {
   readonly scope: SourceReference;
   readonly kind: SourceLink['kind'];
   readonly site?: { owner: ComponentReference; mount: SourceReference; ambiguous: boolean };
+  /** The caller's attribute arrives through `{...rest}`, so the token has no single target. */
+  readonly spread?: true;
+  /** The target is a function rather than a value. */
+  readonly callable?: true;
 }
 const links = z.array(linkSchema).max(128).optional();
 const controlSchema = z.strictObject({

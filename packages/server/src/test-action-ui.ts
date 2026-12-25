@@ -2,7 +2,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { escapeHtml, highlight } from './review-diff.js';
 import { approvalScript } from './review-ui.js';
-import type { ReadyDraft, Outcome } from './test-runner.js';
+import type { MutationReport, Outcome, ReadyDraft } from './test-runner.js';
 import type { VitestMerge } from '@devanalyst/analyzer';
 
 export function renderTestReview(
@@ -11,15 +11,16 @@ export function renderTestReview(
     origin: string;
     language: string | null;
     draft: ReadyDraft;
-    token: string;
     state:
       'absent' | 'saved' | 'conflict' | 'denied' | 'stale' | 'error' | 'busy' | VitestMerge['kind'];
     change: VitestMerge | undefined;
     result: Outcome | undefined;
-    action: 'write' | 'merge' | 'run' | undefined;
+    mutation: MutationReport | undefined;
+    decisions: { key: string; action: 'write' | 'merge' | 'run' | 'mutate' }[];
   },
 ) {
-  const { draft, origin, language, token, state, result, action } = options;
+  const { draft, origin, language, state, result, mutation, decisions } = options;
+  const action = decisions[0]?.action;
   const lang = language === 'vi' || language === 'ja' ? language : 'en';
   const runner = draft.runner === 'jest' ? 'Jest' : 'Vitest';
   const t = (vi: string, en: string, ja: string) =>
@@ -182,6 +183,67 @@ export function renderTestReview(
         )
         .join(' ')
     : '';
+  const outcomes = {
+    caught: t('Bắt được', 'Caught', '検出'),
+    missed: t('Lọt', 'Missed', '見逃し'),
+    timeout: t('Quá hạn', 'Timed out', '時間切れ'),
+    failed: t('Không chạy được', 'Could not run', '実行不可'),
+    skipped: t('Chưa chạy', 'Not run', '未実行'),
+  };
+  const count = (outcome: keyof typeof outcomes) =>
+    mutation?.results.filter((item) => item.outcome === outcome).length ?? 0;
+  const mutationSummary = !mutation
+    ? ''
+    : mutation.results.length
+      ? t('Lỗi giả lập', 'Injected faults', '模擬的な欠陥') +
+        ' ' +
+        mutation.results.length +
+        ' · ' +
+        (['caught', 'missed', 'timeout', 'failed', 'skipped'] as const)
+          .filter((key) => key === 'caught' || key === 'missed' || count(key))
+          .map((key) => outcomes[key] + ' ' + count(key))
+          .join(' · ') +
+        (mutation.omitted
+          ? ' · ' + t('Vượt giới hạn', 'Over the limit', '上限超過') + ' ' + mutation.omitted
+          : '') +
+        ' · ' +
+        mutation.duration +
+        ' ms'
+      : t(
+          'Không có biểu thức phù hợp để giả lập lỗi.',
+          'No supported expression to change.',
+          '変更できる式がありません。',
+        );
+  const mutationList = mutation?.results.length
+    ? `<ul>${mutation.results
+        .map(
+          (item) =>
+            `<li><b class="${item.outcome === 'caught' ? 'ok' : 'bad'}">${item.id} · L${item.line} ${outcomes[item.outcome]}${item.by.length ? ' ' + item.by.join(', ') : ''}</b> <code>${escapeHtml(item.before)}</code> → <code>${escapeHtml(item.after)}</code></li>`,
+        )
+        .join('')}</ul>${
+        count('missed')
+          ? '<p>' +
+            t(
+              'Lỗi bị lọt cần thêm ca để phân biệt. Một số thay đổi có thể không làm đổi kết quả của hàm.',
+              'Add a case that distinguishes each missed fault. Some changes may not alter the result.',
+              '見逃した欠陥を区別するケースを追加してください。結果が変わらない変更もあります。',
+            ) +
+            '</p>'
+          : ''
+      }`
+    : '';
+  const buttons = {
+    merge: t('Ghép vào file hiện có', 'Merge into existing file', '既存ファイルに追加'),
+    write: t('Ghi file mới', 'Write new file', '新規保存'),
+    run: t('Chạy Vitest', 'Run Vitest', 'Vitest を実行'),
+    mutate: t('Kiểm tra khả năng bắt lỗi', 'Check fault detection', '欠陥検出を確認'),
+  };
+  const progress = {
+    merge: t('Đang ghi…', 'Saving…', '保存中…'),
+    write: t('Đang ghi…', 'Saving…', '保存中…'),
+    run: t('Đang chạy Vitest…', 'Running Vitest…', '実行中…'),
+    mutate: t('Đang thử các lỗi giả lập…', 'Trying injected faults…', '欠陥を検証中…'),
+  };
   const nonce = randomUUID();
   response.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -192,7 +254,8 @@ export function renderTestReview(
   });
   const message =
     (summary || labels[state]) +
-    (completed?.failed.length ? ' · FAIL ' + completed.failed.join(', ') : '');
+    (completed?.failed.length ? ' · FAIL ' + completed.failed.join(', ') : '') +
+    (mutationSummary ? ' · ' + mutationSummary : '');
   response.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
   <title>DevAnalyst · ${runner}</title>
   <style nonce="${nonce}">
@@ -205,27 +268,38 @@ export function renderTestReview(
   .tok-property,.tok-variable,.tok-string:has(+ .tok-operator){color:light-dark(#1556a4,#89c3ff)}
   [role=status]{background:color-mix(in srgb,var(--accent) 8%,transparent);padding:10px 12px;border-radius:8px}
   button{background:var(--accent);color:light-dark(white,#181b22);font:inherit;font-weight:600;padding:9px 18px;border:0;border-radius:8px;cursor:pointer}
-  button:disabled{opacity:.65;cursor:default}form{text-align:right}#guard{margin-right:10px}#guard input{width:5em}b{display:inline-block;border:1px solid;padding:2px 6px;border-radius:5px;margin-top:4px;font:600 12px monospace}
+  button:disabled{opacity:.65;cursor:default}form{display:inline-block}.actions{text-align:right}ul{margin:0;padding-left:18px;max-height:34vh;overflow:auto}code{font:12px ui-monospace,monospace}#guard{margin-right:10px}#guard input{width:5em}b{display:inline-block;border:1px solid;padding:2px 6px;border-radius:5px;margin-top:4px;font:600 12px monospace}
   .ok{color:light-dark(#136135,#77e8ba)}.bad{color:light-dark(#ae241c,#ffa99d)}
   </style><body><h2><strong>${runner}</strong> · ${escapeHtml(draft.file)}</h2>
-  <div role="status">${labels[state]}${summary ? '<br><strong>' + summary + '</strong><br>' + report : ''}</div>
+  <div role="status">${labels[state]}${summary ? '<br><strong>' + summary + '</strong><br>' + report : ''}${mutationSummary ? '<br><strong>' + mutationSummary + '</strong>' : ''}</div>
+  ${mutationList}
   ${merge ? `<p><strong>+ ${lines.length} ${t('ca mới', 'new cases', '件追加')}</strong> · ${t('Bỏ qua ca trùng', 'Duplicates skipped', '重複を除外')} ${merge.skipped.join(', ') || '0'}</p>` : ''}
   ${merge?.related?.length ? `<p>${t('Giữ lại vì cùng đầu vào nhưng chưa xác nhận trùng', 'Kept for review because only the inputs match', '入力のみ一致したため確認用に保持')} <strong>${escapeHtml(merge.related.join(', '))}</strong></p>` : ''}
   <pre tabindex="0">${highlight(merge?.addition ?? draft.code)}</pre>
   ${merge && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy cả ca cũ và ca mới trong file này.', 'Vitest will run both existing and new tests in this file.', 'このファイルの既存および新規テストを実行します。') + '</strong></p>' : ''}
   ${action === 'run' ? '<p>' + t('Chỉ chạy file trên, tối đa 30 giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to 30 seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大30秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
+  ${decisions.some((d) => d.action === 'mutate') ? '<p>' + t('Kiểm tra khả năng bắt lỗi sẽ chạy lại test với tối đa 12 thay đổi nhỏ, mỗi lần một thay đổi, trong tối đa 60 giây. File nguồn giữ nguyên.', 'Check fault detection reruns the tests with up to 12 small code changes, one at a time, for up to 60 seconds. Source files stay unchanged.', '欠陥検出では、最大12件の小さな変更を1件ずつ適用し、最大60秒テストを再実行します。ソースファイルは変更しません。') + '</p>' : ''}
   ${
-    action
-      ? `<form method="post" action="/__devanalyst/test-decision">
-  <input type="hidden" name="key" value="${token}"><input type="hidden" name="language" value="${lang}">
-  <label hidden id="guard">${t('Nhập mã để xác nhận', 'Enter code to confirm', '確認コードを入力')} <b>${randomInt(1000, 10000)}</b> <input inputmode="numeric" maxlength="4" autocomplete="off"></label>
-  <button disabled>${action === 'merge' ? t('Ghép vào file hiện có', 'Merge into existing file', '既存ファイルに追加') : action === 'write' ? t('Ghi file mới', 'Write new file', '新規保存') : t('Chạy Vitest', 'Run Vitest', 'Vitest を実行')}</button></form>`
+    decisions.length
+      ? `<div class="actions"><label hidden id="guard">${t('Nhập mã để xác nhận', 'Enter code to confirm', '確認コードを入力')} <b>${randomInt(1000, 10000)}</b> <input inputmode="numeric" maxlength="4" autocomplete="off"></label>
+  ${decisions
+    .map(
+      ({
+        key,
+        action,
+      }) => `<form method="post" action="/__devanalyst/test-decision" data-progress="${progress[action]}">
+  <input type="hidden" name="key" value="${key}"><input type="hidden" name="language" value="${lang}">
+  <button disabled>${buttons[action]}</button></form>`,
+    )
+    .join(' ')}</div>`
       : ''
   }
   <script nonce="${nonce}">
   parent.postMessage({type:'devanalyst.test',saved:${state === 'saved'},failed:${JSON.stringify(completed?.failed ?? [])},status:${JSON.stringify(message)}},${JSON.stringify(origin)});
   ${approvalScript}
-  const form=document.querySelector('form');
-  if(form) guardApproval(form,form.querySelector('button'),null,()=>{const b=form.querySelector('button');b.disabled=true;b.textContent='${action === 'run' ? t('Đang chạy Vitest…', 'Running Vitest…', '実行中…') : t('Đang ghi…', 'Saving…', '保存中…')}';});
+  for(const form of document.querySelectorAll('form')){
+    const b=form.querySelector('button');
+    guardApproval(form,b,null,()=>{for(const other of document.querySelectorAll('button'))other.disabled=true;b.textContent=form.dataset.progress;});
+  }
   </script></body></html>`);
 }

@@ -24,6 +24,11 @@ export const testTargetSchema = z.strictObject({
   ]),
   preview: z.string().max(640).optional(),
   async: z.literal(true).optional(),
+  /** Facts to show before a run: importing executes more code, or results follow the time zone. */
+  notes: z
+    .array(z.enum(['load', 'timezone']))
+    .max(2)
+    .optional(),
   renderButton: z.literal(true).optional(),
   renderControl: z.enum(['checkbox', 'text', 'submit']).optional(),
   manifests: z.array(z.strictObject({ file: workspacePathSchema, runners })).max(2),
@@ -40,19 +45,25 @@ export const testTargetSchema = z.strictObject({
 export type TestTarget = z.infer<typeof testTargetSchema>;
 
 const scalar = z.union([z.string().max(160), z.number().finite(), z.boolean(), z.null()]);
+/** `json` accepts any JSON value, for data the source declares as unknown. */
 export type TestShape =
-  | { kind: 'number' | 'boolean' | 'string' | 'null' }
+  | { kind: 'number' | 'boolean' | 'string' | 'null' | 'json' }
   | { kind: 'enum'; values: (string | number | boolean | null)[] }
   | { kind: 'array'; item: TestShape }
-  | { kind: 'record'; fields: Record<string, TestShape> };
+  | { kind: 'record'; fields: Record<string, TestShape>; optional?: string[] | undefined }
+  /** An object with any keys, for example Record<string, number>. */
+  | { kind: 'map'; item: TestShape }
+  | { kind: 'union'; options: TestShape[] };
 const shape: z.ZodType<TestShape> = z.lazy(() =>
   z.union([
-    z.strictObject({ kind: z.enum(['number', 'boolean', 'string', 'null']) }),
+    z.strictObject({ kind: z.enum(['number', 'boolean', 'string', 'null', 'json']) }),
     z.strictObject({ kind: z.literal('enum'), values: z.array(scalar).min(1).max(16) }),
-    z.strictObject({ kind: z.literal('array'), item: shape }),
+    z.strictObject({ kind: z.enum(['array', 'map']), item: shape }),
+    z.strictObject({ kind: z.literal('union'), options: z.array(shape).min(2).max(8) }),
     z.strictObject({
       kind: z.literal('record'),
       fields: z.record(z.string().min(1).max(64), shape),
+      optional: z.array(z.string().min(1).max(64)).max(80).optional(),
     }),
   ]),
 );
@@ -87,12 +98,49 @@ export const reviewedCasesSchema = z
       id: caseId,
       input: z.string().min(2).max(4096),
       expected: z.string().min(1).max(1024),
+      // Traceability only. Rule text never leaves the browser.
+      requirements: z
+        .array(z.string().regex(/^[A-Za-z][A-Za-z0-9._-]{0,23} v[1-9]\d{0,4}$/))
+        .min(1)
+        .max(12)
+        .optional(),
     }),
   )
   .min(1)
   .max(12)
   .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length);
 export type ReviewedCases = z.infer<typeof reviewedCasesSchema>;
+const jsonText = z.string().min(1).max(2048);
+const delay = z.number().int().min(1).max(1000).optional();
+/** One mocked endpoint. The first match in the list answers, and the last reply repeats. */
+export const mockEndpointSchema = z.strictObject({
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+  /** A path with optional :name segments and required query values. The origin is ignored. */
+  path: z
+    .string()
+    .max(200)
+    .regex(/^\/(?!\/)[^\s#\\'"`<>]*$/),
+  /** A JSON object. The request matches when it contains these fields. */
+  body: jsonText.optional(),
+  replies: z
+    .array(
+      z.union([
+        z.strictObject({
+          status: z.number().int().min(200).max(599),
+          body: jsonText.optional(),
+          delay,
+        }),
+        z.strictObject({ fail: z.enum(['offline', 'timeout']), delay }),
+      ]),
+    )
+    .min(1)
+    .max(4),
+  calls: z.strictObject({
+    enabled: z.number().int().min(0).max(20),
+    disabled: z.number().int().min(0).max(20),
+  }),
+});
+export type MockEndpoint = z.infer<typeof mockEndpointSchema>;
 export const testDraftIntentSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('preview'),
@@ -104,6 +152,12 @@ export const testDraftIntentSchema = z.discriminatedUnion('action', [
         response: z.enum(['list', 'unauthorized', 'invalid', 'serverError', 'offline']).optional(),
         fetch: z.literal(true).optional(),
         axios: z.literal(true).optional(),
+        endpoints: z.array(mockEndpointSchema).min(1).max(6).optional(),
+        /** Interactions per enabled case, and how many of them must reach the callback. */
+        attempts: z.number().int().min(2).max(3).optional(),
+        callbacks: z.number().int().min(1).max(3).optional(),
+        /** Query retries without waiting between them. */
+        retry: z.number().int().min(1).max(3).optional(),
       })
       .optional(),
     graph: digest,

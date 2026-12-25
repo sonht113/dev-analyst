@@ -17,9 +17,13 @@ import { pnpm, pnpmArgs } from './pnpm-command.mjs';
  */
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reactTests = {
-  integration: ['bridge.test.ts', 'cli.test.ts', 'mapping.test.ts', 'production-react.test.ts'].map(
-    (name) => `tests/active/integration/${name}`,
-  ),
+  integration: [
+    ...['bridge.test.ts', 'cli.test.ts', 'mapping.test.ts', 'production-react.test.ts'].map(
+      (name) => `tests/active/integration/${name}`,
+    ),
+    // Runs generated component tests with the Vite of the host.
+    'packages/server/src/test-runner.test.ts',
+  ],
   browser: ['bridge', 'mapping', 'inspector', 'analysis-ui', 'developer-experience', 'frameworks'],
   grep: undefined,
 };

@@ -6,7 +6,7 @@ import { createSourcePanel } from './source-panel.js';
 import { createTestsPanel } from './tests-panel.js';
 import { createIdeWindow } from './ide-window.js';
 import { privateElement } from './metadata.js';
-import { resolveElementSource } from './mapping-runtime.js';
+import { resolveControl, resolveElementSource } from './mapping-runtime.js';
 import { ideStyles } from './ide-styles.js';
 
 type Tab = 'overview' | 'business' | 'source' | 'tests' | 'chat' | 'settings';
@@ -86,8 +86,12 @@ export function createIdePanel(
   // Preserve the exact text/icon selection. Offer only mapped native controls,
   // and recheck ownership and privacy when the user follows a shortcut.
   const related = make(panel, 'div', 'ide-related');
-  function relatedTarget(kind: 'button' | 'form') {
+  function relatedTarget(kind: 'button' | 'form' | 'select') {
     if (!active || !previous?.isConnected || privateElement(previous)) return null;
+    if (kind === 'select') {
+      const root = resolveControl(previous);
+      return root && !privateElement(root) ? root : null;
+    }
     const button = previous.closest('button');
     if (!button) return null;
     const target = kind === 'button' ? button : button.type === 'submit' ? button.form : null;
@@ -95,7 +99,7 @@ export function createIdePanel(
       return null;
     return resolveElementSource(target).status === 'VERIFIED' ? target : null;
   }
-  const shortcuts = (['button', 'form'] as const).map((kind) => {
+  const shortcuts = (['button', 'form', 'select'] as const).map((kind) => {
     const button = control(related, () => {
       const target = relatedTarget(kind);
       if (target) elements.inspect(target);
@@ -267,7 +271,9 @@ export function createIdePanel(
         button.hidden = !relatedTarget(kind);
         if (button.hidden) continue;
         related.hidden = false;
-        const text = t(kind === 'button' ? 'inspectButton' : 'inspectForm');
+        const text = t(
+          kind === 'button' ? 'inspectButton' : kind === 'form' ? 'inspectForm' : 'inspectSelect',
+        );
         if (button.textContent !== text) button.textContent = text;
       }
     }

@@ -341,14 +341,22 @@ test('recovers from unavailable bootstrap responses through bounded automatic re
 
 test('restores a fresh bridge after a real Vite restart', async ({ page }) => {
   const first = (await snapshot(page))?.clientId;
+  const origin = await page.evaluate(() => performance.timeOrigin);
   await server.restart();
   await plugin.api.ready;
+  // The old page can reconnect before Vite reloads it, so wait for the bridge of the new page. The
+  // reload can also interrupt an evaluation.
   await expect
-    .poll(async () => (await snapshot(page))?.status, { timeout: 15_000 })
-    .toBe('connected');
-  await expect
-    .poll(async () => (await snapshot(page))?.clientId, { timeout: 15_000 })
-    .not.toBe(first);
+    .poll(
+      async () => {
+        const loaded = await page.evaluate(() => performance.timeOrigin).catch(() => origin);
+        if (loaded === origin) return false;
+        const current = await snapshot(page).catch(() => null);
+        return current?.status === 'connected' && current.clientId !== first;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   await page.evaluate(() => history.pushState({}, '', '/after-restart'));
   await expect
     .poll(async () => (await snapshot(page))?.serverRoute?.pathname)

@@ -134,6 +134,8 @@ export {
   testPlanSchema,
   testDraftSchema,
   reviewedCasesSchema,
+  mockEndpointSchema,
+  type MockEndpoint,
   type ReviewedCases,
   type TestDraft,
   type TestDraftIntent,

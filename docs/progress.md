@@ -1,5 +1,31 @@
 # DevAnalyst progress
 
+## Component tests on Vite 7 · 2026-12-25
+
+The Full verification workflow failed on both Vite 7 sets because generated component tests stopped with `React is not defined`. The runner set the JSX transform and tsconfig aliases with options that only Vite 8 has. It now follows the Vite that the project's Vitest loads ([ADR 0037](adr/0037-vite-7-support.md#consequences)). No published version contains the defect. `pnpm test:versions` now includes the runner tests.
+
+Four browser tests also assumed Vite 8 or a page that does not reload, and were corrected. On macOS the runner and integration tests passed with Vite 7.1.0 and 7.3.8. The complete Chromium suites ran while other work loaded the machine: 143 of 149 scenarios passed on 7.1.0 and 138 of 149 on 7.3.8. Every failed scenario passed when repeated with one worker, two of them after the test corrections. The hosted workflow has not run on these changes.
+
+## Responses per endpoint · 2026-12-25
+
+[ADR 0092](adr/0092-endpoint-response-tables.md) lets a component draft answer each endpoint separately, in order, and check bodies and call counts. This is the fourth item in the [remaining limitations](remaining-limitations.md) plan. It works with the trial application's own Axios client, but no component in that application matches the current component templates.
+
+## Admin application trial · 2026-12-24
+
+A local copy of a React + Vite admin application ran the new test flow with AI off and no application POST. The original classifier accepted 2 of 677 exported helpers as unit targets. [ADR 0090](adr/0090-pure-module-data-and-calls.md) raised this to 22 and [ADR 0091](adr/0091-module-load-and-library-selects.md) to 446. An earlier entry reported 0 and 8 because its scan omitted the `@/` alias. A postal code formatter completed the Inspector flow from specification to 4 passing cases and 2 of 2 detected faults. That flow used a temporary page with the real modal and sample rows, not an authenticated application route.
+
+The Inspector can now open the due date rule from its Ant Design `Select`. The complete flow passed 10 of 10 cases on a temporary page with the real component.
+
+For a payment due date rule, two typical cases covered 96% of lines and detected 4 of 12 faults. Ten cases detected 10 of 12. An exhaustive comparison over the supported codes found the other two changes equivalent. The limit of 12 left out four more changes. The expectations were provisional and not approved by a product owner.
+
+## Fault detection checks · 2026-12-24
+
+[ADR 0089](adr/0089-fault-detection-checks.md) adds a separately approved check that reruns a passing Vitest file against up to 12 injected faults in one standalone function. In the React playground, a single empty-list case for `activeRevenue` passes and misses all four faults. This is the third item in the [remaining limitations](remaining-limitations.md) plan.
+
+## Business specification import · 2026-12-24
+
+[ADR 0088](adr/0088-business-specification-import.md) adds versioned rules from Markdown or JSON to the Tests review. Generated test titles carry the rule IDs. Incomplete or contradictory specifications are rejected as a whole. In the React playground, a rule that counts only shipped orders exposes that `activeRevenue` also counts pending orders. This is the first item in the [remaining limitations](remaining-limitations.md) plan. Excel import is deferred.
+
 ## Control templates and Playwright handoff · 2026-12-24
 
 [ADR 0087](adr/0087-control-tests-and-workflow-handoff.md) extends local component drafts to labelled fields and submit forms, introduces HTTP and network error fixtures, and adds explicit JSON handoff and optional response assertions. A local fixture tests a protected POST across a page load. Screen and test discovery skip lower-priority files after confirming a single-base extensionless TypeScript import.

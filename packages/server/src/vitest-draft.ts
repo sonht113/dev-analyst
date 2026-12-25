@@ -3,8 +3,10 @@ import { resolve } from 'node:path';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import {
   buildVitestDraft,
+  planMutants,
   planVitestMerge,
   vitestLocation,
+  type MutationPlan,
   type VitestMerge,
 } from '@devanalyst/analyzer';
 import { previewTestNames, type AIRouter, type TestNameInput } from '@devanalyst/ai';
@@ -19,6 +21,7 @@ import {
   type TestTarget,
 } from '@devanalyst/core';
 import { assessReview } from '@devanalyst/inspector/test-review';
+import { fixtureIssues } from '@devanalyst/inspector/api-fixtures';
 
 export interface TestGrant {
   id: string;
@@ -56,12 +59,14 @@ export async function testDraft(options: {
     draft: Extract<TestDraft, { stage: 'ready' }>,
     validate: (savedHash?: string) => Promise<boolean>,
     plan: (original: string) => VitestMerge,
+    mutants?: (source: string) => MutationPlan,
   ) => void;
   session: { testGrant?: TestGrant };
 }): Promise<TestDraft> {
   const { config, request, target, range, plan, graph, session, router, signal } = options;
   const local = request.action === 'preview' ? request.local : undefined;
   if (local?.response && !local.fetch && !local.axios) reject('AI_CONTEXT_REJECTED');
+  if (local && fixtureIssues(local).length) reject('AI_CONTEXT_REJECTED');
   if (local && !(target.renderButton || target.renderControl) && Object.keys(local).length)
     reject('AI_CONTEXT_REJECTED');
   if (!local && (!config.ai.enabled || !config.ai.generateTests)) reject('AI_DISABLED');
@@ -133,10 +138,18 @@ export async function testDraft(options: {
     language,
   };
   const finish = (
-    names: Parameters<typeof buildVitestDraft>[2],
+    proposed: Parameters<typeof buildVitestDraft>[2],
     destination: TestDraft['destination'],
     grant: string,
   ): TestDraft => {
+    // Add rule IDs after naming so they are never part of a provider payload.
+    const names = {
+      ...proposed,
+      cases: proposed.cases.map((item) => {
+        const rules = input.cases.find((row) => row.id === item.id)?.requirements;
+        return rules ? { ...item, title: '[' + rules.join(', ') + '] ' + item.title } : item;
+      }),
+    };
     const draft = buildVitestDraft(target, input.cases, { ...names, ...runner });
     if (!isSafeCacheContent(draft.code)) reject('AI_INVALID_OUTPUT');
     const ready: TestDraft = {
@@ -152,6 +165,10 @@ export async function testDraft(options: {
       ready,
       (hash) => current(file, hash),
       (original) => planVitestMerge(original, file, target, input.cases, names),
+      // Only standalone functions qualify. Changed effects could reach real systems.
+      target.kind === 'unit' && target.reason === 'standalone' && !target.async
+        ? (source) => planMutants(source, target.source.file, target.name)
+        : undefined,
     );
     return ready;
   };

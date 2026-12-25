@@ -91,11 +91,14 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
 
+Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Tab Kiểm thử liệt kê cả các hàm được truyền qua props từ component cha.
+
 Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
 
 Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
 
 - Chọn tên hàm có nhãn **Unit Test** bằng chuột hoặc **Tab** và **Enter**. Mở **Nguồn và test liên quan** để xem khai báo, đường dẫn qua các vị trí mã nguồn và dấu hiệu dùng Vitest hoặc Jest. Lựa chọn chỉ tồn tại trong phiên hiện tại.
+- Đọc ghi chú cạnh hàm nếu có. Ghi chú về nạp module nghĩa là import file sẽ chạy thêm thư viện hoặc mã khởi tạo. Ghi chú về múi giờ nghĩa là kết quả có thể khác nhau giữa các máy.
 - Trên React playground, chọn số tiền trong thẻ doanh thu để xem `activeRevenue` và `orderTotal`. Trên trang đơn hàng, chọn nút duyệt để xem `disabled={!canApprove}`. Hàm `isPending` chỉ kiểm tra trạng thái một đơn. Quyền duyệt, trạng thái lưu và callback cần kiểm tra qua component.
 - DevAnalyst tìm tối đa bốn file `.test` hoặc `.spec` cùng tên cạnh module và xem manifest được phép đọc. Một file, một import và một lời gọi là ba mức bằng chứng riêng. Chưa xác minh việc runner thu thập file hay độ bao phủ.
 
@@ -110,6 +113,45 @@ Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân 
 Với **Component Test**, chọn `canApprove` để xem bảng điều kiện và bấm **Sao chép bảng**. Kiểm tra trạng thái nút và callback trong môi trường component. Các dòng trong bảng là tình huống đề xuất, chưa chạy.
 
 [Phase 2](adr/0079-unit-test-review.md) hỗ trợ tối đa 12 ca mỗi đích. Biểu thức phức tạp có thể thiếu kỳ vọng, và một số kiểu dữ liệu chưa tạo được mẫu an toàn. Bạn vẫn có thể duyệt ca khi AI tắt.
+
+### Nhập đặc tả nghiệp vụ
+
+Mở **Nhập đặc tả nghiệp vụ** trong bước duyệt ca để lấy kỳ vọng từ yêu cầu đã thống nhất. Dán nội dung hoặc chọn file `.md`, `.json`, kiểm tra lại rồi bấm **Nhập quy tắc**. Mỗi quy tắc gồm ID, phiên bản, tên hàm, mô tả và ví dụ.
+
+```md
+## REV-01 · v1 · activeRevenue
+
+Danh sách rỗng có doanh thu bằng 0.
+
+| input  | expected |
+| ------ | -------- |
+| `[[]]` | `0`      |
+```
+
+Bản JSON tương đương:
+
+```json
+{
+  "schema": 1,
+  "requirements": [
+    {
+      "id": "REV-01",
+      "version": 1,
+      "target": "activeRevenue",
+      "rule": "Danh sách rỗng có doanh thu bằng 0.",
+      "examples": [{ "input": [[]], "expected": 0 }]
+    }
+  ]
+}
+```
+
+- `input` là mảng đối số JSON. Nếu nhiều file có hàm trùng tên, ghi `src/orders.ts#activeRevenue`. Trong bảng Markdown, viết `|` thành `\|`.
+- Để trống `expected` nếu chưa chốt. Ca đó cần được điền hoặc bỏ chọn trước khi xác nhận. Quy tắc chưa có ví dụ được liệt kê riêng.
+- Nếu thiếu trường, trùng ID hoặc hai quy tắc cho kết quả khác nhau với cùng đầu vào, Inspector báo vị trí và không nhập phần nào.
+- Khi nhập thành công, các gợi ý suy ra từ source được thay bằng ví dụ trong đặc tả. Ca bạn tự nhập được giữ lại. Mỗi hàm có tối đa 12 ca.
+- Tên test sinh ra có ID và phiên bản, ví dụ `[REV-01 v1]`. Nếu sửa đầu vào hoặc kỳ vọng sau khi nhập, ca đó mất liên kết với quy tắc.
+
+Đặc tả được đọc trong trình duyệt. Mô tả quy tắc không gửi tới dev server hay AI. ID quy tắc chỉ được gửi tới dev server trên máy để đặt tên test. Xem [ADR 0088](adr/0088-business-specification-import.md).
 
 ### Theo dõi API, trạng thái và tạo test Playwright
 
@@ -129,11 +171,24 @@ Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. 
 
 1. Mở một hàm trong **Tests**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
 2. Bấm **Xác nhận bộ ca** rồi **Tạo test không dùng AI**. Bộ sinh chạy trên máy và không cần đăng nhập Claude. Nếu sửa ca, hãy xác nhận lại.
-3. Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn. Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
+3. Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn, trừ khi chọn **Theo từng endpoint…** ([hướng dẫn](#mock-api-theo-từng-endpoint)). Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
 
 #### Component Test với form và trường nhập
 
 Chọn nút gửi trong form hoặc chọn phần chữ của nhãn bao quanh checkbox hay ô nhập văn bản. Component cần có tên và được export trực tiếp bằng hàm hoặc `const` với hàm mũi tên. Form có một nút gửi, nhãn có một input. Truyền trực tiếp `disabled` và `onSubmit` hoặc `onChange` từ props. Các ca mặc định kiểm tra cả hai trạng thái của `disabled`. Kỳ vọng `true` là callback chạy đúng một lần. Ô văn bản dùng chuỗi mẫu trong jsdom. Form thử chặn gửi thật.
+
+#### Mock API theo từng endpoint
+
+Dùng khi các request cần phản hồi khác nhau, ví dụ GET danh sách trả 200, POST lần đầu trả 422 và lần sau trả 201.
+
+1. Trong **Môi trường Vitest cục bộ**, bật **Mock fetch** hoặc **Mock Axios**. Ở **Phản hồi API giả**, chọn **Theo từng endpoint…**. Inspector điền sẵn request đã tìm thấy trong mã nguồn của phần tử, nếu có.
+2. Nhập phương thức và đường dẫn. `:id` khớp một đoạn bất kỳ. Tham số như `?status=open` phải có trong request. Để phân biệt theo nội dung gửi đi, nhập các trường bắt buộc ở **Body phải có**.
+3. Chọn phản hồi, nội dung JSON và độ trễ. Bấm **+ Phản hồi tiếp theo** để trả lời khác ở lần gọi sau. Phản hồi cuối được lặp lại. **Timeout** trả lỗi hết hạn ngay, không chờ thật.
+4. Nhập số lượt gọi mong đợi khi nút bật và khi nút tắt.
+5. Để thử gửi lại, tăng **Số lần thao tác**. **Số lần callback chạy** là số lần callback từ props được gọi trong ca có kỳ vọng `true`. Khi bật TanStack Query, có thể đặt **Số lần query thử lại**.
+6. Bấm **Tạo test không dùng AI**. Nút bị khóa cho đến khi bảng hợp lệ.
+
+Endpoint khớp đầu tiên trong danh sách sẽ trả lời, nên đặt endpoint cụ thể hơn lên trước. Request ngoài danh sách bị chặn và làm test thất bại. Inspector chỉ báo ca nào trượt. Chạy file đã lưu trong terminal để xem request bị lệch. Chỉ dùng dữ liệu giả. Xem [ADR 0092](adr/0092-endpoint-response-tables.md).
 
 #### Tùy chọn đặt tên bằng AI
 
@@ -156,6 +211,16 @@ Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xá
 4. Sau khi lưu, bấm **Đóng** rồi **Tải lại danh sách hàm** để thêm ca vào file vừa tạo. Chọn lại hàm và duyệt bộ ca mới. Thao tác tải lại xóa chỉnh sửa ca trong phiên hiện tại. Nếu phiên đã hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
 
 Kết quả có thể kèm độ phủ dòng, nhánh, hàm và câu lệnh cho file nguồn được chọn trong lượt chạy này. Khi có ca mới thất bại, đóng hộp duyệt rồi bấm **Xem câu hỏi phân tích lỗi với AI**. Kiểm tra câu hỏi trong Chat trước khi gửi. Dữ liệu giả dài có thể bị lược bớt. AI chỉ đề xuất cách sửa dựa trên câu hỏi và bằng chứng được phép. Kỳ vọng đã duyệt được giữ nguyên.
+
+### Kiểm tra khả năng bắt lỗi
+
+Test đạt chưa cho biết nó có phát hiện được lỗi hay không. Sau khi **Chạy Vitest** đạt toàn bộ, hộp duyệt có thêm nút **Kiểm tra khả năng bắt lỗi** cho hàm đồng bộ độc lập. Inspector lần lượt thử tối đa 12 thay đổi nhỏ như đảo `!==` thành `===`, đổi `>=` thành `>` hoặc bỏ một điều kiện, rồi chạy lại file test với từng thay đổi.
+
+- **Bắt được** kèm ID các ca đã phát hiện lỗi.
+- **Lọt** nghĩa là mọi ca vẫn đạt dù mã đã bị đổi. Thêm một ca phân biệt được hai cách tính, ví dụ giá trị đúng tại mốc biên. Một số thay đổi có thể không làm đổi kết quả của hàm nên cần tự đánh giá.
+- **Quá hạn**, **Không chạy được** và **Chưa chạy** được đếm riêng, không tính là bắt được lỗi.
+
+Mỗi thay đổi chỉ nằm trong bộ nhớ của tiến trình Vitest tạm. File nguồn giữ nguyên. Lần kiểm tra kéo dài tối đa 60 giây, dùng quyền `source.runTests` và cần duyệt riêng. Mã đã đổi vẫn chạy với quyền của bạn trên máy, nên chỉ dùng với dự án tin cậy. Jest, component và hàm async chưa được hỗ trợ. Xem [ADR 0089](adr/0089-fault-detection-checks.md).
 
 ### Ghép vào file Vitest đã có
 

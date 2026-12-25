@@ -1,9 +1,16 @@
 import ts from 'typescript';
 import type { SourceDefinition } from '@devanalyst/core';
 import { maxUsages, type ComponentTracer } from './component-trace.js';
-import { sourceOf } from './syntax.js';
+import { callable } from './purity.js';
+import { sourceOf, unwrap } from './syntax.js';
 import { isPrivateElement } from './component-text.js';
 
+function runs(node: ts.Node): boolean {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    (ts.isVariableDeclaration(node) && !!node.initializer && callable(unwrap(node.initializer)))
+  );
+}
 // Only examine controls, existing preview blocks and declarations reachable from
 // them. No second program, import resolution, source read or textual name search.
 export function collectDefinitions(
@@ -43,6 +50,7 @@ export function collectDefinitions(
       scope: ts.Node,
       kind: SourceDefinition['kind'],
       site?: SourceDefinition['site'],
+      spread = false,
     ) {
       if (full() || name === node || privateAncestor(scope)) return;
       const target = sourceOf(name);
@@ -53,10 +61,38 @@ export function collectDefinitions(
         scope: sourceOf(scope),
         kind,
         ...(site ? { site } : {}),
+        ...(spread ? { spread: true as const } : {}),
+        ...(runs(name.parent) ? { callable: true as const } : {}),
       };
       (byFile[token.file] ??= []).push(edge);
       count++;
       visit(scope, depth + 1);
+    }
+    const spread = ts.isJsxSpreadAttribute(parent) ? parent : undefined;
+    const rest = spread && tracer.restOf(node);
+    if (rest) {
+      const sites = tracer.usages.get(rest.component) ?? [];
+      if (sites.length >= maxUsages) return;
+      // Attributes written after the spread replace what the caller passed.
+      const attributes = spread.parent.properties;
+      const later = new Set(
+        attributes
+          .slice(attributes.findIndex((item) => item === spread) + 1)
+          .flatMap((item) => (ts.isJsxAttribute(item) ? [item.name.getText()] : [])),
+      );
+      for (const site of sites) {
+        if (privateAncestor(site.element)) continue;
+        for (const [name, { attribute }] of site.props) {
+          if (rest.taken.has(name) || later.has(name) || name === 'key' || name === 'ref') continue;
+          const mount = {
+            owner: tracer.referenceOf(rest.component),
+            mount: sourceOf(site.element),
+            ambiguous: sites.length > 1,
+          };
+          add(attribute.name, attribute, 'prop', mount, true);
+        }
+      }
+      return;
     }
     const member = ts.isPropertyAccessExpression(parent) && parent.name === node;
     const prop = tracer.propOf(member ? parent : node);

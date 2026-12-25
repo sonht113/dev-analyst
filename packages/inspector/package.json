@@ -115,6 +115,26 @@
       "import": "./dist/scenario-panel.js",
       "default": "./dist/scenario-panel.js"
     },
+    "./requirements": {
+      "types": "./dist/requirements.d.ts",
+      "import": "./dist/requirements.js",
+      "default": "./dist/requirements.js"
+    },
+    "./api-fixtures": {
+      "types": "./dist/api-fixtures.d.ts",
+      "import": "./dist/api-fixtures.js",
+      "default": "./dist/api-fixtures.js"
+    },
+    "./api-fixtures-panel": {
+      "types": "./dist/api-fixtures-panel.d.ts",
+      "import": "./dist/api-fixtures-panel.js",
+      "default": "./dist/api-fixtures-panel.js"
+    },
+    "./specification-panel": {
+      "types": "./dist/specification-panel.d.ts",
+      "import": "./dist/specification-panel.js",
+      "default": "./dist/specification-panel.js"
+    },
     "./test-review": {
       "types": "./dist/test-review.d.ts",
       "import": "./dist/test-review.js",

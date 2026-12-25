@@ -365,6 +365,22 @@ Run `pnpm benchmark:screen` to check 100 synthetic buttons across five React com
 
 The browser test **Local component drafts and Playwright steps** exercises local options and two distinct selections. To exercise the generated spec, use a trusted isolated fixture with React DOM, jsdom, Vitest, the selected dependencies and no live backend. Check both disabled and enabled cases. A mock is only effective for its specified transport. The Playwright script requires its own starting state and TEST_URL.
 
+## Business specification import
+
+Run `pnpm exec vitest run packages/inspector/src/requirements.test.ts` to check both formats, missing fields, conflicts and rule links after edits. After a package build, run `pnpm exec playwright test -g 'imports a specification'`. It uses a temporary React playground copy and real Vitest. The test checks that rule text is absent from bridge messages and provider calls. New browser modules must be registered in the server module map and in both production exclusion tests.
+
+## Unit target suitability
+
+Run `pnpm exec vitest run packages/analyzer/src/test-targets.test.ts` to check the module data and calls accepted by [ADR 0090](adr/0090-pure-module-data-and-calls.md) and [ADR 0091](adr/0091-module-load-and-library-selects.md). It also covers the load and time zone notes, and rejected clock reads, randomness, input changes and live module setup. After a package build, run `pnpm exec playwright test -g 'library select'` to open a rule from inside an Ant Design `Select` in a real browser.
+
+## Fault detection checks
+
+Run `pnpm exec vitest run packages/analyzer/src/mutations.test.ts packages/server/src/test-runner.test.ts` to check the planned changes and all five outcomes with real Vitest, including an infinite loop, a module that fails to load and a replacement that is never imported. After a package build, run `pnpm exec playwright test -g 'injected faults'` to check the separate approval, the report and the unchanged source file.
+
+## Responses per endpoint
+
+Run `pnpm exec vitest run packages/inspector/src/api-fixtures.test.ts packages/analyzer/src/vitest-draft.test.ts tests/active/integration/api-fixtures.test.ts` to check the shared validation, the pinned template and generated files with real Axios, React and jsdom. The integration test includes tables that must fail and a strict type check. After a package build, run `pnpm exec playwright test -g 'answers each endpoint'` to fill in the editor, save and run the file, and confirm that a changed payload fails.
+
 ## Protected workflows and component fixtures
 
 After a package build, run `pnpm exec playwright test tests/e2e/frameworks.spec.ts -g 'Local component|Playwright handoff'`. The component cases generate, approve, save and run specs for a checkbox, a text field and a submit form. The handoff case checks an unauthenticated 401 and an authenticated 201 against an isolated loopback endpoint. It exports the click, navigates, imports it, then runs the generated spec in a second browser with synthetic Playwright storage state.

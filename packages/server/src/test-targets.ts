@@ -27,6 +27,11 @@ function sameStart(a: SourceReference, b: SourceReference) {
   );
 }
 
+// The analyzer accepts eight declarations at a time and a report shows eight.
+const batch = 8;
+const maxPaths = 2 * batch;
+const maxScopes = 96;
+
 // Start with the selected opening and its own expressions. A sibling or a nested
 // button is not evidence for this selection, even if both share a component.
 export function targetPaths(
@@ -86,23 +91,24 @@ export function targetPaths(
           continue;
         }
       }
-      if (via.length >= 8 || queue.length >= 48) {
+      if (via.length >= 8 || queue.length >= maxScopes) {
         limited = true;
         continue;
       }
       const chain = [...via, edge.token];
       const id = JSON.stringify(edge.target);
       if (edge.kind !== 'prop' && !paths.has(id)) {
-        if (paths.size >= 8) {
-          limited = true;
-          continue;
-        }
         paths.set(id, { edge, via: chain });
       }
       queue.push({ scope: edge.scope, via: chain });
     }
   }
-  return { paths, candidates, limited, context };
+  if (paths.size <= maxPaths) return { paths, candidates, limited, context };
+  // Prefer functions from other modules, then local functions, then local values.
+  const rank = ({ edge }: { edge: SourceDefinition }) =>
+    edge.callable ? (edge.kind === 'import' ? 0 : 1) : 2;
+  const nearest = [...paths].sort(([, a], [, b]) => rank(a) - rank(b)).slice(0, maxPaths);
+  return { paths: new Map(nearest), candidates, limited: true, context };
 }
 
 export async function discoverTests(
@@ -179,10 +185,20 @@ export async function discoverTests(
     };
   }
   if (!paths.size) return report;
-  const analysis = await analyze(
-    [...paths.values()].map(({ edge }) => edge.target),
-    signal,
-  );
+  const sources = [...paths.values()].map(({ edge }) => edge.target);
+  const analysis = await analyze(sources.slice(0, batch), signal);
+  if (sources.length > batch && !signal.aborted) {
+    const more = await analyze(sources.slice(batch), signal);
+    analysis.targets.push(...more.targets);
+    analysis.limited ||= more.limited;
+    if (
+      Object.entries(more.hashes).some(([file, hash]) => (analysis.hashes[file] ?? hash) !== hash)
+    )
+      return;
+    analysis.hashes = { ...analysis.hashes, ...more.hashes };
+    analysis.missing = [...new Set([...analysis.missing, ...more.missing])];
+    analysis.aliases = { ...analysis.aliases, ...more.aliases };
+  }
   if (signal.aborted) return;
   if (analysis.limited && !analysis.targets.length) return { ...report, limited: true };
   if (!(await validate(analysis.hashes, analysis.missing, analysis.aliases))) return;
@@ -237,8 +253,13 @@ export async function discoverTests(
     if (block?.code && block.code.length <= 320)
       report.context.push({ source: range, code: block.code });
   }
-  report.limited ||= analysis.limited || analysis.targets.length !== paths.size;
-  for (const target of analysis.targets) {
+  report.limited ||=
+    analysis.limited || analysis.targets.length !== paths.size || paths.size > batch;
+  // Internal state of a shared control must not hide the function that a caller passes in.
+  const testable = (target: (typeof analysis.targets)[number]) =>
+    target.kind === 'unit' || target.renderButton || target.renderControl ? 0 : 1;
+  const shown = [...analysis.targets].sort((a, b) => testable(a) - testable(b)).slice(0, batch);
+  for (const target of shown) {
     const path = paths.get(JSON.stringify(target.source));
     if (!path || target.revision !== result.hashes[target.source.file] || signal.aborted) return;
     const block = await readBlock(path.edge.scope);

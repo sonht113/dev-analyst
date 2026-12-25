@@ -3270,6 +3270,97 @@ for (const layout of ['ide', 'classic'] as const) {
   );
 }
 
+test('IDE opens a library select from its inner element and finds the caller rule passed through props', async ({
+  page,
+}) => {
+  await server.close();
+  const file = join(root, 'src/App.tsx');
+  const original = await readFile(file, 'utf8');
+  const library = join(root, 'node_modules/antd');
+  try {
+    // With the previous server's cache, Vite 7 finds this package late and reloads the open page.
+    await rm(join(root, 'node_modules/.vite'), { recursive: true, force: true });
+    await mkdir(library, { recursive: true });
+    await writeFile(
+      join(library, 'package.json'),
+      '{"name":"antd","version":"0.0.0","type":"module","exports":"./index.js"}',
+    );
+    // Like the real control, the ref is a handle recreated on every render, not a DOM node.
+    await writeFile(
+      join(library, 'index.js'),
+      `import {createElement,forwardRef,useImperativeHandle,useRef} from 'react';
+      export const Select=forwardRef(({options=[],onChange,value},ref)=>{
+        const root=useRef(null);
+        useImperativeHandle(ref,()=>({focus(){},nativeElement:root.current}));
+        return createElement('div',{className:'select-root',ref:root},
+          createElement('span',{className:'inner',onClick:()=>onChange?.(options[0]?.value)},String(value)));
+      });`,
+    );
+    await writeFile(
+      join(root, 'src/rules.ts'),
+      `export const isLater=(from:number,to:number):boolean=>to>from;
+      export const isEven=(value:number):boolean=>value%2===0;`,
+    );
+    await writeFile(
+      join(root, 'src/Field.tsx'),
+      `import {Select} from 'antd';import {useRef,useState} from 'react';
+      export function Field({value,onChange,...rest}:any){
+        const own=useRef<any>(null);const [touched,setTouched]=useState(0);
+        const a1=touched+1,a2=touched+2,a3=touched+3,a4=touched+4,a5=touched+5,a6=touched+6,a7=touched+7,a8=touched+8,a9=touched+9;
+        const change=(next:unknown)=>{setTouched(a1);onChange(next);document.title=typeof own.current?.focus+' '+own.current?.nativeElement?.className};
+        return <Select ref={own} value={value} data-a={[a2,a3,a4,a5,a6,a7,a8,a9]} onChange={change} {...rest}/>
+      }`,
+    );
+    await writeFile(
+      file,
+      `import {useState} from 'react';import {Field} from './Field';import {isEven,isLater} from './rules';
+      const days=[1,2,3];
+      export default function App(){const [from,setFrom]=useState(1);const [to,setTo]=useState(2);
+        return <main><Field value={from} onChange={setFrom} options={days.map(value=>({value,disabled:!isEven(value)}))}/>
+        <Field value={to} onChange={setTo} options={days.map(value=>({value,disabled:!isLater(from,value)}))}/></main>}`,
+    );
+    await start('standard', undefined, 'ide', false, false, undefined, false);
+    await page.goto(url);
+    await expect
+      .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))
+      .toBe('connected');
+    // The application's own ref still receives the handle.
+    await page.locator('.inner').first().click();
+    await expect(page).toHaveTitle('function select-root');
+    const card = panel(page);
+    const metadata = () =>
+      page.evaluate(() => {
+        const data = window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata;
+        return [data?.tag, data?.mapping.status];
+      });
+    for (const [index, rule, other] of [
+      [0, 'isEven', 'isLater'],
+      [1, 'isLater', 'isEven'],
+    ] as const) {
+      await page
+        .locator('.inner')
+        .nth(index)
+        .click({ modifiers: ['Alt'] });
+      await expect.poll(metadata).toEqual(['span', 'UNKNOWN']);
+      await card.locator('[data-inspect=select]').click();
+      await expect.poll(metadata).toEqual(['div', 'VERIFIED']);
+      await expect(card.locator('[data-inspect=select]')).toBeHidden();
+      await card.locator('.ide-tabs [data-icon=tests]').click();
+      const targets = card.locator('.test-targets-panel article');
+      await expect(targets.first().getByRole('button', { name: rule, exact: true })).toBeVisible();
+      await expect(targets.first()).toHaveAttribute('data-kind', 'unit');
+      await expect(targets.filter({ hasText: other })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await server.close();
+    await writeFile(file, original);
+    for (const path of [library, join(root, 'src/rules.ts'), join(root, 'src/Field.tsx')])
+      await rm(path, { recursive: true, force: true });
+    await start();
+  }
+});
+
 test('IDE follows nested content to its mapped button and submit form without activating them', async ({
   page,
 }) => {

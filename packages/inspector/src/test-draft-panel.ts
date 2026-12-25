@@ -5,6 +5,8 @@ import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js'
 import type { testGuide } from './scenario-panel.js';
 import { paintBlock, inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
+import { apiFixturesPanel, type suggestedEndpoints } from './api-fixtures-panel.js';
+import type { LocalSetup } from './api-fixtures.js';
 
 type Preview = Extract<TestDraft, { stage: 'preview' }>;
 
@@ -76,6 +78,7 @@ export function draftPanel(
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
   ask?: (question: string) => void,
+  suggestions: ReturnType<typeof suggestedEndpoints> = [],
 ) {
   let runner: 'vitest' | 'jest' = 'vitest';
   const t = (vi: string, en: string, ja: string) =>
@@ -256,7 +259,9 @@ export function draftPanel(
           'AI でコンポーネントテストを生成',
         )
       : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
-  const environment: NonNullable<Extract<TestDraftIntent, { action: 'preview' }>['local']> = {};
+  const environment: LocalSetup = {};
+  // An unfinished endpoint table must not fall back to the shared response.
+  let blocked = false;
   if (target.renderButton || target.renderControl) {
     const options = add('details', '', parent);
     add(
@@ -267,9 +272,9 @@ export function draftPanel(
     add(
       'p',
       t(
-        'Cần cài thư viện đã chọn và jsdom. Chọn phản hồi giả cho mọi request của thư viện đã chọn. Chỉ dùng dữ liệu thử.',
-        'Install selected libraries and jsdom. One response applies to all mocked requests. Use isolated fixtures only.',
-        '選択したライブラリと jsdom が必要です。選択した全リクエストに同じ応答を使用します。テスト専用です。',
+        'Cần cài thư viện đã chọn và jsdom. Dùng một phản hồi giả cho mọi request hoặc khai báo theo từng endpoint. Chỉ dùng dữ liệu thử.',
+        'Install selected libraries and jsdom. Use one response for all mocked requests, or define each endpoint. Use isolated fixtures only.',
+        '選択したライブラリと jsdom が必要です。全リクエストに同じ応答を使うか、エンドポイントごとに定義します。テスト専用です。',
       ),
       options,
     );
@@ -286,12 +291,41 @@ export function draftPanel(
       ['offline', t('Mất mạng', 'Network error', 'ネットワークエラー')],
     ] as const;
     for (const [value, name] of profiles) add('option', name, profile).value = value;
-    profile.onchange = () => {
+    const perEndpoint = add(
+      'option',
+      t('Theo từng endpoint…', 'Per endpoint…', 'エンドポイント別…'),
+      profile,
+    );
+    perEndpoint.value = 'endpoints';
+    const fixtures = apiFixturesPanel(
+      locale,
+      suggestions,
+      () => environment,
+      (value) => {
+        clearFixtures();
+        blocked = !value;
+        Object.assign(environment, value);
+        start();
+      },
+    );
+    function clearFixtures() {
+      blocked = false;
+      delete environment.endpoints;
+      delete environment.attempts;
+      delete environment.callbacks;
+      delete environment.retry;
+    }
+    const applyProfile = () => {
+      clearFixtures();
+      const custom = profile.value === 'endpoints' && !profile.disabled;
       const value = profiles.find(([key]) => key === profile.value)?.[0];
       if (value && !profile.disabled) environment.response = value;
       else delete environment.response;
-      start();
+      fixtures.show(custom);
+      if (custom) fixtures.update();
+      else start();
     };
+    profile.onchange = applyProfile;
     for (const [key, name] of [
       ['redux', 'Redux Toolkit'],
       ['query', 'TanStack Query'],
@@ -307,19 +341,17 @@ export function draftPanel(
         if (check.checked) environment[key] = true;
         else delete environment[key];
         profile.disabled = !environment.fetch && !environment.axios;
-        if (profile.disabled) {
-          profile.value = '';
-          delete environment.response;
-        }
-        start();
+        if (profile.disabled) profile.value = '';
+        applyProfile();
       };
     }
     const profileLabel = add('label', responseLabel + ' ', options);
     profileLabel.append(profile);
+    options.append(fixtures.element);
     box.before(options);
   }
   function preview(approved?: Preview, local = false) {
-    if (!review.locked || work || (!local && !report.generation)) return;
+    if (!review.locked || work || blocked || (!local && !report.generation)) return;
     void run(
       {
         action: 'preview',
@@ -362,7 +394,7 @@ export function draftPanel(
     stop();
     box.dataset['stage'] = 'idle';
     offline.textContent = offlineLabel;
-    offline.disabled = !review.locked;
+    offline.disabled = !review.locked || blocked;
     const allowProvider = report.generation && !Object.keys(environment).length;
     offline.className = allowProvider ? '' : 'test-primary';
     entry.className = allowProvider ? 'test-primary' : '';

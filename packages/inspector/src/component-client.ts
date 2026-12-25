@@ -321,18 +321,23 @@ function validPlan(value: unknown): boolean {
     if (!record(v) || depth > 8 || ++nodes > 80) return false;
     switch (v['kind']) {
       case 'array':
+      case 'map':
         return shape(v['item'], depth + 1);
       case 'record':
         return (
           record(v['fields']) &&
-          Object.entries(v['fields']).every(([k, s]) => k.length <= 64 && shape(s, depth + 1))
+          Object.entries(v['fields']).every(([k, s]) => k.length <= 64 && shape(s, depth + 1)) &&
+          (v['optional'] === undefined || list(v['optional'], 80, (k) => text(k, 64)))
         );
       case 'enum':
         return list(v['values'], 16, scalar);
+      case 'union':
+        return list(v['options'], 8, (option) => shape(option, depth + 1));
       case 'number':
       case 'string':
       case 'boolean':
       case 'null':
+      case 'json':
         return true;
       default:
         return false;
@@ -408,6 +413,8 @@ function validReport(value: unknown): boolean {
         record(t) &&
         uuid(t['id']) &&
         (t['async'] === undefined || t['async'] === true) &&
+        (t['notes'] === undefined ||
+          list(t['notes'], 2, (note) => note === 'load' || note === 'timezone')) &&
         (t['renderButton'] === undefined || t['renderButton'] === true) &&
         (t['renderControl'] === undefined ||
           (t['kind'] === 'component' &&

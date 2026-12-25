@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { TestDraft } from '@devanalyst/core';
-import type { VitestMerge } from '@devanalyst/analyzer';
+import { readTsconfigPaths, type MutationPlan, type VitestMerge } from '@devanalyst/analyzer';
 
 export type ReadyDraft = Extract<TestDraft, { stage: 'ready' }>;
 type RunDraft = ReadyDraft & { subject?: string; merged?: Extract<VitestMerge, { kind: 'merge' }> };
@@ -116,23 +116,56 @@ async function summary(path: string, subject: string): Promise<Coverage | undefi
   }
 }
 
-async function coverageAvailable(req: NodeJS.Require) {
-  async function manifest(name: string): Promise<unknown> {
-    const path = req.resolve(name + '/package.json');
-    if (!path.endsWith('package.json')) return;
-    const fd = await open(path, 'r');
-    try {
-      const bytes = Buffer.alloc(65537);
-      const { bytesRead } = await fd.read(bytes);
-      if (bytesRead === bytes.length) return;
-      return JSON.parse(bytes.toString('utf8', 0, bytesRead));
-    } finally {
-      await fd.close();
-    }
-  }
+async function manifest(req: NodeJS.Require, name: string): Promise<unknown> {
+  const path = req.resolve(name + '/package.json');
+  if (!path.endsWith('package.json')) return;
+  const fd = await open(path, 'r');
   try {
-    const vitest: unknown = await manifest('vitest');
-    const provider: unknown = await manifest('@vitest/coverage-v8');
+    const bytes = Buffer.alloc(65537);
+    const { bytesRead } = await fd.read(bytes);
+    if (bytesRead === bytes.length) return;
+    return JSON.parse(bytes.toString('utf8', 0, bytesRead));
+  } finally {
+    await fd.close();
+  }
+}
+/** The Vite that this Vitest loads. The project can have another one for its own server. */
+async function usesEsbuild(vitest: string): Promise<boolean> {
+  try {
+    const vite = await manifest(createRequire(vitest), 'vite');
+    return record(vite) && typeof vite['version'] === 'string' && parseInt(vite['version']) < 8;
+  } catch {
+    return false;
+  }
+}
+/** Vite 7 has no `resolve.tsconfigPaths`. Like TypeScript, prefer an exact, then the longest, match. */
+function tsconfigPlugin(root: string): string {
+  const paths = Object.entries(readTsconfigPaths(root, root))
+    .map(([pattern, targets]) => {
+      const [prefix = '', suffix] = pattern.split('*');
+      return { prefix, suffix, targets: targets.map((target) => resolve(root, target)) };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.suffix !== undefined) - Number(b.suffix !== undefined) ||
+        b.prefix.length - a.prefix.length,
+    );
+  return (
+    '{name:"devanalyst-tsconfig-paths",enforce:"pre",async resolveId(id,importer,options){' +
+    'if(!importer||importer.includes("/node_modules/")||id.startsWith(".")||id.startsWith("/"))return;' +
+    'for(const {prefix,suffix,targets} of ' +
+    JSON.stringify(paths) +
+    '){if(suffix===undefined?id!==prefix:id.length<prefix.length+suffix.length||!id.startsWith(prefix)||!id.endsWith(suffix))continue;' +
+    'const part=suffix===undefined?"":id.slice(prefix.length,id.length-suffix.length);' +
+    'for(const target of targets){const found=await this.resolve(target.replace("*",()=>part),importer,{...options,skipSelf:true});' +
+    'if(found)return found;}return;}}}'
+  );
+}
+
+async function coverageAvailable(req: NodeJS.Require) {
+  try {
+    const vitest: unknown = await manifest(req, 'vitest');
+    const provider: unknown = await manifest(req, '@vitest/coverage-v8');
     return (
       record(provider) &&
       record(vitest) &&
@@ -149,13 +182,17 @@ export async function runVitest(
   draft: RunDraft,
   signal: AbortSignal,
   verify: () => Promise<boolean>,
+  // Replace one module in the temporary process. The workspace file is never written.
+  mutation?: { code: string; timeout: number },
 ): Promise<Outcome> {
   // include is a glob. Accept only literal paths, even if the project supports other filenames.
   if (!/^[\p{L}\p{N}_. @$/-]+\.(test|spec)\.tsx?$/u.test(draft.file)) return 'error';
   const jest = draft.runner === 'jest';
   const req = createRequire(join(root, 'package.json'));
   const subject = draft.subject;
+  if (mutation && (jest || !subject)) return 'error';
   const coverage =
+    !mutation &&
     subject &&
     /^[\p{L}\p{N}_. @$/-]+\.tsx?$/u.test(subject) &&
     !subject.startsWith('/') &&
@@ -165,9 +202,12 @@ export async function runVitest(
       : undefined;
   let entry: string;
   let compiler: string | undefined;
+  let esbuild = false;
+  const component = !jest && draft.file.endsWith('.component.test.ts');
   try {
-    const manifest = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
-    entry = join(dirname(manifest), jest ? 'bin/jest.js' : 'vitest.mjs');
+    const path = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
+    entry = join(dirname(path), jest ? 'bin/jest.js' : 'vitest.mjs');
+    if (component) esbuild = await usesEsbuild(path);
     if (jest) compiler = req.resolve('typescript');
   } catch {
     return 'missing';
@@ -208,9 +248,11 @@ export async function runVitest(
         }
       : {
           envDir: false,
-          ...(draft.file.endsWith('.component.test.ts')
-            ? { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }
-            : {}),
+          ...(!component
+            ? {}
+            : esbuild
+              ? { esbuild: { jsx: 'automatic' } }
+              : { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }),
           cacheDir: join(temp, 'cache'),
           test: {
             include: [draft.file],
@@ -236,9 +278,29 @@ export async function runVitest(
             testTimeout: 5000,
           },
         };
+    const loaded = join(temp, 'mutant-loaded');
+    const plugins = esbuild ? [tsconfigPlugin(root)] : [];
+    // Without the marker an unused replacement would look like an undetected fault.
+    if (mutation && subject)
+      plugins.push(
+        '{name:"devanalyst-mutant",enforce:"pre",load(id){' +
+          'if(id.split("?")[0].replaceAll("\\\\","/")!==' +
+          JSON.stringify(resolve(root, subject).replaceAll('\\', '/')) +
+          ')return;process.getBuiltinModule("node:fs").writeFileSync(' +
+          JSON.stringify(loaded) +
+          ',"");return ' +
+          JSON.stringify(mutation.code) +
+          ';}}',
+      );
     await writeFile(
       config,
-      (jest ? 'module.exports=' : 'export default ') + JSON.stringify(settings),
+      jest
+        ? 'module.exports=' + JSON.stringify(settings)
+        : 'export default {plugins:[' +
+            plugins.join(',') +
+            '],...' +
+            JSON.stringify(settings) +
+            '}',
       {
         flag: 'wx',
         mode: 0o600,
@@ -254,7 +316,7 @@ export async function runVitest(
     if (process.env['SystemRoot']) env['SystemRoot'] = process.env['SystemRoot'];
     if (!(await verify()) || signal.aborted) return 'error';
     const started = Date.now();
-    const limit = AbortSignal.timeout(30000);
+    const limit = AbortSignal.timeout(mutation?.timeout ?? 30000);
     const output = join(temp, 'report.json');
     const exit = await new Promise<number | null>((done) => {
       execFile(
@@ -298,6 +360,7 @@ export async function runVitest(
     });
     if (limit.aborted) return 'timeout';
     if (signal.aborted || exit === null) return 'error';
+    if (mutation) await access(loaded);
     // Vitest 5 defaults to writing its report in the project. Keep it private and bounded.
     const report = await open(output, 'r');
     try {
@@ -327,4 +390,49 @@ export async function runVitest(
   } finally {
     await rm(temp, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+export interface MutationReport {
+  results: {
+    id: string;
+    line: number;
+    before: string;
+    after: string;
+    outcome: 'caught' | 'missed' | 'timeout' | 'failed' | 'skipped';
+    /** New case IDs that failed. Empty when only an existing test noticed. */
+    by: string[];
+  }[];
+  omitted: number;
+  duration: number;
+}
+/** Run each fault separately against a test file that already passed on the original source. */
+export async function runMutants(
+  root: string,
+  draft: RunDraft,
+  signal: AbortSignal,
+  verify: () => Promise<boolean>,
+  plan: MutationPlan,
+  limits = { each: 10000, total: 60000 },
+): Promise<MutationReport> {
+  const started = Date.now();
+  const results: MutationReport['results'] = [];
+  for (const { code, id, line, before, after } of plan.mutants) {
+    let outcome: MutationReport['results'][number]['outcome'] = 'skipped';
+    let by: string[] = [];
+    // Too little time left would report a slow start as a timeout.
+    if (Date.now() - started + limits.each <= limits.total && !signal.aborted) {
+      const result = await runVitest(root, draft, signal, verify, {
+        code,
+        timeout: limits.each,
+      });
+      if (result === 'timeout') outcome = 'timeout';
+      else if (typeof result === 'string') outcome = 'failed';
+      else {
+        by = result.failed;
+        outcome = by.length || result.existing?.failed ? 'caught' : 'missed';
+      }
+    }
+    results.push({ id, line, before, after, outcome, by });
+  }
+  return { results, omitted: plan.omitted, duration: Date.now() - started };
 }
