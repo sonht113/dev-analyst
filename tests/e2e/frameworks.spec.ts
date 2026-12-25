@@ -10,8 +10,11 @@ import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve, join } from 'node:path';
 import process from 'node:process';
+import { version as viteVersion } from 'vite';
 
 test.use({ actionTimeout: 10000 });
+// `pnpm test:versions` runs these journeys on Vite 7 as well.
+const vite7 = Number(viteVersion.split('.')[0]) < 8;
 const activeFixtures = new Set<() => Promise<void>>();
 test.afterEach(async () => {
   for (const close of [...activeFixtures]) await close();
@@ -2635,7 +2638,13 @@ for (const [framework, bundler] of [
           const code = await readFile(config, 'utf8');
           await writeFile(
             config,
-            code.replace('defineConfig({', 'defineConfig({ resolve: { tsconfigPaths: true },'),
+            // Vite 7 needs a plugin for tsconfig paths. This one has the name of the usual package.
+            vite7
+              ? code.replace(
+                  'plugins: [',
+                  "plugins: [{ name: 'vite-tsconfig-paths', enforce: 'pre', resolveId(id, importer) { return id.startsWith('~/') ? this.resolve(import.meta.dirname + '/src/' + id.slice(2), importer, { skipSelf: true }) : null; } }, ",
+                )
+              : code.replace('defineConfig({', 'defineConfig({ resolve: { tsconfigPaths: true },'),
           );
         } else {
           // The playground selects another tsconfig; this project keeps the default one.
@@ -3234,7 +3243,9 @@ test('Local component answers each endpoint in order and checks how often it is 
   await writeFile(file, (await readFile(file, 'utf8')).replace("name: 'Sample'", "name: 'Other'"));
   await writeFile(
     join(app.root, 'check.config.mjs'),
-    "export default {oxc:{jsx:{runtime:'automatic'}},test:{include:['src/SaveOrder.component.test.ts']}}",
+    'export default {' +
+      (vite7 ? "esbuild:{jsx:'automatic'}" : "oxc:{jsx:{runtime:'automatic'}}") +
+      ",test:{include:['src/SaveOrder.component.test.ts']}}",
   );
   const outcome = await promisify(execFile)(
     process.execPath,

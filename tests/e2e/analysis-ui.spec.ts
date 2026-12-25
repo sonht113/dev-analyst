@@ -3278,6 +3278,8 @@ test('IDE opens a library select from its inner element and finds the caller rul
   const original = await readFile(file, 'utf8');
   const library = join(root, 'node_modules/antd');
   try {
+    // With the previous server's cache, Vite 7 finds this package late and reloads the open page.
+    await rm(join(root, 'node_modules/.vite'), { recursive: true, force: true });
     await mkdir(library, { recursive: true });
     await writeFile(
       join(library, 'package.json'),

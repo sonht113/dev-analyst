@@ -1,5 +1,11 @@
 # DevAnalyst progress
 
+## Component tests on Vite 7 · 2026-12-25
+
+The Full verification workflow failed on both Vite 7 sets because generated component tests stopped with `React is not defined`. The runner set the JSX transform and tsconfig aliases with options that only Vite 8 has. It now follows the Vite that the project's Vitest loads ([ADR 0037](adr/0037-vite-7-support.md#consequences)). No published version contains the defect. `pnpm test:versions` now includes the runner tests.
+
+Four browser tests also assumed Vite 8 or a page that does not reload, and were corrected. On macOS the runner and integration tests passed with Vite 7.1.0 and 7.3.8. The complete Chromium suites ran while other work loaded the machine: 143 of 149 scenarios passed on 7.1.0 and 138 of 149 on 7.3.8. Every failed scenario passed when repeated with one worker, two of them after the test corrections. The hosted workflow has not run on these changes.
+
 ## Responses per endpoint · 2026-12-25
 
 [ADR 0092](adr/0092-endpoint-response-tables.md) lets a component draft answer each endpoint separately, in order, and check bodies and call counts. This is the fourth item in the [remaining limitations](remaining-limitations.md) plan. It works with the trial application's own Axios client, but no component in that application matches the current component templates.

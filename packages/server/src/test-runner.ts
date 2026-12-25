@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { TestDraft } from '@devanalyst/core';
-import type { MutationPlan, VitestMerge } from '@devanalyst/analyzer';
+import { readTsconfigPaths, type MutationPlan, type VitestMerge } from '@devanalyst/analyzer';
 
 export type ReadyDraft = Extract<TestDraft, { stage: 'ready' }>;
 type RunDraft = ReadyDraft & { subject?: string; merged?: Extract<VitestMerge, { kind: 'merge' }> };
@@ -116,23 +116,56 @@ async function summary(path: string, subject: string): Promise<Coverage | undefi
   }
 }
 
-async function coverageAvailable(req: NodeJS.Require) {
-  async function manifest(name: string): Promise<unknown> {
-    const path = req.resolve(name + '/package.json');
-    if (!path.endsWith('package.json')) return;
-    const fd = await open(path, 'r');
-    try {
-      const bytes = Buffer.alloc(65537);
-      const { bytesRead } = await fd.read(bytes);
-      if (bytesRead === bytes.length) return;
-      return JSON.parse(bytes.toString('utf8', 0, bytesRead));
-    } finally {
-      await fd.close();
-    }
-  }
+async function manifest(req: NodeJS.Require, name: string): Promise<unknown> {
+  const path = req.resolve(name + '/package.json');
+  if (!path.endsWith('package.json')) return;
+  const fd = await open(path, 'r');
   try {
-    const vitest: unknown = await manifest('vitest');
-    const provider: unknown = await manifest('@vitest/coverage-v8');
+    const bytes = Buffer.alloc(65537);
+    const { bytesRead } = await fd.read(bytes);
+    if (bytesRead === bytes.length) return;
+    return JSON.parse(bytes.toString('utf8', 0, bytesRead));
+  } finally {
+    await fd.close();
+  }
+}
+/** The Vite that this Vitest loads. The project can have another one for its own server. */
+async function usesEsbuild(vitest: string): Promise<boolean> {
+  try {
+    const vite = await manifest(createRequire(vitest), 'vite');
+    return record(vite) && typeof vite['version'] === 'string' && parseInt(vite['version']) < 8;
+  } catch {
+    return false;
+  }
+}
+/** Vite 7 has no `resolve.tsconfigPaths`. Like TypeScript, prefer an exact, then the longest, match. */
+function tsconfigPlugin(root: string): string {
+  const paths = Object.entries(readTsconfigPaths(root, root))
+    .map(([pattern, targets]) => {
+      const [prefix = '', suffix] = pattern.split('*');
+      return { prefix, suffix, targets: targets.map((target) => resolve(root, target)) };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.suffix !== undefined) - Number(b.suffix !== undefined) ||
+        b.prefix.length - a.prefix.length,
+    );
+  return (
+    '{name:"devanalyst-tsconfig-paths",enforce:"pre",async resolveId(id,importer,options){' +
+    'if(!importer||importer.includes("/node_modules/")||id.startsWith(".")||id.startsWith("/"))return;' +
+    'for(const {prefix,suffix,targets} of ' +
+    JSON.stringify(paths) +
+    '){if(suffix===undefined?id!==prefix:id.length<prefix.length+suffix.length||!id.startsWith(prefix)||!id.endsWith(suffix))continue;' +
+    'const part=suffix===undefined?"":id.slice(prefix.length,id.length-suffix.length);' +
+    'for(const target of targets){const found=await this.resolve(target.replace("*",()=>part),importer,{...options,skipSelf:true});' +
+    'if(found)return found;}return;}}}'
+  );
+}
+
+async function coverageAvailable(req: NodeJS.Require) {
+  try {
+    const vitest: unknown = await manifest(req, 'vitest');
+    const provider: unknown = await manifest(req, '@vitest/coverage-v8');
     return (
       record(provider) &&
       record(vitest) &&
@@ -169,9 +202,12 @@ export async function runVitest(
       : undefined;
   let entry: string;
   let compiler: string | undefined;
+  let esbuild = false;
+  const component = !jest && draft.file.endsWith('.component.test.ts');
   try {
-    const manifest = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
-    entry = join(dirname(manifest), jest ? 'bin/jest.js' : 'vitest.mjs');
+    const path = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
+    entry = join(dirname(path), jest ? 'bin/jest.js' : 'vitest.mjs');
+    if (component) esbuild = await usesEsbuild(path);
     if (jest) compiler = req.resolve('typescript');
   } catch {
     return 'missing';
@@ -212,9 +248,11 @@ export async function runVitest(
         }
       : {
           envDir: false,
-          ...(draft.file.endsWith('.component.test.ts')
-            ? { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }
-            : {}),
+          ...(!component
+            ? {}
+            : esbuild
+              ? { esbuild: { jsx: 'automatic' } }
+              : { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }),
           cacheDir: join(temp, 'cache'),
           test: {
             include: [draft.file],
@@ -241,24 +279,28 @@ export async function runVitest(
           },
         };
     const loaded = join(temp, 'mutant-loaded');
+    const plugins = esbuild ? [tsconfigPlugin(root)] : [];
     // Without the marker an unused replacement would look like an undetected fault.
-    const plugin =
-      mutation && subject
-        ? "import { writeFileSync } from 'node:fs';\nconst file=" +
+    if (mutation && subject)
+      plugins.push(
+        '{name:"devanalyst-mutant",enforce:"pre",load(id){' +
+          'if(id.split("?")[0].replaceAll("\\\\","/")!==' +
           JSON.stringify(resolve(root, subject).replaceAll('\\', '/')) +
-          ';\nconst plugins=[{name:"devanalyst-mutant",enforce:"pre",load(id){' +
-          'if(id.split("?")[0].replaceAll("\\\\","/")!==file)return;' +
-          'writeFileSync(' +
+          ')return;process.getBuiltinModule("node:fs").writeFileSync(' +
           JSON.stringify(loaded) +
           ',"");return ' +
           JSON.stringify(mutation.code) +
-          ';}}];\n'
-        : '';
+          ';}}',
+      );
     await writeFile(
       config,
-      plugin +
-        (jest ? 'module.exports=' : 'export default ') +
-        (plugin ? '{plugins,...' + JSON.stringify(settings) + '}' : JSON.stringify(settings)),
+      jest
+        ? 'module.exports=' + JSON.stringify(settings)
+        : 'export default {plugins:[' +
+            plugins.join(',') +
+            '],...' +
+            JSON.stringify(settings) +
+            '}',
       {
         flag: 'wx',
         mode: 0o600,

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { planMutants } from '@devanalyst/analyzer';
@@ -104,3 +104,64 @@ it('separates caught, missed, stuck and unusable faults without changing the sou
     await rm(root, { recursive: true, force: true });
   }
 }, 60000);
+
+// `pnpm test:versions` repeats this file on Vite 7, which compiles with esbuild instead of Oxc.
+it('compiles component JSX and follows tsconfig paths with the installed Vite', async () => {
+  const root = await mkdtemp(resolve('apps/playground-react/.devanalyst-runner-'));
+  try {
+    await mkdir(join(root, 'src/ui'), { recursive: true });
+    const files = {
+      'package.json': '{"type":"module"}',
+      // The host keeps JSX for its own compiler, so the runner must not depend on this option.
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          jsx: 'preserve',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          paths: {
+            '@/*': ['./src/*'],
+            '@/ui/*': ['./missing/*', './src/ui/*'],
+            '#label': ['./src/label.ts'],
+          },
+        },
+      }),
+      'src/label.ts': "export const label = 'Save';\n",
+      'src/ui/Text.tsx':
+        "import { label } from '#label';\nexport const Text = () => <b>{label}</b>;\n",
+      'src/Save.tsx':
+        "import { Text } from '@/ui/Text';\nexport const Save = () => <button><Text /></button>;\n",
+      'src/Save.component.test.ts': [
+        "import { createElement } from 'react';",
+        "import { renderToStaticMarkup } from 'react-dom/server';",
+        "import { describe, expect, it } from 'vitest';",
+        "import { Save as subject } from '@/Save';",
+        "describe('Save', () => {",
+        "  it('R1 · case', () => { expect(renderToStaticMarkup(createElement(subject))).toBe('<button><b>Save</b></button>'); });",
+        "  it('R2 · case', () => { expect(renderToStaticMarkup(createElement(subject))).toBe('other'); });",
+        '});',
+        '',
+      ].join('\n'),
+    };
+    for (const [file, code] of Object.entries(files)) await writeFile(join(root, file), code);
+    const result = await runVitest(
+      root,
+      {
+        stage: 'ready',
+        target: randomUUID(),
+        grant: randomUUID(),
+        destination: null,
+        file: 'src/Save.component.test.ts',
+        code: files['src/Save.component.test.ts'],
+        lines: [
+          { id: 'R1', line: 6 },
+          { id: 'R2', line: 7 },
+        ],
+      },
+      new AbortController().signal,
+      () => Promise.resolve(true),
+    );
+    expect(result).toMatchObject({ failed: ['R2'] });
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 40000);
