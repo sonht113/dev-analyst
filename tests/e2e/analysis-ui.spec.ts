@@ -3,6 +3,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { devanalyst, type DevAnalystPlugin } from '@devanalyst/vite-plugin';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { createServer as createNetServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { codexFixture, hasCodexSandbox } from '../active/helpers/codex-fixture.js';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
@@ -37,6 +38,16 @@ async function editor(card: Locator) {
 async function open(page: Page, selector = '#save') {
   await page.locator(selector).click({ modifiers: ['Alt'], position: { x: 1, y: 1 } });
   await expect.poll(() => state(page)).not.toBeNull();
+}
+// Vite 7 treats port 0 as unset and takes 5173 again. A page of the closed server would then find the
+// next one, reload itself and abort the test's own navigation.
+async function freePort() {
+  const probe = createNetServer();
+  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+  const address = probe.address();
+  if (!address || typeof address === 'string') throw new Error('No port');
+  await new Promise<void>((done) => probe.close(() => done()));
+  return address.port;
 }
 async function start(
   depth: 'shallow' | 'standard' | 'deep' = 'standard',
@@ -78,7 +89,7 @@ async function start(
     plugins: [react(), plugin],
     cacheDir: join(root, 'node_modules/.vite'),
     logLevel: 'silent',
-    server: { host: '127.0.0.1', port: 0, watch: { useFsEvents: false } },
+    server: { host: '127.0.0.1', port: await freePort(), watch: { useFsEvents: false } },
   });
   await server.listen();
   await plugin.api.ready;
