@@ -25,7 +25,7 @@ const identityOf = (target: TestTarget) => locationOf(target.source) + '@' + tar
 export function createTestsPanel(
   body: HTMLElement,
   request: ReturnType<typeof createComponentClient>['testTargets'] | undefined,
-  open: ((source: SourceReference) => Promise<void>) | undefined,
+  open: ((source: SourceReference, revision?: string) => Promise<void>) | undefined,
   ask?: (question: string) => void,
 ) {
   const section = add(body, 'section');
@@ -105,6 +105,7 @@ export function createTestsPanel(
             refreshTargets,
             ask,
             suggestions,
+            open,
           ),
         !!snapshot.generation,
       );

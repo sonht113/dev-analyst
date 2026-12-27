@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { reviewedCasesSchema, type TestPlan } from '@devanalyst/core';
 import { appliesTo, readRequirements, requirementLabel } from './requirements.js';
-import { createReview } from './test-review.js';
+import { createReview, validRun } from './test-review.js';
 
 const markdown = [
   '# Đặc tả đơn hàng · bản nháp',
@@ -167,4 +167,109 @@ it('refuses an import over the case limit without changing the review', () => {
   expect(review.applyRequirements([])).toBe(false);
   expect(JSON.stringify(review.rows)).toBe(before);
   expect(review.independent).toBe(false);
+});
+
+it('preserves each imported example through merging, deselection, edits and removal', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  review.applyRequirements(
+    [
+      imported('A v1', '[1]', '50'),
+      imported('B v2', '[1]', '50'),
+      imported('B v2', '[2]', '60'),
+      imported('C v1', '[3]', ''),
+    ],
+    ['D v1'],
+  );
+  const [a, b, c, d] = review.rows;
+  if (!a || !b || !c || !d) throw Error();
+  review.edit(d, { selected: false });
+  const locked = review.confirm();
+  if (!locked) throw Error();
+  const run = {
+    passed: [a.id],
+    failed: [],
+    skipped: [c.id],
+    observedAt: 1,
+    branches: { missed: [], unmapped: 0, omitted: 0 },
+  };
+  expect(validRun(run, locked.cases)).toBe(true);
+  expect(review.coverage(run)).toMatchObject({
+    answered: 3,
+    confirmed: 3,
+    ran: 2,
+    passed: 2,
+    failed: 0,
+    complete: false,
+    emptyRules: ['D v1'],
+    items: [
+      { id: a.id, state: 'passed' },
+      { id: a.id, state: 'passed' },
+      { id: c.id, state: 'skipped' },
+      { state: 'missing' },
+    ],
+  });
+  review.remove(a);
+  review.edit(b, { input: '[4]' });
+  review.edit(c, { selected: false });
+  expect(review.coverage(run)).toMatchObject({
+    confirmed: 0,
+    ran: 0,
+    items: [
+      { state: 'detached' },
+      { state: 'detached' },
+      { state: 'excluded' },
+      { state: 'missing' },
+    ],
+  });
+  review.applyRequirements([imported('A v2', '[1]', '51')]);
+  expect(review.coverage()).toMatchObject({
+    emptyRules: [],
+    items: [{ label: 'A v2', state: 'unconfirmed' }],
+  });
+});
+
+it('accepts only a complete partition of the reviewed IDs and bounded branch positions', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  review.applyRequirements([imported('A v1', '[1]', '1'), imported('A v1', '[2]', '2')]);
+  const locked = review.confirm();
+  if (!locked) throw Error();
+  const run = {
+    passed: ['M3'],
+    failed: ['M4'],
+    skipped: [],
+    observedAt: 1,
+    branches: 'unavailable' as const,
+  };
+  expect(validRun(run, locked.cases)).toBe(true);
+  expect(review.coverage(run)).toMatchObject({ complete: true, ran: 2, passed: 1, failed: 1 });
+  for (const change of [
+    { passed: [] },
+    { failed: ['M3'] },
+    { skipped: ['M4'] },
+    { passed: ['M1'] },
+    { observedAt: -1 },
+    { branches: { omitted: 0, unmapped: 0, missed: [{ line: 0, column: 1 }] } },
+    { branches: { omitted: 0, unmapped: 0, missed: Array(33).fill({ line: 1, column: 1 }) } },
+    { branches: 'stale' },
+  ])
+    expect(validRun({ ...run, ...change }, locked.cases)).toBe(false);
+});
+
+it('keeps explicitly empty specifications and fully duplicate merges visible as gaps', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  review.applyRequirements([imported('A v1', '[1]', '50')]);
+  review.confirm();
+  expect(review.coverage(undefined, true)).toMatchObject({
+    gapCount: 1,
+    ran: 0,
+    items: [{ state: 'skipped' }],
+  });
+  review.applyRequirements([], ['A v2']);
+  expect(review.locked).toBeUndefined();
+  expect(review.coverage()).toMatchObject({
+    gapCount: 1,
+    complete: false,
+    items: [],
+    emptyRules: ['A v2'],
+  });
 });

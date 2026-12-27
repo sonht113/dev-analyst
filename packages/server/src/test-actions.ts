@@ -219,9 +219,17 @@ export function createTestActions(
           state = await inspect(session);
         } else if (decision.action === 'run' && source.runTests && state === 'saved') {
           delete session.mutation;
+          delete session.result;
+          const originalSource = draft.subject
+            ? await (await access).readSource(draft.subject)
+            : undefined;
           session.result = await runVitest(
             await realpath(root),
-            preview?.change.kind === 'merge' ? { ...draft, merged: preview.change } : draft,
+            {
+              ...draft,
+              ...(originalSource !== undefined ? { originalSource } : {}),
+              ...(preview?.change.kind === 'merge' ? { merged: preview.change } : {}),
+            },
             signal,
             async () => (await inspect(session)) === 'saved',
           );

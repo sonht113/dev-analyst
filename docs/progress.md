@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## P0 · M0 and A1 · 2026-12-27
+
+The [M0 baseline](p0-baseline.md) uses the React playground and react-orders fixture at `6f0ba3b` with AI disabled. The proposed answers await QA review. Direct calls matched 20 of 23 examples across eight rules. The three REV-OPEN differences concern when to recognize revenue. Four rules are reserved for D. None of the twelve selected parent interactions matched a component test template. On react-orders the first selection reached the panel in 1,262.5 ms at p95, above the proposed one-second target. Cached p95 stayed below 100 ms across one, two and four tabs. The 60-minute run completed all cycles.
+
+[A1](adr/0093-rule-and-branch-gaps.md) shows which imported examples lack a reviewed result and which V8 branches had zero hits in the selected file. The green Chromium fixture passed one assertion linked to two examples and retained two gaps, one deselected and one unanswered. Chromium verified the uncovered branch link displayed `src/fee.ts:2:3`. The runner tests checked original TypeScript coordinates under both Vitest and Jest and discarded results when the dependency check changed.
+
+On Windows x64 with Node 24.22.1 and pnpm 10.33.0, `pnpm check` passed with 918 tests across 84 files and two skips, both playground builds, checks for all nine packages and CLI smoke tests. The full Chromium suite passed 156 of 156 scenarios with one worker in 14.9 minutes. The later benchmark revision checks also passed lint and TypeScript validation. Real project validation and A2 remain separate.
+
 ## Component tests on Vite 7 · 2026-12-25
 
 The Full verification workflow failed on both Vite 7 sets because generated component tests stopped with `React is not defined`. The runner set the JSX transform and tsconfig aliases with options that only Vite 8 has. It now follows the Vite that the project's Vitest loads ([ADR 0037](adr/0037-vite-7-support.md#consequences)). No published version contains the defect. `pnpm test:versions` now includes the runner tests.

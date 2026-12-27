@@ -1,0 +1,365 @@
+{
+  "schema": 1,
+  "requirements": [
+    {
+      "id": "REV-ZERO",
+      "version": 1,
+      "target": "activeRevenue",
+      "rule": "Đơn hủy và danh sách trống có doanh thu bằng 0.",
+      "examples": [
+        {
+          "input": [[]],
+          "expected": 0
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "cancelled",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "id": "REV-PAID",
+      "version": 1,
+      "target": "activeRevenue",
+      "rule": "Đơn đã giao được tính theo số lượng nhân đơn giá.",
+      "examples": [
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "shipped",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 50
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 2,
+                "unitPrice": 50,
+                "status": "shipped",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 100
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 99,
+                "unitPrice": 50,
+                "status": "shipped",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 4950
+        }
+      ]
+    },
+    {
+      "id": "REV-OPEN",
+      "version": 1,
+      "target": "activeRevenue",
+      "rule": "Đối chứng chờ QA duyệt. Chỉ ghi nhận doanh thu đã giao.",
+      "examples": [
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "pending",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 0
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "approved",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 0
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 200,
+                "status": "pending",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              },
+              {
+                "id": 43,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "shipped",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ]
+          ],
+          "expected": 50
+        }
+      ]
+    },
+    {
+      "id": "COUNT",
+      "version": 1,
+      "target": "countByStatus",
+      "rule": "Chỉ đếm đơn khớp trạng thái yêu cầu.",
+      "examples": [
+        {
+          "input": [[], "pending"],
+          "expected": 0
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "approved",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ],
+            "pending"
+          ],
+          "expected": 0
+        },
+        {
+          "input": [
+            [
+              {
+                "id": 42,
+                "customerId": "c1",
+                "customer": "Sample",
+                "productId": "p1",
+                "product": "Sample",
+                "quantity": 1,
+                "unitPrice": 50,
+                "status": "pending",
+                "priority": false,
+                "note": "",
+                "date": "2026-12-01"
+              }
+            ],
+            "pending"
+          ],
+          "expected": 1
+        }
+      ]
+    },
+    {
+      "id": "EMPTY",
+      "version": 1,
+      "target": "stockLevel",
+      "rule": "Tồn kho bằng 0 là hết hàng. Một sản phẩm trên 100 là sắp hết.",
+      "examples": [
+        {
+          "input": [
+            {
+              "id": "p1",
+              "name": "Sample",
+              "category": "A",
+              "price": 50,
+              "stock": 0,
+              "capacity": 100
+            }
+          ],
+          "expected": "empty"
+        },
+        {
+          "input": [
+            {
+              "id": "p1",
+              "name": "Sample",
+              "category": "A",
+              "price": 50,
+              "stock": 1,
+              "capacity": 100
+            }
+          ],
+          "expected": "low"
+        }
+      ]
+    },
+    {
+      "id": "LOW",
+      "version": 1,
+      "target": "stockLevel",
+      "rule": "Mốc đủ hàng là 25% sức chứa.",
+      "examples": [
+        {
+          "input": [
+            {
+              "id": "p1",
+              "name": "Sample",
+              "category": "A",
+              "price": 50,
+              "stock": 24,
+              "capacity": 100
+            }
+          ],
+          "expected": "low"
+        },
+        {
+          "input": [
+            {
+              "id": "p1",
+              "name": "Sample",
+              "category": "A",
+              "price": 50,
+              "stock": 25,
+              "capacity": 100
+            }
+          ],
+          "expected": "enough"
+        },
+        {
+          "input": [
+            {
+              "id": "p1",
+              "name": "Sample",
+              "category": "A",
+              "price": 50,
+              "stock": 26,
+              "capacity": 100
+            }
+          ],
+          "expected": "enough"
+        }
+      ]
+    },
+    {
+      "id": "PERCENT",
+      "version": 1,
+      "target": "formatPercent",
+      "rule": "Hiển thị phần trăm làm tròn đến số nguyên gần nhất.",
+      "examples": [
+        {
+          "input": [0],
+          "expected": "0%"
+        },
+        {
+          "input": [0.124],
+          "expected": "12%"
+        },
+        {
+          "input": [0.125],
+          "expected": "13%"
+        },
+        {
+          "input": [1],
+          "expected": "100%"
+        }
+      ]
+    },
+    {
+      "id": "DATE",
+      "version": 1,
+      "target": "formatDate",
+      "rule": "Đổi dấu phân tách ngày, giữ nguyên ngày nhuận và chuỗi trống.",
+      "examples": [
+        {
+          "input": ["2024-02-29"],
+          "expected": "2024/02/29"
+        },
+        {
+          "input": ["2026/12/01"],
+          "expected": "2026/12/01"
+        },
+        {
+          "input": [""],
+          "expected": ""
+        }
+      ]
+    }
+  ]
+}

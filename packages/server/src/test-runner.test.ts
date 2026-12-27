@@ -36,6 +36,72 @@ const draftFor = (rows: readonly [string, number, number][]) => {
   };
 };
 
+it.each(['vitest', 'jest'])(
+  'maps uncovered branches to TypeScript using %s',
+  async (runner) => {
+    const root = await mkdtemp(resolve('tests/fixtures/.coverage-'));
+    const originalSource = [
+      'type Amount = number;',
+      'export function fee(total: Amount): number {',
+      '  if (total < 0) {',
+      '    return -1;',
+      '  }',
+      '  return 20;',
+      '}',
+      '',
+    ].join('\n');
+    const draft = draftFor([['R1', 50, 20]]);
+    if (runner === 'jest') draft.code = draft.code.replace("from 'vitest'", "from '@jest/globals'");
+    try {
+      await writeFile(join(root, 'package.json'), '{"type":"module"}');
+      await writeFile(join(root, draft.subject), originalSource);
+      await writeFile(join(root, draft.file), draft.code);
+      const result = await runVitest(
+        root,
+        {
+          ...draft,
+          originalSource,
+          ...(runner === 'jest' ? { runner: 'jest' } : {}),
+        },
+        new AbortController().signal,
+        async () => true,
+      );
+      expect(result).toMatchObject({
+        failed: [],
+        branches: {
+          missed: [{ line: 3, column: runner === 'jest' ? 18 : 3 }],
+          omitted: 0,
+          unmapped: 0,
+        },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  },
+  40000,
+);
+
+it('discards the run when its dependency check changes after launch', async () => {
+  const root = await mkdtemp(resolve('tests/fixtures/.coverage-'));
+  const draft = draftFor([['R1', 50, 20]]);
+  let checks = 0;
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    await writeFile(join(root, draft.subject), source);
+    await writeFile(join(root, draft.file), draft.code);
+    const result = await runVitest(
+      root,
+      { ...draft, originalSource: source },
+      new AbortController().signal,
+      async () => ++checks === 1,
+    );
+    expect(checks).toBe(2);
+    expect(result).toBe('error');
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 40000);
+
 it('separates caught, missed, stuck and unusable faults without changing the source', async () => {
   // Vitest resolves from the workspace, so the isolated project stays inside it.
   const root = await mkdtemp(resolve('tests/fixtures/.mutants-'));

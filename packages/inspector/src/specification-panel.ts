@@ -1,4 +1,4 @@
-import type { TestTarget } from '@devanalyst/core';
+import type { SourceReference, TestTarget, TestRunEvidence } from '@devanalyst/core';
 import type { DisplayLanguage } from './inspection-strings.js';
 import { words } from './qa-cases.js';
 import {
@@ -9,6 +9,142 @@ import {
   type RequirementIssue,
 } from './requirements.js';
 import type { createReview } from './test-review.js';
+
+export function coveragePanel(
+  locale: DisplayLanguage,
+  target: TestTarget,
+  review: ReturnType<typeof createReview>,
+  open?: (source: SourceReference, revision?: string) => Promise<void>,
+) {
+  const { t } = words(locale);
+  const element = document.createElement('section');
+  element.className = 'test-coverage';
+  const states = {
+    missing: t('Thiếu đáp án', 'Missing expectation', '期待値なし'),
+    detached: t('Mất liên kết sau sửa hoặc xóa', 'Edited or removed', '編集または削除済み'),
+    excluded: t('Bỏ chọn', 'Deselected', '選択解除'),
+    unconfirmed: t('Chưa xác nhận', 'Unconfirmed', '未確定'),
+    pending: t('Chưa có kết quả', 'Not run', '未実行'),
+    skipped: t(
+      'Bỏ qua khi ghép · chưa xác định',
+      'Skipped during merge · unknown',
+      '追加時に除外・未確認',
+    ),
+    failed: 'FAIL',
+    passed: 'PASS',
+  };
+  function line(parent: HTMLElement, text: string) {
+    const p = document.createElement('p');
+    p.textContent = text;
+    parent.append(p);
+    return p;
+  }
+  function details(title: string) {
+    const box = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    box.append(summary);
+    element.append(box);
+    return box;
+  }
+  function update(run?: TestRunEvidence, duplicate = false) {
+    const data = review.coverage(run, duplicate);
+    const expanded = element.querySelector('details')?.open;
+    element.replaceChildren();
+    const hasRules = !!(data.items.length || data.emptyRules.length);
+    element.hidden = !hasRules && !run;
+    if (hasRules) {
+      const n = data.items.length;
+      const title =
+        t('Ví dụ theo quy tắc', 'Rule examples', 'ルールの例') + ' · ' + data.ran + '/' + n;
+      const missing =
+        t('Quy tắc còn thiếu', 'Rules with gaps', '未完了ルール') + ' ' + data.gapCount;
+      const result = run ? ' · ' + data.passed + ' PASS · ' + data.failed + ' FAIL' : '';
+      const list = details(title + result + ' · ' + missing);
+      list.dataset['complete'] = String(data.complete);
+      list.open = !!expanded || duplicate || (!!run && (!data.complete || !!data.failed));
+      line(
+        list,
+        [
+          t('Có đáp án', 'Answered', '期待値あり') + ' ' + data.answered,
+          t('Đã xác nhận', 'Confirmed', '確定') + ' ' + data.confirmed,
+          t('Đã chạy', 'Run', '実行') + ' ' + data.ran,
+        ].join(' · '),
+      );
+      for (const item of data.items) {
+        const id = item.id && item.id !== item.rowId ? item.rowId + ' → ' + item.id : item.rowId;
+        const row = line(list, item.label + ' · ' + id + ' · ' + states[item.state]);
+        row.dataset['result'] = item.state;
+      }
+      for (const label of data.emptyRules)
+        line(list, label + ' · ' + t('Chưa có ví dụ', 'No example', '例なし'));
+    }
+    if (!run) return;
+    const gaps = run.branches;
+    line(
+      element,
+      t('Lần chạy', 'Run at', '実行時刻') +
+        ' ' +
+        new Date(run.observedAt).toLocaleString(locale) +
+        ' · ' +
+        target.revision.slice(0, 10),
+    );
+    const title = t(
+      'Nhánh chưa chạy trong file',
+      'Uncovered branches in file',
+      'ファイル内の未実行分岐',
+    );
+    if (typeof gaps === 'string') {
+      const reasons = {
+        unavailable: t(
+          'Thiếu provider tương thích hoặc file ngoài phạm vi',
+          'No compatible provider or unsupported file',
+          'プロバイダーなし、または対象外',
+        ),
+        invalid: t(
+          'Thiếu báo cáo hoặc dữ liệu không hợp lệ',
+          'Missing or invalid report',
+          'レポートなし、または無効',
+        ),
+        unmapped: t(
+          'Không xác minh được source map',
+          'Source map unverified',
+          'ソースマップ未確認',
+        ),
+      };
+      line(element, title + ' · UNKNOWN · ' + reasons[gaps]);
+      return;
+    }
+    const list = details(title + ' · ' + (gaps.missed.length + gaps.unmapped + gaps.omitted));
+    line(
+      list,
+      t(
+        'V8 đo cả file. Chưa xác định ca nào đi qua từng nhánh.',
+        'V8 measures the file. Per-case branch execution is unknown.',
+        'V8 はファイル単位です。各ケースの分岐は未確認です。',
+      ),
+    );
+    for (const { line: row, column } of gaps.missed) {
+      const path = target.source.file + ':' + row + ':' + column;
+      if (!open) line(list, path);
+      else {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = path;
+        button.onclick = () =>
+          void open(
+            { file: target.source.file, start: { line: row, column }, end: null },
+            target.revision,
+          );
+        list.append(button);
+      }
+    }
+    if (gaps.unmapped)
+      line(list, 'UNKNOWN · ' + t('Thiếu vị trí', 'Unmapped', '位置不明') + ' ' + gaps.unmapped);
+    if (gaps.omitted) line(list, t('Vượt giới hạn', 'Over limit', '上限超過') + ' ' + gaps.omitted);
+  }
+  return { element, update };
+}
 
 /** Read a pasted or chosen specification in the page. Nothing here reaches the bridge. */
 export function specificationPanel(
@@ -170,7 +306,7 @@ export function specificationPanel(
     const skipped = others
       ? ' · ' + t('Thuộc hàm khác', 'For other functions', '他の関数') + ' ' + others
       : '';
-    if (!examples.length) {
+    if (!own.length) {
       report(
         t(
           'Không có ví dụ cho hàm này.',
@@ -182,14 +318,23 @@ export function specificationPanel(
       );
       return;
     }
-    if (!review.applyRequirements(examples)) {
+    const empty = own.filter((item) => !item.examples.length).map(requirementLabel);
+    if (!review.applyRequirements(examples, empty)) {
       report(
         t(
           'Vượt 12 ca cho một hàm. Bớt ví dụ hoặc xóa ca tự thêm.',
           'More than 12 cases for one function. Remove examples or your own cases.',
           '1 関数につき 12 件までです。例または追加したケースを減らしてください。',
         ),
-        [],
+        [
+          t(
+            'Số ví dụ trong lần nhập bị từ chối',
+            'Examples in rejected import',
+            '取り込み対象の例',
+          ) +
+            ' · ' +
+            examples.length,
+        ],
         true,
       );
       return;
@@ -199,7 +344,7 @@ export function specificationPanel(
         ' · ' +
         t('quy tắc', 'rules', 'ルール') +
         ' ' +
-        (own.length - gaps.length) +
+        own.length +
         ' · ' +
         t('ví dụ', 'examples', '例') +
         ' ' +

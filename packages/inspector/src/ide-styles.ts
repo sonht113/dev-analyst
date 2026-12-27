@@ -155,6 +155,13 @@ export const ideStyles = `
 .test-review-actions {position:sticky;top:-12px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;background:var(--bg);padding:9px 0;z-index:1;border-bottom:1px solid var(--line)}
 .test-review > [role=status] {font:500 12px/1.55 var(--ui)}
 .test-review > [data-state=confirmed] {color:var(--active)}
+.test-coverage {margin:8px 0;font:500 12px/1.55 var(--ui);overflow-wrap:anywhere}
+.test-coverage details {margin:5px 0;padding:8px;border:1px solid var(--line);border-radius:7px}
+.test-coverage summary {cursor:pointer;font-weight:600}
+.test-coverage button {margin:4px 4px 0 0;overflow-wrap:anywhere}
+.test-coverage [data-result=failed] {color:var(--error)}
+.test-coverage [data-result=passed] {color:var(--active)}
+.test-coverage details[data-complete=false] summary {color:var(--amber)}
 .test-review > [data-state=incomplete],.test-review .test-diff {color:var(--amber)}
 #panel.ide .test-review button {border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:550 12px/1.45 var(--ui)}
 #panel.ide .test-review .test-primary:enabled {background:var(--active);color:var(--bg);border-color:var(--active);font-weight:650}

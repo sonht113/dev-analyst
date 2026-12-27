@@ -8,6 +8,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Added
 
+- Tab Kiểm thử cho biết quy tắc nào còn thiếu kết quả và liệt kê các nhánh chưa chạy trong file nguồn khi có dữ liệu V8 hợp lệ.
 - Nhập quy tắc nghiệp vụ từ Markdown hoặc JSON vào tab Kiểm thử. Tên test sinh ra có ID và phiên bản của quy tắc.
 - Kiểm tra khả năng bắt lỗi của test. Sau khi Vitest đạt, Inspector có thể thử các lỗi giả lập trong hàm và chỉ ra lỗi nào bị lọt, không ghi vào file nguồn.
 - Tab Mã nguồn hiện cả component chứa phần tử. Bấm tên hàm để tới khai báo, quay lại vị trí cũ, tìm trong đoạn mã và xem toàn file khi được cấp quyền.

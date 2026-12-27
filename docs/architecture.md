@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+[ADR 0093](adr/0093-rule-and-branch-gaps.md) joins imported examples to reviewed case outcomes in the browser. The local runner validates file-level V8 branch positions against the selected source and sends bounded coordinates through the approval frame.
+
 [ADR 0092](adr/0092-endpoint-response-tables.md) adds per-endpoint responses and call counts to local component drafts.
 
 [ADR 0091](adr/0091-module-load-and-library-selects.md) separates unit target purity from the effects of importing its module, and maps Ant Design selects through their ref handles.

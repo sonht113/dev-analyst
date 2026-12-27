@@ -4,6 +4,7 @@ import { escapeHtml, highlight } from './review-diff.js';
 import { approvalScript } from './review-ui.js';
 import type { MutationReport, Outcome, ReadyDraft } from './test-runner.js';
 import type { VitestMerge } from '@devanalyst/analyzer';
+import type { TestRunEvidence } from '@devanalyst/core';
 
 export function renderTestReview(
   response: ServerResponse,
@@ -119,6 +120,15 @@ export function renderTestReview(
     ),
   };
   const completed = typeof result === 'object' ? result : undefined;
+  const run: TestRunEvidence | null = completed?.observedAt
+    ? {
+        passed: lines.map((line) => line.id).filter((id) => !completed.failed.includes(id)),
+        failed: completed.failed,
+        skipped: merge?.skipped ?? [],
+        branches: completed.branches ?? 'unavailable',
+        observedAt: completed.observedAt,
+      }
+    : null;
   const old = completed?.existing;
   const cov = completed?.coverage;
   const metrics = cov
@@ -295,11 +305,14 @@ export function renderTestReview(
       : ''
   }
   <script nonce="${nonce}">
-  parent.postMessage({type:'devanalyst.test',saved:${state === 'saved'},failed:${JSON.stringify(completed?.failed ?? [])},status:${JSON.stringify(message)}},${JSON.stringify(origin)});
+  function notify(status,saved=false,run=null,duplicate=false){
+    parent.postMessage({type:'devanalyst.test',saved,run,duplicate,status},${JSON.stringify(origin)});
+  }
+  notify(${JSON.stringify(message)},${state === 'saved'},${JSON.stringify(run)},${state === 'duplicate'});
   ${approvalScript}
   for(const form of document.querySelectorAll('form')){
     const b=form.querySelector('button');
-    guardApproval(form,b,null,()=>{for(const other of document.querySelectorAll('button'))other.disabled=true;b.textContent=form.dataset.progress;});
+    guardApproval(form,b,null,()=>{for(const other of document.querySelectorAll('button'))other.disabled=true;b.textContent=form.dataset.progress;notify(form.dataset.progress);});
   }
   </script></body></html>`);
 }

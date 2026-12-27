@@ -204,6 +204,22 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
 ]);
 export type TestDraft = z.infer<typeof testDraftSchema>;
 
+/** Only the approval frame for this draft can report these cases. Positions are
+ * one-based and relative to the already selected source, never a supplied path. */
+export type BranchGaps =
+  | 'unavailable'
+  | 'invalid'
+  | 'unmapped'
+  | { missed: { line: number; column: number }[]; omitted: number; unmapped: number };
+
+export interface TestRunEvidence {
+  passed: string[];
+  failed: string[];
+  skipped: string[];
+  branches: BranchGaps;
+  observedAt: number;
+}
+
 export const partialReasonSchema = z.enum([
   'fileBudget',
   'timeBudget',

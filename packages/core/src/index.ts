@@ -143,5 +143,7 @@ export {
   type TestShape,
   type TestScenario,
   type TestReport,
+  type TestRunEvidence,
+  type BranchGaps,
   type TestTarget,
 } from './test-targets.js';

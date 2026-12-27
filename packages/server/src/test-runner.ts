@@ -3,11 +3,16 @@ import { access, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import type { TestDraft } from '@devanalyst/core';
+import type { BranchGaps, TestDraft } from '@devanalyst/core';
+import { readBranches } from './branch-coverage.js';
 import { readTsconfigPaths, type MutationPlan, type VitestMerge } from '@devanalyst/analyzer';
 
 export type ReadyDraft = Extract<TestDraft, { stage: 'ready' }>;
-type RunDraft = ReadyDraft & { subject?: string; merged?: Extract<VitestMerge, { kind: 'merge' }> };
+type RunDraft = ReadyDraft & {
+  subject?: string;
+  originalSource?: string;
+  merged?: Extract<VitestMerge, { kind: 'merge' }>;
+};
 export type Outcome =
   | 'timeout'
   | 'missing'
@@ -16,6 +21,8 @@ export type Outcome =
       failed: string[];
       duration: number;
       coverage?: Coverage;
+      branches?: BranchGaps;
+      observedAt?: number;
       existing?: { passed: number; failed: number; skipped: number };
     };
 
@@ -78,7 +85,7 @@ export function verdict(
 }
 
 type Coverage = Record<'lines' | 'branches' | 'functions' | 'statements', string>;
-async function summary(path: string, subject: string): Promise<Coverage | undefined> {
+async function summary(path: string, subject: string) {
   try {
     const report = await open(path, 'r');
     try {
@@ -90,6 +97,7 @@ async function summary(path: string, subject: string): Promise<Coverage | undefi
       const row = json[subject];
       if (!record(row)) return;
       const result: Coverage = { lines: '', branches: '', functions: '', statements: '' };
+      let branches: { total: number; covered: number } | undefined;
       for (const key of ['lines', 'branches', 'functions', 'statements'] as const) {
         const metric = row[key];
         if (!record(metric)) return;
@@ -103,11 +111,12 @@ async function summary(path: string, subject: string): Promise<Coverage | undefi
           covered > total
         )
           return;
+        if (key === 'branches') branches = { total, covered };
         result[key] = total
           ? Math.floor((covered * 1000) / total) / 10 + '% (' + covered + '/' + total + ')'
           : '—';
       }
-      return result;
+      return { metrics: result, branches };
     } finally {
       await report.close();
     }
@@ -223,7 +232,7 @@ export async function runVitest(
         'const ts = require(' +
           JSON.stringify(compiler) +
           ');\n' +
-          'module.exports={process(source,fileName){return {code:ts.transpileModule(source,{fileName,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText}}};',
+          'module.exports={process(source,fileName){return {code:ts.transpileModule(source,{fileName,compilerOptions:{inlineSourceMap:true,inlineSources:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText}}};',
         { flag: 'wx', mode: 0o600 },
       );
     const settings = jest
@@ -242,7 +251,7 @@ export async function runVitest(
                 coverageProvider: 'v8',
                 collectCoverageFrom: [coverage],
                 coverageDirectory: reportsDirectory,
-                coverageReporters: ['json-summary'],
+                coverageReporters: ['json-summary', 'json'],
               }
             : {}),
         }
@@ -262,7 +271,7 @@ export async function runVitest(
                     enabled: true,
                     provider: 'v8',
                     include: [coverage],
-                    reporter: ['json-summary'],
+                    reporter: ['json-summary', 'json'],
                     reportsDirectory,
                     reportOnFailure: true,
                     clean: false,
@@ -374,12 +383,24 @@ export async function runVitest(
         draft,
         Date.now() - started,
       );
-      if (coverage && typeof result === 'object') {
-        const metrics = await summary(
-          join(reportsDirectory, 'coverage-summary.json'),
-          resolve(root, coverage),
-        );
-        if (metrics) result.coverage = metrics;
+      if (typeof result === 'object' && !mutation) {
+        result.observedAt = Date.now();
+        result.branches = 'unavailable';
+        if (coverage) {
+          const file = resolve(root, coverage);
+          const report = await summary(join(reportsDirectory, 'coverage-summary.json'), file);
+          if (report) result.coverage = report.metrics;
+          result.branches =
+            report?.branches && draft.originalSource !== undefined
+              ? await readBranches(
+                  join(reportsDirectory, 'coverage-final.json'),
+                  file,
+                  draft.originalSource,
+                  report.branches,
+                )
+              : 'invalid';
+        }
+        if (signal.aborted || !(await verify())) return 'error';
       }
       return result;
     } finally {

@@ -42,6 +42,8 @@ Quay về [giới thiệu và quick start](../README.md). DevAnalyst hỗ trợ 
 
 ## Kế hoạch và bằng chứng kiểm thử
 
+- [Kế hoạch P0 trước v0.1.0](p0-release-plan.md) nêu thứ tự triển khai, bộ ca đối chứng và điều kiện quyết định phát hành.
+- [Đối chứng M0](p0-baseline.md) ghi các ca chờ QA duyệt, phép đo trước A1 và giới hạn của hai ứng dụng mẫu.
 - [Kế hoạch Unit Test từ phần tử đang chọn](unit-test-plan.md) đề xuất ba mốc tìm hàm, duyệt ca nghiệp vụ và tạo bản nháp Vitest.
 - [Hiệu năng beta.9](beta9-performance.md) đo lần mở đầu, nhiều tab và cập nhật chỉ mục sau khi lưu file trên React + Vite.
 - [Master plan phân tích nghiệp vụ](master-plan.md) trình bày hướng Hybrid, phạm vi từ phần tử đến ứng dụng, Record thủ công và đề xuất nghiệm thu beta.9.

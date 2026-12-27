@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createServer, version } from 'vite';
 
 const samples = 40;
@@ -94,6 +95,7 @@ interface Timing {
   ready: number;
   panel: number;
   cache: string;
+  revision?: string;
 }
 declare global {
   interface Window {
@@ -150,7 +152,14 @@ async function prepare(page: Page, url: string) {
           ) {
             window.removeEventListener('devanalyst:inspection', inspect);
             clearTimeout(timer);
-            window.beta9Timing = { click: start, ready, panel: performance.now() - start, cache };
+            const revision = snapshot()?.inspection?.revision;
+            window.beta9Timing = {
+              click: start,
+              ready,
+              panel: performance.now() - start,
+              cache,
+              ...(revision ? { revision } : {}),
+            };
           } else if (performance.now() - start < 15000) requestAnimationFrame(frame);
           else window.removeEventListener('devanalyst:inspection', inspect);
         }
@@ -173,6 +182,9 @@ async function select(page: Page, selector: string, keepOpen = false) {
   const result = await handle.jsonValue();
   await handle.dispose();
   if (!result) throw Error('Missing panel timing');
+  if (p0 && (startup || tabs) && result.revision !== expectedRevisions.get(selector))
+    throw Error('Unexpected selection revision');
+  delete result.revision;
   if (!keepOpen) await page.keyboard.press('Escape');
   return result;
 }
@@ -232,13 +244,74 @@ async function liveSelection(page: Page) {
     throw Error('No fresh source-backed explanation');
 }
 
-async function hotUpdates(pages: Page[], root: string) {
+async function soakSession(page: Page, root: string) {
   const file = 'src/components/InspectorLab.tsx';
   const access = await createWorkspaceAccess(
     root,
     configSchema.parse({ source: { include: ['src/**'] } }).source,
   );
   const original = await access.readSource(file);
+  const start = performance.now();
+  let cpu = process.cpuUsage();
+  const samples: number[] = [];
+  for (let minute = 1; minute <= 60; minute++) {
+    let cache = 'unknown';
+    let step = 'open';
+    try {
+      cache = (await select(page, '.bulk button')).cache;
+      step = 'route';
+      await page.evaluate(() => {
+        location.hash = location.hash === '#orders' ? 'insights' : 'orders';
+      });
+      await select(page, '#save');
+      step = 'update';
+      await page.locator('#save').scrollIntoViewIfNeeded();
+      const code = original.replace('id="save"', `id="save" data-update="${minute}"`);
+      await writeFile(join(root, file), code);
+      await page.waitForFunction(
+        (i) => document.querySelector('#save')?.getAttribute('data-update') === String(i),
+        minute,
+        { timeout: 10000 },
+      );
+      step = 'ready';
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'TimeoutError')) throw error;
+      console.log('Timeout at minute', minute, step);
+    }
+    await delay(Math.max(0, start + minute * 60000 - performance.now()));
+    const pending = await page.evaluate(() => {
+      const analysis = window.__DEVANALYST_BRIDGE__?.getSnapshot().pageAnalysis;
+      return analysis ? analysis.total - analysis.completed : null;
+    });
+    const { rss, heapUsed } = process.memoryUsage();
+    const usage = process.cpuUsage(cpu);
+    cpu = process.cpuUsage();
+    samples.push(rss);
+    console.log(
+      JSON.stringify({
+        minute,
+        rss,
+        heapUsed,
+        cpuMs: (usage.system + usage.user) / 1000,
+        pending,
+        cache,
+        step,
+        messagePorts: process.getActiveResourcesInfo().filter((r) => r === 'MessagePort').length,
+      }),
+    );
+  }
+  console.log('RSS bytes', stats(samples.slice(10, 20)), stats(samples.slice(-10)));
+}
+
+async function hotUpdates(pages: Page[], root: string) {
+  const child = 'src/components/InspectorLab.tsx';
+  const parent = 'src/App.tsx';
+  const access = await createWorkspaceAccess(
+    root,
+    configSchema.parse({ source: { include: ['src/**'] } }).source,
+  );
+  const original = await access.readSource(child);
+  const importer = p0 ? await access.readSource(parent) : '';
   const origins = await Promise.all(
     pages.map(async (page) => {
       const origin = await page.evaluate(() => performance.timeOrigin);
@@ -248,7 +321,7 @@ async function hotUpdates(pages: Page[], root: string) {
           window.__DEVANALYST_BRIDGE__
             ?.getSnapshot()
             .pageAnalysis?.items.some((item) => item.file === file && item.state === 'READY'),
-        file,
+        child,
         { timeout: 20000 },
       );
       return origin;
@@ -257,9 +330,14 @@ async function hotUpdates(pages: Page[], root: string) {
   const visible: number[] = [],
     ready: number[] = [];
   let lastWrite = 0;
-  for (let i = 0; i < 20; i++) {
-    const code = original.replace('id="save"', `id="save" data-update="${i}"`);
-    if (code === original) throw Error('Missing Lab fixture');
+  for (let i = 0; i < (p0 ? 30 : 20); i++) {
+    const editParent = p0 && i % 2 === 1;
+    const file = editParent ? parent : child;
+    const selector = editParent ? '.demo-main' : '#save';
+    const source = editParent ? importer : original;
+    const marker = editParent ? 'className="demo-main"' : 'id="save"';
+    const code = source.replace(marker, `${marker} data-update="${i}"`);
+    if (code === source) throw Error('Missing HMR fixture');
     const revision = createHash('sha256').update(code).digest('hex');
     const start = performance.now();
     lastWrite = start;
@@ -267,8 +345,9 @@ async function hotUpdates(pages: Page[], root: string) {
     await Promise.all(
       pages.map((page) =>
         page.waitForFunction(
-          (i) => document.querySelector('#save')?.getAttribute('data-update') === String(i),
-          i,
+          ({ selector, i }) =>
+            document.querySelector(selector)?.getAttribute('data-update') === String(i),
+          { selector, i },
           { timeout: 10000 },
         ),
       ),
@@ -363,6 +442,19 @@ async function browserRun() {
             : { enabled: false },
         }),
     );
+    if (p0 && (startup || tabs)) {
+      const access = await createWorkspaceAccess(
+        root,
+        configSchema.parse({ source: { include: ['src/**'] } }).source,
+      );
+      for (const [selector, component] of [
+        ['.bulk button', 'BulkActions'],
+        ['#save', 'InspectorLab'],
+      ] as const) {
+        const text = await access.readSource('src/components/' + component + '.tsx');
+        expectedRevisions.set(selector, createHash('sha256').update(text).digest('hex'));
+      }
+    }
     const start = performance.now();
     const server = await createServer({
       root,
@@ -380,24 +472,30 @@ async function browserRun() {
         const context = await browser.newContext();
         const page = await context.newPage();
         await prepare(page, url);
+        if (soak) {
+          await soakSession(page, root);
+          return;
+        }
         if (live) {
           await liveSelection(page);
           return;
         }
         if (startup) {
           const first = await select(page, '.bulk button');
-          if (first.cache !== 'miss') throw Error('Expected a cold selection');
-          console.log('cold', first);
+          if (!p0 && first.cache !== 'miss') throw Error('Expected a cold selection');
+          console.log(p0 ? 'first selection' : 'cold', first);
           cold.push(first);
           return;
         }
         if (tabs) {
           const pages = [page];
           for (const [count, alternate] of [
+            [1, false],
             [2, false],
             [4, false],
             [4, true],
           ] as const) {
+            if (!p0 && count === 1) continue;
             while (pages.length < count) {
               const tab = await context.newPage();
               await prepare(tab, url);
@@ -410,7 +508,7 @@ async function browserRun() {
             await round();
             await round(alternate ? 1 : 0);
             const runs: Timing[] = [];
-            for (let i = 0; i < 20; i++) runs.push(...(await round(alternate ? i : 0)));
+            for (let i = 0; i < (p0 ? 50 : 20); i++) runs.push(...(await round(alternate ? i : 0)));
             if (runs.some((r) => r.cache !== 'fresh'))
               throw Error('Expected fresh paired analysis');
             console.log(alternate ? 'switching' : 'tabs', count, {
@@ -485,8 +583,14 @@ const hmrTabs = process.argv.includes('--hmr-tabs');
 const tabs = process.argv.includes('--tabs');
 const startup = process.argv.includes('--startup');
 const live = process.argv.includes('--codex-luna');
-const modes = [hmr, hmrTabs, tabs, startup, live].filter(Boolean);
+const soak = process.argv.includes('--soak');
+const p0 = process.argv.includes('--p0');
+const expectedRevisions = new Map<string, string>();
+const modes = [hmr, hmrTabs, tabs, startup, live, soak].filter(Boolean);
 if (modes.length > 1) throw Error('Choose one benchmark mode');
 if (!modes.length) await screens();
-for (let i = 0; i < (startup ? 6 : 1); i++) await browserRun();
-if (startup) report('startup', cold);
+for (let i = 0; i < (startup ? (p0 ? 30 : 6) : 1); i++) await browserRun();
+if (startup) {
+  report('startup', cold);
+  if (p0) console.log('already indexed', cold.filter((sample) => sample.cache === 'fresh').length);
+}
