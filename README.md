@@ -26,7 +26,7 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 Mở **Tổng quan** để duyệt cây component hoặc **[Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
 
-Trong bản workspace sau beta.10, **Tổng quan** ưu tiên thông tin của phần tử đang chọn. Chọn nút để xem trạng thái, điều kiện trong mã và đường gọi API. Chọn ô nhập để xem liên kết với state và ràng buộc JSX. Giá trị đang nhập được giữ riêng tư.
+Từ beta.11, **Tổng quan** ưu tiên thông tin của phần tử đang chọn. Chọn nút để xem trạng thái, điều kiện trong mã và đường gọi API. Chọn ô nhập để xem liên kết với state và ràng buộc JSX. Giá trị đang nhập được giữ riêng tư.
 
 Khi chọn cùng một nhãn tiếng Nhật, popup thu gọn, **Tổng quan** và **Nghiệp vụ** cùng dùng bản dịch phù hợp với **Dịch sang**, kể cả khi AI đang tắt và có bản dịch đã lưu. Trong sơ đồ, bấm **原文** để đối chiếu nhãn gốc mà vẫn giữ bước đang xem.
 
@@ -134,7 +134,7 @@ Xem [cách lưu cấu hình Codex cho playground React](docs/playgrounds.md#save
 
 ### Kiểm tra điều kiện và ảnh hưởng của API
 
-Trong workspace, Inspector mở trực tiếp giao diện lập trình viên. Kéo **DA** hoặc dùng phím mũi tên để chuyển góc. Nhấp phải vào nút để ẩn và dùng Tab đến nút để hiện lại. Bản npm beta.10 vẫn dùng nút nổi và bộ chọn vai trò cũ.
+Từ beta.11, Inspector mở trực tiếp giao diện lập trình viên. Kéo **DA** hoặc dùng phím mũi tên để chuyển góc. Nhấp phải vào nút để ẩn và dùng Tab đến nút để hiện lại. Từ beta.10 trở về trước, Inspector dùng nút nổi và bộ chọn vai trò cũ.
 
 Trên playground Next.js, giữ **Alt** và rê chuột lên khu vực duyệt đơn hàng loạt, vào popup rồi chọn **Ghim**. Xem [điều kiện khóa nút](docs/inspector-ui.md#kiểm-tra-nút-duyệt-trên-playground-nextjs) và **Luồng nghiệp vụ**. Tìm `POST /api/next-orders` trong **Ảnh hưởng API**. Ba công cụ này dùng được khi tắt AI. Xem thêm [từ điển dự án](docs/configuration.md#project-glossary).
 

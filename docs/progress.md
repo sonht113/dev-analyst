@@ -1,5 +1,11 @@
 # DevAnalyst progress
 
+## Beta.11 preparation · 2026-12-28
+
+The nine packages are at `0.1.0-beta.11` with a dated changelog entry. Nothing is tagged or published. See [the release notes](releasing.md#010-beta11) for what remains before publication and what changes on upgrade.
+
+On macOS with Node 26.13.1, 950 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, package checks, independent builds, the website build and a publication dry run passed. A clean copy of the React example with the packed CLI and Vite plugin passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check on Vite 8.4.6. The Next plugin archive was not installed in a separate application. The repository's browser suite was not rerun, because no runtime source changed after the [Source tab fix](#source-tab-position--2026-12-28). Full verification covers it on `master`.
+
 ## Source tab position · 2026-12-28
 
 The first Full verification after the form work failed in the Source tab under Next.js webpack. The reader lost its place in three ways. A component listing that was interrupted by the full file loaded later and replaced it. A new listing removed the focused symbol, so the next key press did nothing. Facts that arrived after the user had opened another position returned the reader to the element. All three are fixed ([ADR 0076](adr/0076-component-listing.md)), with six tests that control the order of the answers.

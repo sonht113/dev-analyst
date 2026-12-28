@@ -12,7 +12,7 @@ export const nextInstall = installCommands(
 const ignoreCache =
   '<p>Thêm <code>.cache/</code> vào <code>.gitignore</code> để giữ cache ngoài Git.</p>';
 const verifyInspector = `<ol>
-  <li>Mở URL loopback mà dev server in ra. Tìm nút <strong>DevAnalyst · Analysis on</strong> (npm beta.10) hoặc <strong>DA</strong> (workspace) ở góc dưới bên phải.</li>
+  <li>Mở URL loopback mà dev server in ra. Tìm nút <strong>DA</strong> (từ beta.11) hoặc <strong>DevAnalyst · Analysis on</strong> (beta.10 trở về trước) ở góc dưới bên phải.</li>
   <li>Dùng <kbd>Alt</kbd> + click (<kbd>Option</kbd> + click trên macOS) vào một phần tử JSX phía client. Kiểm tra tên component, file và dòng trong panel.</li>
   <li>Nếu thiếu nút hoặc mapping trả về <code>UNKNOWN</code>, xem <a href="{{base}}guide/troubleshooting/">Xử lý lỗi</a>.</li>
 </ol>`;
@@ -376,8 +376,8 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       },
       {
         id: 'ca-kiem-thu',
-        title: 'Ghi kết quả kiểm thử thủ công (npm beta.10)',
-        body: `<p>Mục này chỉ áp dụng cho bản npm beta.10. Bản workspace đã gỡ chế độ Tester.</p><p>Chọn <strong>Ca kiểm thử</strong> rồi mở một tình huống. Ví dụ sau kiểm tra quyền duyệt khi chưa chọn đơn.</p>
+        title: 'Ghi kết quả kiểm thử thủ công (beta.10 trở về trước)',
+        body: `<p>Mục này chỉ áp dụng cho beta.10 trở về trước. Beta.11 đã gỡ chế độ Tester.</p><p>Chọn <strong>Ca kiểm thử</strong> rồi mở một tình huống. Ví dụ sau kiểm tra quyền duyệt khi chưa chọn đơn.</p>
         <dl class="definition-grid">
           <div><dt>Điều kiện tiên quyết</dt><dd>Dùng tài khoản có vai trò <code>reviewer</code>. Chờ thao tác trước kết thúc.</dd></div>
           <div><dt>Các bước thực hiện</dt><dd>Vào danh sách đơn hàng, bỏ chọn tất cả các đơn rồi kiểm tra nút duyệt.</dd></div>
@@ -539,7 +539,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
           <li><strong>Hover.</strong> Tự nó không khởi chạy inference mới.</li>
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
           <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
-          <li><strong>Viết lại ca kiểm thử (npm beta.10).</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
+          <li><strong>Viết lại ca kiểm thử (beta.10 trở về trước).</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
           <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (từ beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. Khi chỉnh tiếp, CLI nhận chỉ dẫn mới, bản nháp gần nhất, vùng gốc và các tham khảo đã chọn. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
           <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị khi bạn nhấn <strong>Dịch đoạn này</strong> trên phần tử đã chọn. Tùy chọn này mặc định tắt.</li>
           <li><strong>Giải thích nền.</strong> Cần đồng ý riêng qua <code>preanalysis.backgroundAI: true</code> trong integration options.</li>

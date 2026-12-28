@@ -8,6 +8,14 @@ Treat the new names as separate packages and check trusted publishing for each o
 
 Once the new packages are available, replace the old direct dependencies and all matching imports together, including `devanalyst.config.ts`, Vite or Next configuration, Next's dev server and the `/client` entry. Reinstall to update the lockfile. The CLI remains `devanalyst`. Existing applications can stay on the original packages until they migrate.
 
+## 0.1.0-beta.11
+
+**Prepared on 2026-12-28. Not published yet.** All nine active packages move from `0.1.0-beta.10` to `0.1.0-beta.11`. Publication needs a passing Full verification on the commit to be tagged and the owner's approval. Until then npm serves beta.10, and [`examples/react-ja`](../examples/react-ja/README.md), the pinned install command and the website version label stay on it.
+
+The [changelog](../CHANGELOG.md) lists the changes. The main addition is the [Tests tab](adr/0086-local-tests-and-screen-limits.md), which drafts tests from source without AI. Writing, merging and running tests each need their own permission, off by default ([configuration](configuration.md)). Peer dependency ranges and package names stay the same, and every new permission defaults to off, so upgrading from beta.10 needs no configuration change. Projects that enable AI without choosing a model get different defaults. Claude edits use `opus` instead of `sonnet`. Codex uses `gpt-6-luna` for translation and background work and `gpt-6.2-sol` for explanations and chat, instead of `gpt-6.3-astra`. Set the [models by task](configuration.md#models-by-task) to keep the previous choice. The [Tester mode](adr/0065-developer-inspector.md) is gone from the inspector.
+
+Known limits are in [remaining limitations](remaining-limitations.md). An element selected during a slow analysis can leave the Source tab empty until it is selected again.
+
 ## 0.1.0-beta.10
 
 The owner authorized publication of the nine active packages under `@devanalyst/*` on 2026-12-20. The npm registry confirmed that `sonht113` owns the organization. The release uses the [existing beta tag policy](adr/0034-beta-as-latest.md) and retains the MIT license. Check [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. The original packages remain available under their existing names.
