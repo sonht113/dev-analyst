@@ -147,7 +147,7 @@ Configure all nine packages listed under [Release contents](#release-contents). 
 **Releasing:**
 
 1. Bump the versions of the packages to release and add a dated entry to [CHANGELOG.md](../CHANGELOG.md). Use `## [version] - YYYY-MM-DD`, the existing category headings and one line per list item. Commit the changes and get them onto `master` with passing CI.
-2. Wait for **Full verification** to pass on the commit to be tagged. GitHub Actions starts it when package manifests or the workflow change on `master`. You can also start it manually in Actions. This workflow covers browser E2E and independent builds across the Node.js test matrix.
+2. Wait for **Full verification** to pass on the commit to be tagged. GitHub Actions starts it when package manifests or the workflow change on `master`. You can also start it manually in Actions. This workflow covers browser E2E and independent builds across the Node.js test matrix. Browser tests run in four parts per configuration. **Re-run failed jobs** repeats only the failed part. Pushing the tag does not start CI; the Release workflow runs those checks itself.
 3. Optional rehearsal: Actions → Release → Run workflow with the tag (always a dry run).
 4. Set `RELEASE_TAG` to the new approved Git tag, including its `v` prefix. Tag that `master` commit and push the tag.
 

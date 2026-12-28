@@ -13,7 +13,9 @@ import { pnpm, pnpmArgs } from './pnpm-command.mjs';
  * owned temporary copy. The peer ranges of the integrations are limited to what passes here.
  * Packages are built once with the pinned tools, like a release, and only the hosts change.
  *
- * Usage: node scripts/verify-framework-versions.mjs [--keep] [set ...]
+ * With --shard, the first shard also runs the integration tests.
+ *
+ * Usage: node scripts/verify-framework-versions.mjs [--keep] [--shard=1/4] [set ...]
  */
 const root = fileURLToPath(new URL('../', import.meta.url));
 const reactTests = {
@@ -58,7 +60,14 @@ const sets = {
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
-const selected = args.filter((name) => name !== '--keep');
+const shard = args.find((name) => name.startsWith('--shard='));
+const [part = 0, parts = 0] =
+  /^--shard=(\d+)\/(\d+)$/
+    .exec(shard ?? '--shard=1/1')
+    ?.slice(1)
+    .map(Number) ?? [];
+assert.ok(part >= 1 && part <= parts, `Invalid ${shard}. Use --shard=1/4`);
+const selected = args.filter((name) => name !== '--keep' && name !== shard);
 for (const name of selected)
   assert.ok(Object.hasOwn(sets, name), `Unknown set ${name}. Use: ${Object.keys(sets).join(', ')}`);
 
@@ -117,13 +126,15 @@ try {
       ]) &&
       // Both suites run, so one failure does not hide the other.
       [
-        run(copy, ['exec', 'vitest', 'run', ...tests.integration]),
+        part > 1 || run(copy, ['exec', 'vitest', 'run', ...tests.integration]),
         run(copy, [
           'exec',
           'playwright',
           'test',
           ...tests.browser.map((spec) => `tests/e2e/${spec}.spec.ts`),
           ...grep,
+          // Without --fully-parallel a shard is a whole file. One worker still runs one test at a time.
+          ...(parts > 1 ? ['--fully-parallel', `--shard=${part}/${parts}`] : []),
         ]),
       ].every(Boolean);
   }
