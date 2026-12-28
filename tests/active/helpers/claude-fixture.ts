@@ -53,8 +53,10 @@ export async function claudeFixture(scenario: Readonly<Record<string, unknown>> 
       readonly { args: string[]; cwd: string; envKeys: string[]; envPath: string; input?: string }[]
     > {
       try {
-        return (await readFile(join(root, 'calls.jsonl'), 'utf8'))
-          .trim()
+        const log = await readFile(join(root, 'calls.jsonl'), 'utf8');
+        // The CLI may still be writing the last line. Read only complete lines.
+        return log
+          .slice(0, log.lastIndexOf('\n') + 1)
           .split('\n')
           .filter(Boolean)
           .map(
