@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { serverEventSchema, type InspectorUpdate } from '@devanalyst/core';
 import { claudeFixture } from '../active/helpers/claude-fixture.js';
+import { formSources } from '../active/helpers/form-fixtures.js';
 import { registerNextCodex } from './next-codex.live.js';
 import { stopChild } from '../active/helpers/child.js';
 import { execFile, spawn } from 'node:child_process';
@@ -8,7 +9,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { resolve, join } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
 import process from 'node:process';
 import { version as viteVersion } from 'vite';
 
@@ -3368,6 +3369,77 @@ test('Local component answers each endpoint in order and checks how often it is 
   expect(outcome).toContain('POST /api/orders');
   expect(outcome).toMatch(/1 failed \| 1 passed/);
   expect(posts).toEqual([]);
+});
+
+test('Local form test fills in a modal and notices a form that stops validating', async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  const folder = 'src/orders/[id]/';
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},source:{writeTests:true,runTests:true},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      for (const [file, code] of Object.entries(formSources)) {
+        await mkdir(dirname(join(root, 'src', file)), { recursive: true });
+        await writeFile(join(root, 'src', file), code);
+      }
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        "import {createRoot} from 'react-dom/client';import RefundModal from './orders/[id]/RefundModal';function App(){return <main><RefundModal open orderId='A-1' onConfirm={()=>{}} onCancel={()=>{}}/></main>}createRoot(document.getElementById('root')).render(<App/>);",
+      );
+    },
+  );
+  await page.goto(app.url);
+  await connected(page);
+  // The label belongs to a shared component. The form is found through the mounted parents.
+  await select(page, '.ant-modal span:text-is("Detail")');
+  const panel = page.locator('devanalyst-inspector #panel');
+  await panel.locator('.ide-tabs [data-icon=tests]').click();
+  const card = panel.locator('.test-targets-panel article').first();
+  await expect(card).toContainText('Fill in the form, submit it and check the callback', {
+    timeout: 15000,
+  });
+  await card.getByRole('button', { name: 'RefundModal', exact: true }).click();
+  const review = panel.locator('.test-review');
+  await expect(review).toContainText('These expectations come from the current source.');
+  await expect(review.locator('summary').filter({ hasText: 'Local Vitest setup' })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Confirm cases' }).click();
+  await expect(
+    review.getByRole('button', { name: 'Generate component tests with AI' }),
+  ).toBeHidden();
+  await panel.screenshot({ path: test.info().outputPath('form.png') });
+  await review.getByRole('button', { name: 'Generate without AI' }).click();
+  const draft = review.locator('.test-draft');
+  await expect(draft.locator('pre')).toContainText('blocks the untouched form');
+  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
+  const frame = draft.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Write new file' }).click();
+  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await expect(frame.getByRole('status')).toContainText('6/6 passed', { timeout: 45000 });
+  const file = join(app.root, folder, 'RefundModal.tsx');
+  const code = await readFile(file, 'utf8');
+  const broken = code.replace(".required('Enter an amount.')", '');
+  expect(broken).not.toBe(code);
+  await writeFile(file, broken);
+  await writeFile(
+    join(app.root, 'check.config.mjs'),
+    'export default {' +
+      (vite7 ? "esbuild:{jsx:'automatic'}" : "oxc:{jsx:{runtime:'automatic'}}") +
+      ",test:{include:['src/**/RefundModal.component.test.ts']}}",
+  );
+  const outcome = await promisify(execFile)(
+    process.execPath,
+    [resolve('node_modules/vitest/vitest.mjs'), 'run', '--config', 'check.config.mjs'],
+    { cwd: app.root, env: { ...process.env, NO_COLOR: '1' } },
+  ).then(
+    ({ stdout }) => stdout,
+    (error: { stdout: string; stderr: string }) => error.stdout + error.stderr,
+  );
+  expect(outcome).toMatch(/× R2 · blocks the untouched form/);
+  expect(outcome).toMatch(/1 failed \| 5 passed/);
 });
 
 test('Playwright handoff replays an authenticated local POST across a full navigation', async ({

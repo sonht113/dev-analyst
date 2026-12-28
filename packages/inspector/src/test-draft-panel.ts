@@ -5,7 +5,7 @@ import type {
   TestReport,
   TestTarget,
 } from '@devanalyst/core';
-import { validRun, type createReview } from './test-review.js';
+import { isRendered, validRun, type createReview } from './test-review.js';
 import { coveragePanel } from './specification-panel.js';
 import type { createComponentClient } from './component-client.js';
 import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
@@ -272,18 +272,20 @@ export function draftPanel(
       anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - bar.offsetHeight - 12;
     focus.focus({ preventScroll: true });
   }
-  const label =
-    target.renderButton || target.renderControl
-      ? t(
-          'Sinh Component Test với AI',
-          'Generate component tests with AI',
-          'AI でコンポーネントテストを生成',
-        )
-      : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  const label = isRendered(target)
+    ? t(
+        'Sinh Component Test với AI',
+        'Generate component tests with AI',
+        'AI でコンポーネントテストを生成',
+      )
+    : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  /** Names for form cases come from the approved result, so they need no provider. */
+  const provider = !!report.generation && !target.renderForm;
   const environment: LocalSetup = {};
   // An unfinished endpoint table must not fall back to the shared response.
   let blocked = false;
-  if (target.renderButton || target.renderControl) {
+  // A form test uses the providers of the application and blocks every request.
+  if (isRendered(target) && !target.renderForm) {
     const options = add('details', '', parent);
     add(
       'summary',
@@ -372,7 +374,7 @@ export function draftPanel(
     box.before(options);
   }
   function preview(approved?: Preview, local = false) {
-    if (!review.locked || work || blocked || (!local && !report.generation)) return;
+    if (!review.locked || work || blocked || (!local && !provider)) return;
     void run(
       {
         action: 'preview',
@@ -404,6 +406,7 @@ export function draftPanel(
     },
     bar,
   );
+  entry.hidden = !!target.renderForm;
   const offlineLabel = t('Tạo test không dùng AI', 'Generate without AI', 'AI なしで生成');
   const offline = action(offlineLabel, () => preview(undefined, true), bar);
   const hint = t(
@@ -416,7 +419,7 @@ export function draftPanel(
     box.dataset['stage'] = 'idle';
     offline.textContent = offlineLabel;
     offline.disabled = !review.locked || blocked;
-    const allowProvider = report.generation && !Object.keys(environment).length;
+    const allowProvider = provider && !Object.keys(environment).length;
     offline.className = allowProvider ? '' : 'test-primary';
     entry.className = allowProvider ? 'test-primary' : '';
     entry.title = hint;
@@ -451,7 +454,7 @@ export function draftPanel(
             ),
       );
     }
-    if (!report.generation) {
+    if (!report.generation && !target.renderForm) {
       add(
         'p',
         t(
@@ -643,7 +646,7 @@ export function draftPanel(
     if (!draft.destination) {
       offline.textContent = t('Tạo lại trên máy', 'Regenerate locally', 'ローカルで再生成');
       entry.textContent = label;
-      entry.disabled = !report.generation || !!Object.keys(environment).length;
+      entry.disabled = !provider || !!Object.keys(environment).length;
     } else
       entry.textContent =
         draft.stage === 'preview'

@@ -100,6 +100,9 @@ export function createSourceLinks(
         flow.usages.length < maxUsages && !place.refuted && !choice?.private ? choice : undefined,
       sites: place.sites.filter((site) => !site.private),
       limited: flow.usages.length >= maxUsages || place.refuted,
+      component: flow.reference,
+      /** Enclosing components, nearest first, as mounted in the browser. */
+      ancestors: request.ancestors,
     },
     verified(item: number, index: number) {
       const entry = table[index];

@@ -2,7 +2,7 @@
 
 Đề xuất ngày 27/12/2026, lấy `master` tại `6f0ba3b` làm mốc. Mục tiêu là giúp developer đi từ phần tử trên màn hình tới đúng source, đối chiếu quy tắc nghiệp vụ và chạy test đã duyệt, kể cả khi ứng dụng có nhiều tầng component hoặc đang cập nhật qua HMR.
 
-**Phạm vi đang thực hiện là M0 và A1.** Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
+**M0 và A1 đã triển khai, đáp án M0 còn chờ QA duyệt. Đang làm phần đầu của B**, form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
 
 ## Thứ tự thực hiện
 
@@ -70,6 +70,8 @@ Xem [cách đọc báo cáo](inspector-ui.md#đọc-khoảng-trống-theo-quy-t�
 | B3  | Form nhiều trường với React Hook Form và Ant Design Select. Kiểm tra phụ thuộc giữa hai trường. | Input sai hiển thị lỗi và chặn submit. Sửa đúng thì callback nhận đúng dữ liệu và request chạy đúng một lần.              |
 | B4  | Modal, Table, DatePicker và portal. Cố định ngày, múi giờ và bản ghi thử.                       | Chọn đúng hàng, mở modal, kiểm tra ngày biên, hủy rồi mở lại, xác nhận. Phát hiện lỗi chọn nhầm hàng hoặc giữ dữ liệu cũ. |
 | B5  | Kết hợp fetch/Axios với form và provider. Kiểm tra method, query, body và số lần gọi.           | Giả lập 422 rồi 201, timeout và retry. Sai body, gọi thừa hoặc request ngoài bảng phải làm test thất bại.                 |
+
+**Tình trạng ngày 28/12/2026.** Lát cắt đầu gồm form React Hook Form gọi callback, kể cả trong modal. Trên bản sao web admin, 13/14 modal loại này sinh được test chạy đạt mà không sửa tay, bắt được 39/39 lỗi cố ý. Phần này đáp ứng validation và Select của B3, cùng modal, DatePicker và portal của B4. Còn lại là form tự gọi API (B5), dữ liệu có sẵn cho React Query (B2), chọn đúng hàng trong Table và mở lại sau khi hủy (B4). Ngưỡng 9/12 tương tác trên hai ứng dụng chưa được đo.
 
 Chỉ nhận cấu hình có kiểu và dữ liệu giả đã kiểm tra. Giữ quyền tạo, ghép và chạy tách biệt. Kiểm tra trên bản sao có lưu lượng ra ngoài bị chặn độc lập với mock. Dùng fixture tổng hợp cho lỗi chủ đích và chạy theo quyền của môi trường thử. Không lấy giá trị đang nhập từ DOM để tạo dữ liệu.
 

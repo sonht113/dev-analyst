@@ -1,5 +1,7 @@
 import ts from 'typescript';
 import { controlTemplate } from './control-template.js';
+import { formPlan } from './form-cases.js';
+import { FormModel, formSubject } from './form-template.js';
 import { posix, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { SourceReference, TestTarget, TestPlan } from '@devanalyst/core';
@@ -204,16 +206,27 @@ async function inspectSources(
         ? unwrap(declaration.initializer)
         : declaration;
     const template = controlTemplate(declaration);
-    const type = template
-      ? {
-          kind: 'component' as const,
-          reason: 'standalone' as const,
-          ...(template.kind === 'button'
-            ? { renderButton: true as const }
-            : { renderControl: template.kind }),
-        }
-      : classifyTarget(project, symbol, value, budget);
-    if (scenarios && template) {
+    const subject = template ? undefined : formSubject(declaration);
+    const form = subject && new FormModel(project, subject, budget);
+    const type = form
+      ? form.template
+        ? { kind: 'component' as const, reason: 'standalone' as const, renderForm: form.template }
+        : {
+            kind: 'component' as const,
+            reason: 'local' as const,
+            ...(form.issue ? { formIssue: form.issue } : {}),
+          }
+      : template
+        ? {
+            kind: 'component' as const,
+            reason: 'standalone' as const,
+            ...(template.kind === 'button'
+              ? { renderButton: true as const }
+              : { renderControl: template.kind }),
+          }
+        : classifyTarget(project, symbol, value, budget);
+    if (scenarios && form?.template) plan = formPlan(form);
+    else if (scenarios && template) {
       plan = {
         parameters: [{ name: 'disabled', shape: { kind: 'boolean' } }],
         returns: ['boolean'],

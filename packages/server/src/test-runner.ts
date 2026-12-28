@@ -186,6 +186,20 @@ async function coverageAvailable(req: NodeJS.Require) {
   }
 }
 
+// Route folders such as `[id]` and `(group)` are part of ordinary file names.
+const literalPath = /^[\p{L}\p{N}_. @$/()[\]-]+$/u;
+/** The runners accept only globs. Make every special character match itself. */
+export function literalGlob(path: string) {
+  return path.replace(/[[\]()@$]/g, (character) =>
+    character === ']' ? '[\\]]' : '[' + character + ']',
+  );
+}
+
+/** Each case of a broken component waits for its result before it fails. */
+export function runSeconds(draft: ReadyDraft) {
+  return 30 + (draft.file.endsWith('.component.test.ts') ? 3 * draft.lines.length : 0);
+}
+
 export async function runVitest(
   root: string,
   draft: RunDraft,
@@ -194,8 +208,7 @@ export async function runVitest(
   // Replace one module in the temporary process. The workspace file is never written.
   mutation?: { code: string; timeout: number },
 ): Promise<Outcome> {
-  // include is a glob. Accept only literal paths, even if the project supports other filenames.
-  if (!/^[\p{L}\p{N}_. @$/-]+\.(test|spec)\.tsx?$/u.test(draft.file)) return 'error';
+  if (!literalPath.test(draft.file) || !/\.(?:test|spec)\.tsx?$/.test(draft.file)) return 'error';
   const jest = draft.runner === 'jest';
   const req = createRequire(join(root, 'package.json'));
   const subject = draft.subject;
@@ -203,7 +216,8 @@ export async function runVitest(
   const coverage =
     !mutation &&
     subject &&
-    /^[\p{L}\p{N}_. @$/-]+\.tsx?$/u.test(subject) &&
+    literalPath.test(subject) &&
+    /\.tsx?$/.test(subject) &&
     !subject.startsWith('/') &&
     !subject.split('/').includes('..') &&
     (jest || (await coverageAvailable(req)))
@@ -242,14 +256,14 @@ export async function runVitest(
           testEnvironment: 'node',
           cache: false,
           cacheDirectory: join(temp, 'cache'),
-          testMatch: ['<rootDir>/' + draft.file],
+          testMatch: ['<rootDir>/' + literalGlob(draft.file)],
           transform: { '^.+\\.tsx?$': transform },
           moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
           ...(coverage
             ? {
                 collectCoverage: true,
                 coverageProvider: 'v8',
-                collectCoverageFrom: [coverage],
+                collectCoverageFrom: [literalGlob(coverage)],
                 coverageDirectory: reportsDirectory,
                 coverageReporters: ['json-summary', 'json'],
               }
@@ -264,13 +278,13 @@ export async function runVitest(
               : { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }),
           cacheDir: join(temp, 'cache'),
           test: {
-            include: [draft.file],
+            include: [literalGlob(draft.file)],
             ...(coverage
               ? {
                   coverage: {
                     enabled: true,
                     provider: 'v8',
-                    include: [coverage],
+                    include: [literalGlob(coverage)],
                     reporter: ['json-summary', 'json'],
                     reportsDirectory,
                     reportOnFailure: true,
@@ -325,7 +339,7 @@ export async function runVitest(
     if (process.env['SystemRoot']) env['SystemRoot'] = process.env['SystemRoot'];
     if (!(await verify()) || signal.aborted) return 'error';
     const started = Date.now();
-    const limit = AbortSignal.timeout(mutation?.timeout ?? 30000);
+    const limit = AbortSignal.timeout(mutation?.timeout ?? runSeconds(draft) * 1000);
     const output = join(temp, 'report.json');
     const exit = await new Promise<number | null>((done) => {
       execFile(

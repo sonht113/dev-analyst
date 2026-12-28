@@ -20,6 +20,8 @@ function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K,
 }
 const locationOf = (ref: SourceReference) =>
   ref.file + (ref.start ? ':' + ref.start.line + ':' + ref.start.column : '');
+const rank = (target: TestTarget) =>
+  target.renderForm ? (target.possibleForm ? 2 : 0) : target.kind === 'unit' ? 1 : 3;
 const identityOf = (target: TestTarget) => locationOf(target.source) + '@' + target.revision;
 
 export function createTestsPanel(
@@ -281,9 +283,7 @@ export function createTestsPanel(
       call: t('Có lời gọi', 'Call found', '呼び出しあり'),
     };
     const buttons = new Map<HTMLButtonElement, string>();
-    const ranked = [...targets].sort(
-      (a, b) => Number(b.kind === 'unit') - Number(a.kind === 'unit'),
-    );
+    const ranked = [...targets].sort((a, b) => rank(a) - rank(b));
     for (const target of ranked) {
       const card = add(list, 'article');
       card.dataset['kind'] = target.kind;
@@ -307,25 +307,41 @@ export function createTestsPanel(
       add(
         card,
         'p',
-        target.renderControl
-          ? 'React + jsdom · ' +
+        target.renderForm
+          ? t(
+              'Điền form, bấm gửi và kiểm tra callback bằng React + jsdom · ',
+              'Fill in the form, submit it and check the callback in React + jsdom · ',
+              'React + jsdom でフォームを入力・送信し、コールバックを確認します · ',
+            ) + target.renderForm.submit.callback
+          : target.renderControl
+            ? 'React + jsdom · ' +
               target.renderControl +
               ' · ' +
               (target.renderControl === 'submit' ? 'onSubmit' : 'onChange')
-          : target.renderButton
-            ? t(
-                'Kiểm tra disabled và onClick bằng React + jsdom.',
-                'Check disabled and onClick in React + jsdom.',
-                'React + jsdom で disabled と onClick を確認します。',
-              )
-            : target.async
+            : target.renderButton
               ? t(
-                  'Hàm async với kết quả Promise có kiểu.',
-                  'Async function with a typed Promise result.',
-                  '戻り値の型が指定された非同期関数です。',
+                  'Kiểm tra disabled và onClick bằng React + jsdom.',
+                  'Check disabled and onClick in React + jsdom.',
+                  'React + jsdom で disabled と onClick を確認します。',
                 )
-              : reasons[target.reason],
+              : target.async
+                ? t(
+                    'Hàm async với kết quả Promise có kiểu.',
+                    'Async function with a typed Promise result.',
+                    '戻り値の型が指定された非同期関数です。',
+                  )
+                : reasons[target.reason],
       );
+      if (target.possibleForm)
+        add(
+          card,
+          'p',
+          t(
+            'Phần tử này còn được dùng ở nơi khác. Chỉ chọn nếu đây là form đang mở.',
+            'This element is also used elsewhere. Choose it only if this form is open.',
+            'この要素は他の場所でも使われています。このフォームが開いている場合のみ選択してください。',
+          ),
+        );
       if (target.notes?.includes('load'))
         add(
           card,

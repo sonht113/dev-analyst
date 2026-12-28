@@ -3,8 +3,15 @@ import type {
   TestScenario,
   TestPlan,
   TestRunEvidence,
+  TestTarget,
   BranchGaps,
 } from '@devanalyst/core';
+/** Targets that a local draft renders in jsdom. This module cannot import runtime values from core. */
+export function isRendered(
+  target: Pick<TestTarget, 'renderButton' | 'renderControl' | 'renderForm'>,
+) {
+  return !!(target.renderButton || target.renderControl || target.renderForm);
+}
 export type ReviewRow = {
   id: string;
   original?: TestScenario;
@@ -17,9 +24,12 @@ export type ReviewRow = {
   requirements?: string[] | undefined;
   rule?: string;
 };
-export function safe(value: string) {
+/** Reserved domains, so these samples cannot identify a person or a server. */
+const samples = /(?<![\w.+-])(?:sample@|https:\/\/)example\.com(?![\w.:/-])/g;
+export function safe(input: string) {
+  const value = input.replace(samples, '');
   return (
-    value.length <= 160 &&
+    input.length <= 160 &&
     !/\p{Cc}|@|:\/\/|bearer\s|password|passwd|secret|token|credential|[A-Za-z0-9+/=_-]{32,}/iu.test(
       value,
     )

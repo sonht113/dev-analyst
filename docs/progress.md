@@ -1,5 +1,15 @@
 # DevAnalyst progress
 
+## P0 · B, callback forms · 2026-12-28
+
+[ADR 0094](adr/0094-callback-form-tests.md) adds component tests for React Hook Form components that pass their values to a callback, including Ant Design dialogs. Source supplies the suggested cases, and the reviewer compares them with the requirement. In a local copy of the admin application, 13 of 14 such dialogs received a passing test without edits, and the tests detected 39 of 39 deliberate faults. From 78 shared elements inside those dialogs, discovery listed the right form every time. It marked 18 results as uncertain because the component is also used elsewhere. These runs called the packages directly. The application was not opened behind its login, and the target of 9 of 12 interactions across two applications has not been measured.
+
+The Chromium scenario exposed three gaps that direct package runs had hidden. A dialog without an element of its own was not found, a draft above the message limit was rejected, and an element selected right after the page opened was matched before the server knew the rest of the page. All three are fixed.
+
+On macOS with Vite 8.3.5, 944 unit and integration tests passed with 17 skips, as did lint, type checks, both playground builds and the package checks. Chromium passed 156 of 157 scenarios, and the form scenario passed six further repeats. The failing scenario reads the page analysis before `App` is ready. An earlier full run failed a different one, which lost a key press in the Source tab after a parent update. Both also fail on unchanged `164ff99`, in 14 of 60 and 9 of 40 repeats, so they predate this work and remain open for part C.
+
+Forms that call an API themselves, search forms and tables are not covered. Vite 7, Windows and Next.js were not rerun.
+
 ## P0 · M0 and A1 · 2026-12-27
 
 The [M0 baseline](p0-baseline.md) uses the React playground and react-orders fixture at `6f0ba3b` with AI disabled. The proposed answers await QA review. Direct calls matched 20 of 23 examples across eight rules. The three REV-OPEN differences concern when to recognize revenue. Four rules are reserved for D. None of the twelve selected parent interactions matched a component test template. On react-orders the first selection reached the panel in 1,262.5 ms at p95, above the proposed one-second target. Cached p95 stayed below 100 ms across one, two and four tabs. The 60-minute run completed all cycles.

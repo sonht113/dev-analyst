@@ -3,7 +3,7 @@ import type { DisplayLanguage } from './inspection-strings.js';
 import { inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
 import { specificationPanel } from './specification-panel.js';
-import { assessReview, type createReview, type ReviewRow } from './test-review.js';
+import { assessReview, isRendered, type createReview, type ReviewRow } from './test-review.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, content = '') {
   const el = document.createElement(tag);
@@ -72,7 +72,7 @@ export function showScenarios(
   host.className = 'test-review';
   const guide = testGuide(
     locale,
-    generation && (target.kind === 'unit' || !!(target.renderButton || target.renderControl)),
+    generation && (target.kind === 'unit' || (isRendered(target) && !target.renderForm)),
   );
   host.append(guide.element);
   const heading = add(
@@ -142,7 +142,70 @@ export function showScenarios(
         'React + jsdom · 入力 [disabled]。クリックで onClick が一度呼ばれれば true。合成 props で検証します。',
       ),
     );
-  if (target.kind === 'component' && !(target.renderButton || target.renderControl)) {
+  if (target.renderForm) {
+    const { submit } = target.renderForm;
+    add(
+      host,
+      'p',
+      t(
+        'React + jsdom · Đầu vào gồm giá trị nhập vào form và props của component. Trường không ghi sẽ giữ nguyên.',
+        'React + jsdom · The input lists the values to enter and the component props. Unlisted fields stay unchanged.',
+        'React + jsdom · 入力値とコンポーネントの props を指定します。記載のない項目は変更しません。',
+      ),
+    );
+    add(
+      host,
+      'p',
+      t(
+        'Kỳ vọng: submitted là danh sách đối số mà form gửi vào ',
+        'Expected: submitted lists the arguments passed to ',
+        '期待値: submitted は次の関数へ渡す引数です — ',
+      ) +
+        submit.callback +
+        t(
+          ', hoặc false nếu form phải chặn. errors là các thông báo hiện trên màn hình. "(any)" nhận mọi giá trị.',
+          ', or false when the form must block. errors lists the messages on screen. "(any)" accepts any value.',
+          '。送信を止める場合は false。errors は画面に表示されるメッセージです。"(any)" は任意の値を許可します。',
+        ),
+    );
+    add(
+      host,
+      'p',
+      t(
+        'Kỳ vọng được suy ra từ source hiện tại. Hãy đối chiếu với yêu cầu trước khi xác nhận.',
+        'These expectations come from the current source. Compare them with the requirement before you confirm.',
+        '期待値は現在のソースから推定しています。確定前に要件と照合してください。',
+      ),
+    );
+  }
+  if (target.formIssue)
+    add(
+      host,
+      'p',
+      {
+        props: t(
+          'Chưa tạo được form test: có props bắt buộc mà công cụ không dựng được dữ liệu mẫu, hoặc form không nhận hàm callback.',
+          'No form test: a required prop has no usable sample, or the form receives no callback.',
+          'フォームテスト不可: 必須 props のサンプルを作れないか、コールバックがありません。',
+        ),
+        submit: t(
+          'Chưa tạo được form test: chưa xác định được một nút gửi gọi đúng một callback.',
+          'No form test: there is no single submit button that reaches one callback.',
+          'フォームテスト不可: 1 つのコールバックを呼ぶ送信ボタンを特定できません。',
+        ),
+        fields: t(
+          'Chưa tạo được form test: không có trường nhập nào được hỗ trợ.',
+          'No form test: no supported input was found.',
+          'フォームテスト不可: 対応する入力欄がありません。',
+        ),
+        store: t(
+          'Chưa tạo được form test: component cần Redux nhưng không tìm thấy store được export.',
+          'No form test: the component needs Redux, but no exported store was found.',
+          'フォームテスト不可: Redux が必要ですが、export された store がありません。',
+        ),
+      }[target.formIssue],
+    );
+  if (target.kind === 'component' && !isRendered(target)) {
     guide.show(
       'review',
       t(
@@ -212,15 +275,16 @@ export function showScenarios(
     );
     return;
   }
-  add(
-    rules,
-    'p',
-    t(
-      'Chỉ kiểm tra hàm này. Quyền, trạng thái giao diện và callback cần kiểm tra riêng.',
-      'Only this function is covered. Check permissions, UI state and callbacks separately.',
-      'この関数のみ対象です。権限、画面の状態とコールバックは別に確認してください。',
-    ),
-  );
+  if (!target.renderForm)
+    add(
+      rules,
+      'p',
+      t(
+        'Chỉ kiểm tra hàm này. Quyền, trạng thái giao diện và callback cần kiểm tra riêng.',
+        'Only this function is covered. Check permissions, UI state and callbacks separately.',
+        'この関数のみ対象です。権限、画面の状態とコールバックは別に確認してください。',
+      ),
+    );
   const names = plan.parameters.map((p) => p.name).join(', ');
   // All six kinds mean that the declared type gives no usable structure.
   const outputType = plan.returns.length === 6 ? 'JSON' : plan.returns.join(' | ');

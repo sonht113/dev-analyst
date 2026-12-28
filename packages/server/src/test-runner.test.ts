@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { planMutants } from '@devanalyst/analyzer';
 import { expect, it } from 'vitest';
-import { runMutants, runVitest } from './test-runner.js';
+import { literalGlob, runMutants, runSeconds, runVitest } from './test-runner.js';
 
 const source = [
   'export function fee(total: number) {',
@@ -35,6 +35,48 @@ const draftFor = (rows: readonly [string, number, number][]) => {
     lines: rows.map(([id], index) => ({ id, line: index + 4 })),
   };
 };
+
+it('runs a draft inside route folders without matching their sibling', async () => {
+  const root = await mkdtemp(resolve('tests/fixtures/.route-folder-'));
+  const folder = 'orders/[id]/(tabs)';
+  const draft = draftFor([['R1', 50, 20]]);
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    // As a glob, `[id]` also matches the folder `i`.
+    for (const path of [folder, 'orders/i/(tabs)', 'orders/i/tabs']) {
+      await mkdir(join(root, path), { recursive: true });
+      await writeFile(join(root, path, draft.subject), source);
+      await writeFile(join(root, path, draft.file), path === folder ? draft.code : 'throw 1;');
+    }
+    const result = await runVitest(
+      root,
+      { ...draft, file: folder + '/' + draft.file, subject: folder + '/' + draft.subject },
+      new AbortController().signal,
+      async () => true,
+    );
+    expect(result).toMatchObject({ failed: [], coverage: { statements: '66.6% (2/3)' } });
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 30000);
+
+it('keeps unusual but unsafe paths out of the runner', async () => {
+  const draft = draftFor([['R1', 50, 20]]);
+  for (const file of ['a*.test.ts', '{a,b}.test.ts', '!a.test.ts', 'a?.test.ts', 'a.ts'])
+    expect(
+      await runVitest('/', { ...draft, file }, new AbortController().signal, async () => true),
+    ).toBe('error');
+  expect(literalGlob('app/[...slug]/(a)/@b/$c.test.ts')).toBe(
+    'app/[[]...slug[\\]]/[(]a[)]/[@]b/[$]c.test.ts',
+  );
+});
+
+it('gives component drafts time for every failing case', () => {
+  const rows = Array.from({ length: 12 }, (_, index) => ['R' + index, 1, 1] as const);
+  const draft = draftFor(rows.map(([id, a, b]) => [id, a, b]));
+  expect(runSeconds(draft)).toBe(30);
+  expect(runSeconds({ ...draft, file: 'Form.component.test.ts' })).toBe(66);
+});
 
 it.each(['vitest', 'jest'])(
   'maps uncovered branches to TypeScript using %s',

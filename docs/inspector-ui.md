@@ -177,6 +177,18 @@ Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. 
 
 Chọn nút gửi trong form hoặc chọn phần chữ của nhãn bao quanh checkbox hay ô nhập văn bản. Component cần có tên và được export trực tiếp bằng hàm hoặc `const` với hàm mũi tên. Form có một nút gửi, nhãn có một input. Truyền trực tiếp `disabled` và `onSubmit` hoặc `onChange` từ props. Các ca mặc định kiểm tra cả hai trạng thái của `disabled`. Kỳ vọng `true` là callback chạy đúng một lần. Ô văn bản dùng chuỗi mẫu trong jsdom. Form thử chặn gửi thật.
 
+#### Component Test cho form gọi callback
+
+Dùng cho modal hoặc form viết bằng React Hook Form, có `Controller` và gửi dữ liệu qua một callback từ props.
+
+1. Mở form trong ứng dụng, **Alt+Click** vào nhãn hoặc một phần tử nằm cạnh ô nhập, rồi mở tab **Kiểm thử**. Tìm thẻ có tên của form. Nếu thẻ báo phần tử còn được dùng ở nơi khác, chỉ chọn khi đó là form đang mở.
+2. Bấm tên form để xem các ca gợi ý. Đầu vào gồm giá trị nhập vào từng ô và props của component. Với ô chọn, ghi đúng chữ hiển thị của lựa chọn. Ngày ghi dạng `2026-01-20`.
+3. Kiểm tra kỳ vọng. `submitted` là danh sách đối số gửi vào callback, hoặc `false` nếu form phải chặn. `errors` là các thông báo hiện trên màn hình. `"(any)"` nhận mọi giá trị.
+4. **Đối chiếu kỳ vọng với yêu cầu trước khi xác nhận.** Các ca được suy ra từ source hiện tại, nên source sai thì kỳ vọng cũng sai theo.
+5. Bấm **Xác nhận bộ ca**, **Tạo test không dùng AI**, rồi ghi và chạy như các bản nháp khác.
+
+Test dùng store Redux, React Query và router của dự án khi component cần. Mọi request fetch và XMLHttpRequest bị chặn. Khi form gần đúng mẫu nhưng chưa tạo được test, bảng ca nêu lý do. Xem [ADR 0094](adr/0094-callback-form-tests.md) để biết các ô nhập được hỗ trợ và giới hạn.
+
 #### Mock API theo từng endpoint
 
 Dùng khi các request cần phản hồi khác nhau, ví dụ GET danh sách trả 200, POST lần đầu trả 422 và lần sau trả 201.
@@ -207,7 +219,7 @@ Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xá
 
 1. Bật [quyền ghi và chạy](configuration.md#save-and-run-from-inspector) rồi khởi động lại dev server. Trong vòng 5 phút sau khi tạo bản nháp, bấm **Ghi file / Chạy Vitest**. Kiểm tra đường dẫn và mã trong cửa sổ xác nhận. Bấm **Đóng** nếu muốn quay lại.
 2. Bấm **Ghi file mới** để tạo file `.test.ts` cạnh module. Nếu đã có file, xem hướng dẫn ghép bên dưới.
-3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
+3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 3 giây cho mỗi ca. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
 4. Sau khi lưu, bấm **Đóng** rồi **Tải lại danh sách hàm** để thêm ca vào file vừa tạo. Chọn lại hàm và duyệt bộ ca mới. Thao tác tải lại xóa chỉnh sửa ca trong phiên hiện tại. Nếu phiên đã hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
 
 Kết quả có thể kèm độ phủ dòng, nhánh, hàm và câu lệnh cho file nguồn được chọn trong lượt chạy này. Khi có ca mới thất bại, đóng hộp duyệt rồi bấm **Xem câu hỏi phân tích lỗi với AI**. Kiểm tra câu hỏi trong Chat trước khi gửi. Dữ liệu giả dài có thể bị lược bớt. AI chỉ đề xuất cách sửa dựa trên câu hỏi và bằng chứng được phép. Kỳ vọng đã duyệt được giữ nguyên.

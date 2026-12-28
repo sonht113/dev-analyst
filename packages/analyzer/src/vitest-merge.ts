@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { ReviewedCases, TestTarget } from '@devanalyst/core';
+import { isRendered, type ReviewedCases, type TestTarget } from '@devanalyst/core';
 import { hasSyntaxErrors, validSourceSyntax } from './instrumentation.js';
 import { formatAssertion, quote, vitestLocation, type Names } from './vitest-draft.js';
 
@@ -166,7 +166,7 @@ export function planVitestMerge(
 ): VitestMerge {
   const { specifier, file: standard } = vitestLocation(target);
   const unsupported = { kind: 'unsupported' } as const;
-  if (target.renderButton || target.renderControl) return unsupported;
+  if (isRendered(target)) return unsupported;
   if (
     !['.test.ts', '.spec.ts', '.test.tsx', '.spec.tsx'].some(
       (suffix) => file === standard.slice(0, -8) + suffix,
