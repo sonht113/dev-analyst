@@ -212,6 +212,14 @@ Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xá
 
 Kết quả có thể kèm độ phủ dòng, nhánh, hàm và câu lệnh cho file nguồn được chọn trong lượt chạy này. Khi có ca mới thất bại, đóng hộp duyệt rồi bấm **Xem câu hỏi phân tích lỗi với AI**. Kiểm tra câu hỏi trong Chat trước khi gửi. Dữ liệu giả dài có thể bị lược bớt. AI chỉ đề xuất cách sửa dựa trên câu hỏi và bằng chứng được phép. Kỳ vọng đã duyệt được giữ nguyên.
 
+### Đọc khoảng trống theo quy tắc và nhánh
+
+Mở **Ví dụ theo quy tắc** sau khi nhập đặc tả. Tỷ lệ đếm số ví dụ đã chạy trên tổng số ví dụ của hàm. Mỗi dòng hiển thị ID, phiên bản và mã ca. Hai ví dụ cùng đầu vào và đáp án có thể trỏ tới một assertion. Ví dụ `M4 → M3` dùng kết quả của M3. Mỗi quy tắc thiếu ít nhất một kết quả chỉ được tính một lần trong **Quy tắc còn thiếu**. Quy tắc chưa có ví dụ cũng được tính ở đây.
+
+Sau khi chạy, đóng cửa sổ duyệt để xem kết quả. Ví dụ đã bỏ chọn, thiếu đáp án, bị sửa hoặc xóa vẫn hiện trong danh sách. Ca trùng bị bỏ qua khi ghép chưa có kết quả gắn với quy tắc. Nhập lại đặc tả sau khi sửa để thiết lập lại liên kết. Khi lần nhập bị từ chối vì vượt 12 ca, bộ đã nhập trước đó vẫn có hiệu lực.
+
+Mở **Nhánh chưa chạy trong file** để xem các vị trí V8 ghi nhận có số lượt chạy bằng 0. Bấm vị trí để mở editor khi được cấu hình. Danh sách có tối đa 32 liên kết và ghi số vị trí còn thiếu hoặc vượt giới hạn. `UNKNOWN` kèm lý do khi thiếu dữ liệu. Kết quả thuộc toàn bộ file nguồn trong lượt chạy, gồm cả các test cũ khi ghép. Một nhánh có thể đã chạy mà thiếu assertion cho quy tắc cần kiểm tra. Xem [ADR 0093](adr/0093-rule-and-branch-gaps.md).
+
 ### Kiểm tra khả năng bắt lỗi
 
 Test đạt chưa cho biết nó có phát hiện được lỗi hay không. Sau khi **Chạy Vitest** đạt toàn bộ, hộp duyệt có thêm nút **Kiểm tra khả năng bắt lỗi** cho hàm đồng bộ độc lập. Inspector lần lượt thử tối đa 12 thay đổi nhỏ như đảo `!==` thành `===`, đổi `>=` thành `>` hoặc bỏ một điều kiện, rồi chạy lại file test với từng thay đổi.

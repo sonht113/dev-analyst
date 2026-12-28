@@ -57,7 +57,7 @@ Một assertion hợp lệ và chạy thành công có thể bỏ sót lỗi đ�
 
 ### 4. Coverage còn thiếu góc nhìn nghiệp vụ
 
-Khi có provider coverage phù hợp, lượt chạy báo tỷ lệ dòng, nhánh, hàm và câu lệnh của file nguồn được chọn. Con số này chưa chỉ ra nhánh cụ thể nào chưa chạy hoặc quy tắc nào chưa có assertion. Một báo cáo [Tests](../packages/core/src/test-targets.ts) có tối đa tám đích và 12 ca mỗi đích. Các tổ hợp vai trò, trạng thái, giá trị biên và lỗi API có thể vượt giới hạn này.
+Khi có provider coverage phù hợp, lượt chạy báo tỷ lệ dòng, nhánh, hàm và câu lệnh của file nguồn được chọn. [Báo cáo theo quy tắc và nhánh](inspector-ui.md#đọc-khoảng-trống-theo-quy-tắc-và-nhánh) nêu ví dụ còn thiếu kết quả và vị trí nhánh chưa chạy. Liên kết giữa từng nhánh và từng assertion vẫn cần bằng chứng riêng. Một báo cáo [Tests](../packages/core/src/test-targets.ts) có tối đa tám đích và 12 ca mỗi đích. Các tổ hợp vai trò, trạng thái, giá trị biên và lỗi API có thể vượt giới hạn này.
 
 Cần đối chiếu riêng coverage theo nhánh và theo quy tắc. Một dòng code có thể đã chạy mà kết quả nghiệp vụ của nó vẫn chưa được kiểm tra.
 
@@ -127,7 +127,7 @@ Chưa thể lần từ một nút qua API đến service, transaction, cơ sở 
 
 Ưu tiên tạo nguồn kỳ vọng độc lập trước khi tăng số lượng test. Cột cuối mô tả cách kiểm chứng đề xuất cho từng hạng mục.
 
-Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục tiếp theo là mục 6. Các mục khác chưa bắt đầu.
+Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục 6 đã có cho ví dụ nhập trong phiên duyệt và coverage của file theo [ADR 0093](adr/0093-rule-and-branch-gaps.md). Mục 2 và 5 thuộc A2 trong [kế hoạch P0](p0-release-plan.md).
 
 | STT | Hạng mục                                          | Cách kiểm chứng                                                                                                                     |
 | --: | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

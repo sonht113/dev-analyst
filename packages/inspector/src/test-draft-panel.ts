@@ -1,5 +1,12 @@
-import type { TestDraft, TestDraftIntent, TestReport, TestTarget } from '@devanalyst/core';
-import type { createReview } from './test-review.js';
+import type {
+  SourceReference,
+  TestDraft,
+  TestDraftIntent,
+  TestReport,
+  TestTarget,
+} from '@devanalyst/core';
+import { validRun, type createReview } from './test-review.js';
+import { coveragePanel } from './specification-panel.js';
 import type { createComponentClient } from './component-client.js';
 import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
 import type { testGuide } from './scenario-panel.js';
@@ -79,6 +86,7 @@ export function draftPanel(
   refreshTargets: () => void,
   ask?: (question: string) => void,
   suggestions: ReturnType<typeof suggestedEndpoints> = [],
+  open?: (source: SourceReference, revision?: string) => Promise<void>,
 ) {
   let runner: 'vitest' | 'jest' = 'vitest';
   const t = (vi: string, en: string, ja: string) =>
@@ -89,12 +97,14 @@ export function draftPanel(
   box.className = 'test-draft';
   box.tabIndex = -1;
   box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
-  parent.append(box);
+  const coverage = coveragePanel(locale, target, review, open);
+  parent.append(coverage.element, box);
   let work: AbortController | undefined;
   let last = review.locked;
   const reload = t('Tải lại danh sách hàm', 'Refresh targets', '対象を再取得');
   let closeReview: (() => void) | undefined;
   function stop() {
+    coverage.update();
     closeReview?.();
     work?.abort();
     work = undefined;
@@ -121,6 +131,9 @@ export function draftPanel(
 
   function openReview(port: number, key: string, title: string, status: HTMLElement) {
     if (closeReview || signal.aborted) return;
+    const approved = review.locked;
+    if (!approved) return;
+    coverage.update();
     const origin = new URL('http://127.0.0.1:' + port).origin;
     const dialog = add('dialog');
     dialog.className = 'edit-dialog test-dialog';
@@ -160,6 +173,9 @@ export function draftPanel(
       if (
         event.origin !== origin ||
         event.source !== frame.contentWindow ||
+        signal.aborted ||
+        !approved ||
+        approved !== review.locked ||
         !data ||
         typeof data !== 'object' ||
         !('type' in data) ||
@@ -172,10 +188,15 @@ export function draftPanel(
       window.clearTimeout(timeout);
       status.textContent = data.status;
       box.querySelector('.test-diagnose')?.remove();
-      const ids =
-        'failed' in data && Array.isArray(data.failed) && data.failed.length <= 12
-          ? data.failed
-          : [];
+      const run =
+        'saved' in data &&
+        data.saved === true &&
+        'run' in data &&
+        validRun(data.run, approved.cases)
+          ? data.run
+          : undefined;
+      coverage.update(run, !run && 'duplicate' in data && data.duplicate === true);
+      const ids = run?.failed ?? [];
       const rows = review.locked?.cases.filter((row) => ids.includes(row.id));
       if (ask && rows?.length && rows.length === ids.length) {
         const intro = t(
@@ -485,6 +506,7 @@ export function draftPanel(
   }
   async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>, approved?: Preview) {
     if (signal.aborted || !review.locked || work) return;
+    coverage.update();
     const controller = new AbortController();
     work = controller;
     entry.disabled = true;
@@ -798,6 +820,6 @@ export function draftPanel(
     if (last !== review.locked) {
       last = review.locked;
       start('', !!last);
-    }
+    } else if (!last) coverage.update();
   };
 }

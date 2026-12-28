@@ -2,6 +2,10 @@
 
 ## IDE test targets
 
+For [rule and branch gaps](adr/0093-rule-and-branch-gaps.md), build packages and run `pnpm exec vitest run packages/inspector/src/requirements.test.ts packages/server/src/branch-coverage.test.ts packages/server/src/test-runner.test.ts packages/server/src/test-actions.test.ts`. Check the exact case partition, duplicate merge handling, rejected ranges, mismatched source and stale dependencies. Run `pnpm test:e2e --workers=1 --grep "specification|injected faults"` for the Chromium journeys. A passing assertion covers two imported examples while one deselected example and one unanswered example remain visible. The uncovered branch links to the original TypeScript file.
+
+The [M0 baseline](p0-baseline.md) documents the opt-in P0 benchmark modes and synthetic cases awaiting QA review.
+
 The merge checks below cover equivalent scalar matchers, typed conflicts, dynamic expectations and input-only matches. Chromium verifies that `toEqual(0)` and `toStrictEqual(0)` each suppress a duplicate, while `toBeFalsy()` keeps the exact zero assertion and displays its case ID for review.
 
 For [Vitest merging](adr/0082-vitest-merge.md), run `pnpm exec vitest run packages/analyzer/src/vitest-draft.test.ts packages/server/src/test-actions.test.ts` after the package build. Check alias reuse, collisions, duplicates, conflicting expectations, opt-in, replay and changes during review. Run `pnpm test:e2e --workers=1 --grep "Unit Test merges"` to verify the original file prefix, skipped R1, an existing failing R3 with a different suite and the separate report for the new assertions.

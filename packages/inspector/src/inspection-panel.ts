@@ -224,16 +224,18 @@ export function createInspectionPanel(
   const openOrigin = make('button', actions);
   openOrigin.type = 'button';
   openOrigin.hidden = !options.openSource;
-  const open = async (reference: SourceReference): Promise<void> => {
+  const open = async (reference: SourceReference, revision?: string): Promise<void> => {
     const request = ++editorRequest;
     editorFeedback = '';
     updateEditorNotice();
     try {
       const result = await options.openSource?.(
         reference,
-        metadata?.mapping.status === 'VERIFIED' && metadata.mapping.source?.file === reference.file
-          ? metadata.mapping.revision
-          : undefined,
+        revision ??
+          (metadata?.mapping.status === 'VERIFIED' &&
+          metadata.mapping.source?.file === reference.file
+            ? metadata.mapping.revision
+            : undefined),
       );
       if (request === editorRequest) editorFeedback = result ?? label('en', 'editorUnavailable');
     } catch {

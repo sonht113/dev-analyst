@@ -2131,7 +2131,7 @@ test('Unit Test imports a specification, finds the mismatch and keeps rule text 
     });
     await expect(text).toHaveValue(spec('v2'));
     await panel.getByRole('button', { name: 'Import rules' }).click();
-    await expect(panel.locator('.test-spec-status')).toContainText('rules 1 · examples 2');
+    await expect(panel.locator('.test-spec-status')).toContainText('rules 2 · examples 2');
     await expect(panel.locator('.test-spec-status')).toContainText('For other functions 1');
     await expect(panel.getByRole('listitem')).toContainText(['REV-02 v1 · No example']);
     const cases = review.locator('[data-case]');
@@ -2164,12 +2164,111 @@ test('Unit Test imports a specification, finds the mismatch and keeps rule text 
       await readFile(join(app.root, 'src/entities/order/selectors.test.ts'), 'utf8'),
     ).toContain('[REV-01 v2]');
     await draft.getByRole('button', { name: 'Close' }).click();
+    const coverage = review.locator('.test-coverage');
+    await expect(coverage).toContainText('Rule examples · 2/2 · 1 PASS · 1 FAIL');
+    await expect(coverage).toContainText('REV-02 v1 · No example');
     await cases.first().locator('input:not([type=checkbox])').fill('250');
     await expect(cases.first().locator('legend')).not.toContainText('REV-01');
+    await expect(coverage).toContainText('Edited or removed');
+    await expect(coverage).not.toContainText('Run at');
   } finally {
     await app?.close();
     await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
   }
+});
+
+test('Unit Test shows specification gaps and unexecuted branches even on a green run', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},source:{writeTests:true,runTests:true},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        "import {createRoot} from 'react-dom/client';import {fee} from './fee';function App(){return <p id=\"fee\">{fee(100)}</p>}createRoot(document.getElementById('root')).render(<App/>);",
+      );
+      await writeFile(
+        join(root, 'src/fee.ts'),
+        [
+          'export function fee(total: number): number {',
+          '  if (total < 0) {',
+          '    return -1;',
+          '  }',
+          '  return 20;',
+          '}',
+        ].join('\n'),
+      );
+    },
+  );
+  await page.goto(app.url);
+  await connected(page);
+  await select(page, '#fee');
+  const panel = page.locator('devanalyst-inspector #panel');
+  await panel.locator('.ide-tabs [data-icon=tests]').click();
+  await panel.getByRole('button', { name: 'fee', exact: true }).click({ timeout: 15000 });
+  const review = panel.locator('.test-review');
+  await review.locator('.test-spec summary').click({ timeout: 15000 });
+  await review.getByRole('textbox', { name: 'Specification text' }).fill(
+    JSON.stringify({
+      schema: 1,
+      requirements: [
+        {
+          id: 'BASE',
+          version: 1,
+          target: 'fee',
+          rule: 'Flat fee',
+          examples: [{ input: [100], expected: 20 }],
+        },
+        {
+          id: 'BULK',
+          version: 2,
+          target: 'fee',
+          rule: 'Same fee for bulk orders',
+          examples: [
+            { input: [100], expected: 20 },
+            { input: [101], expected: 20 },
+          ],
+        },
+        {
+          id: 'REFUND',
+          version: 1,
+          target: 'fee',
+          rule: 'Awaiting QA',
+          examples: [{ input: [-1] }],
+        },
+      ],
+    }),
+  );
+  await review.getByRole('button', { name: 'Import rules' }).click();
+  const cases = review.locator('fieldset[data-case]');
+  for (const index of [2, 3]) await cases.nth(index).locator('legend input').uncheck();
+  await review.getByRole('button', { name: 'Confirm cases' }).click();
+  await review.getByRole('button', { name: 'Generate without AI' }).click();
+  const draft = review.locator('.test-draft');
+  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
+  const frame = draft.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Write new file' }).click();
+  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await expect(frame.getByRole('status')).toContainText('1/1 passed', { timeout: 35000 });
+  await draft.getByRole('button', { name: 'Close' }).click();
+  const evidence = review.locator('.test-coverage');
+  await expect(evidence).toContainText('Rule examples · 2/4 · 2 PASS · 0 FAIL');
+  await expect(evidence).toContainText('Rules with gaps 2');
+  await expect(evidence).toContainText('Answered 3 · Confirmed 2 · Run 2');
+  await expect(evidence.locator('[data-result=passed]')).toHaveCount(2);
+  await expect(evidence.locator('[data-result=excluded]')).toContainText('BULK v2');
+  await expect(evidence.locator('[data-result=missing]')).toContainText('REFUND v1');
+  await evidence
+    .locator('summary')
+    .filter({ hasText: 'Uncovered branches in file · 1' })
+    .click({ timeout: 5000 });
+  await expect(evidence.getByRole('button')).toHaveText('src/fee.ts:2:3');
+  await writeFile(join(app.root, 'src/fee.ts'), 'export function fee(total:number){return 0}');
+  await expect(panel).not.toContainText('Run at', { timeout: 15000 });
 });
 
 test('Unit Test reports injected faults that the approved cases miss', async ({ page }) => {

@@ -1,4 +1,10 @@
-import type { TestShape, TestScenario, TestPlan } from '@devanalyst/core';
+import type {
+  TestShape,
+  TestScenario,
+  TestPlan,
+  TestRunEvidence,
+  BranchGaps,
+} from '@devanalyst/core';
 export type ReviewRow = {
   id: string;
   original?: TestScenario;
@@ -129,6 +135,58 @@ function validExpected(raw: string, plan: TestPlan) {
   }
 }
 type ReviewedCase = { id: string; input: string; expected: string; requirements?: string[] };
+
+function branchEvidence(value: unknown): value is BranchGaps {
+  if (value === 'invalid' || value === 'unmapped' || value === 'unavailable') return true;
+  if (!value || typeof value !== 'object') return false;
+  const count = (n: unknown) =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 1048576;
+  return (
+    'omitted' in value &&
+    count(value.omitted) &&
+    'unmapped' in value &&
+    count(value.unmapped) &&
+    'missed' in value &&
+    Array.isArray(value.missed) &&
+    value.missed.length <= 32 &&
+    value.missed.every(
+      (p: unknown) =>
+        !!p &&
+        typeof p === 'object' &&
+        'line' in p &&
+        count(p.line) &&
+        p.line !== 0 &&
+        'column' in p &&
+        count(p.column) &&
+        p.column !== 0,
+    )
+  );
+}
+
+/** All approved IDs must occur exactly once, including cases omitted by a merge. */
+export function validRun(value: unknown, cases: readonly ReviewedCase[]): value is TestRunEvidence {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('branches' in value) ||
+    !branchEvidence(value.branches) ||
+    !('observedAt' in value) ||
+    typeof value.observedAt !== 'number' ||
+    !Number.isSafeInteger(value.observedAt) ||
+    value.observedAt <= 0 ||
+    value.observedAt > 8640000000000000 ||
+    !('passed' in value) ||
+    !('failed' in value) ||
+    !('skipped' in value)
+  )
+    return false;
+  const remaining = new Set(cases.map((c) => c.id));
+  for (const ids of [value.passed, value.failed, value.skipped]) {
+    if (!Array.isArray(ids) || ids.length > 12) return false;
+    for (const id of ids) if (typeof id !== 'string' || !remaining.delete(id)) return false;
+  }
+  return !remaining.size && Array.isArray(value.skipped) && value.skipped.length < cases.length;
+}
 export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
   const issues = new Map<string, 'invalid' | 'conflict' | 'duplicate' | 'missing'>();
   const unique = new Map<string, ReviewedCase>();
@@ -166,6 +224,9 @@ export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
 
 export function createReview(plan: TestPlan, target: string, revision: string) {
   let counter = 0;
+  // Preserve the denominator independently of selection, edits and deletion.
+  let examples: { label: string; rowId: string; answered: boolean }[] = [];
+  let emptyRules: readonly string[] = [];
   const rows: ReviewRow[] = plan.cases.map((original) => ({
     id: 'R' + ++counter,
     original,
@@ -227,29 +288,82 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
   /** Replace the previous import and unanswered suggestions. Keep the user's own cases. */
   function applyRequirements(
     imported: readonly { label: string; rule: string; input: string; expected: string }[],
+    empty: readonly string[] = [],
   ) {
     const own = rows.filter(
       (row) =>
         !row.requirements &&
         (row.note.trim() || (row.edited && (!row.original || row.expected.trim()))),
     );
-    if (!imported.length || imported.length + own.length > 12) return false;
+    if ((!imported.length && !empty.length) || imported.length + own.length > 12) return false;
     independent = true;
     locked = undefined;
-    const added = imported.map(({ label, rule, input, expected }): ReviewRow => ({
-      id: 'M' + ++counter,
-      selected: true,
-      input,
-      expected,
-      note: '',
-      edited: true,
-      requirements: [label],
-      rule,
-    }));
+    examples = [];
+    const added = imported.map(({ label, rule, input, expected }): ReviewRow => {
+      const id = 'M' + ++counter;
+      examples.push({ label, rowId: id, answered: !!expected.trim() });
+      return {
+        id,
+        selected: true,
+        input,
+        expected,
+        note: '',
+        edited: true,
+        requirements: [label],
+        rule,
+      };
+    });
     rows.splice(0, rows.length, ...added, ...own);
+    emptyRules = empty;
     // An inferred answer kept only for its note is still inferred.
     for (const row of own) if (!row.edited) edit(row, { expected: '', selected: false });
     return true;
+  }
+  function coverage(run?: TestRunEvidence, duplicate = false) {
+    const items = examples.map(({ label, rowId, answered }) => {
+      const row = rows.find((r) => r.id === rowId);
+      const linked = row?.requirements?.includes(label);
+      const input = linked && row?.selected ? validArgs(row.input, plan) : undefined;
+      const id = locked?.cases.find(
+        (c) => c.input === input && c.requirements?.includes(label),
+      )?.id;
+      function state():
+        | 'missing'
+        | 'detached'
+        | 'excluded'
+        | 'unconfirmed'
+        | 'pending'
+        | 'skipped'
+        | 'failed'
+        | 'passed' {
+        if (!answered) return 'missing';
+        if (!linked) return 'detached';
+        if (!row?.selected) return 'excluded';
+        if (!id) return 'unconfirmed';
+        if (duplicate || run?.skipped.includes(id)) return 'skipped';
+        if (!run) return 'pending';
+        if (run.failed.includes(id)) return 'failed';
+        if (run.passed.includes(id)) return 'passed';
+        return 'pending';
+      }
+      return { label, rowId, answered, id, state: state() };
+    });
+    const passed = items.filter((item) => item.state === 'passed').length;
+    const failed = items.filter((item) => item.state === 'failed').length;
+    const gaps = new Set(emptyRules);
+    for (const item of items)
+      if (item.state !== 'passed' && item.state !== 'failed') gaps.add(item.label);
+    return {
+      items,
+      emptyRules,
+      passed,
+      failed,
+      ran: passed + failed,
+      answered: items.filter((item) => item.answered).length,
+      confirmed: items.filter((item) => item.id).length,
+      gapCount: gaps.size,
+      complete: items.length > 0 && gaps.size === 0,
+    };
   }
   function confirm() {
     const { ready, cases } = assessReview(plan, rows);
@@ -271,6 +385,7 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     add,
     remove,
     applyRequirements,
+    coverage,
     confirm,
     get independent() {
       return independent;
