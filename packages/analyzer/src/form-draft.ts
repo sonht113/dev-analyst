@@ -397,7 +397,8 @@ export function formDraft(
     parts.push(
       head,
       '    expect(await run(values, props, expected)).toEqual(expected);',
-      '  }, 15000);',
+      // Every wait above is bounded. A case stopped here would keep running and disturb the next one.
+      '  }, 30000);',
     );
   }
   return { code: [...parts, '});', ''].join('\n'), lines };

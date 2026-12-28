@@ -39,7 +39,7 @@ A dialog often has no element of its own, so the document names only the shared 
 
 ### Transport and runner
 
-A form test can be longer than one bridge message. Send its code in numbered parts below `maxMessageBytes`. The browser rejects a draft with a missing or repeated part and checks the joined result. Accept folder names such as `[id]` and `(group)` in the runner and escape them, because Vitest and Jest read paths as globs. A component draft can run for 30 seconds plus 3 seconds per case. The approval page shows the actual limit.
+A form test can be longer than one bridge message. Send its code in numbered parts below `maxMessageBytes`. The browser rejects a draft with a missing or repeated part and checks the joined result. Accept folder names such as `[id]` and `(group)` in the runner and escape them, because Vitest and Jest read paths as globs. A component draft can run for 30 seconds plus 10 seconds per case. Coverage makes a rendered case two to three times slower: six Ant Design cases took 16–20 seconds with coverage and 8 seconds without it on the development machine, and more than 48 seconds on a busy CI machine. The approval page shows the actual limit. One case can take 30 seconds, because a case that reaches its limit keeps running and disturbs the next case. Its own waits still end after 2 seconds, so a broken form fails early.
 
 ## Verification
 

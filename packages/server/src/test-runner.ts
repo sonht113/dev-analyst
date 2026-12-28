@@ -195,9 +195,9 @@ export function literalGlob(path: string) {
   );
 }
 
-/** Each case of a broken component waits for its result before it fails. */
+/** Each case renders the component again, and coverage makes that two to three times slower. */
 export function runSeconds(draft: ReadyDraft) {
-  return 30 + (draft.file.endsWith('.component.test.ts') ? 3 * draft.lines.length : 0);
+  return 30 + (draft.file.endsWith('.component.test.ts') ? 10 * draft.lines.length : 0);
 }
 
 export async function runVitest(

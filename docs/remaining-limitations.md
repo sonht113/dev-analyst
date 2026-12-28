@@ -91,7 +91,7 @@ Form tự gọi API, form tìm kiếm, danh sách trường động, tải file,
 
 Có thể tạo Redux store rỗng, QueryClient tắt retry và MemoryRouter ở `/`. Dự án thực tế thường cần reducer riêng, dữ liệu cache có sẵn, route params, quyền người dùng hoặc nhiều provider phụ thuộc nhau. Test có thể lỗi ngay khi render hoặc chỉ kiểm tra trạng thái rỗng.
 
-[Quy trình ghi, ghép và chạy](inspector-ui.md) cần quyền riêng và xác nhận của người dùng. Inspector chạy file Vitest hoặc Unit Test Jest đã duyệt bằng runner của dự án, tối đa 30 giây, cộng 3 giây mỗi ca với Component Test. Chỉ Vitest hỗ trợ ghép vào file có sẵn, và việc ghép có thể làm lộ lỗi cũ trong cùng file. Bản nháp Playwright cần được chạy riêng. Chỉ chạy trên dự án tin cậy vì mã test và phụ thuộc có quyền của tiến trình cục bộ.
+[Quy trình ghi, ghép và chạy](inspector-ui.md) cần quyền riêng và xác nhận của người dùng. Inspector chạy file Vitest hoặc Unit Test Jest đã duyệt bằng runner của dự án, tối đa 30 giây, cộng 10 giây mỗi ca với Component Test. Chỉ Vitest hỗ trợ ghép vào file có sẵn, và việc ghép có thể làm lộ lỗi cũ trong cùng file. Bản nháp Playwright cần được chạy riêng. Chỉ chạy trên dự án tin cậy vì mã test và phụ thuộc có quyền của tiến trình cục bộ.
 
 ### 10. Playwright cần người dùng ghép bước và chuyển tiếp qua trang
 

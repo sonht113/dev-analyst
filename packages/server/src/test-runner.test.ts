@@ -71,11 +71,11 @@ it('keeps unusual but unsafe paths out of the runner', async () => {
   );
 });
 
-it('gives component drafts time for every failing case', () => {
+it('gives component drafts time for every case', () => {
   const rows = Array.from({ length: 12 }, (_, index) => ['R' + index, 1, 1] as const);
   const draft = draftFor(rows.map(([id, a, b]) => [id, a, b]));
   expect(runSeconds(draft)).toBe(30);
-  expect(runSeconds({ ...draft, file: 'Form.component.test.ts' })).toBe(66);
+  expect(runSeconds({ ...draft, file: 'Form.component.test.ts' })).toBe(150);
 });
 
 it.each(['vitest', 'jest'])(

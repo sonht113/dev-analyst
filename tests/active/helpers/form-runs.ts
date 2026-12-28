@@ -84,9 +84,10 @@ export const expectedOf = (plan: Awaited<ReturnType<typeof draftFor>>['plan']) =
 export async function faults(file: string, list: readonly (readonly [string | RegExp, string])[]) {
   const { code, draft } = await draftFor(file);
   await writeFile(join(root, draft.file), draft.code);
-  // The first run uses the unchanged source.
-  const sources = [undefined, ...list.map(([from, to]) => code.replace(from, to))];
+  const sources = list.map(([from, to]) => code.replace(from, to));
   expect(sources).not.toContain(code);
+  // The unchanged source runs alone, as in the product, with coverage and the real time limit.
+  expect(await run(file, draft)).toEqual([]);
   const outcomes: unknown[] = [];
   const queue = [...sources.entries()];
   await Promise.all(
@@ -95,6 +96,5 @@ export async function faults(file: string, list: readonly (readonly [string | Re
         outcomes[next[0]] = await run(file, draft, next[1]);
     }),
   );
-  expect(outcomes.shift()).toEqual([]);
   return outcomes;
 }
