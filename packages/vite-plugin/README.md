@@ -29,7 +29,9 @@ Use the [source tools and API impact guide](https://sonht113.github.io/dev-analy
 
 Version 0.1.0-beta.11 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
-Since beta.11, the plugin reads `resolve.alias` and enabled tsconfig paths from Vite, so imports such as `@/shared/ui` need no DevAnalyst setting. Custom resolvers still need an explicit alias. See [aliases and project scope](https://github.com/sonht113/dev-analyst/blob/master/docs/static-analysis.md#aliases-and-project-scope).
+Since beta.11, the **Tests** tab drafts Vitest or Jest tests from the selected element without AI. Set `inspector.layout` to `'ide'` to see it. Writing, merging and running tests are separate permissions, off by default. See the [testing guide](https://sonht113.github.io/dev-analyst/guide/tests/).
+
+The plugin also reads `resolve.alias` and enabled tsconfig paths from Vite, so imports such as `@/shared/ui` need no DevAnalyst setting. Custom resolvers still need an explicit alias. See [aliases and project scope](https://github.com/sonht113/dev-analyst/blob/master/docs/static-analysis.md#aliases-and-project-scope).
 
 For a JSX element under `src/`, enable `ai.editSource` with AI consent and allow its file in both `source.include` and `ai.permittedPaths`. Review the diff before applying it. See [reviewed source edits](https://github.com/sonht113/dev-analyst/blob/master/docs/inspector-ui.md#sửa-với-ai).
 

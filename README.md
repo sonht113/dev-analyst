@@ -22,7 +22,16 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/sonht113/dev-analyst/releases)
 
-**Điểm mới trong beta.9** — Inspector khởi động sẵn worker cho lần chọn đầu tiên và ưu tiên cập nhật chỉ mục của file vừa lưu. Bạn có thể [sửa khung bao quanh ô nhập](docs/playgrounds.md#edit-a-form-in-the-beta9-workspace) và duyệt diff trước khi áp dụng.
+### Điểm mới trong beta.11
+
+- **[Tạo và chạy test](docs/inspector-ui.md#kiểm-thử)** từ phần tử đang chọn, không cần AI. Duyệt từng ca trước khi tạo Vitest hoặc Jest, hỗ trợ cả nút, ô nhập và form React Hook Form gọi callback.
+- **[Lấy kỳ vọng từ yêu cầu nghiệp vụ](docs/inspector-ui.md#nhập-đặc-tả-nghiệp-vụ)** bằng Markdown hoặc JSON, xem quy tắc và nhánh nào còn thiếu, rồi [kiểm tra test có bắt được lỗi không](docs/inspector-ui.md#kiểm-tra-khả-năng-bắt-lỗi).
+- **[Đọc cả component](docs/inspector-ui.md#mã-nguồn)** trong tab Mã nguồn và bấm tên hàm để tới khai báo.
+- **[Sửa trực tiếp nhãn và thuộc tính](docs/inspector-ui.md#sửa-cục-bộ)** mà không gọi AI, hoặc [chọn model AI cho từng tác vụ](docs/configuration.md#models-by-task).
+
+Tab Kiểm thử nằm trong bố cục IDE, bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md), gồm model AI mặc định mới và việc gỡ chế độ Tester.
+
+### Trong Inspector
 
 Mở **Tổng quan** để duyệt cây component hoặc **[Nghiệp vụ](docs/inspector-ui.md#nghiệp-vụ)** để xem từng bước xử lý cùng bằng chứng trong mã. Khi bật [Sửa với AI](docs/inspector-ui.md#sửa-với-ai), bạn có thể chọn [Claude Code hoặc Codex](docs/configuration.md#ai-providers), so sánh các bản nháp và duyệt diff trước khi ghi file.
 
@@ -36,7 +45,7 @@ Trong **[Mã nguồn](docs/inspector-ui.md#mã-nguồn)**, Inspector hiện cả
 
 Trong IDE, bấm tên file để mở vị trí JSX hoặc mở [Chẩn đoán](docs/inspector-ui.md#vị-trí-jsx-và-chẩn-đoán) để xem đường dẫn đầy đủ trong dự án và trạng thái bộ nhớ đệm. Đổi ngôn ngữ giao diện vẫn giữ nguyên mã nguồn và bộ lọc đang chọn.
 
-Trong workspace, mở **Cài đặt → Nhà cung cấp theo tác vụ** để chọn CLI cho dịch, phân tích và chat. Khi bật [Tự chuyển](docs/configuration.md#ai-providers), inspector thông báo bên nhận tiếp theo và lý do chuyển. Mỗi lượt sửa mã giữ nguyên nhà cung cấp và model đã chọn.
+Mở **Cài đặt → Nhà cung cấp theo tác vụ** để chọn CLI cho dịch, phân tích và chat. Khi bật [Tự chuyển](docs/configuration.md#ai-providers), inspector thông báo bên nhận tiếp theo và lý do chuyển. Mỗi lượt sửa mã giữ nguyên nhà cung cấp và model đã chọn.
 
 [Website tài liệu DevAnalyst](https://sonht113.github.io/dev-analyst/) có hướng dẫn theo framework, demo minh họa inspector và mục tra cứu nhanh. Xem [cách mở bản xem trước](website/README.md) khi làm việc trong repository.
 
@@ -93,7 +102,7 @@ Mở <http://127.0.0.1:5173>. Với Next, chạy `pnpm dev:next` và mở <http:
 
 Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry và form chi tiết. Xem [hướng dẫn phát triển](docs/development.md), [các hành trình playground](docs/playgrounds.md) hoặc [example bán hàng tiếng Nhật](examples/react-ja/README.md) dùng package từ npm.
 
-### Truy vết một thao tác trong bản workspace
+### Truy vết một thao tác trong playground
 
 Thử các bước sau trong playground Next.js. Trên [playground React](docs/playgrounds.md#react-playground), Inspector suy ra `POST /api/orders/approve` qua `useOrders()`. Mở [Kiểm thử](docs/inspector-ui.md#kiểm-thử) để duyệt ca, chạy Vitest hoặc Jest và đối chiếu request trên trình duyệt. Khi AI tắt, bạn vẫn có thể [nhập kỳ vọng nghiệp vụ và tạo test trên máy](docs/inspector-ui.md#tạo-bản-nháp-vitest). Tab Tests cũng hỗ trợ [kiểm thử form và trường nhập](docs/inspector-ui.md#component-test-với-form-và-trường-nhập), mô phỏng lỗi HTTP và chuyển các bước Playwright qua lần tải trang.
 
