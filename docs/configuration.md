@@ -271,7 +271,7 @@ The source editor uses the coding default for the provider you select. You can o
 
 ## Full file preview
 
-In the unpublished workspace, **View full file** is off by default. Enable it only on a trusted development page. Scripts on that page can observe the entire original file including comments and code omitted by the bundler. Review each file yourself. Automatic filters cannot detect every secret.
+Since beta.11, **View full file** is available and off by default. Enable it only on a trusted development page. Scripts on that page can observe the entire original file including comments and code omitted by the bundler. Review each file yourself. Automatic filters cannot detect every secret.
 
 ```ts
 export default {
@@ -286,7 +286,7 @@ Remove the entry or set `fullFile: []`, restart the server and reload the page t
 
 ## Local literal edits
 
-The unpublished workspace supports a separate `source.editLiterals` permission. It defaults to `false`. For a trusted development project, merge the following into your configuration and restart the dev server.
+Beta.11 adds a separate `source.editLiterals` permission. It defaults to `false`. For a trusted development project, merge the following into your configuration and restart the dev server.
 
 ```ts
 export default {
@@ -332,7 +332,7 @@ Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the 
 | `source.mergeTests` | [Append reviewed cases](adr/0082-vitest-merge.md) to an existing Vitest file | `DEVANALYST_MERGE_TESTS=1`    |
 | `source.runTests`   | Run the whole selected file, including existing tests                        | `DEVANALYST_RUN_TESTS=1`      |
 
-**Run only in trusted projects.** Vitest, Jest, installed plugins and application imports execute with your local privileges. Install Vitest locally for the default runner. For coverage install the matching version of `@vitest/coverage-v8`. React component tests require React, React DOM and jsdom. The Jest unit option requires local Jest and TypeScript. Use `@jest/globals` for project type checking. Jest uses a temporary CommonJS transform and built-in V8 coverage. Only Vitest unit files can be merged. See [ADR 0083](adr/0083-inspector-testing.md). DevAnalyst uses a temporary Node test configuration and a 30-second limit. A component test with many cases gets 3 more seconds per case. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
+**Run only in trusted projects.** Vitest, Jest, installed plugins and application imports execute with your local privileges. Install Vitest locally for the default runner. For coverage install the matching version of `@vitest/coverage-v8`. React component tests require React, React DOM and jsdom. The Jest unit option requires local Jest and TypeScript. Use `@jest/globals` for project type checking. Jest uses a temporary CommonJS transform and built-in V8 coverage. Only Vitest unit files can be merged. See [ADR 0083](adr/0083-inspector-testing.md). DevAnalyst uses a temporary Node test configuration and a 30-second limit. A component test gets 10 more seconds per case. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
 
 ## Reviewed source edits
 
@@ -374,7 +374,7 @@ All sections are optional; unknown keys and invalid types/bounds fail validation
 | `routes.exclude`             | `[]`                                  | Up to 100 pathname patterns, each up to 512 characters; `*` stays within a segment, `**` crosses segments; literal other characters. Matches pathname or hash-route pathname; no queries/fragments/control characters |
 | `analysis.depth`             | `'standard'`                          | `shallow`, `standard`, `deep`: deterministic maximum graph depth 4, 12, 24; other bounded analyzer budgets remain in force                                                                                            |
 | `source.fullFile`            | omitted (off)                         | Up to 64 exact workspace-relative JSX or TSX files for [full file preview](#full-file-preview)                                                                                                                        |
-| `source.editLiterals`        | `false`                               | Allow reviewed local JSX literal changes independently of AI in the workspace                                                                                                                                         |
+| `source.editLiterals`        | `false`                               | Allow reviewed local JSX literal changes independently of AI (since beta.11)                                                                                                                                          |
 | `ai.enabled`                 | `false`                               | Explicit consent; enabling requires nonempty `ai.permittedPaths`                                                                                                                                                      |
 | `ai.provider`                | `'claude-code'`                       | Single provider, `'claude-code'` or `'codex'`. See [AI providers](#ai-providers).                                                                                                                                     |
 | `ai.providers`               | unset                                 | Explicit allowed CLIs, executable names or paths and model settings                                                                                                                                                   |

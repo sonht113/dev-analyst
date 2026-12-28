@@ -42,6 +42,7 @@ const paths = {
   troubleshooting: 'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3h.01',
   packages: 'm12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5',
   compatibility: 'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0m5 0 3 3 5-6',
+  tests: 'M9 3h6M10 3v6L4.5 18.5q-1 2.5 1.5 2.5h12q2.500 0 1.500-2.500L14 9V3M7.500 15h9',
   qa: 'M4 6l2 2 3-4M4 16l2 2 3-4M13 6h8m-8 10h8',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   terminal: 'm5 6 6 6-6 6m8-1h6',

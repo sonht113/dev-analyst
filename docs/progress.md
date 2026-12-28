@@ -2,7 +2,7 @@
 
 ## Beta.11 preparation · 2026-12-28
 
-The nine packages are at `0.1.0-beta.11` with a dated changelog entry. Nothing is tagged or published. See [the release notes](releasing.md#010-beta11) for what remains before publication and what changes on upgrade.
+The nine packages are at `0.1.0-beta.11` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website and package documentation introduce the Tests tab, and the install pins name beta.11 ahead of publication. See [the release notes](releasing.md#010-beta11) for what remains before publication and what changes on upgrade.
 
 On macOS with Node 26.13.1, 950 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, package checks, independent builds, the website build and a publication dry run passed. A clean copy of the React example with the packed CLI and Vite plugin passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check on Vite 8.4.6. The Next plugin archive was not installed in a separate application. The repository's browser suite was not rerun, because no runtime source changed after the [Source tab fix](#source-tab-position--2026-12-28). Full verification covers it on `master`.
 

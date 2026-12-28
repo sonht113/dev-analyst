@@ -254,17 +254,17 @@ Bật `source.mergeTests` rồi khởi động lại dev server. Sau khi sinh b�
 
 ## Sửa cục bộ
 
-Trong workspace, bật [`source.editLiterals`](configuration.md#local-literal-edits) và khởi động lại dev server. Quyền này mặc định tắt. Khi tắt AI, chọn **Sửa cục bộ**. Nếu đã bật cả hai quyền, mở **Sửa với AI**, chọn vùng tĩnh rồi chọn **Sửa cục bộ** ở **Cách sửa**.
+Bật [`source.editLiterals`](configuration.md#local-literal-edits) và khởi động lại dev server. Quyền này mặc định tắt. Khi tắt AI, chọn **Sửa cục bộ**. Nếu đã bật cả hai quyền, mở **Sửa với AI**, chọn vùng tĩnh rồi chọn **Sửa cục bộ** ở **Cách sửa**.
 
 Chọn chữ JSX hoặc thuộc tính có sẵn như `title`, `placeholder`, `aria-label`, `alt`, `className` hay prop hiển thị xác định được. Nhập giá trị mới trên một dòng, tối đa 500 ký tự. Chọn **Duyệt diff cục bộ**, kiểm tra file rồi áp dụng hoặc từ chối. Có thể hoàn tác từ thông báo sau khi ghi. Giá trị này không được gửi tới model. Với biểu thức động, mục trong vòng lặp hoặc vùng không rõ ràng, hãy chọn phần tử khác.
 
 ## Sửa với AI
 
-**Quick Edit trong workspace.** Nhập yêu cầu, chẳng hạn “Đổi chữ 保存 thành 登録”. Chọn **Dùng gợi ý** nếu vùng đề xuất khớp ý định. Nếu sửa điều kiện hoặc xử lý click, kiểm tra thêm các tham khảo trong **Xem ngữ cảnh**. Khi vào thẳng từ popup gọn, mở phần này để đổi model và effort. Bỏ chọn các đoạn không cần thiết rồi mở **Dữ liệu gửi AI** để xem JSON của yêu cầu đầu tiên. Lệnh hệ thống và schema do provider cung cấp riêng. Các vị trí gọi trong cảnh báo ảnh hưởng chỉ là bằng chứng tĩnh tìm được trong phạm vi cha.
+**Quick Edit.** Nhập yêu cầu, chẳng hạn “Đổi chữ 保存 thành 登録”. Chọn **Dùng gợi ý** nếu vùng đề xuất khớp ý định. Nếu sửa điều kiện hoặc xử lý click, kiểm tra thêm các tham khảo trong **Xem ngữ cảnh**. Khi vào thẳng từ popup gọn, mở phần này để đổi model và effort. Bỏ chọn các đoạn không cần thiết rồi mở **Dữ liệu gửi AI** để xem JSON của yêu cầu đầu tiên. Lệnh hệ thống và schema do provider cung cấp riêng. Các vị trí gọi trong cảnh báo ảnh hưởng chỉ là bằng chứng tĩnh tìm được trong phạm vi cha.
 
 Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh dấu thêm tối đa ba thuộc tính đủ điều kiện trên tối đa hai file, ví dụ thuộc tính của nút chung và prop tại nơi gọi. Kiểm tra tên file của từng vùng. Khi sửa hai file, Inspector kiểm tra cú pháp và phiên bản, bỏ qua chẩn đoán kiểu. Nếu ghi file thứ hai thất bại, Inspector cố khôi phục file đầu khi nội dung vẫn khớp. Kiểm tra cả hai file nếu thấy cảnh báo khôi phục chưa xong. Xem từng vùng trong diff. **Áp dụng** ghi cả nhóm và **Hoàn tác** khôi phục cả nhóm. Chỉ cần một vùng chồng lấn, sai ID hoặc sai phiên bản là cả đề xuất bị từ chối. Sửa cục bộ và Structured Edit chỉ duyệt một lần. Muốn chỉnh tiếp, tạo đề xuất mới.
 
-**Kiểm tra TypeScript trong workspace.** Mở dòng **TypeScript** trong hộp duyệt để xem số lỗi mới, lỗi đã hết và thay đổi symbol. Kết quả chỉ bao phủ file đang sửa với các import đã tải, thiếu thư viện chuẩn và kiểu từ package. Hãy kiểm tra thêm bằng lệnh của dự án. Nếu phát hiện lỗi mới hoặc chưa kiểm tra đầy đủ, bạn vẫn có thể duyệt thủ công.
+**Kiểm tra TypeScript.** Mở dòng **TypeScript** trong hộp duyệt để xem số lỗi mới, lỗi đã hết và thay đổi symbol. Kết quả chỉ bao phủ file đang sửa với các import đã tải, thiếu thư viện chuẩn và kiểu từ package. Hãy kiểm tra thêm bằng lệnh của dự án. Nếu phát hiện lỗi mới hoặc chưa kiểm tra đầy đủ, bạn vẫn có thể duyệt thủ công.
 
 Khi có ô **Yêu cầu chỉnh sửa thêm**, bạn có thể chọn tối đa bốn lỗi trong vùng nháp từ danh sách 12 lỗi mới đầu tiên. Chỉ khi gửi yêu cầu thì mã lỗi và vị trí trong nháp của các mục đã chọn mới được đính kèm. Thông báo gốc của TypeScript được giữ trong worker. Mỗi lần chuyển sang bản nháp mới hoặc khôi phục bản cũ, bạn cần chọn lại.
 
@@ -293,7 +293,7 @@ Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc
 
 Trên Windows, nếu file bị khóa tạm thời, **Áp dụng** và **Hoàn tác** có thể chờ thêm khoảng một giây để thử lại. DevAnalyst kiểm tra lại file trước mỗi lần thử. Nếu bạn vừa lưu thay đổi khác, hãy chọn lại đoạn mã và duyệt lại trước khi ghi.
 
-Trong workspace, ô sửa ước lượng số byte đầu vào của lần đầu và lần chỉnh tiếp với giả định bản nháp dài bằng đoạn gốc và giữ nguyên chỉ dẫn. Khi có diff, khung duyệt tính lại theo bản nháp thực tế. Số byte bao gồm ký tự escape và dấu nháy JSON. Nếu vượt giới hạn, bạn vẫn có thể duyệt bản nháp hiện tại. Để thay đổi vùng sửa hoặc bớt tham khảo, từ chối đề xuất rồi tạo bản mới.
+Ô sửa ước lượng số byte đầu vào của lần đầu và lần chỉnh tiếp với giả định bản nháp dài bằng đoạn gốc và giữ nguyên chỉ dẫn. Khi có diff, khung duyệt tính lại theo bản nháp thực tế. Số byte bao gồm ký tự escape và dấu nháy JSON. Nếu vượt giới hạn, bạn vẫn có thể duyệt bản nháp hiện tại. Để thay đổi vùng sửa hoặc bớt tham khảo, từ chối đề xuất rồi tạo bản mới.
 
 Mở **Lần tạo gần nhất (ms)** để xem thời gian từng bước của lần tạo diff thành công gần nhất. Thời gian hiển thị là ước lượng qua hai khung hình trình duyệt. Các số đo này không cho biết thời gian suy luận riêng của model.
 
@@ -335,7 +335,7 @@ Trong IDE, popup thu gọn, **Tổng quan**, **Nghiệp vụ** và danh sách v�
 
 ### Vị trí JSX và chẩn đoán
 
-Trong bản workspace, tiêu đề IDE hiển thị tên file, dòng và cột, ví dụ `BulkActions.tsx:20:7`. Dấu kiểm cạnh **Đã xác minh** áp dụng cho vị trí JSX của phần tử. Bấm tên file để mở đúng vị trí trong [trình soạn thảo đã cấu hình](configuration.md#setup-vs-code-cursor-hoặc-zed). Liên kết bằng chứng ở tab **Mã nguồn** vẫn mở đoạn mã ngay trong inspector.
+Tiêu đề IDE hiển thị tên file, dòng và cột, ví dụ `BulkActions.tsx:20:7`. Dấu kiểm cạnh **Đã xác minh** áp dụng cho vị trí JSX của phần tử. Bấm tên file để mở đúng vị trí trong [trình soạn thảo đã cấu hình](configuration.md#setup-vs-code-cursor-hoặc-zed). Liên kết bằng chứng ở tab **Mã nguồn** vẫn mở đoạn mã ngay trong inspector.
 
 Mở **Chẩn đoán** bằng chuột, Enter hoặc Space để xem đường dẫn trong dự án, thời điểm đối chiếu JSX, nguồn bản dịch, trạng thái phân tích và bộ nhớ đệm. Nhóm này mặc định đóng khi chọn phần tử mới. Cảnh báo dữ liệu cũ, thiếu bằng chứng hoặc lỗi phân tích vẫn hiện khi nhóm đang đóng.
 
@@ -347,7 +347,7 @@ Mở **Chẩn đoán** bằng chuột, Enter hoặc Space để xem đường d�
 
 Đổi **Ngôn ngữ giao diện** để đổi nhãn, bộ lọc và các mẫu giải thích mã nguồn được hỗ trợ. Thao tác này giữ nguyên phần tử, tên hàm, đoạn mã, bộ lọc và câu trả lời AI. Các mẫu chưa có bản dịch giữ nguyên văn. **Dịch sang** là lựa chọn riêng cho nội dung tiếng Nhật trên trang.
 
-Trong bản workspace, **Tổng quan** ưu tiên thông tin của phần tử đang chọn. Văn bản gốc và bản dịch nằm cạnh nhau khi có nội dung. Với bảng hoặc component có văn bản dài, mở nhóm văn bản để đọc.
+**Tổng quan** ưu tiên thông tin của phần tử đang chọn. Văn bản gốc và bản dịch nằm cạnh nhau khi có nội dung. Với bảng hoặc component có văn bản dài, mở nhóm văn bản để đọc.
 
 | Phần tử              | Thông tin ưu tiên khi có bằng chứng                                            |
 | -------------------- | ------------------------------------------------------------------------------ |

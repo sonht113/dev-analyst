@@ -40,7 +40,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản npm <code>0.1.0-beta.10</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản <code>0.1.0-beta.11</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -195,7 +195,7 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.10</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.11</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
@@ -260,11 +260,12 @@ npm view @devanalyst/next-plugin dist-tags`,
       {
         id: 'ide',
         title: 'Đọc cấu trúc component và luồng nghiệp vụ',
-        body: `<p>Hai playground dùng giao diện IDE. Để bật trong dự án, đặt <code>inspector.layout</code> thành <code>'ide'</code> rồi chọn <strong>Developer</strong>.</p>
+        body: `<p>Hai playground dùng giao diện IDE. Để bật trong dự án, đặt <code>inspector.layout</code> thành <code>'ide'</code>.</p>
         <ol>
           <li>Mở <strong>Tổng quan → Cấu trúc component</strong>. Chọn một nhánh để xem component con hoặc quay lại component cha. Khi bấm vào chữ trong vùng đã ghim, viền liền giữ nguyên quanh phần tử ban đầu và viền nét đứt đánh dấu chữ đang xem bản dịch.</li>
           <li>Trong <strong>Nghiệp vụ</strong>, chọn phạm vi phần tử hoặc component, chọn thao tác rồi bấm từng bước để xem mã liên quan. Sơ đồ mô tả các nhánh có thể xảy ra theo mã nguồn. Cần kiểm tra khi chạy để biết nhánh nào thực sự đã chạy.</li>
-          <li>Trong <strong>Mã nguồn</strong>, bấm <strong>Sao chép mã</strong> ở góc trên bên phải từng khối đã tô màu cú pháp. Bản sao giữ thụt dòng và bỏ số dòng.</li>
+          <li>Trong <strong>Mã nguồn</strong>, đọc cả component với phần tử đang chọn được tô sáng. Bấm một dòng trong <strong>Vị trí liên quan</strong> hoặc tên có gạch chân để tới điều kiện, hàm xử lý và khai báo. Với nút dùng chung, Inspector chỉ tới nơi gọi. <strong>Sao chép mã</strong> giữ thụt dòng và bỏ số dòng.</li>
+          <li>Trong <strong>Kiểm thử</strong>, <a href="{{base}}guide/tests/">tạo và chạy test</a> cho hàm hoặc component liên quan tới phần tử.</li>
         </ol>`,
       },
       {
@@ -297,7 +298,7 @@ npm view @devanalyst/next-plugin dist-tags`,
         <p>Sau khi đăng nhập Claude Code, chạy lệnh sau tại thư mục gốc. Khi mở trang, playground mặc định gửi các chuỗi tiếng Nhật trong mã nguồn được phép để dịch.</p>
 ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 pnpm dev:react')}
         <ol>
-          <li>Trong chế độ Developer, rê chuột lên tiêu đề <span lang="ja">注文総数</span> và bấm <strong>Sửa với AI</strong> ở popup gọn. Chọn <strong>Phạm vi sửa → Giá trị prop · title</strong> để sửa riêng tiêu đề card. Kiểm tra nơi gọi, nhất là khi có nhãn <code>INFERRED</code>. JSX dùng chung có thể ảnh hưởng nhiều card.</li>
+          <li>Rê chuột lên tiêu đề <span lang="ja">注文総数</span> và bấm <strong>Sửa với AI</strong> ở popup gọn. Chọn <strong>Phạm vi sửa → Giá trị prop · title</strong> để sửa riêng tiêu đề card. Kiểm tra nơi gọi, nhất là khi có nhãn <code>INFERRED</code>. JSX dùng chung có thể ảnh hưởng nhiều card.</li>
           <li>Nếu không thấy phạm vi mong muốn, kiểm tra quyền và xem tiêu đề có phải chuỗi tĩnh hay không. Bạn cũng có thể dùng <kbd>Alt</kbd> + click vào nút <span lang="ja">保存</span> trong <span lang="ja">要素検証ラボ</span>, mở <strong>Mã nguồn</strong> và nhập “Đổi 保存 thành 確認 và giữ nguyên onClick”.</li>
           <li>Chọn nhà cung cấp, model, effort và ngữ cảnh. Để thay nhãn, dùng <strong>Đoạn đang chọn</strong>. Mở <strong>Xem ngữ cảnh</strong> để kiểm tra các đoạn mã trước khi gửi.</li>
           <li>Nhấn <strong>Xem diff</strong> hoặc <kbd>Enter</kbd>. Ô nhập hiển thị tiến trình, thời gian và nút <strong>Dừng</strong>. Khi có kết quả, popup duyệt mở ngay trên trang.</li>
@@ -366,7 +367,7 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
       {
         id: 'an-khoa',
         title: 'Vì sao nút bị ẩn hoặc khóa?',
-        body: `<p>Trong workspace, Inspector mở trực tiếp các công cụ lập trình viên. Các mục Ẩn / khóa, Luồng nghiệp vụ và Ảnh hưởng API hoạt động khi AI tắt. Kéo nút DA hoặc dùng phím mũi tên để chuyển góc. Nhấp phải để ẩn, dùng Tab đến nút để hiện lại.</p>
+        body: `<p>Từ beta.11, Inspector mở trực tiếp các công cụ lập trình viên. Các mục Ẩn / khóa, Luồng nghiệp vụ và Ảnh hưởng API hoạt động khi AI tắt. Kéo nút DA hoặc dùng phím mũi tên để chuyển góc. Nhấp phải để ẩn, dùng Tab đến nút để hiện lại.</p>
         <ol>
           <li>Trong <a href="${upstream('docs/playgrounds.md')}">playground Next.js</a>, tìm khu vực duyệt hàng loạt có nút <span lang="ja">選択した注文を承認</span>.</li>
           <li>Giữ <kbd>Alt</kbd> và rê chuột lên khu vực đó. Di chuột vào popup, chọn <strong>Ghim</strong>.</li>
@@ -408,6 +409,104 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         <li><strong>Nơi có thể dùng dữ liệu</strong> liệt kê các component có thể nhận kết quả qua props hoặc state, kể cả khi chúng không tự gọi API.</li></ul>
         <p>Với đường dẫn động, thử mẫu <code>PATCH /api/orders/:id</code>. Bộ lọc chạy tại trình duyệt. Mở <strong>File đã phân tích</strong> để kiểm tra phạm vi và thời điểm phân tích.</p>
         <p>Số kết quả là số tham chiếu tĩnh. Phạm vi chỉ gồm các lượt phân tích gần đây của tab và file được import. Nếu thiếu màn hình, mở màn hình đó trong cùng tab rồi tra lại.</p>`,
+      },
+    ],
+  },
+  {
+    slug: 'tests',
+    group: 'Sử dụng',
+    title: 'Tạo và chạy test',
+    description:
+      'Tạo test từ mã nguồn và yêu cầu nghiệp vụ, duyệt từng ca rồi chạy ngay trong Inspector.',
+    source: 'docs/inspector-ui.md#kiểm-thử',
+    sections: [
+      {
+        id: 'bat-kiem-thu',
+        title: 'Bật tab Kiểm thử',
+        body: `<p>Tab <strong>Kiểm thử</strong> có từ <code>0.1.0-beta.11</code> và nằm trong bố cục IDE. Mặc định Inspector dùng bố cục gọn, nên hãy đặt <code>inspector.layout</code> thành <code>'ide'</code>. AI có thể tắt trong toàn bộ hướng dẫn này.</p>
+${snippet(
+  'devanalyst.config.ts · Vite',
+  `import { defineConfig } from '@devanalyst/vite-plugin';
+
+export default defineConfig({
+  inspector: { layout: 'ide', language: 'vi' },
+  source: {
+    include: ['src/**'],
+    writeTests: true,
+    mergeTests: true,
+    runTests: true,
+  },
+});`,
+)}
+        <p>Với Next.js, import từ <code>@devanalyst/next-plugin</code> và đổi <code>src/**</code> thành thư mục chứa code client, ví dụ <code>app/**</code>. Khởi động lại dev server sau khi sửa.</p>
+        <table><thead><tr><th scope="col">Quyền</th><th scope="col">Cho phép</th></tr></thead><tbody>
+          <tr><th scope="row"><code>source.writeTests</code></th><td>Tạo file test mới cạnh module.</td></tr>
+          <tr><th scope="row"><code>source.mergeTests</code></th><td>Thêm ca đã duyệt vào file Vitest có sẵn.</td></tr>
+          <tr><th scope="row"><code>source.runTests</code></th><td>Chạy file test đã duyệt.</td></tr>
+        </tbody></table>
+        <p>Ba quyền này mặc định tắt và mỗi thao tác vẫn cần bạn duyệt. Nếu chỉ muốn xem ca và sao chép bản nháp, không cần bật quyền nào.</p>
+        ${callout('Chỉ chạy test trong dự án tin cậy', 'Test chạy với quyền của bạn trên máy. Dự án cần có sẵn Vitest. Component Test cần thêm React, React DOM và jsdom. Muốn xem độ phủ, cài <code>@vitest/coverage-v8</code> cùng phiên bản với Vitest.')}`,
+      },
+      {
+        id: 'test-dau-tien',
+        title: 'Tạo test đầu tiên',
+        body: `<p>Thử trên <a href="${upstream('docs/playgrounds.md#react-playground')}">playground React</a> của repository.</p>
+${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANALYST_RUN_TESTS=1 pnpm dev:react')}
+        <ol>
+          <li>Trên trang tổng quan, dùng <kbd>Alt</kbd> + click vào số tiền trong thẻ <span lang="ja">有効な注文の合計金額</span> rồi mở <strong>Kiểm thử</strong>.</li>
+          <li>Chọn hàm <code>activeRevenue</code>. Mở <strong>Điều kiện trong source</strong> để xem hàm lọc và cộng tiền ở dòng nào.</li>
+          <li>Đọc từng ca và sửa kết quả mong đợi theo yêu cầu. Các gợi ý được suy ra từ code hiện tại, nên nếu code sai thì gợi ý cũng sai theo.</li>
+          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>.</li>
+          <li>Bấm <strong>Ghi file / Chạy Vitest</strong>. Kiểm tra đường dẫn và mã, chọn <strong>Ghi file mới</strong>, rồi <strong>Chạy Vitest</strong>.</li>
+        </ol>
+        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn.</p>`,
+      },
+      {
+        id: 'component-test',
+        title: 'Test cho nút, ô nhập và form',
+        body: `<p>Chọn một nút, ô nhập có nhãn hoặc form. Component đủ điều kiện có nhãn <strong>Component Test</strong> trong tab Kiểm thử.</p>
+        <ul>
+          <li><strong>Nút, ô nhập và form đơn giản.</strong> Test kiểm tra trạng thái khóa và số lần callback được gọi.</li>
+          <li><strong>Form React Hook Form gọi callback.</strong> Hỗ trợ cả form trong modal Ant Design với yup. Inspector gợi ý ca hợp lệ, ca để trống và ca sai theo từng luật. Test tự điền form, bấm gửi rồi so dữ liệu gửi đi và thông báo lỗi.</li>
+          <li><strong>Phản hồi API.</strong> Trong <strong>Môi trường Vitest cục bộ</strong>, bật mock cho fetch hoặc Axios. Chọn <strong>Theo từng endpoint…</strong> khi các request cần phản hồi khác nhau, ví dụ lần đầu lỗi 422 và lần sau thành công.</li>
+        </ul>
+        <p>Form tự gọi API, form tìm kiếm và bảng dữ liệu chưa có mẫu tạo test. Xem <a href="${upstream('docs/inspector-ui.md#component-test-cho-form-gọi-callback')}">hướng dẫn chi tiết cho form</a> và <a href="${upstream('docs/inspector-ui.md#mock-api-theo-từng-endpoint')}">mock theo endpoint</a>.</p>`,
+      },
+      {
+        id: 'quy-tac',
+        title: 'Lấy kỳ vọng từ yêu cầu nghiệp vụ',
+        body: `<p>Khi đã có yêu cầu được thống nhất, dùng nó thay cho gợi ý suy ra từ code. Mở <strong>Nhập đặc tả nghiệp vụ</strong>, dán Markdown hoặc JSON rồi bấm <strong>Nhập quy tắc</strong>.</p>
+${snippet(
+  'quy-tac.md',
+  `## REV-01 · v1 · activeRevenue
+
+Danh sách rỗng có doanh thu bằng 0.
+
+| input  | expected |
+| ------ | -------- |
+| \`[[]]\` | \`0\`      |`,
+)}
+        <p><code>input</code> là mảng đối số JSON của hàm. Tên test sinh ra có ID và phiên bản, ví dụ <code>[REV-01 v1]</code>, để biết test nào kiểm tra quy tắc nào. Mô tả quy tắc ở lại trong trình duyệt, không gửi tới dev server hay AI.</p>`,
+      },
+      {
+        id: 'doc-ket-qua',
+        title: 'Test đạt rồi, còn thiếu gì?',
+        body: `<dl class="definition-grid">
+          <div><dt>Quy tắc còn thiếu</dt><dd>Quy tắc chưa có ví dụ hoặc có ví dụ chưa cho kết quả.</dd></div>
+          <div><dt>Nhánh chưa chạy trong file</dt><dd>Vị trí trong file nguồn mà lượt test chưa đi qua. Bấm để mở trong editor. Cần dữ liệu độ phủ V8.</dd></div>
+          <div><dt>Kiểm tra khả năng bắt lỗi</dt><dd>Inspector thử tối đa 12 lỗi giả lập, ví dụ đổi <code>&gt;=</code> thành <code>&gt;</code>, rồi chạy lại test. <strong>Lọt</strong> nghĩa là test vẫn đạt dù code đã bị đổi, nên cần xem lại. File nguồn được giữ nguyên.</dd></div>
+        </dl>
+        <p>Kiểm tra khả năng bắt lỗi áp dụng cho hàm đồng bộ độc lập, chạy bằng Vitest. Một nhánh đã chạy qua vẫn có thể thiếu kiểm tra đúng yêu cầu, nên hãy đọc kết quả theo từng quy tắc.</p>`,
+      },
+      {
+        id: 'playwright',
+        title: 'Soạn các bước Playwright',
+        body: `<ol>
+          <li>Chọn phần tử, mở <strong>Theo dõi API và trạng thái · Playwright</strong>. Bấm <strong>Bắt đầu theo dõi</strong> nếu muốn xem request và trạng thái trong 60 giây.</li>
+          <li>Bấm <strong>Thêm bước bấm</strong> hoặc <strong>Thêm bước kiểm tra hiển thị</strong>. Tự thao tác trên ứng dụng, chọn phần tử tiếp theo rồi lặp lại, tối đa 40 bước.</li>
+          <li>Bấm <strong>Tạo test Playwright</strong> và <strong>Sao chép Playwright</strong>. Lưu thành file <code>.spec.ts</code> trong dự án Playwright của bạn rồi đặt <code>TEST_URL</code>.</li>
+        </ol>
+        <p>Inspector chỉ soạn mã, không tự chạy Playwright. Chỉ chạy với dữ liệu thử vì test sẽ bấm nút thật. Với trang cần đăng nhập, dùng phiên thử của dự án Playwright, không dán cookie vào Inspector. Xem <a href="${upstream('docs/inspector-ui.md#theo-dõi-api-trạng-thái-và-tạo-test-playwright')}">cách nối các bước qua nhiều trang</a>.</p>`,
       },
     ],
   },
@@ -512,6 +611,17 @@ export default defineConfig({
         title: 'Chọn Claude Code hoặc Codex',
         body: `<p>Trong playground, <code>DEVANALYST_AI=1</code> bật Claude Code. Dùng <code>DEVANALYST_AI=codex</code> cho Codex với CLI native <code>0.177.4</code> trên macOS hoặc <code>0.177.3</code> và <code>0.177.4</code> trên Windows x64 và tài khoản ChatGPT đã đăng nhập qua CLI.</p>
         <p><code>DEVANALYST_AI=auto</code> cho phép cả hai nhà cung cấp nhận dữ liệu khi tự chuyển, ưu tiên Claude. Riêng <strong>Sửa với AI</strong> giữ đúng nhà cung cấp và model trong ô sửa. Nếu hết hạn mức, chọn lại ở đó rồi gửi lại yêu cầu. Xem <a href="${upstream('docs/configuration.md#ai-providers')}">cấu hình và giới hạn</a>.</p>`,
+      },
+      {
+        id: 'model-theo-tac-vu',
+        title: 'Chọn model cho từng tác vụ',
+        body: `<p>Từ beta.11, dùng <kbd>Alt</kbd> + click một phần tử rồi mở <strong>Cài đặt</strong>. <strong>Nhà cung cấp theo tác vụ</strong> xuất hiện khi bật cả hai CLI. <strong>Model theo tác vụ</strong> cho chọn model của từng CLI. Bấm <strong>Áp dụng</strong> để dùng ngay cho mọi tab cùng dev server.</p>
+        <table><thead><tr><th scope="col">Tác vụ</th><th scope="col">Claude Code</th><th scope="col">Codex</th></tr></thead><tbody>
+          <tr><th scope="row">Dịch và phân tích nền</th><td><code>haiku</code></td><td><code>gpt-6-luna</code></td></tr>
+          <tr><th scope="row">Giải thích và chat</th><td><code>sonnet</code></td><td><code>gpt-6.2-sol</code></td></tr>
+          <tr><th scope="row">Sửa mã</th><td><code>opus</code></td><td><code>gpt-6.3-astra</code></td></tr>
+        </tbody></table>
+        <p>Bảng trên là model mặc định khi dự án chưa chọn model. Một số mục khác với beta.10. Lựa chọn trong Cài đặt mất khi khởi động lại dev server. Để giữ lâu dài, đặt <code>ai.taskProviders</code> và <code>ai.providers</code> theo <a href="${upstream('docs/configuration.md#models-by-task')}">hướng dẫn cấu hình</a>.</p>`,
       },
       {
         id: 'luu-codex',
