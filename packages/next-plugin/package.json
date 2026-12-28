@@ -1,6 +1,6 @@
 {
   "name": "@devanalyst/next-plugin",
-  "version": "0.1.0-beta.10",
+  "version": "0.1.0-beta.11",
   "private": false,
   "description": "DevAnalyst next-plugin integration",
   "type": "module",

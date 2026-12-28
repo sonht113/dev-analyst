@@ -1,8 +1,8 @@
 # Translation and AI inspector
 
-Hướng dẫn này mô tả bản workspace sau [0.1.0-beta.10](releasing.md#010-beta10). Inspector mở thẳng giao diện lập trình viên. Bản npm beta.10 vẫn có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này mô tả [0.1.0-beta.11](releasing.md#010-beta11). Inspector mở thẳng giao diện lập trình viên. Beta.10 trở về trước có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
-**Bản workspace sau beta.10** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
+**Beta.11** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
 
 ## IDE preview
 
@@ -268,7 +268,7 @@ Với thuộc tính chuỗi tĩnh, chọn **Structured Edit**. Có thể đánh 
 
 Khi có ô **Yêu cầu chỉnh sửa thêm**, bạn có thể chọn tối đa bốn lỗi trong vùng nháp từ danh sách 12 lỗi mới đầu tiên. Chỉ khi gửi yêu cầu thì mã lỗi và vị trí trong nháp của các mục đã chọn mới được đính kèm. Thông báo gốc của TypeScript được giữ trong worker. Mỗi lần chuyển sang bản nháp mới hoặc khôi phục bản cũ, bạn cần chọn lại.
 
-**Trong workspace sau beta.10**, mở trực tiếp **Sửa với AI** từ popup gọn sẽ chuẩn bị mã nguồn trước. Để yêu cầu giải thích, mở **Nghiệp vụ → Giải thích nghiệp vụ (AI)** hoặc bấm **Giải thích với AI** nếu mục đã mở. Trong giao diện classic, dùng nút **Giải thích với AI**. Quick Edit dùng từ điển, bản dịch đã lưu và kết quả màn hình có sẵn. Khi thiếu bản dịch cho nhãn khớp mã nguồn, chọn **Tổng quan → Dịch với AI** hoặc nút **Dịch với AI** ở phần bản dịch trong giao diện classic. Thao tác này gửi riêng nhãn từ mã nguồn được phép tới nhà cung cấp dịch. Yêu cầu giải thích và yêu cầu dịch độc lập với nhau. Alt + Click và dịch tự động khi mở trang theo `ai.autoTranslate` vẫn hoạt động như trước.
+**Từ beta.11**, mở trực tiếp **Sửa với AI** từ popup gọn sẽ chuẩn bị mã nguồn trước. Để yêu cầu giải thích, mở **Nghiệp vụ → Giải thích nghiệp vụ (AI)** hoặc bấm **Giải thích với AI** nếu mục đã mở. Trong giao diện classic, dùng nút **Giải thích với AI**. Quick Edit dùng từ điển, bản dịch đã lưu và kết quả màn hình có sẵn. Khi thiếu bản dịch cho nhãn khớp mã nguồn, chọn **Tổng quan → Dịch với AI** hoặc nút **Dịch với AI** ở phần bản dịch trong giao diện classic. Thao tác này gửi riêng nhãn từ mã nguồn được phép tới nhà cung cấp dịch. Yêu cầu giải thích và yêu cầu dịch độc lập với nhau. Alt + Click và dịch tự động khi mở trang theo `ai.autoTranslate` vẫn hoạt động như trước.
 
 Chạy [bài thử trong playground](playgrounds.md#review-a-source-edit) hoặc bật `ai.enabled`, `ai.editSource` và khai báo `ai.permittedPaths` trong [cấu hình dự án](configuration.md#reviewed-source-edits). Khởi động lại dev server. Chỉ bật trong dự án phát triển tin cậy.
 

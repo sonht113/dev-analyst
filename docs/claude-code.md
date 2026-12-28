@@ -70,7 +70,7 @@ CLI chạy với quyền chỉ đọc và trả về đoạn thay thế. DevAnal
 
 ### Viết lại ca kiểm thử
 
-Phần này dành cho bản npm beta.10. [Bản workspace](adr/0065-developer-inspector.md) đã gỡ công cụ này khỏi Inspector.
+Phần này dành cho beta.10 trở về trước. [Beta.11](adr/0065-developer-inspector.md) đã gỡ công cụ này khỏi Inspector.
 
 Mở **Ca kiểm thử** để tạo danh sách cục bộ theo mã nguồn. Khi AI sẵn sàng, chọn **Viết lại ca này bằng AI** trong một ca cụ thể. Claude nhận nhãn, sự kiện, tình huống và điều kiện hoặc tác động của ca đó. Ngôn ngữ đầu ra theo giao diện inspector. Trạng thái, ghi chú của tester, nội dung DOM và đường dẫn file không được gửi cho Claude.
 

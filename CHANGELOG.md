@@ -6,25 +6,44 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-12-28
+
 ### Added
 
+- Thêm tab Kiểm thử. Chọn một phần tử để tìm hàm hoặc component liên quan, duyệt từng ca và tạo bản nháp Vitest hoặc Jest ngay trên máy, không cần AI. Việc ghi file, gộp vào file có sẵn và chạy test cần bật quyền riêng, mặc định tắt, và phải duyệt từng lần.
+- Chạy test đã duyệt từ Inspector và xem độ phủ V8 của file nguồn khi dự án có đủ công cụ. Khi có ca thất bại, có thể soạn sẵn câu hỏi cho AI rồi tự quyết định gửi hay không.
+- Tạo Component Test cho nút, ô nhập có nhãn và form đơn giản. Có thể giả lập phản hồi của fetch hoặc Axios và bọc component bằng provider của dự án.
 - Tạo Component Test cho form React Hook Form gọi callback, kể cả form trong modal dùng Ant Design và yup. Inspector gợi ý ca hợp lệ, ca để trống và ca sai theo từng luật. Test tự điền form, bấm gửi, kiểm tra dữ liệu gửi đi và thông báo lỗi.
 - Tab Kiểm thử cho biết quy tắc nào còn thiếu kết quả và liệt kê các nhánh chưa chạy trong file nguồn khi có dữ liệu V8 hợp lệ.
 - Nhập quy tắc nghiệp vụ từ Markdown hoặc JSON vào tab Kiểm thử. Tên test sinh ra có ID và phiên bản của quy tắc.
 - Kiểm tra khả năng bắt lỗi của test. Sau khi Vitest đạt, Inspector có thể thử các lỗi giả lập trong hàm và chỉ ra lỗi nào bị lọt, không ghi vào file nguồn.
+- Theo dõi request và trạng thái giao diện của phần tử đang chọn trong 60 giây. Soạn các bước Playwright qua nhiều trang, kèm kiểm tra mã phản hồi HTTP, rồi sao chép vào dự án.
 - Tab Mã nguồn hiện cả component chứa phần tử. Bấm tên hàm để tới khai báo, quay lại vị trí cũ, tìm trong đoạn mã và xem toàn file khi được cấp quyền.
 - Tự nhận alias từ Vite hoặc tsconfig, nên phần lớn dự án không cần khai báo lại trong cấu hình DevAnalyst.
 - Với component dùng chung như Button, Inspector chỉ tới handler, nhãn và điều kiện khóa ở nơi gọi.
+- Sửa trực tiếp một nhãn hoặc thuộc tính chuỗi JSX mà không gọi AI để sửa, khi bật source.editLiterals. Bản sửa vẫn qua bước duyệt và hoàn tác được.
+- Sửa với AI có thể thay đổi tối đa bốn thuộc tính JSX trong một hoặc hai file, rồi duyệt và hoàn tác cùng lúc. Bản nháp trong một file hiển thị lỗi TypeScript mới phát sinh trước khi áp dụng.
+- Chọn nhà cung cấp và model cho từng tác vụ trong Cài đặt của Inspector. Khi tự chuyển giữa Claude Code và Codex, Inspector báo bên đang dùng.
 
 ### Changed
 
+- Inspector mở thẳng Tổng quan và ưu tiên thông tin của phần tử đang chọn. Ô nhập có thêm liên kết với state và ràng buộc trong mã. Giá trị đang nhập không được đọc.
+- Tab Nghiệp vụ đặt sơ đồ lên đầu, cho xem mã của từng bước ngay bên cạnh và kéo để đổi kích thước hai khung.
+- Khi bản xem trước đang mở, bấm một phần tử khác để chuyển sang phần tử đó. Panel nổi tự tránh phần tử đang chọn.
+- Nút bật tắt phân tích thu gọn thành nút DA ở góc màn hình. Có thể kéo sang góc khác hoặc ẩn đi.
+- Phân tích lần theo được nhiều đường gọi API hơn, gồm callback qua context, mutation trong hook và service bọc nhiều lớp.
 - Nhận thêm hàm có thể kiểm thử độc lập, kể cả khi module import thư viện. Inspector ghi chú khi việc nạp module chạy mã khác hoặc kết quả có thể phụ thuộc múi giờ.
 - Nhập được ca test có trường tùy chọn, kiểu hợp, enum và từ điển. Với kiểu chưa mô tả được, nhập giá trị bằng JSON.
 - Mock API theo từng endpoint trong Component Test. Khai báo method, đường dẫn, body, các phản hồi nối tiếp, timeout, số lần query thử lại và số lượt gọi mong đợi. Request ngoài danh sách làm test thất bại.
 - Thêm lối tắt **Xem ô chọn** khi bấm vào `Select` của Ant Design. Tab Kiểm thử tìm được hàm truyền qua props của ô chọn.
 - Tab Mã nguồn gộp các mục kỹ thuật thành một mục Chẩn đoán đóng sẵn. Nguồn nội dung và chỗ chưa xác định trở thành dòng trong Vị trí liên quan. Một nút mở editor và một nút sửa áp dụng cho vị trí đang chọn.
 - Quick Edit chỉ dịch nhãn còn thiếu khi người dùng yêu cầu.
+- Đổi model AI mặc định khi dự án chưa chọn model. Sửa mã bằng Claude dùng opus thay cho sonnet. Codex dùng gpt-6-luna để dịch và phân tích nền, gpt-6.2-sol để giải thích và chat, thay cho gpt-6.3-astra. Model đã đặt trong cấu hình được giữ nguyên.
 - Playground React được tổ chức lại theo các lớp app, pages, features, entities và shared.
+
+### Removed
+
+- Gỡ bộ chọn vai trò và công cụ ca kiểm thử thủ công của chế độ Tester khỏi Inspector.
 
 ### Fixed
 
@@ -33,6 +52,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 - Tạo được bản nháp test dài hơn giới hạn của một tin nhắn giữa server và trình duyệt.
 - Phân tích phần tử giữ lại các file gần nhất và báo kết quả một phần khi dự án vượt giới hạn 64 file, thay vì trả về rỗng.
 - Đồng bộ mã phía trình duyệt khi mở lại trang dev ngay sau khi lưu file.
+- Bản sửa đã duyệt trên Windows được kiểm tra lại trước khi thử ghi lần nữa, và đường dẫn trong tsconfig được nhận đúng.
 
 ## [0.1.0-beta.10] - 2026-12-20
 
