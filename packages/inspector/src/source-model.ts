@@ -2,6 +2,7 @@ import type {
   ComponentRequest,
   ComponentUpdate,
   InspectorItem,
+  SourceLink,
   SourceReference,
 } from '@devanalyst/core';
 import { businessFlows, within } from './business-flow.js';
@@ -67,6 +68,30 @@ export function fileLinks(excerpt: SourceBlock, full: SourceBlock) {
       lines[row]?.slice(column, column + link.length) === token
       ? [{ ...link, row, column }]
       : [];
+  });
+}
+
+/** The link at the same position of the file, in another block of that file. */
+export function linkAt(from: SourceBlock, link: SourceLink, to: SourceBlock) {
+  const place = ({ source: { file, start } }: SourceBlock, { row, column, length }: SourceLink) =>
+    start && [file, start.line + row, column + (row === 0 ? start.column : 1), length].join(':');
+  const wanted = place(from, link);
+  return wanted ? to.links?.find((item) => place(to, item) === wanted) : undefined;
+}
+
+/**
+ * Newer facts for positions that are already on screen. The reader and its history hold on to row
+ * objects, so a known position keeps its object. The first row is always the selected element.
+ */
+export function updateRows(known: readonly SourceRow[], fresh: readonly SourceRow[]) {
+  const unused = new Map(known.slice(1).map((row) => [locationKey(row), row]));
+  return fresh.map((row, index) => {
+    const key = locationKey(row);
+    const old = index ? unused.get(key) : known[0];
+    if (!old) return row;
+    unused.delete(key);
+    delete old.note;
+    return Object.assign(old, row);
   });
 }
 

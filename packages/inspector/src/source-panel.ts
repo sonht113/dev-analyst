@@ -11,8 +11,10 @@ import {
   editTargetAt,
   locationKey,
   fileLinks,
+  linkAt,
   matchingBlock,
   sourceRows,
+  updateRows,
   type SourceBlock,
   type SourceRow,
 } from './source-model.js';
@@ -78,7 +80,10 @@ export function createSourcePanel(
     openEvidence: open,
     editElement: edit,
     editPosition,
-  }: ReturnType<typeof createInspectionPanel>,
+  }: Pick<
+    ReturnType<typeof createInspectionPanel>,
+    'technical' | 'openEvidence' | 'editElement' | 'editPosition'
+  >,
   preview: ReturnType<typeof createComponentClient>['previewStep'] | undefined,
   notice: () => void,
 ) {
@@ -125,6 +130,12 @@ export function createSourcePanel(
     wanted: { snapshot: string; item: number } | undefined,
     /** The selected element's own row. */
     origin: SourceRow | undefined,
+    /** A chosen position whose code has not arrived yet. */
+    pending: SourceRow | undefined,
+    /** The position opened without a choice by the reader. */
+    landed: SourceRow | undefined,
+    /** The controls snapshot that issued the current rows. */
+    issued: string | undefined,
     inComponent = false;
   const nav = createNavigation(reader, code, (link, token) => {
     const context = inComponent ? component : (current?.step ?? current?.opening);
@@ -207,6 +218,7 @@ export function createSourcePanel(
   async function toggleFile() {
     if (whole.getAttribute('aria-pressed') === 'true') {
       showExcerpt();
+      resume();
       return;
     }
     const row = current;
@@ -272,6 +284,7 @@ export function createSourcePanel(
   }
   function invalidate() {
     epoch++;
+    pending = undefined;
     showExcerpt();
     if (reader.dataset['state'] === 'loading') {
       reader.dataset['state'] = 'idle';
@@ -289,7 +302,7 @@ export function createSourcePanel(
     excerpt = undefined;
     whole.hidden = true;
     provenance = identity = stamp = '';
-    current = origin = component = wanted = undefined;
+    current = origin = landed = component = wanted = issued = undefined;
     inComponent = false;
     history.clear();
     nav.reset();
@@ -342,6 +355,40 @@ export function createSourcePanel(
     pre.setAttribute('aria-label', location(row.source));
     scrolled = false;
     center();
+  }
+  function focused() {
+    const root = code.getRootNode();
+    const active =
+      root instanceof ShadowRoot || root instanceof Document ? root.activeElement : null;
+    return active instanceof HTMLElement ? active : null;
+  }
+  /** New code or rows replace the focused element. Returns a way to focus its counterpart. */
+  function holdFocus() {
+    const active = focused();
+    if (!active) return () => {};
+    const row = [...triggers].find(([, trigger]) => trigger === active)?.[0];
+    if (row) {
+      const key = locationKey(row);
+      return () => {
+        if (!active.isConnected)
+          [...triggers]
+            .find(([item]) => item === row || locationKey(item) === key)?.[1]
+            .focus({ preventScroll: true });
+      };
+    }
+    if (!code.contains(active)) return () => {};
+    const before = excerpt,
+      link = before?.links?.find((item) => String(item.index) === active.dataset['ordinal']);
+    return () => {
+      if (active.isConnected) return;
+      const pre = code.querySelector('pre');
+      // Each listing numbers its links on its own. Only the position in the file is shared.
+      const next = before && link && excerpt && linkAt(before, link, excerpt);
+      const token = next
+        ? pre?.querySelector<HTMLElement>('[data-ordinal="' + next.index + '"]')
+        : null;
+      (token ?? pre)?.focus({ preventScroll: true });
+    };
   }
   function center() {
     const pre = code.querySelector('pre');
@@ -405,6 +452,17 @@ export function createSourcePanel(
         '非公開領域、固定の入力値、または長さの制限によりコンポーネント全体を表示できません。表示可能な最も外側の要素を表示しています。',
       );
   }
+  /** Load a listing that another request interrupted, but never over a file being read. */
+  function resume() {
+    if (
+      wanted &&
+      current &&
+      current === origin &&
+      reader.dataset['state'] !== 'loading' &&
+      whole.getAttribute('aria-pressed') !== 'true'
+    )
+      void loadComponent(current, ++epoch);
+  }
   async function loadComponent(row: SourceRow, ticket: number) {
     const request = wanted;
     if (!request || !preview) return;
@@ -431,10 +489,18 @@ export function createSourcePanel(
     component = { ...request, block };
     inComponent = true;
     whole.hidden = !origin?.opening?.canViewFile;
+    const refocus = holdFocus();
     paint(row, block, false, componentMark(row));
+    refocus();
     scopeNote();
   }
-  async function select(
+  async function select(...position: Parameters<typeof show>) {
+    const [input] = position;
+    pending = input;
+    await show(...position);
+    if (pending === input) pending = undefined;
+  }
+  async function show(
     input: SourceRow,
     trigger?: HTMLButtonElement,
     restore?: number,
@@ -516,8 +582,10 @@ export function createSourcePanel(
     clipped = !local && match?.block.totalLines ? match : undefined;
     more.hidden = !clipped;
     if (clipped) expandLabel(!!expanded);
+    // The list can have been rebuilt while the code was loading.
+    const chosen = triggers.get(input) ?? trigger;
     for (const b of list.querySelectorAll('button'))
-      b.setAttribute('aria-pressed', String(b === trigger));
+      b.setAttribute('aria-pressed', String(b === chosen));
     const ref = row.source;
     reader.dataset['kind'] = row.kind;
     file.textContent =
@@ -528,8 +596,7 @@ export function createSourcePanel(
     path.open = false;
     editor.hidden = !open || !ref.start;
     editor.title = label(lang, 'openEditor') + ' · ' + location(ref);
-    // One edit button follows the position being read. Without its own target it edits the element.
-    editPosition(row.kind === 'jsx' || !origin ? null : editTargetAt(findings, ref, origin.source));
+    offerEdit(row);
     setIcon(editor, 'editor', editor.title);
     detail.textContent = [
       row.title,
@@ -541,6 +608,9 @@ export function createSourcePanel(
     ]
       .filter(Boolean)
       .join(' · ');
+    // The reader can move to another symbol while a definition loads.
+    const ordinal = code.contains(focused()) ? focused()?.dataset['ordinal'] : undefined;
+    const refocus = focusId && ordinal && ordinal !== focusId ? holdFocus() : undefined;
     code.replaceChildren();
     const opening = row.code
       ? { code: row.code, source: ref, ...(row.opening ? { links: row.opening.links } : {}) }
@@ -572,8 +642,13 @@ export function createSourcePanel(
         ? pre.querySelector<HTMLElement>('[data-ordinal="' + returning.focus + '"]')
         : null;
       (token ?? pre).focus({ preventScroll: true });
-    } else if (focusId) pre?.focus({ preventScroll: true });
+    } else if (refocus) refocus();
+    else if (focusId) pre?.focus({ preventScroll: true });
     if (wanted && row === origin) await loadComponent(row, ticket);
+  }
+  // One edit button follows the position being read. Without its own target it edits the element.
+  function offerEdit({ kind, source }: SourceRow) {
+    editPosition(kind === 'jsx' || !origin ? null : editTargetAt(findings, source, origin.source));
   }
   function revealReader() {
     // Never scroll the host page to reveal a selected preview.
@@ -637,23 +712,38 @@ export function createSourcePanel(
     if (key === stamp) {
       nav.align();
       // Leaving the tab cancels a pending listing. Resume it on return.
-      if (wanted && current && current === origin && reader.dataset['state'] !== 'loading')
-        void loadComponent(current, ++epoch);
+      resume();
       return;
     }
-    history.clear();
+    const same = !!stamp && lang === language && issued === snapshot?.requestId;
+    // Facts can arrive after the reader has moved on. Only the first position may follow them.
+    const keep =
+      same &&
+      !!current &&
+      (current !== landed ||
+        (!!pending && pending !== landed) ||
+        history.entries.length > 1 ||
+        !!reading ||
+        whole.getAttribute('aria-pressed') === 'true');
+    const refocus = same ? holdFocus() : undefined;
+    const known = keep ? [...triggers.keys()] : [];
+    if (!keep) {
+      history.clear();
+      nav.reset();
+    }
     triggers.clear();
-    nav.reset();
     stamp = key;
+    issued = snapshot?.requestId;
     lang = language;
     findings = analysis.items;
     const { t } = words(lang);
     const {
-      rows,
+      rows: fresh,
       warnings: issues,
       provenance: evidence,
     } = sourceRows(lang, mapping.source, metadata.tag, analysis.items, snapshot);
     provenance = evidence ?? '';
+    const rows = keep ? updateRows(known, fresh) : fresh;
     root.hidden = false;
     focusLabel();
     wrap.textContent = t('Ngắt dòng', 'Wrap lines', '折り返し');
@@ -674,7 +764,7 @@ export function createSourcePanel(
     const initial = rows.find((row) => row.code);
     origin = rows[0];
     wanted = undefined;
-    inComponent = false;
+    if (!keep) inComponent = false;
     // Links belong to one snapshot. Other updates can keep the listing on screen.
     if (component?.snapshot !== snapshot?.requestId) component = undefined;
     if (!component && snapshot?.state === 'READY' && analysis.state === 'READY')
@@ -710,11 +800,18 @@ export function createSourcePanel(
       node(ref, 'span', 'src-pos', location(row.source).slice(row.source.file.length));
       b.setAttribute('aria-controls', code.id);
       b.title = [row.title, row.name, row.detail, location(row.source)].filter(Boolean).join(' · ');
-      if (row === (initial?.kind === 'local' ? initial : rows[0])) {
+      if (keep) b.setAttribute('aria-pressed', String(row === current));
+      else if (row === (initial?.kind === 'local' ? initial : rows[0])) {
+        landed = row;
         void select(row);
         b.setAttribute('aria-pressed', 'true');
       }
     }
+    if (keep && current) {
+      for (const entry of history.entries) entry.key = locationKey(entry.target);
+      offerEdit(current);
+    }
+    refocus?.();
   }
   return {
     render,
