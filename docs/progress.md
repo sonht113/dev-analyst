@@ -1,5 +1,11 @@
 # DevAnalyst progress
 
+## Source tab position · 2026-12-28
+
+The first Full verification after the form work failed in the Source tab under Next.js webpack. The reader lost its place in three ways. A component listing that was interrupted by the full file loaded later and replaced it. A new listing removed the focused symbol, so the next key press did nothing. Facts that arrived after the user had opened another position returned the reader to the element. All three are fixed ([ADR 0076](adr/0076-component-listing.md)), with six tests that control the order of the answers.
+
+The scenario "selected call sites agree" lost key presses in the same way. It failed in 9 of 40 repeats before the fix and passed 40 of 40 after it. The empty Source tab after a slow analysis is a separate problem and remains part of C1.
+
 ## P0 · B, callback forms · 2026-12-28
 
 [ADR 0094](adr/0094-callback-form-tests.md) adds component tests for React Hook Form components that pass their values to a callback, including Ant Design dialogs. Source supplies the suggested cases, and the reviewer compares them with the requirement. In a local copy of the admin application, 13 of 14 such dialogs received a passing test without edits, and the tests detected 39 of 39 deliberate faults. From 78 shared elements inside those dialogs, discovery listed the right form every time. It marked 18 results as uncertain because the component is also used elsewhere. These runs called the packages directly. The application was not opened behind its login, and the target of 9 of 12 interactions across two applications has not been measured.

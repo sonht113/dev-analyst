@@ -28,6 +28,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Fixed
 
+- Tab Mã nguồn không còn tự quay về phần tử đang chọn khi đoạn mã hoặc kết quả phân tích đến muộn. Toàn file, vị trí đã mở, lịch sử đọc và focus bàn phím được giữ nguyên.
 - Chạy được test nằm trong thư mục có tên như `[id]` hoặc `(group)`.
 - Tạo được bản nháp test dài hơn giới hạn của một tin nhắn giữa server và trình duyệt.
 - Phân tích phần tử giữ lại các file gần nhất và báo kết quả một phần khi dự án vượt giới hạn 64 file, thay vì trả về rỗng.
