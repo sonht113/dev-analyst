@@ -2,6 +2,8 @@
 
 ## IDE test targets
 
+For [callback form tests](adr/0094-callback-form-tests.md), build packages and run `pnpm exec vitest run packages/analyzer/src/static-values.test.ts packages/analyzer/src/form-cases.test.ts packages/server/src/test-targets.test.ts packages/server/src/draft-parts.test.ts packages/server/src/test-runner.test.ts tests/active/integration/form-draft`. The integration files start Vitest once per deliberate fault, with up to three processes at a time in each file. Run `pnpm test:e2e --workers=1 --grep "Local form test"` for the complete Chromium flow.
+
 For [rule and branch gaps](adr/0093-rule-and-branch-gaps.md), build packages and run `pnpm exec vitest run packages/inspector/src/requirements.test.ts packages/server/src/branch-coverage.test.ts packages/server/src/test-runner.test.ts packages/server/src/test-actions.test.ts`. Check the exact case partition, duplicate merge handling, rejected ranges, mismatched source and stale dependencies. Run `pnpm test:e2e --workers=1 --grep "specification|injected faults"` for the Chromium journeys. A passing assertion covers two imported examples while one deselected example and one unanswered example remain visible. The uncovered branch links to the original TypeScript file.
 
 The [M0 baseline](p0-baseline.md) documents the opt-in P0 benchmark modes and synthetic cases awaiting QA review.

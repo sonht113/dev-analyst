@@ -5,6 +5,41 @@ import { sourceReferenceSchema } from './findings.js';
 const runners = z.array(z.enum(['vitest', 'jest'])).max(2);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
+const identifier = z.string().regex(/^[A-Za-z_$][\w$]{0,63}$/);
+/** Visible text. A prop that the case supplies replaces the text written in source. */
+const copySchema = z
+  .strictObject({
+    prop: identifier.optional(),
+    text: z.string().trim().min(1).max(160).optional(),
+  })
+  .refine((copy) => copy.prop !== undefined || copy.text !== undefined);
+/** How a generated test renders, fills and submits one React Hook Form component. */
+export const formTemplateSchema = z.strictObject({
+  entry: z.enum(['default', 'named']),
+  /** Function props. The test passes a spy for each one. */
+  callbacks: z.array(identifier).min(1).max(12),
+  submit: z.strictObject({ callback: identifier, copies: z.array(copySchema).min(1).max(4) }),
+  fields: z
+    .array(
+      z.strictObject({
+        name: identifier,
+        control: z.enum(['text', 'number', 'select', 'date', 'radio', 'check', 'switch']),
+        labels: z.array(copySchema).max(4),
+        placeholders: z.array(copySchema).max(4),
+      }),
+    )
+    .min(1)
+    .max(16),
+  providers: z.strictObject({
+    query: z.literal(true).optional(),
+    /** The package that the application imports its router from. */
+    router: z.enum(['react-router', 'react-router-dom']).optional(),
+    /** The store exported by the application. */
+    redux: z.strictObject({ file: workspacePathSchema, name: identifier }).optional(),
+  }),
+});
+export type FormTemplate = z.infer<typeof formTemplateSchema>;
+
 export const testTargetSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1).max(160),
@@ -31,6 +66,11 @@ export const testTargetSchema = z.strictObject({
     .optional(),
   renderButton: z.literal(true).optional(),
   renderControl: z.enum(['checkbox', 'text', 'submit']).optional(),
+  renderForm: formTemplateSchema.optional(),
+  /** The selected element can also lie outside this form, or inside another one. */
+  possibleForm: z.literal(true).optional(),
+  /** Why a form component has no template. */
+  formIssue: z.enum(['props', 'submit', 'fields', 'store']).optional(),
   manifests: z.array(z.strictObject({ file: workspacePathSchema, runners })).max(2),
   tests: z
     .array(
@@ -43,6 +83,12 @@ export const testTargetSchema = z.strictObject({
     .max(4),
 });
 export type TestTarget = z.infer<typeof testTargetSchema>;
+/** Targets that a local draft renders in jsdom instead of calling directly. */
+export function isRendered(
+  target: Pick<TestTarget, 'renderButton' | 'renderControl' | 'renderForm'>,
+) {
+  return !!(target.renderButton || target.renderControl || target.renderForm);
+}
 
 const scalar = z.union([z.string().max(160), z.number().finite(), z.boolean(), z.null()]);
 /** `json` accepts any JSON value, for data the source declares as unknown. */
@@ -196,6 +242,13 @@ export const testDraftSchema = z.discriminatedUnion('stage', [
       })
       .optional(),
     code: z.string().min(1).max(32768),
+    /** A long draft arrives in several messages. The browser joins the code before use. */
+    part: z
+      .strictObject({
+        index: z.number().int().min(1).max(64),
+        total: z.number().int().min(2).max(64),
+      })
+      .optional(),
     lines: z
       .array(z.strictObject({ id: caseId, line: z.number().int().positive() }))
       .min(1)

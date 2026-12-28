@@ -1,8 +1,10 @@
 import ts from 'typescript';
 import { posix } from 'node:path';
 import { callSummary, endpointMocks } from './api-mocks.js';
+import { formDraft } from './form-draft.js';
 import {
   DevAnalystError,
+  isRendered,
   type ReviewedCases,
   type TestTarget,
   type TestDraftIntent,
@@ -32,8 +34,7 @@ export function vitestLocation(target: TestTarget, runner?: 'jest') {
   if (runner && target.kind !== 'unit') invalid();
   const file = target.source.file;
   if (
-    (target.kind !== 'unit' &&
-      !(target.kind === 'component' && (target.renderButton || target.renderControl))) ||
+    (target.kind !== 'unit' && !(target.kind === 'component' && isRendered(target))) ||
     !/\.(?:ts|tsx)$/.test(file) ||
     /\.d\.ts$|\.(?:test|spec)\.tsx?$/.test(file) ||
     !/^[A-Za-z_$][\w$]*$/.test(target.name)
@@ -43,14 +44,10 @@ export function vitestLocation(target: TestTarget, runner?: 'jest') {
   if (!stem || /[?#\\]/.test(stem)) invalid();
   const output = file.replace(
     /\.tsx?$/,
-    target.renderButton || target.renderControl
-      ? '.component.test.ts'
-      : runner
-        ? '.jest.test.ts'
-        : '.test.ts',
+    isRendered(target) ? '.component.test.ts' : runner ? '.jest.test.ts' : '.test.ts',
   );
   const specifier = './' + stem + '.js';
-  // The declaration was checked for a named export in the worker. Resolve the
+  // The declaration was checked for its export in the worker. Resolve the
   // generated relative import in a closed host with only that exact module.
   const resolved = ts.resolveModuleName(
     specifier,
@@ -100,8 +97,8 @@ export function verifyVitestDraft(
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).diagnostics;
   if (diagnostics?.length) invalid();
-  if (target.renderButton || target.renderControl) {
-    const checked = controlDraft(target, rows, names);
+  if (isRendered(target)) {
+    const checked = renderedDraft(target, rows, names);
     if (checked.code !== code) invalid();
     return checked.lines;
   }
@@ -218,8 +215,12 @@ function mockSetup(env: Names['environment']) {
   return parts;
 }
 
-function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
+function renderedDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { specifier } = vitestLocation(target);
+  if (target.renderForm) {
+    if (Object.keys(names.environment ?? {}).length) invalid();
+    return formDraft(target, specifier, rows, names, quote);
+  }
   if (names.cases.length !== rows.length) invalid();
   const env = names.environment;
   const endpoints = env?.endpoints;
@@ -374,8 +375,8 @@ function controlDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
 }
 export function buildVitestDraft(target: TestTarget, rows: ReviewedCases, names: Names) {
   const { file, specifier } = vitestLocation(target, names.runner);
-  if (target.renderButton || target.renderControl) {
-    const { code } = controlDraft(target, rows, names);
+  if (isRendered(target)) {
+    const { code } = renderedDraft(target, rows, names);
     return { file, code, lines: verifyVitestDraft(code, target, rows, names) };
   }
   function render(compact: boolean) {

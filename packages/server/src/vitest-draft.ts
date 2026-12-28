@@ -13,6 +13,7 @@ import { previewTestNames, type AIRouter, type TestNameInput } from '@devanalyst
 import { isSafeCacheContent } from '@devanalyst/cache';
 import {
   DevAnalystError,
+  isRendered,
   type DevAnalystConfig,
   type SourceReference,
   type TestDraft,
@@ -43,6 +44,15 @@ function reject(
 ): never {
   throw new DevAnalystError(code, 'Cannot prepare the requested test draft.');
 }
+/** Titles come from the approved result, so they stay true when a user edits a case. */
+function formTitle(row: { id: string; expected: string }, plan: TestPlan) {
+  const expected: unknown = JSON.parse(row.expected);
+  const submitted =
+    !!expected && typeof expected === 'object' && 'submitted' in expected && !!expected.submitted;
+  if (submitted) return 'submits the approved values';
+  const suggestion = row.id.startsWith('R') ? plan.cases[Number(row.id.slice(1)) - 1] : undefined;
+  return suggestion?.kind === 'empty' ? 'blocks the untouched form' : 'blocks the submission';
+}
 export async function testDraft(options: {
   config: DevAnalystConfig;
   workspaceRoot: string;
@@ -67,12 +77,13 @@ export async function testDraft(options: {
   const local = request.action === 'preview' ? request.local : undefined;
   if (local?.response && !local.fetch && !local.axios) reject('AI_CONTEXT_REJECTED');
   if (local && fixtureIssues(local).length) reject('AI_CONTEXT_REJECTED');
-  if (local && !(target.renderButton || target.renderControl) && Object.keys(local).length)
+  if (local && (!isRendered(target) || target.renderForm) && Object.keys(local).length)
     reject('AI_CONTEXT_REJECTED');
+  // Form drafts need no names from a provider.
+  if (!local && target.renderForm) reject('AI_CONTEXT_REJECTED');
   if (!local && (!config.ai.enabled || !config.ai.generateTests)) reject('AI_DISABLED');
   if (
-    (target.kind !== 'unit' &&
-      !(target.kind === 'component' && (target.renderButton || target.renderControl))) ||
+    (target.kind !== 'unit' && !(target.kind === 'component' && isRendered(target))) ||
     !plan.returns.length ||
     range.file !== target.source.file ||
     request.action === 'cancel'
@@ -89,7 +100,7 @@ export async function testDraft(options: {
   const sibling = target.tests.length === 1 ? target.tests[0] : undefined;
   const file =
     format === 'vitest' &&
-    !(target.renderButton || target.renderControl) &&
+    !isRendered(target) &&
     config.source.mergeTests &&
     sibling?.runners.length === 1 &&
     sibling.runners[0] === 'vitest' &&
@@ -179,8 +190,9 @@ export async function testDraft(options: {
         suite: target.name,
         cases: input.cases.map((row) => ({
           id: row.id,
-          title:
-            target.renderButton || target.renderControl
+          title: target.renderForm
+            ? formTitle(row, plan)
+            : isRendered(target)
               ? row.expected === 'true'
                 ? 'calls the handler once'
                 : 'skips the handler'
@@ -190,7 +202,7 @@ export async function testDraft(options: {
                   ? '確認済みの期待値と一致する'
                   : 'matches the approved result',
         })),
-        ...(target.renderButton || target.renderControl ? { environment: local } : {}),
+        ...(isRendered(target) ? { environment: local } : {}),
       },
       null,
       randomUUID(),

@@ -129,6 +129,9 @@ export type {
   TranslationLanguage,
 } from './component-flow.js';
 export {
+  formTemplateSchema,
+  isRendered,
+  type FormTemplate,
   testReportSchema,
   testTargetSchema,
   testPlanSchema,

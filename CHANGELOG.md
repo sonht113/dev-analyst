@@ -8,6 +8,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Added
 
+- Tạo Component Test cho form React Hook Form gọi callback, kể cả form trong modal dùng Ant Design và yup. Inspector gợi ý ca hợp lệ, ca để trống và ca sai theo từng luật. Test tự điền form, bấm gửi, kiểm tra dữ liệu gửi đi và thông báo lỗi.
 - Tab Kiểm thử cho biết quy tắc nào còn thiếu kết quả và liệt kê các nhánh chưa chạy trong file nguồn khi có dữ liệu V8 hợp lệ.
 - Nhập quy tắc nghiệp vụ từ Markdown hoặc JSON vào tab Kiểm thử. Tên test sinh ra có ID và phiên bản của quy tắc.
 - Kiểm tra khả năng bắt lỗi của test. Sau khi Vitest đạt, Inspector có thể thử các lỗi giả lập trong hàm và chỉ ra lỗi nào bị lọt, không ghi vào file nguồn.
@@ -27,6 +28,8 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Fixed
 
+- Chạy được test nằm trong thư mục có tên như `[id]` hoặc `(group)`.
+- Tạo được bản nháp test dài hơn giới hạn của một tin nhắn giữa server và trình duyệt.
 - Phân tích phần tử giữ lại các file gần nhất và báo kết quả một phần khi dự án vượt giới hạn 64 file, thay vì trả về rỗng.
 - Đồng bộ mã phía trình duyệt khi mở lại trang dev ngay sau khi lưu file.
 

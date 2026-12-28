@@ -420,6 +420,15 @@ function validReport(value: unknown): boolean {
           (t['kind'] === 'component' &&
             t['renderButton'] === undefined &&
             ['submit', 'text', 'checkbox'].some((v) => v === t['renderControl']))) &&
+        (t['renderForm'] === undefined ||
+          (t['kind'] === 'component' &&
+            t['renderButton'] === undefined &&
+            t['renderControl'] === undefined &&
+            validForm(t['renderForm']))) &&
+        (t['possibleForm'] === undefined || t['possibleForm'] === true) &&
+        (t['formIssue'] === undefined ||
+          (t['renderForm'] === undefined &&
+            ['props', 'submit', 'fields', 'store'].some((v) => v === t['formIssue']))) &&
         digest(t['revision']) &&
         text(t['name'], 160) &&
         source(t['source']) &&
@@ -450,6 +459,19 @@ function validReport(value: unknown): boolean {
     )
   );
 }
+/** The panel shows only this part. The server keeps the complete template. */
+function validForm(form: unknown) {
+  return (
+    record(form) &&
+    record(form['submit']) &&
+    text(form['submit']['callback'], 64) &&
+    list(
+      form['fields'],
+      16,
+      (field) => record(field) && text(field['name'], 64) && text(field['control'], 16),
+    )
+  );
+}
 function validDraft(d: unknown) {
   if (
     !record(d) ||
@@ -470,7 +492,14 @@ function validDraft(d: unknown) {
       new TextEncoder().encode(d['payload']).length === d['bytes']
     );
   if (!text(d['code'], 32768) || !d['code']) return false;
-  const lineCount = d['code'].split('\n').length;
+  const { part } = d;
+  if (
+    part !== undefined &&
+    !(record(part) && count(part['index'], 64) && !!part['index'] && count(part['total'], 64))
+  )
+    return false;
+  // Lines refer to the complete code, which is checked again after the last part.
+  const lineCount = part === undefined ? d['code'].split('\n').length : 32768;
   return (
     d['stage'] === 'ready' &&
     (d['actions'] === undefined ||
@@ -630,7 +659,13 @@ export function createComponentClient(options: {
     accept: (update: ComponentUpdate) => void;
   } | null = null;
   let pending: { id: string; finish: (draft: QaDraft | null, code: string) => void } | null = null;
-  let tests: { id: string; finish: (report?: TestReport, error?: string) => void } | undefined;
+  let tests:
+    | {
+        id: string;
+        finish: (report?: TestReport, error?: string) => void;
+        accept: (update: ComponentUpdate) => void;
+      }
+    | undefined;
   function clearRequest(): void {
     tests?.finish();
     preview?.finish([]);
@@ -729,6 +764,26 @@ export function createComponentClient(options: {
         const id = crypto.randomUUID();
         const route = options.route(),
           origin = controls;
+        let parts: string[] = [];
+        /** Joins the messages of a long draft. A gap or a repeated part rejects the whole draft. */
+        function accept(update: ComponentUpdate) {
+          const { tests: report, error } = update;
+          const ready = report?.draft?.stage === 'ready' ? report.draft : undefined;
+          if (error || update.items.length || !report || !ready?.part)
+            return finish(
+              update.state === 'READY' && !error && !update.items.length && !parts.length
+                ? report
+                : undefined,
+              error ?? undefined,
+            );
+          const { part, ...complete } = ready;
+          parts = [...parts, ready.code];
+          const last = part.index === part.total;
+          if (part.index !== parts.length || last !== (update.state === 'READY')) return finish();
+          if (!last) return;
+          complete.code = parts.join('');
+          finish(validDraft(complete) ? { ...report, draft: complete } : undefined);
+        }
         const abort = () => {
           if (tests?.id !== id) return;
           if (draft && target)
@@ -763,7 +818,7 @@ export function createComponentClient(options: {
               : undefined,
           );
         }
-        tests = { id, finish };
+        tests = { id, finish, accept };
         if (draft?.signal.aborted) return finish();
         draft?.signal.addEventListener('abort', abort, { once: true });
         if (
@@ -949,10 +1004,7 @@ export function createComponentClient(options: {
     accept(input: unknown): boolean {
       if (!isComponentUpdate(input)) return false;
       if (tests?.id === input.requestId) {
-        tests.finish(
-          input.state === 'READY' && !input.error && !input.items.length ? input.tests : undefined,
-          input.error ?? undefined,
-        );
+        tests.accept(input);
         return true;
       }
       // A valid Tests reply can arrive after cancellation or a selection change.

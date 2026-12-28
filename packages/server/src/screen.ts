@@ -9,6 +9,7 @@ import { testDraft, type TestGrant } from './vitest-draft.js';
 import type { createTestActions } from './test-actions.js';
 import { sourceValidator } from './validate-sources.js';
 import { fileView, offered, type FileViewPolicy, type FileGrant } from './file-view.js';
+import { draftMessages } from './draft-parts.js';
 import { anchors, componentContext, flowContext, snippetFrames } from './flow-context.js';
 import { cacheFingerprint, isSafeCacheContent, type CacheIdentityInput } from '@devanalyst/cache';
 import {
@@ -70,6 +71,10 @@ interface Shelf {
   readonly failures: Map<string, { attempts: number; at: number; code: string }>;
   readonly loaded: Set<string>;
   readonly saved: Map<string, string>;
+}
+interface TestScope {
+  readonly run: Run;
+  readonly placement: ReturnType<typeof createSourceLinks>['placement'];
 }
 const createShelf = (): Shelf => ({
   known: new Map(),
@@ -142,6 +147,8 @@ export function createScreenService(options: {
       placement: string;
       testReport?: NonNullable<ComponentUpdate['tests']>;
       testDependencies?: (output?: string, savedHash?: string) => Promise<boolean>;
+      /** Tests follow components up the page, so they can need more files than the view. */
+      testScope?: TestScope | undefined;
       testGrant?: TestGrant;
       revision: Request['revision'];
       controls: ComponentControl[];
@@ -194,6 +201,23 @@ export function createScreenService(options: {
           }
         }
         if (!fits()) for (const item of report.targets) delete item.preview;
+        const { draft } = report;
+        if (!fits() && draft?.stage === 'ready') {
+          const messages = draftMessages(
+            { ...update, tests: report },
+            draft,
+            options.maxMessageBytes,
+          );
+          if (!messages.length) return reply(undefined, 'ANALYSIS_LIMIT');
+          // Give the socket time to send each message, as for a complete file.
+          const next = (index: number) => {
+            const message = messages[index];
+            if (!message || stopped) return;
+            options.sendComponent(client, message);
+            setImmediate(next, index + 1);
+          };
+          return next(0);
+        }
         while (!fits() && report.targets.length) {
           report.targets.pop();
           report.reason = 'resultBudget';
@@ -259,12 +283,14 @@ export function createScreenService(options: {
       // Discovery also reads type dependencies and test manifests outside the screen graph.
       if (intent.target && view.testDependencies && !(await view.testDependencies()))
         return reply();
+      if (!intent.target) view.testScope = await testScope(client, view, request, signal);
+      const scope = view.testScope ?? { run: view.run, placement: view.navigation.placement };
       const report = await discoverTests(
         options.workspaceRoot,
         options.access,
         options.testTargets,
-        view.run.result,
-        view.navigation.placement,
+        scope.run.result,
+        scope.placement,
         selection.source,
         intent,
         signal,
@@ -277,6 +303,7 @@ export function createScreenService(options: {
         signal.aborted ||
         views.get(client) !== view ||
         !runs.includes(view.run) ||
+        !runs.includes(scope.run) ||
         options.fileSelection?.(client, intent.inspection, request.route)?.signal !==
           selection.signal
       )
@@ -284,10 +311,10 @@ export function createScreenService(options: {
       if (report) report.generation = ai.enabled && ai.generateTests;
       if (draft) {
         const target = view.testReport?.targets.find((t) => t.id === intent.target);
-        const { result } = view.run;
+        const { result } = scope.run;
         const range =
           target &&
-          targetPaths(result, selection.source, view.navigation.placement).paths.get(
+          targetPaths(result, selection.source, scope.placement).paths.get(
             JSON.stringify(target.source),
           )?.edge.scope;
         if (!target || !range || !report?.review || !report.graph) return reply();
@@ -296,6 +323,7 @@ export function createScreenService(options: {
           !signal.aborted &&
           views.get(client) === view &&
           runs.includes(view.run) &&
+          runs.includes(scope.run) &&
           options.fileSelection?.(client, intent.inspection, request.route)?.signal ===
             selection.signal &&
           (await validate(result.hashes, result.missing, result.sourceAliases)) &&
@@ -1052,21 +1080,47 @@ export function createScreenService(options: {
     request: Request,
     current: () => boolean,
   ): Promise<void> {
-    const started = Date.now();
-    const page = () => pages.get(client);
-    const undecided = () => {
-      const files = page()?.files;
+    await indexed(client, () => {
+      if (!current()) return false;
+      const files = pages.get(client)?.files;
       const { sites, matched } = placements(flow, request, files && { index, files });
       return matched && new Set(sites.map((site) => componentKey(site.parent))).size > 1;
-    };
-    while (current() && undecided()) {
+    });
+  }
+  /** Wait for the page index while it can still change the answer. */
+  async function indexed(client: string, undecided: () => boolean): Promise<void> {
+    const started = Date.now();
+    while (undecided()) {
       const now = Date.now(),
-        indexed = page()?.indexedAt;
+        indexedAt = pages.get(client)?.indexedAt;
       // Batches follow each other every 200 ms, so a longer pause means that all have arrived.
-      if (indexed ? now - started > 2000 || now - indexed > 500 : unindexed.has(client)) return;
-      if (!indexed && now - started > 700) unindexed.add(client);
+      if (indexedAt ? now - started > 2000 || now - indexedAt > 500 : unindexed.has(client)) return;
+      if (!indexedAt && now - started > 700) unindexed.add(client);
       await new Promise((done) => setTimeout(done, 100));
     }
+  }
+
+  /** A selection right after a page opens can be described before the rest of the page is known. */
+  async function testScope(
+    client: string,
+    view: { readonly run: Run },
+    request: Request,
+    signal: AbortSignal,
+  ): Promise<TestScope | undefined> {
+    await indexed(client, () => !signal.aborted && !stopped);
+    const files = pages.get(client)?.files;
+    if (!files || signal.aborted || [...files].every((file) => considered(view.run, file))) return;
+    const wide =
+      covering(client, files) ?? (await run([...rootsOf([request.component.file, ...files])]));
+    const flow = wide?.index.get(componentKey(request.component));
+    const { file } = request.component;
+    if (!wide || !flow || wide.result.hashes[file] !== view.run.result.hashes[file]) return;
+    rememberRun(client, wide);
+    const evidence = { index: wide.index, files };
+    return {
+      run: wide,
+      placement: createSourceLinks(wide.result, flow, request, evidence).placement,
+    };
   }
 
   async function describe(client: string, request: Request): Promise<void> {

@@ -13,9 +13,12 @@ export function safeName(name: string) {
     )
   );
 }
-export function safeText(text: string) {
+/** Reserved domains, so these samples cannot identify a person or a server. */
+const samples = /(?<![\w.+-])(?:sample@|https:\/\/)example\.com(?![\w.:/-])/g;
+export function safeText(value: string) {
+  const text = value.replace(samples, '');
   return (
-    text.length <= 160 &&
+    value.length <= 160 &&
     !/\p{Cc}|@|:\/\/|bearer\s|password|passwd|secret|token|credential|[A-Za-z0-9+/=_-]{32,}/iu.test(
       text,
     )

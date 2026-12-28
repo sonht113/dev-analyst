@@ -858,6 +858,61 @@ function other(){return 0}`;
   },
 );
 
+it('finds the form of an element that was selected before the page index arrived', async () => {
+  const f = await project();
+  const shared = 'src/Label.tsx';
+  const label = 'export function Label({text}){return <span>{text}</span>}';
+  await f.edit(shared, label);
+  await f.edit(
+    'src/Editor.tsx',
+    `import {Controller,useForm} from 'react-hook-form';
+import {Label} from './Label';
+export function Editor({onSave}:{onSave:(values:object)=>void}){
+  const {control,handleSubmit}=useForm({defaultValues:{note:''}});
+  return <><Label text="Note"/><Controller name="note" control={control} render={({field})=><input {...field} name="note"/>}/>
+    <button onClick={handleSubmit((values)=>onSave(values))}>Save</button></>;
+}`,
+  );
+  await f.edit(
+    file,
+    `import {Editor} from './Editor';
+export function App(){return <main><Editor onSave={()=>{}}/></main>}`,
+  );
+  const inspection = randomUUID();
+  const start = { line: 1, column: 1 };
+  const { signal } = new AbortController();
+  const current = session(f, { enabled: false }, 16384, undefined, () => ({
+    source: { file: shared, start: { line: 1, column: label.indexOf('<span>') + 1 }, end: null },
+    revision: sha(label),
+    signal,
+    component: { file: shared, start, end: null },
+    placement: { ancestors: [], instance: null },
+  }));
+  // This description knows only the file of the label.
+  const { last } = await current.describe('Label', shared, 1, 1, undefined, 'controls');
+  const requestId = randomUUID();
+  current.service.request('browser', {
+    ...componentRequestSchema.parse({
+      requestId,
+      component: { name: 'Label', file: shared, start },
+      revision: sha(label),
+      ancestors: [],
+      instance: null,
+      explore: 'controls',
+      tests: { inspection, snapshot: last?.requestId },
+    }),
+    route: { pathname: '/', hashPath: null },
+  });
+  await new Promise((done) => setTimeout(done, 200));
+  current.open();
+  const answer = () => current.components.find((item) => item.requestId === requestId);
+  await expect.poll(answer, { interval: 10, timeout: 12000 }).toBeDefined();
+  expect(answer()?.tests?.targets).toMatchObject([
+    { name: 'Editor', renderForm: { submit: { callback: 'onSave' } } },
+  ]);
+  expect(answer()?.tests?.targets[0]).not.toHaveProperty('possibleForm');
+});
+
 it('returns the enclosing component only to the live selection and narrows blocked blocks', async () => {
   const f = await project();
   const filler = '  // 注文🍀' + 'x'.repeat(60) + '\n';

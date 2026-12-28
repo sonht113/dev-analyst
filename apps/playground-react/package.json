@@ -14,9 +14,13 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@devanalyst/vite-plugin": "workspace:*",
+    "@hookform/resolvers": "5.2.2",
     "@vitejs/plugin-react": "6.3.0",
+    "antd": "6.2.2",
+    "react-hook-form": "7.72.0",
     "typescript": "6.0.3",
     "vite": "8.3.5",
-    "@devanalyst/vite-plugin": "workspace:*"
+    "yup": "1.7.1"
   }
 }

@@ -2,7 +2,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { escapeHtml, highlight } from './review-diff.js';
 import { approvalScript } from './review-ui.js';
-import type { MutationReport, Outcome, ReadyDraft } from './test-runner.js';
+import { runSeconds, type MutationReport, type Outcome, type ReadyDraft } from './test-runner.js';
 import type { VitestMerge } from '@devanalyst/analyzer';
 import type { TestRunEvidence } from '@devanalyst/core';
 
@@ -30,6 +30,7 @@ export function renderTestReview(
   const merge =
     change?.kind === 'merge' && (state === 'merge' || state === 'saved') ? change : undefined;
   const lines = merge?.lines ?? draft.lines;
+  const seconds = runSeconds(draft);
   const list = change?.kind === 'conflicting' ? change.ids.join(', ') : '';
   const labels = {
     merge: t(
@@ -109,9 +110,9 @@ export function renderTestReview(
       '処理中です。後で開き直してください。',
     ),
     timeout: t(
-      'Vitest quá hạn 30 giây.',
-      'Vitest exceeded 30 seconds.',
-      '30秒でタイムアウトしました。',
+      'Vitest quá hạn ' + seconds + ' giây.',
+      'Vitest exceeded ' + seconds + ' seconds.',
+      seconds + '秒でタイムアウトしました。',
     ),
     missing: t(
       'Thiếu Vitest hoặc TypeScript trong dự án.',
@@ -287,7 +288,7 @@ export function renderTestReview(
   ${merge?.related?.length ? `<p>${t('Giữ lại vì cùng đầu vào nhưng chưa xác nhận trùng', 'Kept for review because only the inputs match', '入力のみ一致したため確認用に保持')} <strong>${escapeHtml(merge.related.join(', '))}</strong></p>` : ''}
   <pre tabindex="0">${highlight(merge?.addition ?? draft.code)}</pre>
   ${merge && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy cả ca cũ và ca mới trong file này.', 'Vitest will run both existing and new tests in this file.', 'このファイルの既存および新規テストを実行します。') + '</strong></p>' : ''}
-  ${action === 'run' ? '<p>' + t('Chỉ chạy file trên, tối đa 30 giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to 30 seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大30秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
+  ${action === 'run' ? '<p>' + t('Chỉ chạy file trên, tối đa ' + seconds + ' giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to ' + seconds + ' seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大' + seconds + '秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
   ${decisions.some((d) => d.action === 'mutate') ? '<p>' + t('Kiểm tra khả năng bắt lỗi sẽ chạy lại test với tối đa 12 thay đổi nhỏ, mỗi lần một thay đổi, trong tối đa 60 giây. File nguồn giữ nguyên.', 'Check fault detection reruns the tests with up to 12 small code changes, one at a time, for up to 60 seconds. Source files stay unchanged.', '欠陥検出では、最大12件の小さな変更を1件ずつ適用し、最大60秒テストを再実行します。ソースファイルは変更しません。') + '</p>' : ''}
   ${
     decisions.length

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { TestPlan } from '@devanalyst/core';
-import { assessReview, createReview } from './test-review.js';
+import { assessReview, createReview, safe } from './test-review.js';
 
 const plan: TestPlan = {
   parameters: [{ name: 'n', shape: { kind: 'number' } }],
@@ -44,6 +44,20 @@ it('puts manual cases first, merges equivalent arguments and blocks conflicts', 
   expect(review.locked).toBeUndefined();
   for (let i = 0; i < 15; i++) review.add();
   expect(review.rows).toHaveLength(12);
+});
+
+it('allows only the reserved address and URL of the generated samples', () => {
+  for (const value of ['sample@example.com', 'https://example.com', 'Send to sample@example.com'])
+    expect(safe(value)).toBe(true);
+  for (const value of [
+    'other@example.com',
+    'my.sample@example.com',
+    'sample@example.com.internal.test',
+    'https://example.com.internal.test',
+    'https://example.com/orders',
+    'https://example.com:8080',
+  ])
+    expect(safe(value)).toBe(false);
 });
 
 it('rejects malformed, oversized or sensitive input and incorrect return types', () => {
@@ -160,7 +174,7 @@ it('accepts declared alternatives, omitted optional fields and free-form JSON on
     [null, { x: 'text' }, 1],
     [null, [], 1],
     [null, {}, { password: 'x' }],
-    [null, {}, 'https://example.com'],
+    [null, {}, 'https://orders.example.com'],
   ])
     expect(check(input), JSON.stringify(input)).toBe(false);
   expect(check([null, {}, 1], 'text')).toBe(false);

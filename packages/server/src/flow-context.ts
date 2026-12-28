@@ -212,24 +212,32 @@ export async function componentContext(
 }
 
 /** A full block may span several bridge messages. Keep every fragment within both limits. */
-export function* snippetFrames({ source, code, ...metadata }: Snippets[number], budget: number) {
-  const available =
-    budget - Buffer.byteLength(JSON.stringify({ source, code: '', ...metadata })) - 1;
-  for (let offset = 0; offset < code.length;) {
-    let length = Math.min(4096, available, code.length - offset);
+/** Split text by its size in a JSON message, without breaking a surrogate pair. */
+export function* jsonParts(text: string, available: number, longest = Infinity) {
+  for (let offset = 0; offset < text.length;) {
+    let length = Math.min(longest, available, text.length - offset);
     while (
       length > 0 &&
-      Buffer.byteLength(JSON.stringify(code.slice(offset, offset + length))) - 2 > available
+      Buffer.byteLength(JSON.stringify(text.slice(offset, offset + length))) - 2 > available
     )
       length = Math.floor(length / 2);
-    if (length > 0 && /[\uD800-\uDBFF]/.test(code.charAt(offset + length - 1))) length--;
+    if (length > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset + length - 1))) length--;
     if (length <= 0) throw new Error('Source frame too small');
-    const part = code.slice(offset, offset + length);
     yield {
-      snippet: { source, code: part, ...(offset === 0 ? metadata : {}) },
-      reset: offset === 0,
-      last: offset + length === code.length,
+      part: text.slice(offset, offset + length),
+      offset,
+      last: offset + length === text.length,
     };
     offset += length;
   }
+}
+export function* snippetFrames({ source, code, ...metadata }: Snippets[number], budget: number) {
+  const available =
+    budget - Buffer.byteLength(JSON.stringify({ source, code: '', ...metadata })) - 1;
+  for (const { part, offset, last } of jsonParts(code, available, 4096))
+    yield {
+      snippet: { source, code: part, ...(offset === 0 ? metadata : {}) },
+      reset: offset === 0,
+      last,
+    };
 }

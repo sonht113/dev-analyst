@@ -77,19 +77,21 @@ DevAnalyst theo được một số chuỗi gọi qua React Hook Form, React Que
 
 [Component Test](inspector-ui.md#mock-api-theo-từng-endpoint) đã phân biệt method, đường dẫn, query và body. Mỗi endpoint có thể trả lời nối tiếp, trễ, timeout hoặc mất mạng, và test kiểm tra số lượt gọi. Query có thể thử lại. Request fetch hoặc XMLHttpRequest ngoài danh sách bị chặn.
 
-WebSocket, `sendBeacon` và client HTTP của Node chưa được chặn. Hộp chạy test chưa hiện request bị lệch. Giới hạn lớn nhất nằm ở mục 8. Trong 1.055 file TSX của bản sao web admin, chưa có component nào khớp mẫu hiện tại. Xem [ADR 0092](adr/0092-endpoint-response-tables.md).
+WebSocket, `sendBeacon` và client HTTP của Node chưa được chặn. Hộp chạy test chưa hiện request bị lệch. Bảng phản hồi chỉ áp dụng cho các mẫu nút, ô nhập và form một nút submit. Trong 1.055 file TSX của bản sao web admin, chưa có component nào khớp các mẫu này. Form gọi API trực tiếp vẫn chưa được hỗ trợ. Xem [ADR 0092](adr/0092-endpoint-response-tables.md).
 
 ### 8. Component Test mới bao phủ một số cấu trúc JSX
 
 Các mẫu hiện có kiểm tra nút, nhãn bọc trực tiếp một ô text hoặc checkbox và form có một nút submit với các props phù hợp. Test dùng dữ liệu mẫu, kiểm tra trạng thái `disabled` và số lần gọi callback. Component phải có dạng khai báo mà [bộ nhận diện JSX](../packages/analyzer/src/control-template.ts) hỗ trợ.
 
-Modal, Table, Select, DatePicker, portal và form nhiều trường còn cần test viết tay. Callback chạy một lần chưa xác nhận validation chéo, thông báo lỗi, dữ liệu sau submit hay trạng thái sau khi đóng và mở lại form.
+[Form gọi callback](inspector-ui.md#component-test-cho-form-gọi-callback) dùng React Hook Form đã có mẫu riêng, kể cả khi nằm trong modal và dùng Select hoặc DatePicker của Ant Design. Test điền form, bấm gửi, kiểm tra dữ liệu gửi đi và thông báo lỗi. Trên bản sao web admin, 13/14 modal loại này có test chạy đạt và bắt được 39/39 lỗi cố ý. Kỳ vọng được suy ra từ source nên người duyệt vẫn phải đối chiếu với yêu cầu. Xem [ADR 0094](adr/0094-callback-form-tests.md).
+
+Form tự gọi API, form tìm kiếm, danh sách trường động, tải file, Table và trạng thái sau khi đóng rồi mở lại còn cần test viết tay.
 
 ### 9. Dữ liệu khởi tạo và môi trường chạy còn đơn giản
 
 Có thể tạo Redux store rỗng, QueryClient tắt retry và MemoryRouter ở `/`. Dự án thực tế thường cần reducer riêng, dữ liệu cache có sẵn, route params, quyền người dùng hoặc nhiều provider phụ thuộc nhau. Test có thể lỗi ngay khi render hoặc chỉ kiểm tra trạng thái rỗng.
 
-[Quy trình ghi, ghép và chạy](inspector-ui.md) cần quyền riêng và xác nhận của người dùng. Inspector chạy file Vitest hoặc Unit Test Jest đã duyệt bằng runner của dự án, tối đa 30 giây. Chỉ Vitest hỗ trợ ghép vào file có sẵn, và việc ghép có thể làm lộ lỗi cũ trong cùng file. Bản nháp Playwright cần được chạy riêng. Chỉ chạy trên dự án tin cậy vì mã test và phụ thuộc có quyền của tiến trình cục bộ.
+[Quy trình ghi, ghép và chạy](inspector-ui.md) cần quyền riêng và xác nhận của người dùng. Inspector chạy file Vitest hoặc Unit Test Jest đã duyệt bằng runner của dự án, tối đa 30 giây, cộng 10 giây mỗi ca với Component Test. Chỉ Vitest hỗ trợ ghép vào file có sẵn, và việc ghép có thể làm lộ lỗi cũ trong cùng file. Bản nháp Playwright cần được chạy riêng. Chỉ chạy trên dự án tin cậy vì mã test và phụ thuộc có quyền của tiến trình cục bộ.
 
 ### 10. Playwright cần người dùng ghép bước và chuyển tiếp qua trang
 
@@ -127,7 +129,7 @@ Chưa thể lần từ một nút qua API đến service, transaction, cơ sở 
 
 Ưu tiên tạo nguồn kỳ vọng độc lập trước khi tăng số lượng test. Cột cuối mô tả cách kiểm chứng đề xuất cho từng hạng mục.
 
-Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục 6 đã có cho ví dụ nhập trong phiên duyệt và coverage của file theo [ADR 0093](adr/0093-rule-and-branch-gaps.md). Mục 2 và 5 thuộc A2 trong [kế hoạch P0](p0-release-plan.md).
+Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục 6 đã có cho ví dụ nhập trong phiên duyệt và coverage của file theo [ADR 0093](adr/0093-rule-and-branch-gaps.md). Mục 2 và 5 thuộc A2 trong [kế hoạch P0](p0-release-plan.md). Ở nhóm P1, mục 7 và 8 đã có phần form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md).
 
 | STT | Hạng mục                                          | Cách kiểm chứng                                                                                                                     |
 | --: | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

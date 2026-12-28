@@ -87,6 +87,60 @@ it('limits Tests replies to the requested snapshot, inspection and revision', as
   expect(client.getSnapshot()).toBeNull();
 });
 
+it('accepts only complete form templates and known reasons', () => {
+  const { client, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const form = {
+    entry: 'default',
+    callbacks: ['onSave'],
+    submit: { callback: 'onSave', copies: [{ text: 'Save' }] },
+    fields: [{ name: 'note', control: 'text', labels: [{ text: 'Note' }], placeholders: [] }],
+    providers: {},
+  };
+  const accepts = (change: Record<string, unknown>) =>
+    isComponentUpdate(
+      update(id(), {
+        items: [],
+        tests: {
+          snapshot: id(),
+          inspection: crypto.randomUUID(),
+          revision: target('App').revision,
+          observedAt: new Date().toISOString(),
+          candidates: [],
+          context: [],
+          limited: false,
+          targets: [
+            {
+              id: crypto.randomUUID(),
+              name: 'Editor',
+              kind: 'component',
+              reason: 'standalone',
+              revision: target('App').revision,
+              source: text.source,
+              via: [text.source],
+              manifests: [],
+              tests: [],
+              ...change,
+            },
+          ],
+        },
+      }),
+    );
+  expect(accepts({ renderForm: form })).toBe(true);
+  expect(accepts({ formIssue: 'store' })).toBe(true);
+  for (const change of [
+    { renderForm: form, kind: 'unit' },
+    { renderForm: form, renderButton: true },
+    { renderForm: form, formIssue: 'props' },
+    { renderForm: { ...form, submit: { copies: [] } } },
+    { renderForm: { ...form, fields: Array(17).fill(form.fields[0]) } },
+    { renderForm: { ...form, fields: [{ name: 'x'.repeat(65), control: 'text' }] } },
+    { formIssue: 'other' },
+  ])
+    expect(accepts(change)).toBe(false);
+});
+
 it('cancels only the active Vitest draft and ignores late or malformed preview data', async () => {
   const { client, send, id } = setup();
   client.describe({ ...target('App'), explore: 'controls' });
@@ -180,6 +234,70 @@ it('cancels only the active Vitest draft and ignores late or malformed preview d
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('joins a long draft and rejects missing, repeated or inconsistent parts', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const snapshot = id(),
+    inspection = crypto.randomUUID(),
+    subject = crypto.randomUUID();
+  const codes = ['line\n'.repeat(4), 'line\n', 'expect(1)'];
+  const report = (code: string, index: number, line = 6) => ({
+    snapshot,
+    inspection,
+    revision: target('App').revision,
+    observedAt: '2026-12-28T00:00:00.000Z',
+    targets: [],
+    candidates: [],
+    context: [],
+    limited: false,
+    draft: {
+      stage: 'ready',
+      target: subject,
+      grant: inspection,
+      file: 'src/App.component.test.ts',
+      destination: null,
+      code,
+      part: { index, total: codes.length },
+      lines: [{ id: 'R1', line }],
+    },
+  });
+  const receive = async (order: readonly number[], line?: number, final = order.length - 1) => {
+    const pending = client.testTargets(snapshot, inspection, subject, {
+      intent: {
+        action: 'preview',
+        format: 'vitest',
+        language: 'vi',
+        graph: 'a'.repeat(64),
+        cases: [{ id: 'R1', input: '[1]', expected: '0' }],
+        local: {},
+      },
+      signal: new AbortController().signal,
+      failed: () => undefined,
+    });
+    const requestId = String(Reflect.get(Object(send.mock.calls.at(-1)?.[1]), 'requestId'));
+    for (const [position, index] of order.entries())
+      expect(
+        client.accept(
+          update(requestId, {
+            state: position === final ? 'READY' : 'ANALYZING',
+            tests: report(codes[index - 1] ?? '', index, line),
+            items: [],
+          }),
+        ),
+      ).toBe(true);
+    return (await pending)?.draft;
+  };
+  const complete = await receive([1, 2, 3]);
+  expect(complete).toMatchObject({ code: codes.join(''), lines: [{ id: 'R1', line: 6 }] });
+  expect(complete).not.toHaveProperty('part');
+  expect(await receive([1, 3])).toBeUndefined();
+  expect(await receive([1, 1, 2, 3])).toBeUndefined();
+  expect(await receive([1, 2], 6, 1)).toBeUndefined();
+  // The position is outside the complete code.
+  expect(await receive([1, 2, 3], 7)).toBeUndefined();
 });
 
 it('only resolves the current diagram selection and drops late or oversized snippets', async () => {

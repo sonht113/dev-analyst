@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { controlTemplate } from './control-template.js';
+import { formSubject } from './form-template.js';
 import { savedSubmit } from './forwarding.js';
 import { collectDefinitions } from './source-definitions.js';
 import type {
@@ -276,6 +277,7 @@ class ScreenDescriber {
       component: SourceReference;
       buttonExport?: SourceReference;
       readonly controlExport?: SourceReference;
+      readonly formExport?: SourceReference;
       complete: boolean;
       elements: SourceReference[];
     }[]
@@ -328,12 +330,15 @@ class ScreenDescriber {
       template && template.kind !== 'button' && elements.length === 2
         ? sourceOf(template.name)
         : undefined;
+    const declaration = ts.isVariableStatement(node) ? node.declarationList.declarations[0] : node;
+    const form = complete && declaration ? formSubject(declaration) : undefined;
     (this.componentScopes[range.file] ??= []).push({
       component: range,
       complete,
       elements,
       ...(buttonExport ? { buttonExport } : {}),
       ...(controlExport ? { controlExport } : {}),
+      ...(form ? { formExport: sourceOf(form.name) } : {}),
     });
   }
   private readonly previewed = new Set<ts.Node>();
