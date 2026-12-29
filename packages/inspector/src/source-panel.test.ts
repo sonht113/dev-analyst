@@ -223,6 +223,22 @@ it('keeps the full file when an interrupted component listing could resume', asy
   expect(view.shown()).not.toContain('import { send }');
 });
 
+it('keeps the reason for a refused file when the interrupted listing loads', async () => {
+  const view = setup();
+  view.render(ready);
+  await view.toggleFile();
+  await view.answer();
+  // Any other update of the panel renders the same facts again.
+  view.render(ready);
+  await view.answer(component);
+  view.render(ready);
+  expect(view.calls.map(({ step }) => step.group)).toEqual(['component', 'opening', 'component']);
+  expect(view.shown()).toContain('export function Page');
+  expect(view.find('.src-reader').dataset['state']).toBe('unavailable');
+  expect(view.find('.src-reader').textContent).toContain('Could not verify the full file.');
+  expect(view.find('.src-whole').getAttribute('aria-pressed')).toBe('false');
+});
+
 it('keeps keyboard focus on a symbol when the component listing replaces it', async () => {
   const view = setup();
   view.render(ready);

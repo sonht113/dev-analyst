@@ -243,6 +243,9 @@ export function createSourcePanel(
     reading = undefined;
     whole.disabled = more.disabled = false;
     if (!full || !within(full.source, row.source)) {
+      // Opening the file interrupted the listing. Loading it later would replace this reason.
+      if (wanted && row === origin) await loadComponent(row, ticket);
+      if (ticket !== epoch) return;
       state('unavailable');
       message.textContent = words(lang).t(
         'Không thể xác minh toàn file. Đã giữ đoạn mã đang xem.',
