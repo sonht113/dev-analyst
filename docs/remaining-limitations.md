@@ -41,13 +41,13 @@ Mỗi phiên bản chạy ba lần xen kẽ trong tiến trình Node mới trên
 
 ### 1. Kỳ vọng có thể lặp lại lỗi trong code
 
-Tab Tests cho phép ẩn kết quả suy ra, nhập kỳ vọng thủ công hoặc [nhập đặc tả Markdown và JSON](inspector-ui.md#nhập-đặc-tả-nghiệp-vụ) có ID, phiên bản và ví dụ. Đặc tả chỉ nằm trong bộ nhớ trình duyệt và cần nhập lại khi phiên duyệt bị hủy. Chưa hỗ trợ Excel.
+Tab Unit Test cho phép ẩn kết quả suy ra, nhập kỳ vọng thủ công hoặc [nhập đặc tả Markdown và JSON](inspector-ui.md#nhập-đặc-tả-nghiệp-vụ) có ID, phiên bản và ví dụ. Đặc tả chỉ nằm trong bộ nhớ trình duyệt và cần nhập lại khi phiên duyệt bị hủy. Chưa hỗ trợ Excel.
 
 Ví dụ, PM yêu cầu chỉ tính doanh thu đơn đã giao. Nếu hàm cộng cả đơn đang xử lý và test chấp nhận luôn kết quả đó, lỗi sẽ tồn tại sau mỗi lần chạy. Cần giữ một bộ đáp án độc lập với hàm được kiểm tra.
 
 ### 2. Đối chiếu yêu cầu với source còn giới hạn
 
-Tab Tests đã [so đáp án đã duyệt với source](inspector-ui.md#so-đáp-án-với-source) cho hàm độc lập và chỉ ra điều kiện có thể gây lệch. Công cụ chỉ dùng các ví dụ có đáp án, không diễn giải phần mô tả bằng chữ. Nhiều hàm định dạng chữ và ngày còn ở trạng thái chưa xác định, xem [ADR 0096](adr/0096-approved-rule-comparison.md).
+Tab Unit Test đã [so đáp án đã duyệt với source](inspector-ui.md#so-đáp-án-với-source) cho hàm độc lập và chỉ ra điều kiện có thể gây lệch. Công cụ chỉ dùng các ví dụ có đáp án, không diễn giải phần mô tả bằng chữ. Nhiều hàm định dạng chữ và ngày còn ở trạng thái chưa xác định, xem [ADR 0096](adr/0096-approved-rule-comparison.md).
 
 Người duyệt vẫn phải tự cung cấp ví dụ cho từng quy tắc và phát hiện quy tắc bị thiếu. Ví dụ, yêu cầu cho phép duyệt từ 100 nhưng code dùng `> 100`. Ca đúng bằng 100 mới phân biệt được hai cách hiểu.
 
@@ -117,7 +117,7 @@ Các kiểm tra hiển thị và trạng thái DOM có thể bỏ qua lỗi cắ
 
 [Cache trình duyệt](adr/0086-local-tests-and-screen-limits.md) giữ tối đa 32 snapshot và 1.200 mục. Cần đo lại khi thay đổi nhánh, mở nhiều tab, chạy HMR liên tục hoặc làm việc lâu trên dự án lớn. Một bản sao web admin chưa đại diện cho nhiều kiến trúc, máy và cách tổ chức source.
 
-AI là tùy chọn. Việc provider kết nối thành công chưa chứng minh giải thích đúng nghiệp vụ. Cần bộ đáp án do người hiểu sản phẩm duyệt, đánh giá trích dẫn sai, kết luận thiếu căn cứ và khả năng trả lời `UNKNOWN`. Chưa có kết quả thử với năm người dùng độc lập để đo thời gian hoàn thành, số lỗi thao tác và mức dễ hiểu của tab Tests.
+AI là tùy chọn. Việc provider kết nối thành công chưa chứng minh giải thích đúng nghiệp vụ. Cần bộ đáp án do người hiểu sản phẩm duyệt, đánh giá trích dẫn sai, kết luận thiếu căn cứ và khả năng trả lời `UNKNOWN`. Chưa có kết quả thử với năm người dùng độc lập để đo thời gian hoàn thành, số lỗi thao tác và mức dễ hiểu của tab Unit Test.
 
 ### 14. Phạm vi dừng ở frontend và bằng chứng quan sát được
 

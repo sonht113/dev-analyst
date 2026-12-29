@@ -10,7 +10,7 @@ Hai playground beta.9 bật `inspector.layout: 'ide'` và mặc định dùng gi
 
 - Rê chuột để đọc tóm tắt. Đưa con trỏ vào popup để xem thêm công cụ của component. **Alt+Click** mở cửa sổ IDE cho phần tử cụ thể.
 - Khi popup gọn đang mở, bấm chuột trái vào component khác để chuyển ngay, kể cả khi đang ghim. Popup hiện trạng thái tải rồi hiển thị thông tin mới. Bấm trong cùng vùng component giữ nguyên nội dung. Hai dòng danh sách có thể dùng chung component nhưng vẫn là hai vùng riêng. Ứng dụng vẫn nhận click, nên nút và liên kết vẫn hoạt động.
-- Cửa sổ có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn**, [**Kiểm thử**](#kiểm-thử) và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
+- Cửa sổ có **Tổng quan**, [**Nghiệp vụ**](#nghiệp-vụ), **Mã nguồn**, [**Unit Test**](#kiểm-thử) và **Chat AI**. Mở **Mã nguồn** để xem bằng chứng, đi đến editor hoặc [sửa với AI](#sửa-với-ai) khi đã bật quyền.
 - **Chat AI** dùng bằng chứng của phần tử đã chọn. Sau khi bạn gửi câu hỏi, khung “AI đang soạn câu trả lời…” hiện ngay dưới câu hỏi cho đến khi có câu trả lời hoặc thông báo lỗi. Bấm tên AI dưới cùng hoặc biểu tượng tùy chỉnh để mở cài đặt nhà cung cấp, bản dịch, ngôn ngữ, theme và các thao tác sao chép.
 - Trong **Cài đặt**, chọn **AI mặc định · mọi tab**. Nếu đã bật cả hai CLI, bạn có thể chọn [nhà cung cấp và model theo tác vụ](configuration.md#models-by-task) rồi bấm **Áp dụng**. Đổi nhanh ở **Chat · mọi tab** có hiệu lực ngay khi server xác nhận. Thao tác này chỉ đổi nhà cung cấp của Chat.
 - Khi bật **Tự chuyển**, xem thứ tự nhận dữ liệu và model trước khi gửi. Ví dụ, nếu Claude hết hạn mức, thông báo sẽ ghi **Đã tự chuyển · Chat · Claude Code → Codex · Hết hạn mức**. Trong thời gian tạm dừng, mở **Cài đặt** để xem lại lý do. Nhãn bên cạnh kết quả cho biết CLI và model đã trả lời, kể cả với kết quả lấy từ cache khi có thông tin này.
@@ -113,9 +113,9 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
 
-Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Tab Kiểm thử liệt kê cả các hàm được truyền qua props từ component cha.
+Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
 
-Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Kiểm thử** (Tests). Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
+Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Unit Test** (trong beta.11 và beta.12, tab này tên là **Kiểm thử**). Tab chứa cả Component Test và Hook Test. Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
 
 Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
 
@@ -214,7 +214,7 @@ Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. 
 
 ### Tạo bản nháp Vitest
 
-1. Mở một hàm trong **Tests**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
+1. Mở một hàm trong **Unit Test**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
 2. Bấm **Xác nhận bộ ca** rồi **Tạo test không dùng AI**. Bộ sinh chạy trên máy và không cần đăng nhập Claude. Nếu sửa ca, hãy xác nhận lại.
 3. Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn, trừ khi chọn **Theo từng endpoint…** ([hướng dẫn](#mock-api-theo-từng-endpoint)). Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
 
@@ -226,7 +226,7 @@ Chọn nút gửi trong form hoặc chọn phần chữ của nhãn bao quanh ch
 
 Dùng cho modal hoặc form viết bằng React Hook Form, có `Controller` và gửi dữ liệu qua một callback từ props.
 
-1. Mở form trong ứng dụng, **Alt+Click** vào nhãn hoặc một phần tử nằm cạnh ô nhập, rồi mở tab **Kiểm thử**. Tìm thẻ có tên của form. Nếu thẻ báo phần tử còn được dùng ở nơi khác, chỉ chọn khi đó là form đang mở.
+1. Mở form trong ứng dụng, **Alt+Click** vào nhãn hoặc một phần tử nằm cạnh ô nhập, rồi mở tab **Unit Test**. Tìm thẻ có tên của form. Nếu thẻ báo phần tử còn được dùng ở nơi khác, chỉ chọn khi đó là form đang mở.
 2. Bấm tên form để xem các ca gợi ý. Đầu vào gồm giá trị nhập vào từng ô và props của component. Với ô chọn, ghi đúng chữ hiển thị của lựa chọn. Ngày ghi dạng `2026-01-20`.
 3. Kiểm tra kỳ vọng. `submitted` là danh sách đối số gửi vào callback, hoặc `false` nếu form phải chặn. `errors` là các thông báo hiện trên màn hình. `"(any)"` nhận mọi giá trị.
 4. **Đối chiếu kỳ vọng với yêu cầu trước khi xác nhận.** Các ca được suy ra từ source hiện tại, nên source sai thì kỳ vọng cũng sai theo.

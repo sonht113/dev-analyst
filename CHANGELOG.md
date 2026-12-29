@@ -4,6 +4,12 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 Định dạng dựa trên [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Tab Kiểm thử của Inspector đổi tên thành Unit Test trong cả ba ngôn ngữ. Nội dung và quyền giữ nguyên.
+
 ## [0.1.0-beta.12] - 2026-12-29
 
 ### Added

@@ -25,10 +25,10 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 ### Điểm mới trong beta.12
 
 - **[Biết địa chỉ API chắc chắn tới đâu](docs/inspector-ui.md#đọc-bằng-chứng-của-một-request)**. Mỗi request có nhãn Đã xác minh, Suy luận hoặc Chưa xác định, đường gọi từ nút và vị trí của từng giả định như `baseURL` hay interceptor.
-- **[So đáp án đã duyệt với source](docs/inspector-ui.md#so-đáp-án-với-source)** ngay trong tab Kiểm thử. Inspector chỉ ra ca lệch và điều kiện có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`.
+- **[So đáp án đã duyệt với source](docs/inspector-ui.md#so-đáp-án-với-source)** ngay trong tab Unit Test. Inspector chỉ ra ca lệch và điều kiện có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`.
 - **[Phục hồi khi phân tích chậm hoặc mất kết nối](docs/inspector-ui.md#khi-phân-tích-chậm-hoặc-mất-kết-nối)**. Kết quả tự hiện khi xong. Có nút Phân tích lại và Kết nối lại.
 
-Từ beta.11, Inspector có tab **[Kiểm thử](docs/inspector-ui.md#kiểm-thử)** để tạo và chạy Vitest hoặc Jest mà không cần AI. Bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md).
+Từ beta.11, Inspector có tab **[Unit Test](docs/inspector-ui.md#kiểm-thử)** (tên cũ: Kiểm thử) để tạo và chạy Vitest hoặc Jest mà không cần AI. Bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md).
 
 ### Trong Inspector
 
@@ -103,7 +103,7 @@ Playground có workflow đơn hàng, tìm kiếm, phân quyền, API error/retry
 
 ### Truy vết một thao tác trong playground
 
-Thử các bước sau trong playground Next.js. Trên [playground React](docs/playgrounds.md#react-playground), Inspector suy ra `POST /api/orders/approve` qua `useOrders()`. Mở [Kiểm thử](docs/inspector-ui.md#kiểm-thử) để duyệt ca, chạy Vitest hoặc Jest và đối chiếu request trên trình duyệt. Khi AI tắt, bạn vẫn có thể [nhập kỳ vọng nghiệp vụ và tạo test trên máy](docs/inspector-ui.md#tạo-bản-nháp-vitest). Tab Tests cũng hỗ trợ [kiểm thử form và trường nhập](docs/inspector-ui.md#component-test-với-form-và-trường-nhập), mô phỏng lỗi HTTP và chuyển các bước Playwright qua lần tải trang.
+Thử các bước sau trong playground Next.js. Trên [playground React](docs/playgrounds.md#react-playground), Inspector suy ra `POST /api/orders/approve` qua `useOrders()`. Mở [Unit Test](docs/inspector-ui.md#kiểm-thử) để duyệt ca, chạy Vitest hoặc Jest và đối chiếu request trên trình duyệt. Khi AI tắt, bạn vẫn có thể [nhập kỳ vọng nghiệp vụ và tạo test trên máy](docs/inspector-ui.md#tạo-bản-nháp-vitest). Tab Unit Test cũng hỗ trợ [kiểm thử form và trường nhập](docs/inspector-ui.md#component-test-với-form-và-trường-nhập), mô phỏng lỗi HTTP và chuyển các bước Playwright qua lần tải trang.
 
 1. Chọn một đơn chờ duyệt. Dùng **Alt + click** vào nút duyệt hàng loạt rồi mở **Nghiệp vụ** và **Mã nguồn**.
 2. Đối chiếu quyền `reviewer`, danh sách đơn đã chọn, trạng thái `pending` và cờ `busy`. Lần theo `approve → execute → saveOrder`. Chọn để kiểm tra không gửi lệnh duyệt.
