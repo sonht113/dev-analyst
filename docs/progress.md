@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Beta.12 published · 2026-12-29
+
+All nine packages are on npm at `0.1.0-beta.12`, and clean React and Next.js applications install and run from the registry. The Release workflow published them with provenance, and both `latest` and `beta` point to this version. See [the publication record](releasing.md#010-beta12). C2, C3 and round D of the [release plan](p0-release-plan.md) remain before v0.1.0.
+
 ## Beta.12 preparation · 2026-12-29
 
 The nine packages are at `0.1.0-beta.12` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website, package documentation and React example already name beta.12. See [the release notes](releasing.md#010-beta12) for the trusted publishing step before the tag and for what changes on upgrade.

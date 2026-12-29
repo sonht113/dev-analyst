@@ -10,9 +10,11 @@ Once the new packages are available, replace the old direct dependencies and all
 
 ## 0.1.0-beta.12
 
-All nine active packages move from `0.1.0-beta.11` to `0.1.0-beta.12`, prepared on 2026-12-29. The documentation, website and [`examples/react-ja`](../examples/react-ja/README.md) already name this version, so tag the release soon after merging them. Check the [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. This section does not confirm publication. Publication needs a passing Full verification on the commit to be tagged and the owner's approval.
+**Published on 2026-12-29** from [commit 69e6f4d](https://github.com/sonht113/dev-analyst/commit/69e6f4d) (tag `v0.1.0-beta.12`), after all 30 Full verification jobs passed on that commit. All nine active packages move from `0.1.0-beta.11` to `0.1.0-beta.12`, and both `latest` and `beta` point to it.
 
-**Before tagging**, configure [trusted publishing](#automated-publication-trusted-publishing) for all nine `@devanalyst/*` packages and push the tag on the same day. The workflow could not upload beta.11, and a new configuration expires if no publish succeeds within 2 days.
+The Release workflow uploaded all nine packages through [trusted publishing](#automated-publication-trusted-publishing) and created the [GitHub Release](https://github.com/sonht113/dev-analyst/releases/tag/v0.1.0-beta.12). These are the first `@devanalyst/*` versions with npm provenance, and each attestation names the tagged commit. The packages took up to about six minutes to appear on the registry after the upload. The workflow moved `latest` only, so the owner moved `beta` with `npm dist-tag add` afterwards.
+
+Checked against the public registry on macOS with Node 26.13.1: the React example passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check on Vite 8.4.6. A new Next.js 16.5.1 application opened the clicked button and showed its inferred request under Turbopack and webpack, and its production build contained no inspector code or local paths. No live AI request was made.
 
 The [changelog](../CHANGELOG.md) lists the changes. Requests in the Business tab state how certain their address is ([ADR 0097](adr/0097-request-trace-evidence.md)), approved answers can be compared with source ([ADR 0096](adr/0096-approved-rule-comparison.md)), and a slow or failed analysis recovers without another selection ([ADR 0095](adr/0095-slow-analysis-recovery.md)). Package names, peer dependency ranges and permissions stay the same, so upgrading from beta.11 needs no configuration change. Two differences are visible after an upgrade:
 
