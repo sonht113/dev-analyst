@@ -1,9 +1,11 @@
 import ts from 'typescript';
 import type { ComponentApi, ComponentReference, ComponentStep } from '@devanalyst/core';
 import type { ComponentInfo, SemanticModel } from './semantic.js';
-import { forwardedAxios, forwardsMutation, queryMutation, pathOf } from './forwarding.js';
-import { defaultFetchMethod, requestOf } from './extract.js';
-import { isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
+import { forwardsMutation, queryMutation } from './forwarding.js';
+import { requestOf } from './extract.js';
+import { bindArguments, constantOf, objectOf, type Bindings } from './request-address.js';
+import { RequestReader } from './request-reader.js';
+import { clip, codeOf, isFunction, literal, property, sourceOf, textOf, unwrap } from './syntax.js';
 import { ContextReducers } from './context-reducer.js';
 import { attributeName, isPrivateElement, privateAncestor } from './component-text.js';
 
@@ -36,23 +38,6 @@ export interface Trace {
   readonly apis: ComponentApi[];
   readonly updates: ComponentStep[];
   readonly filters: Filter[];
-}
-export const clip = (value: string, length: number): string =>
-  value.length > length ? value.slice(0, length - 1) + '…' : value;
-/** One readable line of source; comments and formatting do not help a hover. */
-export function codeOf(node: ts.Node, length = 160): string {
-  return clip(
-    textOf(node)
-      .replace(/\/\*[\s\S]*?\*\//g, ' ')
-      .replace(/(^|[^:'"])\/\/[^\n]*/g, '$1')
-      .replace(/\s+/g, ' ')
-      .replace(/,\s*([)\]}])/g, '$1')
-      .replace(/([([]) /g, '$1')
-      .replace(/ ([)\]])/g, '$1')
-      .replace(/([\w)\]`]) (\??\.[A-Za-z])/g, '$1$2')
-      .trim(),
-    length,
-  );
 }
 const emptyTrace = (): Trace => ({ steps: [], apis: [], updates: [], filters: [] });
 const itemMethods = new Set([
@@ -107,6 +92,7 @@ export class ComponentTracer {
   private readonly memoUsers = new Map<ts.Symbol, ts.VariableDeclaration[]>();
   constructor(readonly model: SemanticModel) {
     this.reducers = new ContextReducers(model);
+    this.reader = new RequestReader(model, (fn) => this.calls.get(fn) ?? []);
     this.components = [...new Set(model.components.values())];
     for (const file of model.project.files.values()) this.collect(file);
     for (const call of model.calls) {
@@ -406,11 +392,27 @@ export class ComponentTracer {
       return null;
     const call = unwrap(declaration.initializer);
     if (!ts.isCallExpression(call)) return null;
+    return this.memberOf(call, textOf(binding.propertyName ?? binding.name));
+  }
+  /** Member of the object that a local function returns, also when `useMemo` keeps the object. */
+  private memberOf(call: ts.CallExpression, name: string): ts.Expression | null {
     const target = this.model.target(call.expression);
-    if (!target) return null;
-    const name = textOf(binding.propertyName ?? binding.name);
-    const value = this.returned(target.fn);
-    return property(value ?? undefined, name) ?? null;
+    let value = target && this.returned(target.fn);
+    const made = value && unwrap(value);
+    if (made && ts.isCallExpression(made) && this.model.reactCall(made) === 'useMemo') {
+      const factory = made.arguments[0] && unwrap(made.arguments[0]);
+      value = factory && isFunction(factory) ? this.returned(factory) : null;
+    }
+    const object = value && objectOf(this.model, value);
+    return property(object ?? undefined, name) ?? null;
+  }
+  /** `orders.approve` for `const orders = useOrders()`, with the call that made the object. */
+  private hookCallMember(node: ts.PropertyAccessExpression) {
+    const holder = unwrap(node.expression);
+    const made = ts.isCallExpression(holder) ? holder : constantOf(this.model, holder);
+    if (!made || !ts.isCallExpression(made)) return null;
+    const value = this.memberOf(made, node.name.text);
+    return value && { value, made };
   }
   private readonly returnedCache = new WeakMap<ts.FunctionLikeDeclaration, ts.Expression | null>();
   private returned(fn: ts.FunctionLikeDeclaration): ts.Expression | null {
@@ -481,6 +483,11 @@ export class ComponentTracer {
     }
     const target = this.model.target(node);
     if (target) return { kind: 'function', fn: target.fn, node };
+    const made = ts.isPropertyAccessExpression(node) ? this.hookCallMember(node) : null;
+    if (made) {
+      trail.push(made.made.expression);
+      return this.callable(made.value, selected, depth + 1, trail);
+    }
     const prop = this.propOf(node);
     const usage = prop ? this.usageOf(prop.component, selected) : null;
     const value = prop ? usage?.props.get(prop.name) : undefined;
@@ -644,8 +651,13 @@ export class ComponentTracer {
     return { options, request: fn ?? undefined, inferred };
   }
   /** Requests reachable from a function body through statically resolved calls. */
-  requestsIn(root: ts.Node, depth = 0, seen = new Set<ts.Node>()): ComponentApi[] {
-    const known = this.requests.get(root);
+  requestsIn(
+    root: ts.Node,
+    depth = 0,
+    seen = new Set<ts.Node>(),
+    bindings?: Bindings,
+  ): ComponentApi[] {
+    const known = bindings ? undefined : this.requests.get(root);
     if (known) return known;
     if (depth > 5 || seen.has(root)) return [];
     seen.add(root);
@@ -654,12 +666,13 @@ export class ComponentTracer {
       this.model.budget.check();
       if (found.length >= 4) return;
       if (ts.isCallExpression(node)) {
-        const request = this.request(node);
+        const request = this.request(node, bindings);
         if (request) found.push(request);
         else {
           const target = this.model.target(node.expression);
           if (target && target.fn !== root)
-            for (const api of this.requestsIn(target.fn, depth + 1, seen)) found.push(api);
+            for (const api of this.requestsFrom(node, target.fn, depth + 1, seen, bindings))
+              found.push(api);
         }
       }
       ts.forEachChild(node, visit);
@@ -673,49 +686,40 @@ export class ComponentTracer {
         response: api.response ?? declared,
       });
     const result = [...unique.values()].slice(0, 4);
-    if (depth === 0) this.requests.set(root, result);
+    if (depth === 0 && !bindings) this.requests.set(root, result);
     return result;
   }
+  private requestsFrom(
+    call: ts.CallExpression,
+    fn: ts.FunctionLikeDeclaration,
+    depth = 0,
+    seen = new Set<ts.Node>(),
+    outer?: Bindings,
+  ): ComponentApi[] {
+    if (!fn.parameters.length) return this.requestsIn(fn, depth, seen, outer);
+    return this.requestsIn(fn, depth, seen, bindArguments(this.model, fn, call, outer));
+  }
   private readonly requestCache = new WeakMap<ts.CallExpression, ComponentApi | null>();
-  request(call: ts.CallExpression): ComponentApi | null {
+  /** The request of one call. Bindings add what the followed handler passed to its function. */
+  request(call: ts.CallExpression, bindings?: Bindings): ComponentApi | null {
+    if (bindings) return this.computeRequest(call, bindings);
     const cached = this.requestCache.get(call);
     if (cached !== undefined) return cached;
     const value = this.computeRequest(call);
     this.requestCache.set(call, value);
     return value;
   }
-  private computeRequest(call: ts.CallExpression): ComponentApi | null {
-    const direct = requestOf(this.model, call);
-    const request = direct ?? forwardedAxios(this.model, call);
-    if (!request) return null;
-    const generic = call.typeArguments?.[0];
-    const argument = call.arguments[0];
-    const mapped =
-      direct &&
-      !direct.endpoint &&
-      argument &&
-      (direct.client === 'fetch' ||
-        (direct.client === 'axios' &&
-          ts.isPropertyAccessExpression(call.expression) &&
-          call.expression.name.text !== 'request'))
-        ? pathOf(this.model, argument)
-        : undefined;
-    const template =
-      argument && ts.isTemplateExpression(argument) && argument.head.text.startsWith('/')
-        ? codeOf(argument, 320)
-        : null;
-    const path =
-      request.endpoint ??
-      mapped ??
-      (template?.endsWith('`') ? template.slice(1, -1) : codeOf(argument ?? call, 200));
-    const base = request.baseURL && path.startsWith('/') ? request.baseURL : '';
+  private readonly reader: RequestReader;
+  private computeRequest(call: ts.CallExpression, bindings?: Bindings): ComponentApi | null {
+    const found = this.reader.read(call, bindings);
+    if (!found) return null;
     return {
-      ...(!direct || mapped ? { inferred: true as const } : {}),
-      method:
-        request.method?.slice(0, 16) ??
-        (mapped && direct?.client === 'fetch' ? defaultFetchMethod(call) : null),
-      endpoint: clip(base.replace(/\/$/, '') + path, 320),
-      response: this.responseOf(generic) ?? this.decodedResponse(call),
+      ...(found.status === 'INFERRED' ? { inferred: true as const } : {}),
+      status: found.status,
+      ...(found.notes.length ? { notes: [...found.notes] } : {}),
+      method: found.method,
+      endpoint: found.endpoint,
+      response: this.responseOf(call.typeArguments?.[0]) ?? this.decodedResponse(call),
       source: sourceOf(call),
     };
   }
@@ -1090,7 +1094,7 @@ export class ComponentTracer {
     const target = this.model.target(callee);
     if (target) {
       const name = this.model.functionName(target.fn),
-        apis = this.requestsIn(target.fn);
+        apis = this.requestsFrom(node, target.fn);
       const hook = /^use[A-Z]/.test(name);
       const rest = apis.length
         ? emptyTrace()

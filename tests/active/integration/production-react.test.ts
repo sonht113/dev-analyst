@@ -41,6 +41,7 @@ it('excludes bridge code, endpoints, credentials, and local paths from the real 
         'requirements.js',
         'specification-panel.js',
         'comparison-panel.js',
+        'request-trace.js',
         'test-review.js',
         'test-draft-panel.js',
         '/__devanalyst/test-review',

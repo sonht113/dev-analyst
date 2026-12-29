@@ -97,6 +97,7 @@ for (const target of [
             'requirements.js',
             'specification-panel.js',
             'comparison-panel.js',
+            'request-trace.js',
             'test-review.js',
             'test-draft-panel.js',
             '/__devanalyst/test-review',

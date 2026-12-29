@@ -41,6 +41,7 @@ function preview(code: string, line: number, current = code, branch = false) {
         affects: [],
         source,
         via: [{ name: 'send', source }],
+        notes: [{ kind: 'environment', source }],
       },
     ],
   };
@@ -124,4 +125,12 @@ it('rejects unknown step ordinals before reading and rejects stale or protected 
   ]) {
     expect(await preview(protectedLine + '\n'.repeat(50) + '  send()', 51).get()).toEqual([]);
   }
+});
+
+it('previews the source behind a request note and refuses a note the request does not have', async () => {
+  const { get, readSource } = preview('const x = 1;\n  send();', 2);
+  expect((await get({ note: 0 }))[0]?.code).toContain('send();');
+  readSource.mockClear();
+  expect(await get({ note: 1 })).toEqual([]);
+  expect(readSource).not.toHaveBeenCalled();
 });

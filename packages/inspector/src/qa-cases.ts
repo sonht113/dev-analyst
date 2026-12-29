@@ -193,10 +193,36 @@ export function describeGuard(
 ) {
   return conditionText(value, words(lang).t, positive, notes);
 }
+export type Certainty = 'verified' | 'inferred' | 'unknown';
+/** How far source supports one effect. A verified relation does not prove that it ran. */
+export function certaintyOf(e: ComponentEffect): Certainty {
+  if (e.status === 'UNKNOWN') return 'unknown';
+  if (e.inferred || e.status === 'INFERRED') return 'inferred';
+  if (e.status === 'VERIFIED') return 'verified';
+  if (e.type === 'unknown' || e.type === 'call') return 'unknown';
+  // A navigation such as `?tab=open` is a real target, not a missing method.
+  if (e.type === 'api' && e.text.startsWith('?')) return 'unknown';
+  return e.text.includes('${') ? 'inferred' : 'verified';
+}
+/** Label of an effect that source does not settle, or nothing. */
+export function doubtOf(e: ComponentEffect, language: Language): string {
+  const certainty = certaintyOf(e);
+  // Outside requests, a dynamic segment is part of the text and not a doubt about the effect.
+  const settled = certainty === 'inferred' && e.type !== 'api' && !e.inferred;
+  return certainty === 'verified' || settled ? '' : label(language, certainty);
+}
 export function effectText(e: ComponentEffect, language: Language) {
   const { t } = words(language);
+  const times = e.times ? ' ×' + e.times : '';
+  if (e.type === 'api') {
+    const doubt = doubtOf(e, language);
+    return (
+      (doubt ? doubt + ' · ' : t('Gửi yêu cầu ', 'Send request ', 'リクエストを送信 ')) +
+      e.text +
+      times
+    );
+  }
   if (e.inferred) return label(language, 'inferred') + ' · ' + e.text;
-  if (e.type === 'api') return t('Gửi yêu cầu ', 'Send request ', 'リクエストを送信 ') + e.text;
   if (e.type === 'navigation')
     return t('Chuyển đến ', 'Navigate to ', '遷移先 ') + (e.goesTo ?? e.text);
   if (e.type === 'state') {

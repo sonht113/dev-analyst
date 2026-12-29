@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+[ADR 0097](adr/0097-request-trace-evidence.md) gives each traced request a status and the source position behind every assumption about its address. The analyzer decides the status, and the browser only displays it.
+
 [ADR 0096](adr/0096-approved-rule-comparison.md) compares approved answers with the result that the analyzer infers from syntax. The comparison runs in the analysis worker on an explicit request and executes no project code.
 
 [ADR 0095](adr/0095-slow-analysis-recovery.md) keeps a selection waiting while its analysis runs and lets the user repeat a failed one.

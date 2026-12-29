@@ -18,6 +18,7 @@ import type { InspectionSnapshot } from './inspection-client.js';
 import { label, type DisplayLanguage, type Label } from './inspection-strings.js';
 import type { ElementMetadata } from './metadata.js';
 import { actionText, describeGuard, effectText, words } from './qa-cases.js';
+import { showRequest, showStatus, togetherText } from './request-trace.js';
 
 interface Flow {
   readonly control?: ComponentControl;
@@ -638,6 +639,13 @@ export function createBusinessFlow(
       snapshot.candidates <= 1 && !snapshot.limited && snapshot.completion !== 'partial';
     const saved = pending;
     pending = undefined;
+    const batch = snapshot.items.find((item) => item.kind === 'scope');
+    const observed = batch
+      ? [
+          t(batch.reused ? 'fresh' : 'miss'),
+          new Date(batch.observedAt).toLocaleTimeString(language),
+        ]
+      : [];
     const all = businessFlows(snapshot.items, source, true);
     const { requestId, items } = snapshot;
     const scoped = component ? all : businessFlows(snapshot.items, source, false);
@@ -948,13 +956,18 @@ export function createBusinessFlow(
         selection: Pick<NonNullable<ComponentRequest['step']>, 'item' | 'group' | 'index'>,
         guard?: string | null,
         identity?: readonly string[],
+        traced?: {
+          readonly effect: ComponentEffect;
+          readonly effects: readonly ComponentEffect[];
+        },
       ) {
+        const together = traced && togetherText(traced.effect, traced.effects, language);
         const stepKey = JSON.stringify([selection.group, kind, ref, code, guard, identity]);
         const node = button(
           parent,
           'business-step',
           '',
-          [heading, guard, name].filter(Boolean).join(' · '),
+          [heading, guard, name, together].filter(Boolean).join(' · '),
           () => selectStep(),
         );
         function selectStep(previous?: FlowPosition) {
@@ -971,6 +984,7 @@ export function createBusinessFlow(
           const file = make(line, 'strong', '', location);
           file.title = location;
           file.setAttribute('role', 'status');
+          if (traced) showStatus(line, traced.effect, observed, language);
           if (open && ref.start) {
             const editor = button(
               line,
@@ -991,6 +1005,7 @@ export function createBusinessFlow(
           const sources = make(proof, 'div', 'business-sources');
           sources.tabIndex = 0;
           if (guard) make(sources, 'p', 'business-guard', t('onlyWhen') + ' ' + guard);
+          if (traced) showRequest(sources, traced.effect, traced.effects, observed, language, open);
           const content = make(sources, 'div', 'business-code');
           showStepCode(content, language, ref, { code, source: ref });
           let reading: number | undefined;
@@ -1063,6 +1078,7 @@ export function createBusinessFlow(
         icon(make(node, 'small', '', heading), kind);
         if (guard) make(node, 'span', 'business-guard', t('onlyWhen') + ' ' + guard);
         make(node, 'span', 'business-name', name);
+        if (together) make(node, 'span', 'business-together', together);
       }
       function draw() {
         choose.title = choose.selectedOptions[0]?.textContent ?? '';
@@ -1143,6 +1159,7 @@ export function createBusinessFlow(
                 { item, group: 'effect', index },
                 effect.when,
                 [effect.text, effect.moment],
+                effect.type === 'api' ? { effect, effects: action.effects } : undefined,
               );
           }
         }
@@ -1204,13 +1221,6 @@ export function createBusinessFlow(
     }
     scope.addEventListener('change', () => renderScope());
     renderScope(saved);
-    const batch = snapshot.items.find((item) => item.kind === 'scope');
-    const observed = batch
-      ? [
-          t(batch.reused ? 'fresh' : 'miss'),
-          new Date(batch.observedAt).toLocaleTimeString(language),
-        ]
-      : [];
     const provenance = make(root, 'details', 'business-info');
     make(provenance, 'summary', '', text('Cách đọc sơ đồ', 'Diagram guide', '図の見方'));
     make(

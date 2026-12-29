@@ -25,8 +25,11 @@ import {
 } from './analysis-options.js';
 import { loadProject } from './project.js';
 import { SemanticModel, type ComponentInfo } from './semantic.js';
-import { defaultFetchMethod, navigationOf } from './extract.js';
+import { navigationOf } from './extract.js';
+import { bindArguments, noteNodes, type Bindings } from './request-address.js';
 import {
+  clip,
+  codeOf,
   conditionsOf,
   isFunction,
   literal,
@@ -47,7 +50,7 @@ import {
   type SourceText,
 } from './component-text.js';
 import { HostResolver } from './component-hosts.js';
-import { clip, codeOf, ComponentTracer, maxUsages, type Usage } from './component-trace.js';
+import { ComponentTracer, maxUsages, type Usage } from './component-trace.js';
 
 /** One screen reads more files than one element, so it has its own larger, still bounded, limits. */
 export const screenLimits = {
@@ -342,7 +345,7 @@ class ScreenDescriber {
     });
   }
   private readonly previewed = new Set<ts.Node>();
-  private preview(anchor: ts.Node, kind: 'handler' | 'gate' | 'hook' = 'handler'): void {
+  private preview(anchor: ts.Node, kind: 'handler' | 'gate' | 'hook' | 'note' = 'handler'): void {
     if (this.previewed.size >= 2048 || this.previewed.has(anchor)) return;
     this.previewed.add(anchor);
     if (privateAncestor(anchor)) return;
@@ -361,6 +364,11 @@ class ScreenDescriber {
         break;
       }
       if (ts.isIfStatement(node) && node.expression === anchor) {
+        scope = node;
+        break;
+      }
+      // A client and its interceptors are usually set up outside any function.
+      if (kind === 'note' && ts.isSourceFile(node.parent)) {
         scope = node;
         break;
       }
@@ -1583,25 +1591,49 @@ class ScreenDescriber {
     component: ComponentInfo,
   ): Pick<ComponentAction, 'when' | 'effects' | 'limited'> {
     const result: (Omit<ComponentEffect, 'when'> & { readonly guards: readonly string[] })[] = [];
+    /** When each request starts, and the calls that led to it, one list for each request. */
+    const started = new Map<
+      (typeof result)[number],
+      { readonly wave: number; readonly paths: (readonly ts.Node[])[] }
+    >();
     const home = clip(this.tracer.nameOf(component), 160);
     const add = (
       node: ts.Node,
       type: ComponentEffect['type'],
       text: string,
-      context: Pick<Context, 'guards' | 'moment' | 'via' | 'inferred' | 'mutation'>,
+      context: Pick<Context, 'guards' | 'moment' | 'via' | 'inferred' | 'mutation' | 'path'>,
       extra: Partial<
         Pick<
           ComponentEffect,
-          'response' | 'affects' | 'payload' | 'goesTo' | 'stateKey' | 'inferred' | 'derived'
+          | 'response'
+          | 'affects'
+          | 'payload'
+          | 'goesTo'
+          | 'stateKey'
+          | 'inferred'
+          | 'derived'
+          | 'status'
+          | 'notes'
         >
       > = {},
     ) => {
       if (context.mutation && type !== 'api') return;
       const owner = this.tracer.placeOf(node);
       this.preview(node);
+      for (const item of extra.notes ?? []) {
+        const origin = noteNodes.get(item);
+        if (origin) this.preview(origin, 'note');
+      }
+      const path = [...(context.path ?? []), node];
       const item: (typeof result)[number] = {
         type,
         text: clip(text, 320),
+        ...(extra.status
+          ? {
+              status: extra.status === 'VERIFIED' && context.inferred ? 'INFERRED' : extra.status,
+            }
+          : {}),
+        ...(extra.notes?.length ? { notes: extra.notes } : {}),
         code: codeOf(node, 320),
         owner: owner === home ? null : owner,
         guards: context.guards,
@@ -1616,25 +1648,39 @@ class ScreenDescriber {
         affects: extra.affects ?? [],
         source: sourceOf(node),
       };
+      const same = result.find(
+        (other) =>
+          other.type === item.type &&
+          other.text === item.text &&
+          other.payload === item.payload &&
+          other.moment === item.moment &&
+          (type !== 'api' || started.get(other)?.wave === wave) &&
+          other.guards.length === item.guards.length &&
+          other.guards.every((guard, index) => guard === item.guards[index]),
+      );
+      if (!same) {
+        if (result.length < 24) result.push(item);
+        started.set(item, { wave, paths: [path] });
+        return;
+      }
+      // `save(1)` and `save(2)` can read alike and still send two requests.
+      const paths = started.get(same)?.paths ?? [];
       if (
-        result.length < 24 &&
-        !result.some(
+        type === 'api' &&
+        paths.length < 24 &&
+        !paths.some(
           (other) =>
-            other.type === item.type &&
-            other.text === item.text &&
-            other.payload === item.payload &&
-            other.moment === item.moment &&
-            other.guards.length === item.guards.length &&
-            other.guards.every((guard, index) => guard === item.guards[index]),
+            other.length === path.length && other.every((step, index) => step === path[index]),
         )
       )
-        result.push(item);
+        paths.push(path);
     };
     type Context = {
       via?: ComponentEffect['via'];
       inferred?: true;
       mutation?: { variables: string | null };
-      bindings?: ReadonlyMap<ts.Symbol, ts.Node>;
+      bindings?: Bindings;
+      path?: readonly ts.Node[];
       guards: readonly string[];
       /** Set inside error and finally branches, which outrank the position in the function. */
       moment: 'error' | 'always' | null;
@@ -1643,6 +1689,9 @@ class ScreenDescriber {
     /** What the current function has waited for: a result, or a result or a handled error. */
     let settled: 'after' | 'always' | null = null,
       waits = 0;
+    /** Requests of one wave start without waiting for each other. */
+    let wave = 0,
+      waves = 0;
     const guardsOf = (node: ts.Node, context: Context): Context => {
       const guards = [...context.guards];
       for (const condition of conditionsOf(node).reverse()) {
@@ -1681,27 +1730,9 @@ class ScreenDescriber {
     // A parameter belongs to one call site. Do not combine arguments from sibling actions.
     const argumentOf = (node: ts.Node, context: Context) => {
       const symbol = ts.isIdentifier(node) && this.model.symbol(node);
-      return symbol && !this.model.mutated.has(symbol) ? context.bindings?.get(symbol) : undefined;
-    };
-    const bind = (fn: ts.FunctionLikeDeclaration, call: ts.CallExpression, context: Context) => {
-      const bindings = new Map(context.bindings);
-      for (const [i, param] of fn.parameters.entries()) {
-        const arg = call.arguments[i];
-        if (
-          !arg ||
-          i >= 16 ||
-          ts.isSpreadElement(arg) ||
-          param.dotDotDotToken ||
-          param.name.getText() === 'this'
-        )
-          break;
-        if (!ts.isIdentifier(param.name) || param.initializer) continue;
-        const symbol = this.model.symbol(param.name);
-        const value = argumentOf(unwrap(arg), context) ?? unwrap(arg);
-        if (symbol && (isFunction(value) || ts.isIdentifier(value) || literal(value) !== null))
-          bindings.set(symbol, value);
-      }
-      return bindings;
+      return symbol && !this.model.mutated.has(symbol)
+        ? context.bindings?.values.get(symbol)
+        : undefined;
     };
     const invoke = (
       expression: ts.Node,
@@ -1786,7 +1817,8 @@ class ScreenDescriber {
       }
       seen.add(fn);
       if (fn.body) {
-        const before = settled;
+        const before = settled,
+          begun = wave;
         const wrapper =
           ts.isCallExpression(fn.parent) && this.model.reactCall(fn.parent) === 'useCallback'
             ? fn.parent
@@ -1800,7 +1832,8 @@ class ScreenDescriber {
         const via = context.via ?? [];
         body(fn.body, {
           ...context,
-          ...(call ? { bindings: bind(fn, call, context) } : {}),
+          ...(call ? { bindings: bindArguments(this.model, fn, call, context.bindings) } : {}),
+          path: [...(context.path ?? []), call ?? expression],
           depth: context.depth + 1,
           via:
             name && via.length < 8 ? [...via, { name: codeOf(name), source: sourceOf(name) }] : via,
@@ -1808,6 +1841,7 @@ class ScreenDescriber {
         // Only a caller that awaits this function also waits for what happened inside it.
         left = settled;
         settled = before;
+        wave = begun;
       }
       seen.delete(fn);
       return true;
@@ -1834,29 +1868,46 @@ class ScreenDescriber {
           call(node, context);
           return;
         }
+        // Its address is set by later calls that are not followed, so only the use is reported.
+        if (
+          ts.isNewExpression(node) &&
+          /^(?:(?:window|globalThis)\.)?XMLHttpRequest$/.test(textOf(node.expression)) &&
+          this.model.global(node.expression)
+        )
+          add(node, 'unknown', codeOf(node), guardsOf(node, context));
         if (ts.isAwaitExpression(node)) {
           left = null;
           visit(node.expression);
           settled = left === 'always' ? 'always' : 'after';
           waits++;
+          wave = ++waves;
           return;
         }
         if (ts.isIfStatement(node) && node.elseStatement) {
           // The alternative branch starts before any await in the first branch.
           visit(node.expression);
-          const before = settled;
+          const before = settled,
+            begun = wave,
+            waited = waits;
           visit(node.thenStatement);
           const then = settled;
           settled = before;
+          wave = begun;
           visit(node.elseStatement);
           if (settled !== then) settled = before;
+          wave = waits > waited ? ++waves : begun;
           return;
         }
         if (ts.isTryStatement(node)) {
           const before = waits;
           visit(node.tryBlock);
-          if (node.catchClause) visit(node.catchClause);
-          if (node.finallyBlock) visit(node.finallyBlock);
+          const tried = wave;
+          for (const block of [node.catchClause, node.finallyBlock])
+            if (block) {
+              wave = ++waves;
+              visit(block);
+            }
+          wave = waits > before ? ++waves : tried;
           // Code after a handled error runs on both outcomes.
           if (waits > before && node.catchClause && !terminates(node.catchClause.block))
             settled = 'always';
@@ -1867,28 +1918,15 @@ class ScreenDescriber {
       const call = (node: ts.CallExpression, outer: Context): void => {
         const context = guardsOf(node, outer),
           callee = unwrap(node.expression);
-        const request = this.tracer.request(node);
+        const request = this.tracer.request(node, context.bindings);
         if (request) {
-          const argument = node.arguments[0];
-          const bound = argument && argumentOf(unwrap(argument), context);
-          const endpoint = bound && literal(bound);
-          const resolvedPath =
-            endpoint &&
-            ['fetch', 'window.fetch', 'globalThis.fetch'].includes(node.expression.getText()) &&
-            /^\/(?!\/)[\w./-]{1,319}$/.test(endpoint)
-              ? endpoint
-              : undefined;
-          add(
-            node,
-            'api',
-            `${request.method ?? (resolvedPath ? defaultFetchMethod(node) : null) ?? '?'} ${resolvedPath ?? request.endpoint}`,
-            context,
-            {
-              ...(resolvedPath || request.inferred ? { inferred: true } : {}),
-              response: request.response,
-              payload: this.tracer.payloadOf(node),
-            },
-          );
+          add(node, 'api', `${request.method ?? '?'} ${request.endpoint}`, context, {
+            ...(request.inferred ? { inferred: true } : {}),
+            status: request.status,
+            notes: request.notes,
+            response: request.response,
+            payload: this.tracer.payloadOf(node),
+          });
           return;
         }
         const mutation = this.tracer.mutationOf(callee);
@@ -1929,7 +1967,9 @@ class ScreenDescriber {
             for (const object of options) {
               const callback = property(unwrap(object), name);
               if (!callback) continue;
-              const before = settled;
+              const before = settled,
+                begun = wave;
+              wave = ++waves;
               if (moment === 'after') settled = 'after';
               const next: Context = { ...context, moment: moment === 'after' ? null : moment };
               const fn = unwrap(callback);
@@ -1937,6 +1977,7 @@ class ScreenDescriber {
                 if (fn.body) body(fn.body, next);
               } else invoke(fn, null, next);
               settled = before;
+              wave = begun;
             }
           return;
         }
@@ -1974,6 +2015,10 @@ class ScreenDescriber {
           add(node, 'side-effect', codeOf(node), context);
           return;
         }
+        if (/^(?:(?:window|globalThis)\.)?navigator\.sendBeacon$/.test(name)) {
+          add(node, 'unknown', codeOf(node), context);
+          return;
+        }
         let known = invoke(callee, node, context);
         const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
         // `form.handleSubmit(onSubmit)` and `debounce(fn)` return a handler that runs their argument.
@@ -1997,7 +2042,9 @@ class ScreenDescriber {
         });
         /** Promise and timer callbacks run later; other callbacks run where they are called. */
         const later = (argument: ts.Node, run: () => void): void => {
-          const before = settled;
+          const before = settled,
+            begun = wave;
+          if (/^(?:then|catch|finally)$/.test(method)) wave = ++waves;
           if (
             (method === 'then' && argument === node.arguments[0]) ||
             /^(?:window\.)?(?:setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/.test(
@@ -2007,6 +2054,7 @@ class ScreenDescriber {
             settled = 'after';
           run();
           settled = before;
+          wave = begun;
         };
         for (const argument of node.arguments) {
           const value = unwrap(argument);
@@ -2063,6 +2111,10 @@ class ScreenDescriber {
       else if (this.tracer.propOf(value)) add(value, 'unknown', codeOf(value), start);
     }
     const shown = result.slice(0, 12);
+    const batches = this.batches(
+      shown.map((item) => ({ ...item, wave: started.get(item)?.wave ?? 0 })),
+    );
+    const times = shown.map((item) => started.get(item)?.paths.length ?? 1);
     const common = (shown[0]?.guards ?? []).filter((guard) =>
       shown.every((item) => item.guards.includes(guard)),
     );
@@ -2071,11 +2123,47 @@ class ScreenDescriber {
     return {
       when: join(common),
       limited: result.length > shown.length,
-      effects: shown.map(({ guards, ...item }) => ({
+      effects: shown.map(({ guards, ...item }, index) => ({
         ...item,
+        ...(batches[index] === undefined ? {} : { batch: batches[index] }),
+        ...((times[index] ?? 1) > 1 ? { times: times[index] } : {}),
         when: join(guards.filter((guard) => !common.includes(guard))),
       })),
     };
+  }
+  /** Numbers the requests that start together. Opposite branches never do. */
+  private batches(
+    items: readonly {
+      type: string;
+      wave: number;
+      moment: string;
+      guards: readonly string[];
+    }[],
+  ): readonly (number | undefined)[] {
+    const groups: number[][] = [];
+    const excludes = (a: number, b: number) =>
+      [
+        [a, b],
+        [b, a],
+      ].some(([x = 0, y = 0]) =>
+        items[x]?.guards.some((guard) => items[y]?.guards.includes(guardText(guard, true))),
+      );
+    for (const [index, item] of items.entries()) {
+      if (item.type !== 'api') continue;
+      const group = groups.find(
+        (members) =>
+          items[members[0] ?? 0]?.wave === item.wave &&
+          items[members[0] ?? 0]?.moment === item.moment &&
+          !members.some((member) => excludes(member, index)),
+      );
+      if (group) group.push(index);
+      else groups.push([index]);
+    }
+    const shared = groups.filter((group) => group.length > 1);
+    return items.map((_, index) => {
+      const batch = shared.findIndex((group) => group.includes(index));
+      return batch < 0 ? undefined : batch;
+    });
   }
   private routeTable: readonly { readonly pattern: RegExp; readonly screen: string }[] | null =
     null;

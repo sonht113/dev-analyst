@@ -36,6 +36,10 @@ export function anchors(item: ComponentItem | undefined, step: Step): SourceRefe
       const hop = effect?.via?.[step.via];
       return hop ? [hop.source] : [];
     }
+    if (step.note !== undefined) {
+      const note = effect?.notes?.[step.note];
+      return note ? [note.source] : [];
+    }
     return effect ? [effect.source, ...(effect.via ?? []).map((hop) => hop.source).reverse()] : [];
   }
   if (step.group === 'definition') return [];

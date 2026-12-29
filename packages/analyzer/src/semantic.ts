@@ -136,6 +136,55 @@ export class SemanticModel {
     const origin = this.external(call.expression);
     return origin?.module === 'react' ? (origin.member ?? origin.name) : null;
   }
+  private writes: ReadonlyMap<ts.Symbol, ReadonlySet<string | null>> | undefined;
+  /**
+   * Whether source writes a property of an object that a constant holds: `options.method = …`,
+   * `options[key] = …`, `delete`, or `Object.assign(options, …)`.
+   */
+  changed(object: ts.ObjectLiteralExpression, name: string): boolean {
+    let holder: ts.Node = object.parent;
+    while (unwrap(holder) === object && holder.parent) holder = holder.parent;
+    if (!ts.isVariableDeclaration(holder) || !ts.isIdentifier(holder.name)) return false;
+    const symbol = this.symbol(holder.name);
+    if (!symbol) return false;
+    this.writes ??= this.propertyWrites();
+    const names = this.writes.get(symbol);
+    return !!names && (names.has(name) || names.has(null));
+  }
+  private propertyWrites(): ReadonlyMap<ts.Symbol, ReadonlySet<string | null>> {
+    const found = new Map<ts.Symbol, Set<string | null>>();
+    const add = (target: ts.Node, name: string | null) => {
+      const node = unwrap(target);
+      const symbol = ts.isIdentifier(node) ? this.symbol(node) : undefined;
+      if (!symbol) return;
+      const key = this.canonical(symbol);
+      found.set(key, (found.get(key) ?? new Set()).add(name));
+    };
+    const visit = (node: ts.Node): void => {
+      this.budget.check();
+      const written =
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+          ? unwrap(node.left)
+          : ts.isDeleteExpression(node)
+            ? unwrap(node.expression)
+            : null;
+      if (written && ts.isPropertyAccessExpression(written))
+        add(written.expression, written.name.text);
+      if (written && ts.isElementAccessExpression(written)) {
+        const key = unwrap(written.argumentExpression);
+        add(written.expression, ts.isStringLiteralLike(key) ? key.text : null);
+      }
+      if (ts.isCallExpression(node) && textOf(node.expression) === 'Object.assign') {
+        const [target] = node.arguments;
+        if (target) add(target, null);
+      }
+      ts.forEachChild(node, visit);
+    };
+    for (const file of this.project.files.values()) visit(file);
+    return found;
+  }
   constant(node: ts.VariableDeclaration): boolean {
     return !!(node.parent.flags & ts.NodeFlags.Const);
   }

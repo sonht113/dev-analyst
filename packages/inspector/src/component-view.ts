@@ -31,6 +31,7 @@ import {
 } from './inspection-strings.js';
 import { resolveElementSource, type ComponentBoundary } from './mapping-runtime.js';
 import { privateElement, type ElementMetadata } from './metadata.js';
+import { doubtOf } from './qa-cases.js';
 
 const GROUP_THRESHOLD = 12,
   CONDITION_LIMIT = 6,
@@ -495,6 +496,8 @@ export function createComponentView(
       }
       for (const api of data.apis) {
         const line = make('p', group, 'api-line');
+        if (api.status && api.status !== 'VERIFIED')
+          line.append(t(api.status === 'INFERRED' ? 'inferred' : 'unknown') + ' · ');
         inlineCode(line, endpoint(api.method, api.endpoint));
         line.append(` → ${api.response ? '' : t('responseUnknown')}`);
         if (api.response) inlineCode(line, api.response);
@@ -644,10 +647,12 @@ export function createComponentView(
         effect.moment === 'error' ? 'on-error' : 'section-note',
         t(momentLabels[effect.moment]) + ': ',
       );
-    item.append(
-      (effect.inferred ? t('inferred') + ' · ' : '') + t(effectLabels[effect.type]) + ' ',
-    );
+    // The names of these two types already say that the result is unknown.
+    const named = ['call', 'unknown'].includes(effect.type) && !effect.inferred;
+    const doubt = named ? '' : doubtOf(effect, language);
+    item.append((doubt ? doubt + ' · ' : '') + t(effectLabels[effect.type]) + ' ');
     inlineCode(item, effect.text);
+    if (effect.times) item.append(' ×' + effect.times);
     if (effect.payload) {
       item.append(` · ${t('apiSends')} `);
       inlineCode(item, effect.payload);

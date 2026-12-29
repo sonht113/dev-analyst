@@ -6,7 +6,8 @@ import type {
 } from '@devanalyst/core';
 import { label, editorMessage, effectLabels, type DisplayLanguage } from './inspection-strings.js';
 
-import { words, outcomes, actionText, effectText, describeGuard } from './qa-cases.js';
+import { words, outcomes, actionText, certaintyOf, effectText, describeGuard } from './qa-cases.js';
+import { noteText, togetherText } from './request-trace.js';
 export { qaCases, exportCases } from './qa-cases.js';
 export type Tool = 'controls' | 'flow' | 'impact';
 export interface ToolOptions {
@@ -268,7 +269,10 @@ export function showTool(
           node(
             row,
             'p',
-            (match.api.startsWith('?') ? label(language, 'unknown') : label(language, 'inferred')) +
+            label(
+              language,
+              match.status === 'UNKNOWN' || match.api.startsWith('?') ? 'unknown' : 'inferred',
+            ) +
               ' · ' +
               match.trigger,
           );
@@ -349,19 +353,19 @@ export function showTool(
           ' · ' +
           label(language, effectLabels[effect.type]) +
           ' · ' +
-          (effect.inferred
-            ? label(language, 'inferred')
-            : ['unknown', 'call'].includes(effect.type) || effect.text.startsWith('?')
-              ? label(language, 'unknown')
-              : effect.text.includes('${')
-                ? label(language, 'inferred')
-                : label(language, 'verified')),
+          label(language, certaintyOf(effect)),
         'phase-title',
       );
       if (effect.when) node(row, 'code', effect.when, 'long');
       node(row, 'code', expected(effect), 'long');
       if (effect.response) node(row, 'p', '→ ' + effect.response);
       source(row, effect.source);
+      const together = togetherText(effect, a.effects, language);
+      if (together) node(row, 'p', together, 'section-note');
+      for (const item of effect.notes ?? []) {
+        const line = node(row, 'p', noteText(item.kind, language) + ' · ', 'section-note');
+        source(line, item.source);
+      }
     }
   }
   let remainingLinks = 60;

@@ -1,8 +1,20 @@
 # DevAnalyst progress
 
+## P0 · A2.3, request evidence · 2026-12-29
+
+Each request in a traced action now states how far source supports its method and address, with the call path and the position behind every assumption ([ADR 0097](adr/0097-request-trace-evidence.md)). This completes A2 of the [release plan](p0-release-plan.md).
+
+The new analyzer cases press one real button through different handlers, send the request with real Axios and compare it with the static result. Before the change, ten of 53 cases showed a wrong address as certain, four lacked the base address, two missed a request and two merged concurrent requests. None of the 81 current tests shows a wrong address as certain. In Chromium, four handlers share one button. The three verified addresses matched what the page sent, an environment base appeared by name as inferred, and a request changed by an interceptor was unknown with a link to that interceptor.
+
+In a local copy of the admin application, read with AI off, the 70 screens now list 26 requests instead of 20. All 26 are inferred, because their base address comes from an environment variable that earlier versions left out. Total analysis time rose by about 3%.
+
+On macOS with Node 26.13.1, 1,061 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, the package checks and all 162 Chromium scenarios passed. A first browser run had one failure: the new status line hid half of the selected code in a 320 px high window. The status now shares the line of the file name. The browser parts that had failed on Vite 7.3.8 and Vite 8.4.2 also passed, with 42 and 46 scenarios. The other version parts, Windows and the independent builds were not run locally.
+
+Full verification on `da82600` passed 29 of 31 jobs. Two browser scenarios failed. In one, a translation group closed itself when the panel updated right after it was opened. That was a product fault and is fixed. In the other, the approved rule comparison read a page that was still reloading after its source file changed, so the test now waits for the reload. Both were reproduced locally, but the cause was not observed on the runner. `master` needs a passing run before beta.12.
+
 ## P0 · A2, approved rules against source · 2026-12-29
 
-The Tests review can compare approved answers with the source of a standalone function ([ADR 0096](adr/0096-approved-rule-comparison.md)). A difference names the example, the condition and its position, such as `>` where the rule needs `>=`. Numeric limits without an example are listed. No project code runs and AI is not used. This covers A2.1 and A2.2 of the [release plan](p0-release-plan.md). Tracing a button to its API is not started.
+The Tests review can compare approved answers with the source of a standalone function ([ADR 0096](adr/0096-approved-rule-comparison.md)). A difference names the example, the condition and its position, such as `>` where the rule needs `>=`. Numeric limits without an example are listed. No project code runs and AI is not used. This covers A2.1 and A2.2 of the [release plan](p0-release-plan.md). Tracing a button to its API followed in [A2.3](#p0--a23-request-evidence--2026-12-29).
 
 The owner approved the twelve M0 rules. For REV-OPEN the current code was right and the proposed answer was wrong, so the rule moved to version 2. Direct calls now match 23 of 23 examples. The source comparison matches 16 of them, leaves seven that format percentages or dates as unknown, and reports no difference. The four rules reserved for D have not been run.
 

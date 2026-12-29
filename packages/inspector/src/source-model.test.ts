@@ -257,3 +257,38 @@ describe('facts from the file analysis', () => {
     expect(editTargetAt([traced], at(40, 5, 9), jsx)?.id).toBe('t-1');
   });
 });
+
+it('lists the source behind an address once, with the request that owns it', () => {
+  if (!control.action) throw Error('missing action');
+  const base = { kind: 'environment' as const, source: ref(3, 'src/http.ts') };
+  const api = {
+    ...setup,
+    type: 'api' as const,
+    text: 'GET ${API}/orders',
+    status: 'INFERRED' as const,
+    batch: 0,
+    notes: [base],
+  };
+  const effects = [
+    api,
+    {
+      ...api,
+      source: ref(11),
+      status: 'UNKNOWN' as const,
+      notes: [
+        base,
+        { kind: 'rewrite' as const, source: ref(5, 'src/http.ts') },
+        { kind: 'dynamic' as const, source: ref(11) },
+      ],
+    },
+  ];
+  const items = [{ ...control, disabled: [], action: { ...control.action, effects } }];
+  const { rows } = sourceRows('en', jsx, 'button', [], { ...snapshot, items });
+  expect(rows.map((row) => row.kind)).toEqual(['jsx', 'action', 'api', 'note', 'api', 'note']);
+  expect(rows[2]?.title).toBe('INFERRED');
+  expect(rows[2]?.detail).toContain('Starts together with 1 other request');
+  expect(rows[3]).toMatchObject({ source: base.source, step: { index: 0, note: 0 } });
+  expect(rows[4]?.title).toBe('UNKNOWN');
+  expect(rows[5]).toMatchObject({ source: ref(5, 'src/http.ts'), step: { index: 1, note: 1 } });
+  expect(new Set(rows.map(locationKey)).size).toBe(rows.length);
+});

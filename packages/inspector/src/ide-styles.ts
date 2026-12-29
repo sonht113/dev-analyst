@@ -547,6 +547,15 @@ export const ideStyles = `
 #panel.ide .business-proof .business-more+.business-block .code-copy {top:40px}
 #panel.ide .business-full[aria-busy] {cursor:progress}
 #panel.ide .business-proof .code-line[data-selected] {background:color-mix(in srgb,var(--active) 15%,transparent);box-shadow:inset 3px 0 var(--active)}
+.business-together {color:var(--muted);font-size:11px}
+.request-status {flex:none;margin:0 4px 0 8px;color:var(--active);font:600 11.5px var(--ui)}
+.request-status:not([data-certainty=verified]) {color:light-dark(#995200,#ffc682)}
+.request-observed {color:var(--muted)}
+.request-trace {padding:6px 10px;border-bottom:1px solid var(--line);font:500 11.5px/1.55 var(--ui);overflow-wrap:anywhere}
+.request-trace p {margin:2px 0}
+.request-trace ul {margin:4px 0 0;padding-left:16px}
+#panel.ide .request-trace button {display:inline;border:none;background:none;padding:2px 0;min-height:0;font:11.5px var(--mono);color:light-dark(#1556a4,#89c3ff);text-align:left;white-space:normal;overflow-wrap:anywhere}
+#panel.ide .request-trace button:hover {text-decoration:underline}
 .business-related {border-top:1px solid var(--line);padding:6px}
 .business-related summary {cursor:pointer;overflow-wrap:anywhere}
 .business-pane .section-note {font-size:11.5px}
