@@ -299,7 +299,7 @@ For a Next project with client components under `app/`, use `app/**`. The source
 
 ## Vitest drafts
 
-**Generate without AI** uses the local development bridge and works with AI disabled. Confirm synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button, labelled field or submit form export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
+Test drafts are generated through the local development bridge and work with AI disabled. Review the synthetic cases first. Local generation requires permitted source files. It needs no provider login and has no effect on the independent save, merge and run permissions below. Jest supports unit drafts. Merge is limited to eligible Vitest unit files. Local component templates require a supported named button, labelled field or submit form export, React, React DOM, jsdom and Vitest. Install the selected optional packages in the host project.
 
 Select **Local Vitest setup** to mock fetch or Axios. Choose one response for both transports, or select **Per endpoint** to define methods, paths, replies and call counts. Supported profiles are empty success, a sample list, HTTP 401, 422, 500 and network failure. A shared profile only affects requests through the selected transports. **Per endpoint** also refuses other fetch and XMLHttpRequest calls. See [the steps](inspector-ui.md#mock-api-theo-từng-endpoint). Use isolated test data.
 
@@ -319,18 +319,18 @@ export default {
 };
 ```
 
-`ai.generateTests` defaults to `false` and is independent of `ai.editSource`. **Generate unit tests with AI** opens a local preview. The server validates the confirmed synthetic arguments and expectations on the local server. **Send to AI and generate Vitest draft** sends the displayed declaration, case IDs, arguments, expectations and language to the displayed QA provider and model. PM notes stay in the browser. Enter only synthetic data. The provider supplies titles. DevAnalyst constructs the selected runner’s code locally. A preview expires after two minutes and is usable once. Source or destination changes require a fresh preview. See [ADR 0080](adr/0080-vitest-draft.md).
+`ai.generateTests` defaults to `false` and is independent of `ai.editSource`. For a function, select **Let AI name the cases** under **Options**. For a component, use **Generate component tests with AI**. Both open a local preview first. The server validates the confirmed synthetic arguments and expectations on the local server. Your approval then sends the displayed declaration, case IDs, arguments, expectations and language to the displayed QA provider and model. PM notes stay in the browser. Enter only synthetic data. The provider supplies titles. DevAnalyst constructs the selected runner’s code locally. A preview expires after two minutes and is usable once. Source or destination changes require a fresh preview. See [ADR 0080](adr/0080-vitest-draft.md).
 
 ### Save and run from Inspector
 
-Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the development server. For example, use `source: { include: ['src/**'], writeTests: true, mergeTests: true, runTests: true }`. Each flag defaults off. Allow iframe and form navigation to the loopback bridge in development.
+Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the development server. For example, use `source: { include: ['src/**'], writeTests: true, mergeTests: true, runTests: true }`. Each flag defaults off. Saving and running share one approval, and the button names both steps ([ADR 0098](adr/0098-one-approval-to-save-and-run.md)). To save without running, leave `runTests` off. Allow iframe and form navigation to the loopback bridge in development.
 
-| Permission          | Action requiring approval                                                    | React playground setting      |
-| ------------------- | ---------------------------------------------------------------------------- | ----------------------------- |
-| `ai.generateTests`  | Generate a draft with the configured provider                                | `DEVANALYST_GENERATE_TESTS=1` |
-| `source.writeTests` | Create a new sibling test file                                               | `DEVANALYST_WRITE_TESTS=1`    |
-| `source.mergeTests` | [Append reviewed cases](adr/0082-vitest-merge.md) to an existing Vitest file | `DEVANALYST_MERGE_TESTS=1`    |
-| `source.runTests`   | Run the whole selected file, including existing tests                        | `DEVANALYST_RUN_TESTS=1`      |
+| Permission          | Action requiring approval                                                                                                   | React playground setting      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `ai.generateTests`  | Generate a draft with the configured provider                                                                               | `DEVANALYST_GENERATE_TESTS=1` |
+| `source.writeTests` | Create a new sibling test file                                                                                              | `DEVANALYST_WRITE_TESTS=1`    |
+| `source.mergeTests` | [Add reviewed cases](adr/0082-vitest-merge.md) to an existing Vitest file and update expectations that DevAnalyst generated | `DEVANALYST_MERGE_TESTS=1`    |
+| `source.runTests`   | Run the whole selected file, including existing tests                                                                       | `DEVANALYST_RUN_TESTS=1`      |
 
 **Run only in trusted projects.** Vitest, Jest, installed plugins and application imports execute with your local privileges. Install Vitest locally for the default runner. For coverage install the matching version of `@vitest/coverage-v8`. React component tests require React, React DOM and jsdom. The Jest unit option requires local Jest and TypeScript. Use `@jest/globals` for project type checking. Jest uses a temporary CommonJS transform and built-in V8 coverage. Only Vitest unit files can be merged. See [ADR 0083](adr/0083-inspector-testing.md). DevAnalyst uses a temporary Node test configuration and a 30-second limit. A component test gets 10 more seconds per case. Project aliases, setup scripts and DOM environments may require manual execution. No additional data is sent to AI by saving or running.
 

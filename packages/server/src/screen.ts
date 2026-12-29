@@ -4,7 +4,12 @@ import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanaly
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
 import { createSourceLinks } from './source-links.js';
-import { discoverTests, targetPaths, type DiscoverTargets } from './test-targets.js';
+import {
+  discoverTests,
+  targetPaths,
+  type CheckTestFiles,
+  type DiscoverTargets,
+} from './test-targets.js';
 import { testDraft, type TestGrant } from './vitest-draft.js';
 import type { createTestActions } from './test-actions.js';
 import { sourceValidator } from './validate-sources.js';
@@ -146,7 +151,9 @@ export function createScreenService(options: {
       navigation: ReturnType<typeof createSourceLinks>;
       placement: string;
       testReport?: NonNullable<ComponentUpdate['tests']>;
-      testDependencies?: (output?: string, savedHash?: string) => Promise<boolean>;
+      testDependencies?: CheckTestFiles;
+      /** Test files that this client approved and saved since the target list was read. */
+      testSaved?: Readonly<Record<string, string>>;
       /** Tests follow components up the page, so they can need more files than the view. */
       testScope?: TestScope | undefined;
       testGrant?: TestGrant;
@@ -274,6 +281,9 @@ export function createScreenService(options: {
       if (recent.length >= 10) return reply(undefined, 'AI_RATE_LIMITED');
       draftsStarted.set(client, [...recent, now]);
     }
+    // Remember an approved save, so that its cases can be edited and approved again.
+    const saved = options.testActions?.saved(client);
+    if (saved) view.testSaved = { ...view.testSaved, [saved.file]: saved.hash };
     // A comparison only reads source, so a prepared draft and its approval stay valid.
     if (!intent.compare) {
       options.testActions?.revoke(client);
@@ -284,11 +294,10 @@ export function createScreenService(options: {
     const signal = AbortSignal.any([selection.signal, task.signal]);
     try {
       // Discovery also reads type dependencies and test manifests outside the screen graph.
-      const saved = intent.compare && options.testActions?.saved(client);
       if (
         intent.target &&
         view.testDependencies &&
-        !(await view.testDependencies(saved?.file, saved?.hash))
+        !(await view.testDependencies(view.testSaved ?? {}))
       )
         return reply();
       if (!intent.target) view.testScope = await testScope(client, view, request, signal);
@@ -305,6 +314,7 @@ export function createScreenService(options: {
         view.testReport,
         (check) => {
           view.testDependencies = check;
+          delete view.testSaved;
         },
       );
       if (
@@ -316,7 +326,10 @@ export function createScreenService(options: {
           selection.signal
       )
         return reply();
-      if (report) report.generation = ai.enabled && ai.generateTests;
+      if (report) {
+        report.generation = ai.enabled && ai.generateTests;
+        report.runs = !!options.config.source.runTests && !!options.testActions;
+      }
       if (draft) {
         const target = view.testReport?.targets.find((t) => t.id === intent.target);
         const { result } = scope.run;
@@ -336,7 +349,10 @@ export function createScreenService(options: {
             selection.signal &&
           (await validate(result.hashes, result.missing, result.sourceAliases)) &&
           !!view.testDependencies &&
-          (await view.testDependencies(output, savedHash));
+          (await view.testDependencies(
+            { ...view.testSaved, ...(output && savedHash ? { [output]: savedHash } : {}) },
+            output,
+          ));
         report.draft = await testDraft({
           request: draft,
           register: (ready, check, plan, mutants) =>

@@ -26,3 +26,7 @@ All results are `INFERRED`. An explanation is a candidate for review, not a prov
 There are at most 12 cases, four explanations, eight limits and 600 alternative evaluations. Text and date formatting, most library calls and destructured parameters are not evaluated. In a local copy of the admin application, 52 of 441 eligible functions could be evaluated for every suggested case and 93 for some of them. Most of the others format text or dates.
 
 Conditions in another file are shown by position without their text.
+
+## Update · 2026-12-29 · No separate confirmation
+
+Since [ADR 0098](0098-one-approval-to-save-and-run.md), pressing **Compare answers with source** confirms the cases itself. The button is under **Options** and moves below the cases when a test run fails.

@@ -10,14 +10,28 @@ interface ExistingTest {
   /** Suite titles, then the test title. Absent when a title is computed at run time. */
   path?: string[];
 }
+type ApprovedTest = ExistingTest & { id: string };
+/** One generated test whose expectation changes. Its input and every other test stay as they are. */
+interface TestUpdate {
+  id: string;
+  line: number;
+  before: string;
+  after: string;
+}
 export type VitestMerge =
   | { kind: 'unsupported' }
-  | { kind: 'duplicate'; tests: (ExistingTest & { id: string })[] }
+  | { kind: 'duplicate'; tests: ApprovedTest[] }
   | { kind: 'conflicting'; ids: string[] }
   | {
       kind: 'merge';
+      /** The complete file after this change. */
+      content: string;
+      /** New tests at the end of the file. Empty when only existing tests change. */
       addition: string;
       suite: string;
+      updates: TestUpdate[];
+      /** Approved cases that live in existing tests: the updated and the skipped ones. */
+      tests: ApprovedTest[];
       skipped: string[];
       /** Same literal inputs, but no proven exact result. These cases remain in the addition. */
       related?: string[];
@@ -88,8 +102,19 @@ function exactResult(name: string, args: readonly ts.Expression[]): string | und
   return literal(value);
 }
 
+interface KnownTest extends ExistingTest {
+  /** Only for a test that DevAnalyst generated: where its title and its matcher are. */
+  generated?: { id: string; title: ts.StringLiteralLike; matcher: { start: number; end: number } };
+}
+/** Exact results for one input, and how many tests state one. Weaker checks are not counted. */
+interface KnownInput {
+  results: Map<string, KnownTest>;
+  exact: number;
+}
+const generatedTitle = /^([RM][1-9]\d{0,5}) · /;
+
 function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asynchronous = false) {
-  const known = new Map<string, Map<string, ExistingTest>>();
+  const known = new Map<string, KnownInput>();
   function visit(node: ts.Node, suites: string[] | undefined) {
     if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return;
     const fn = bindings.get(node.expression.text);
@@ -158,20 +183,46 @@ function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asyn
     const input = literals(subject.arguments, 0);
     if (input === undefined) return;
     const expected = negated ? undefined : exactResult(call.expression.name.text, call.arguments);
-    // Empty maps represent input overlap only. A weaker check cannot veto an exact match.
-    const values = known.get(input) ?? new Map<string, ExistingTest>();
-    if (expected !== undefined && !values.get(expected)?.path) {
-      const line = ast.getLineAndCharacterOfPosition(call.getStart(ast)).line + 1;
-      values.set(expected, { line, ...(path ? { path } : {}) });
-    }
-    known.set(input, values);
+    // No results means input overlap only. A weaker check cannot veto an exact match.
+    const found = known.get(input) ?? { results: new Map<string, KnownTest>(), exact: 0 };
+    known.set(input, found);
+    if (expected === undefined) return;
+    found.exact++;
+    if (found.results.get(expected)?.path) return;
+    const id =
+      path && title && ts.isStringLiteralLike(title) && generatedTitle.exec(title.text)?.[1];
+    found.results.set(expected, {
+      line: ast.getLineAndCharacterOfPosition(call.getStart(ast)).line + 1,
+      ...(path ? { path } : {}),
+      ...(id
+        ? {
+            generated: {
+              id,
+              title,
+              matcher: { start: call.expression.name.getStart(ast), end: call.end },
+            },
+          }
+        : {}),
+    });
   }
   for (const statement of ast.statements)
     if (ts.isExpressionStatement(statement)) visit(statement.expression, []);
   return known;
 }
 
-/** Produce an append-only change from the same approved rows and provider titles as the checked draft. */
+/** Keep the quotes that the file already uses. */
+function quoteLike(value: unknown, sample: string) {
+  const text = quote(value);
+  return typeof value === 'string' && sample.startsWith("'")
+    ? "'" + text.slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'") + "'"
+    : text;
+}
+
+/**
+ * Change an existing test file from the same approved rows and provider titles as the checked
+ * draft. New cases go to the end. A generated test gets the new expectation of its own input.
+ * Tests written by hand are never edited.
+ */
 export function planVitestMerge(
   original: string,
   file: string,
@@ -231,28 +282,87 @@ export function planVitestMerge(
   }
   if (!vitest && ast.statements.length) return unsupported;
   const known = knownAssertions(ast, bindings, target.async);
-  const tests: (ExistingTest & { id: string })[] = [];
   const skipped: string[] = [],
     related: string[] = [],
     conflicts: string[] = [];
+  const edits: { start: number; end: number; text: string }[] = [];
+  const updates: TestUpdate[] = [];
   const fresh = rows.filter((row) => {
     const existing = known.get(JSON.stringify(JSON.parse(row.input)));
     if (!existing) return true;
-    if (!existing.size) {
+    if (!existing.exact) {
       related.push(row.id);
       return true;
     }
-    const found = existing.get(JSON.stringify(JSON.parse(row.expected)));
-    if (existing.size === 1 && found) {
+    const value: unknown = JSON.parse(row.expected);
+    const [only] = existing.results.values();
+    const name = names.cases.find((item) => item.id === row.id);
+    if (existing.results.size === 1 && existing.results.has(JSON.stringify(value)))
       skipped.push(row.id);
-      tests.push({ id: row.id, ...found });
+    else if (existing.exact === 1 && only?.generated && name) {
+      const { id, title, matcher } = only.generated;
+      const style = title.getText(ast);
+      const changes = [
+        {
+          start: title.getStart(ast),
+          end: title.end,
+          text: quoteLike(id + ' · ' + name.title, style),
+        },
+        {
+          ...matcher,
+          text:
+            (value !== null && typeof value === 'object' ? 'toStrictEqual' : 'toBe') +
+            '(' +
+            quoteLike(value, style) +
+            ')',
+        },
+      ];
+      const show = (texts: string[]) => texts.map((text) => text.replace(/\s+/g, ' ')).join(' → ');
+      edits.push(...changes);
+      updates.push({
+        id: row.id,
+        line: only.line,
+        before: show(changes.map(({ start, end }) => original.slice(start, end))),
+        after: show(changes.map(({ text }) => text)),
+      });
     } else conflicts.push(row.id);
     return false;
   });
   if (conflicts.length) return { kind: 'conflicting', ids: conflicts };
-  if (!fresh.length) return { kind: 'duplicate', tests };
+  let edited = original;
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start))
+    edited = edited.slice(0, start) + text + edited.slice(end);
+  const after = edits.length
+    ? ts.createSourceFile(file, edited, ts.ScriptTarget.Latest, true)
+    : ast;
+  // Read the result again, so a run is matched against the titles that are really in the file.
+  const results = edits.length ? knownAssertions(after, bindings, target.async) : known;
+  const tests: ApprovedTest[] = [];
+  for (const row of rows) {
+    if (fresh.includes(row)) continue;
+    const found = results
+      .get(JSON.stringify(JSON.parse(row.input)))
+      ?.results.get(JSON.stringify(JSON.parse(row.expected)));
+    if (!found) return unsupported;
+    const { line, path } = found;
+    tests.push({ id: row.id, line, ...(path ? { path } : {}) });
+  }
+  if (!fresh.length && !updates.length) return { kind: 'duplicate', tests };
+  if (!fresh.length)
+    return Buffer.byteLength(edited) > 256 * 1024 || !validSourceSyntax(file, edited)
+      ? unsupported
+      : {
+          kind: 'merge',
+          content: edited,
+          addition: '',
+          suite: '',
+          updates,
+          tests,
+          skipped,
+          lines: [],
+        };
 
-  // Preserve the existing file byte-for-byte, including comments, aliases, BOM and line endings.
+  // Outside those expectations, preserve the file byte-for-byte: comments, aliases, BOM, line ends.
   const imports = new Map<string, string[]>();
   function bind(role: string) {
     for (const [local, name] of bindings)
@@ -277,7 +387,7 @@ export function planVitestMerge(
   const eol = original.includes('\r\n') ? '\r\n' : '\n';
   const prefix = original.length ? (original.endsWith('\n') ? '' : eol) + eol : '';
   const firstLine =
-    ast.getLineAndCharacterOfPosition(original.length).line + prefix.split('\n').length;
+    after.getLineAndCharacterOfPosition(edited.length).line + prefix.split('\n').length;
   function render(compact: boolean) {
     const parts = [...imports].map(
       ([from, names]) => 'import { ' + names.join(', ') + ' } from ' + quote(from) + ';',
@@ -303,13 +413,21 @@ export function planVitestMerge(
   }
   let rendered = render(false);
   if (rendered.kind !== 'merge') return unsupported;
-  if (Buffer.byteLength(original + rendered.addition) > 256 * 1024) rendered = render(true);
+  if (Buffer.byteLength(edited + rendered.addition) > 256 * 1024) rendered = render(true);
   if (rendered.kind !== 'merge') return unsupported;
   const { addition, lines } = rendered;
-  if (
-    Buffer.byteLength(original + addition) > 256 * 1024 ||
-    !validSourceSyntax(file, original + addition)
-  )
+  const content = edited + addition;
+  if (Buffer.byteLength(content) > 256 * 1024 || !validSourceSyntax(file, content))
     return unsupported;
-  return { kind: 'merge', addition, suite, skipped, lines, ...(related.length ? { related } : {}) };
+  return {
+    kind: 'merge',
+    content,
+    addition,
+    suite,
+    updates,
+    tests,
+    skipped,
+    lines,
+    ...(related.length ? { related } : {}),
+  };
 }

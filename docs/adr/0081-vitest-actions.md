@@ -16,3 +16,7 @@ Approval uses the [source review visibility guard](0047-in-page-source-review.md
 ## Consequences
 
 Both permissions default off. Use only with trusted local dependencies and application code. Running Vitest executes imports with developer privileges and can have side effects. No sandbox or type-check guarantee is implied. Project-specific aliases, setup files, DOM environments and custom Vitest configurations may require manual execution. Copy remains available for merging into existing tests. See [configuration](../configuration.md#vitest-drafts) and [testing](../testing.md#ide-test-targets).
+
+## Update · 2026-12-29 · One approval
+
+[ADR 0098](0098-one-approval-to-save-and-run.md) replaces the separate approval for running a file that was just saved. With `source.runTests`, approving the file saves and runs it. Running a file again and checking fault detection still need their own approval. The permissions and all checks above are unchanged.

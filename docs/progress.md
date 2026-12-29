@@ -1,5 +1,15 @@
 # DevAnalyst progress
 
+## Simpler Unit Test tab · 2026-12-29
+
+The owner found the tab too complicated after trying it, and approved a mockup. Testing a function now takes one screen and one approval, which saves and runs the file. Changing an expected result updates the generated test in place, and tests written by hand are never edited. See [ADR 0098](adr/0098-one-approval-to-save-and-run.md) and [the guide](inspector-ui.md#test-một-hàm).
+
+Components and forms already use the single approval button but keep the earlier case screen. Moving them to the new screen is a separate step.
+
+A browser test failed once because the development server did not stop within eight seconds. The same failure had appeared twice before this work. On shutdown the server wrote the whole page index to the cache, one record at a time, which took up to 4.7 seconds in nine traced runs. It now gets at most one second, and nine more runs stopped within 1.6 seconds ([ADR 0010](adr/0010-persistent-analysis-cache.md)).
+
+On macOS with Node 26.13.1, 1,081 unit and integration tests passed with 17 skips, and all 163 browser tests passed. Lint, type checks, both playground builds, package checks and the website build passed.
+
 ## Unit Test tab · 2026-12-29
 
 The Tests tab is now named **Unit Test** in all three languages. Trying it by hand in the React playground found two dead ends, now fixed. A disabled **Confirm cases** button gave no reason, and a test file that already had every approved case could not be run ([ADR 0082](adr/0082-vitest-merge.md)). In the same session the function list once did not appear within 20 seconds in two pages opened together. It appeared in 22 later attempts, so the cause is unknown. Watch for it in C2 of the [release plan](p0-release-plan.md).
@@ -170,7 +180,7 @@ The full Chromium run recorded 127 passes and four failures. One failure was cle
 
 ## Unit Test Phase 2 · Review test cases · 2026-12-23
 
-The IDE [Tests tab](inspector-ui.md#duyệt-ca-và-xác-nhận-kỳ-vọng) now proposes up to 12 cases for a selected target with AI off. The worker uses synthetic fixtures and bounded AST analysis. The inspector keeps inferred expectations visible when the developer supplies different requirements, merges equivalent selected cases, blocks conflicts and invalidates confirmation after changes. Component conditions have a separate table with a copy action. [ADR 0079](adr/0079-unit-test-review.md) describes the worker and browser boundaries. Draft generation remains in Phase 3.
+The IDE [Tests tab](inspector-ui.md#test-một-hàm) now proposes up to 12 cases for a selected target with AI off. The worker uses synthetic fixtures and bounded AST analysis. The inspector keeps inferred expectations visible when the developer supplies different requirements, merges equivalent selected cases, blocks conflicts and invalidates confirmation after changes. Component conditions have a separate table with a copy action. [ADR 0079](adr/0079-unit-test-review.md) describes the worker and browser boundaries. Draft generation remains in Phase 3.
 
 Windows verification included lint, type checking, both playground builds, the nine package checks and CLI smoke checks. The aggregate Vitest run recorded 763 passes and two skips. The existing Vite symbolic link test failed with EPERM on Windows. The final focused analyzer and review run passed 12 tests, and the live selection integration test passed. After narrowing the revision fingerprint to the selected paths and worker dependencies, two repeated React review journeys passed followed by five selected Chromium scenarios across React + Vite and both Next.js bundlers. Linux and the complete browser suite were not run.
 

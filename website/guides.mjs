@@ -453,7 +453,7 @@ export default defineConfig({
         <p>Với Next.js, import từ <code>@devanalyst/next-plugin</code> và đổi <code>src/**</code> thành thư mục chứa code client, ví dụ <code>app/**</code>. Khởi động lại dev server sau khi sửa.</p>
         <table><thead><tr><th scope="col">Quyền</th><th scope="col">Cho phép</th></tr></thead><tbody>
           <tr><th scope="row"><code>source.writeTests</code></th><td>Tạo file test mới cạnh module.</td></tr>
-          <tr><th scope="row"><code>source.mergeTests</code></th><td>Thêm ca đã duyệt vào file Vitest có sẵn.</td></tr>
+          <tr><th scope="row"><code>source.mergeTests</code></th><td>Thêm ca vào file Vitest có sẵn và cập nhật ca do DevAnalyst tạo.</td></tr>
           <tr><th scope="row"><code>source.runTests</code></th><td>Chạy file test đã duyệt.</td></tr>
         </tbody></table>
         <p>Ba quyền này mặc định tắt và mỗi thao tác vẫn cần bạn duyệt. Nếu chỉ muốn xem ca và sao chép bản nháp, không cần bật quyền nào.</p>
@@ -466,12 +466,13 @@ export default defineConfig({
 ${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANALYST_RUN_TESTS=1 pnpm dev:react')}
         <ol>
           <li>Trên trang tổng quan, dùng <kbd>Alt</kbd> + click vào số tiền trong thẻ <span lang="ja">有効な注文の合計金額</span> rồi mở <strong>Unit Test</strong>.</li>
-          <li>Chọn hàm <code>activeRevenue</code>. Mở <strong>Điều kiện trong source</strong> để xem hàm lọc và cộng tiền ở dòng nào.</li>
-          <li>Đọc từng ca và sửa kết quả mong đợi theo yêu cầu. Các gợi ý được suy ra từ code hiện tại, nên nếu code sai thì gợi ý cũng sai theo.</li>
-          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>. Nếu nút xác nhận bị mờ, kiểm tra ca đã được chọn và có kết quả mong đợi. Chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.</li>
-          <li>Bấm <strong>Ghi file / Chạy Vitest</strong>. Kiểm tra đường dẫn và mã, chọn <strong>Ghi file mới</strong>, rồi <strong>Chạy Vitest</strong>.</li>
+          <li>Chọn hàm <code>activeRevenue</code>. Mỗi dòng là một ca, gồm dữ liệu đưa vào và kết quả mong đợi.</li>
+          <li>Đọc từng ca và sửa ô <strong>Phải trả về</strong> theo yêu cầu. Các gợi ý được suy ra từ code hiện tại, nên nếu code sai thì gợi ý cũng sai theo.</li>
+          <li>Bấm <strong>Tạo test</strong>. Kiểm tra đường dẫn và mã rồi bấm <strong>Ghi file và chạy</strong>.</li>
+          <li>Xem kết quả ngay trên từng ca. Sửa ca rồi bấm <strong>Chạy test</strong> để cập nhật file và chạy lại.</li>
         </ol>
-        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn. Sau <code>0.1.0-beta.12</code>, file đã có đủ các ca cũng chạy được ngay từ hộp thoại này.</p>`,
+        <p>Nếu module đã có file test, Inspector thêm ca mới vào cuối file và bỏ qua ca trùng. Test bạn tự viết không bao giờ bị sửa. Khi test đó có cùng đầu vào nhưng khác kết quả, Inspector dừng lại để bạn kiểm tra.</p>
+        ${callout('Đang dùng 0.1.0-beta.12?', 'Các bước trên thuộc bản kế tiếp. Trong beta.12, sau khi sửa ca, bấm lần lượt <strong>Xác nhận bộ ca</strong>, <strong>Tạo test không dùng AI</strong>, <strong>Ghi file / Chạy Vitest</strong>, <strong>Ghi file mới</strong> rồi <strong>Chạy Vitest</strong>. Kết quả là chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.')}`,
       },
       {
         id: 'component-test',
@@ -487,7 +488,7 @@ ${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANAL
       {
         id: 'quy-tac',
         title: 'Lấy kỳ vọng từ yêu cầu nghiệp vụ',
-        body: `<p>Khi đã có yêu cầu được thống nhất, dùng nó thay cho gợi ý suy ra từ code. Mở <strong>Nhập đặc tả nghiệp vụ</strong>, dán Markdown hoặc JSON rồi bấm <strong>Nhập quy tắc</strong>.</p>
+        body: `<p>Khi đã có yêu cầu được thống nhất, dùng nó thay cho gợi ý suy ra từ code. Mở <strong>Nhập đặc tả nghiệp vụ</strong> trong <strong>Tùy chọn</strong>, dán Markdown hoặc JSON rồi bấm <strong>Nhập quy tắc</strong>.</p>
 ${snippet(
   'quy-tac.md',
   `## REV-01 · v1 · activeRevenue
@@ -503,7 +504,7 @@ Danh sách rỗng có doanh thu bằng 0.
       {
         id: 'so-voi-source',
         title: 'Code có đúng với đáp án đã duyệt không?',
-        body: `<p>Từ beta.12, bấm <strong>So đáp án với source</strong> sau khi xác nhận bộ ca. Cần ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã trên máy, không chạy code dự án và không gọi AI.</p>
+        body: `<p>Từ beta.12, bấm <strong>So đáp án với source</strong> trong <strong>Tùy chọn</strong>. Khi có ca chạy sai, nút nằm ngay dưới các ca. Cần ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã trên máy, không chạy code dự án và không gọi AI.</p>
         <p>Ví dụ, quy tắc cho phép duyệt từ 100.000.000 nhưng code viết <code>amount &gt; 100_000_000</code>. Ca đúng mốc sẽ hiện <strong>Lệch</strong>, kèm điều kiện, vị trí và gợi ý đổi thành <code>&gt;=</code>.</p>
         <ul>
           <li><strong>Chưa xác định</strong> nghĩa là Inspector không tính được biểu thức, thường là định dạng chữ hoặc ngày. Hãy chạy test để kiểm tra ca đó.</li>
@@ -519,7 +520,7 @@ Danh sách rỗng có doanh thu bằng 0.
           <div><dt>Nhánh chưa chạy trong file</dt><dd>Vị trí trong file nguồn mà lượt test chưa đi qua. Bấm để mở trong editor. Cần dữ liệu độ phủ V8.</dd></div>
           <div><dt>Kiểm tra khả năng bắt lỗi</dt><dd>Inspector thử tối đa 12 lỗi giả lập, ví dụ đổi <code>&gt;=</code> thành <code>&gt;</code>, rồi chạy lại test. <strong>Lọt</strong> nghĩa là test vẫn đạt dù code đã bị đổi, nên cần xem lại. File nguồn được giữ nguyên.</dd></div>
         </dl>
-        <p>Kiểm tra khả năng bắt lỗi áp dụng cho hàm đồng bộ độc lập, chạy bằng Vitest. Một nhánh đã chạy qua vẫn có thể thiếu kiểm tra đúng yêu cầu, nên hãy đọc kết quả theo từng quy tắc.</p>`,
+        <p>Để kiểm tra khả năng bắt lỗi, bấm <strong>Chạy lại</strong> khi mọi ca đã đạt. Nút nằm trong hộp duyệt, dành cho hàm đồng bộ độc lập chạy bằng Vitest. Một nhánh đã chạy qua vẫn có thể thiếu kiểm tra đúng yêu cầu, nên hãy đọc kết quả theo từng quy tắc.</p>`,
       },
       {
         id: 'playwright',

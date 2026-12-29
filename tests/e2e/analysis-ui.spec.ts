@@ -3369,8 +3369,8 @@ test('IDE opens a library select from its inner element and finds the caller rul
       await expect.poll(metadata).toEqual(['div', 'VERIFIED']);
       await expect(card.locator('[data-inspect=select]')).toBeHidden();
       await card.locator('.ide-tabs [data-icon=tests]').click();
-      const targets = card.locator('.test-targets-panel article');
-      await expect(targets.first().getByRole('button', { name: rule, exact: true })).toBeVisible();
+      const targets = card.locator('.test-pick');
+      await expect(targets.first()).toHaveAttribute('aria-label', rule);
       await expect(targets.first()).toHaveAttribute('data-kind', 'unit');
       await expect(targets.filter({ hasText: other })).toHaveCount(0);
       await page.keyboard.press('Escape');

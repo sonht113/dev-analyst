@@ -187,7 +187,7 @@ it('runs a file that already has every case and finds the test of each one', asy
     expect(await runVitest(root, draft, signal, async () => true)).toMatchObject({
       failed: ['R2'],
       unmatched: [],
-      existing: { passed: 2, failed: 1, skipped: 0 },
+      existing: { passed: 1, failed: 0, skipped: 0 },
     });
     expect(await readFile(join(root, 'fee.test.ts'), 'utf8')).toBe(code);
   } finally {

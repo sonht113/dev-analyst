@@ -75,11 +75,14 @@ export function comparisonPanel(
   }
 
   async function compare(button: HTMLButtonElement) {
-    const cases = review.supplied();
-    if (signal.aborted || work || !locked || !cases.length) return;
+    if (signal.aborted || work || !review.supplied().length) return;
     // One request at a time uses the connection. A draft in progress must not be interrupted.
     if (busy()) return start(explain('ANALYSIS_BUSY'), button.matches(':focus'));
-    const approved = locked;
+    // Choosing this button approves the answers that are on screen.
+    const approved = review.locked ?? review.confirm();
+    const cases = review.supplied();
+    if (!approved || !cases.length) return;
+    locked = approved;
     const controller = new AbortController();
     work = controller;
     // A disabled button would drop the keyboard focus.
@@ -291,16 +294,15 @@ export function comparisonPanel(
       pending?.abort();
       if (pending && !signal.aborted) start();
     },
-    /** Clear the comparison when the approved cases change. */
+    /** Clear the comparison when the cases change. */
     refresh() {
-      if (locked === review.locked) return;
+      element.hidden = !review.supplied().length;
+      if (locked === review.locked && element.childElementCount) return;
       locked = review.locked;
       work?.abort();
       work = undefined;
       result = run = undefined;
-      element.replaceChildren();
-      element.hidden = target.kind !== 'unit' || !review.supplied().length;
-      if (!element.hidden) start();
+      start();
     },
     ran(evidence?: TestRunEvidence) {
       run = evidence;

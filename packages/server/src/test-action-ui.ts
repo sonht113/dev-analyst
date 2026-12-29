@@ -20,6 +20,8 @@ export function renderTestReview(
     result: Outcome | undefined;
     mutation: MutationReport | undefined;
     decisions: { key: string; action: 'write' | 'merge' | 'run' | 'mutate' }[];
+    /** Saving the file also runs it, so one approval covers both. */
+    execute: boolean;
   },
 ) {
   const { draft, origin, language, state, result, mutation, decisions } = options;
@@ -32,25 +34,29 @@ export function renderTestReview(
   const merge =
     change?.kind === 'merge' && (state === 'merge' || state === 'saved') ? change : undefined;
   const covered = change?.kind === 'duplicate' && state === 'duplicate' ? change.tests : undefined;
-  const lines = merge?.lines ?? covered ?? draft.lines;
+  const located = merge ? [...merge.lines, ...merge.tests] : covered;
+  const lines = draft.lines.map(
+    ({ id, line }) => located?.find((item) => item.id === id) ?? { id, line },
+  );
+  const runs = options.execute && !!action;
   const seconds = runSeconds(draft);
   const list = change?.kind === 'conflicting' ? change.ids.join(', ') : '';
   const labels = {
     merge: t(
-      'Xem phần thêm vào cuối file. Giữ nguyên mã hiện có.',
-      'Review the addition below. Existing code stays intact.',
-      '末尾への追加内容を確認してください。既存のコードは保持されます。',
+      'Chỉ đổi phần dưới đây. Phần còn lại của file giữ nguyên.',
+      'Only the part below changes. The rest of the file stays as it is.',
+      '以下の部分のみ変更します。ファイルの他の部分は変わりません。',
     ),
     duplicate: t(
-      'Các ca đã có trong file. Không cần ghép thêm.',
-      'All cases already exist. No changes needed.',
-      'すべてのケースが既存です。変更はありません。',
+      'File đã có đủ các ca này. Không ghi thêm gì.',
+      'The file already has these cases. Nothing will be written.',
+      'ファイルにはこれらのケースがすでにあります。書き込みは行いません。',
     ),
     conflicting:
       t(
-        'Cùng đầu vào nhưng khác kỳ vọng. Hãy kiểm tra lại các ca ',
-        'Same input with a different expectation. Review ',
-        '同じ入力で期待値が異なります。確認してください ',
+        'File có test tự viết với cùng đầu vào nhưng khác kết quả. Hãy sửa trong file hoặc sửa ca ',
+        'A test written by hand has the same input and another result. Change that file, or case ',
+        '手書きのテストが同じ入力で別の結果を期待しています。ファイルまたはケースを修正してください ',
       ) + list,
     unsupported: t(
       'Chưa thể ghép an toàn. Kiểm tra cú pháp và import Vitest hoặc sao chép thủ công.',
@@ -70,11 +76,7 @@ export function renderTestReview(
             '下書きを保存してから実行してください。',
           ),
     saved: merge
-      ? t(
-          'Đã ghép vào file test',
-          'Merged into the existing test file',
-          'テストファイルに追加しました',
-        )
+      ? t('Đã cập nhật file test', 'Test file updated', 'テストファイルを更新しました')
       : t(
           'Đã lưu đúng bản nháp',
           'Saved file matches the draft',
@@ -88,9 +90,9 @@ export function renderTestReview(
     conflict:
       !draft.runner && !draft.file.endsWith('.component.test.ts') && !draft.actions?.merge
         ? t(
-            'File đã tồn tại. Bật source.mergeTests để duyệt phần ghép.',
-            'File differs. Enable source.mergeTests to review a merge.',
-            '既存のファイルへの追加には source.mergeTests を有効にしてください。',
+            'File đã tồn tại. Bật source.mergeTests để cập nhật file này.',
+            'File differs. Enable source.mergeTests to update it.',
+            '既存のファイルを更新するには source.mergeTests を有効にしてください。',
           )
         : t(
             'File đã tồn tại với nội dung khác. Không ghi đè hoặc chạy.',
@@ -131,7 +133,7 @@ export function renderTestReview(
           .map((line) => line.id)
           .filter((id) => !completed.failed.includes(id) && !unmatched.includes(id)),
         failed: completed.failed,
-        skipped: merge?.skipped ?? unmatched,
+        skipped: unmatched,
         branches: completed.branches ?? 'unavailable',
         observedAt: completed.observedAt,
       }
@@ -160,20 +162,22 @@ export function renderTestReview(
     : completed
       ? ' · ' + t('Không có độ phủ', 'Coverage unavailable', 'カバレッジなし')
       : '';
-  const totals = old
-    ? ' · ' +
-      (covered ? t('Cả file', 'Whole file', 'ファイル全体') : t('Ca cũ', 'Existing', '既存')) +
-      ' ' +
-      old.passed +
-      ' PASS · ' +
-      old.failed +
-      ' FAIL · ' +
-      old.skipped +
-      ' SKIP'
-    : '';
+  const totals =
+    old && old.passed + old.failed + old.skipped
+      ? ' · ' +
+        t('Test khác trong file', 'Other tests in the file', 'ファイル内の他のテスト') +
+        ' ' +
+        old.passed +
+        ' PASS · ' +
+        old.failed +
+        ' FAIL · ' +
+        old.skipped +
+        ' SKIP'
+      : '';
   const summary = completed
-    ? (merge ? t('Ca mới ', 'New ', '新規 ') : '') +
-      (lines.length - completed.failed.length - unmatched.length) +
+    ? lines.length -
+      completed.failed.length -
+      unmatched.length +
       '/' +
       lines.length +
       ' ' +
@@ -251,17 +255,48 @@ export function renderTestReview(
       }`
     : '';
   const buttons = {
-    merge: t('Ghép vào file hiện có', 'Merge into existing file', '既存ファイルに追加'),
-    write: t('Ghi file mới', 'Write new file', '新規保存'),
-    run: t('Chạy Vitest', 'Run Vitest', 'Vitest を実行'),
+    merge: merge?.updates.length
+      ? runs
+        ? t('Cập nhật file và chạy', 'Update file and run', 'ファイルを更新して実行')
+        : t('Cập nhật file', 'Update file', 'ファイルを更新')
+      : runs
+        ? t('Thêm vào file và chạy', 'Add to file and run', 'ファイルに追加して実行')
+        : t('Thêm vào file', 'Add to file', 'ファイルに追加'),
+    write: runs
+      ? t('Ghi file và chạy', 'Write file and run', '保存して実行')
+      : t('Ghi file', 'Write file', '保存'),
+    run: completed
+      ? t('Chạy lại', 'Run again', '再実行')
+      : t('Chạy Vitest', 'Run Vitest', 'Vitest を実行'),
     mutate: t('Kiểm tra khả năng bắt lỗi', 'Check fault detection', '欠陥検出を確認'),
   };
+  const saving = runs
+    ? t('Đang ghi và chạy…', 'Saving and running…', '保存して実行中…')
+    : t('Đang ghi…', 'Saving…', '保存中…');
   const progress = {
-    merge: t('Đang ghi…', 'Saving…', '保存中…'),
-    write: t('Đang ghi…', 'Saving…', '保存中…'),
+    merge: saving,
+    write: saving,
     run: t('Đang chạy Vitest…', 'Running Vitest…', '実行中…'),
     mutate: t('Đang thử các lỗi giả lập…', 'Trying injected faults…', '欠陥を検証中…'),
   };
+  const changes = merge
+    ? [
+        merge.updates.length
+          ? t('Cập nhật', 'Updated', '更新') + ' ' + merge.updates.map(({ id }) => id).join(', ')
+          : '',
+        merge.lines.length
+          ? t('Thêm', 'Added', '追加') + ' ' + merge.lines.map(({ id }) => id).join(', ')
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const difference = (merge?.updates ?? [])
+    .map(
+      ({ before, after }) =>
+        `<span class="bad">- ${escapeHtml(before)}</span>\n<span class="ok">+ ${escapeHtml(after)}</span>\n\n`,
+    )
+    .join('');
   const nonce = randomUUID();
   response.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -292,12 +327,11 @@ export function renderTestReview(
   <div role="status">${labels[state]}${summary ? '<br><strong>' + summary + '</strong><br>' + report : ''}${mutationSummary ? '<br><strong>' + mutationSummary + '</strong>' : ''}</div>
   ${mutationList}
   ${unmatched.length ? `<p>${t('Chưa tách được kết quả riêng của ', 'No separate result for ', '個別の結果を特定できません: ')}<strong>${unmatched.join(', ')}</strong>. ${t('Tên test trong file bị trùng, được tạo động hoặc test bị bỏ qua.', 'The test title is repeated, computed or skipped in this file.', 'テスト名の重複、動的な名前、またはスキップが原因です。')}</p>` : ''}
-  ${merge ? `<p><strong>+ ${lines.length} ${t('ca mới', 'new cases', '件追加')}</strong> · ${t('Bỏ qua ca trùng', 'Duplicates skipped', '重複を除外')} ${merge.skipped.join(', ') || '0'}</p>` : ''}
+  ${merge ? `<p><strong>${changes}</strong>${merge.skipped.length ? ' · ' + t('Đã có sẵn', 'Already there', '既存') + ' ' + merge.skipped.join(', ') : ''}</p>` : ''}
   ${merge?.related?.length ? `<p>${t('Giữ lại vì cùng đầu vào nhưng chưa xác nhận trùng', 'Kept for review because only the inputs match', '入力のみ一致したため確認用に保持')} <strong>${escapeHtml(merge.related.join(', '))}</strong></p>` : ''}
-  <pre tabindex="0">${highlight(merge?.addition ?? options.existing ?? draft.code)}</pre>
-  ${merge && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy cả ca cũ và ca mới trong file này.', 'Vitest will run both existing and new tests in this file.', 'このファイルの既存および新規テストを実行します。') + '</strong></p>' : ''}
-  ${covered && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy toàn bộ test đang có trong file này.', 'Vitest will run every test already in this file.', 'このファイルにある既存のテストをすべて実行します。') + '</strong></p>' : ''}
-  ${action === 'run' ? '<p>' + t('Chỉ chạy file trên, tối đa ' + seconds + ' giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to ' + seconds + ' seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大' + seconds + '秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
+  <pre tabindex="0">${difference}${highlight(merge ? merge.addition.trimStart() : (options.existing ?? draft.code))}</pre>
+  ${(merge || covered) && runs ? '<p><strong>' + t('Vitest sẽ chạy toàn bộ test trong file này.', 'Vitest will run every test in this file.', 'このファイルのテストをすべて実行します。') + '</strong></p>' : ''}
+  ${runs ? '<p>' + t('Chỉ chạy file trên, tối đa ' + seconds + ' giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to ' + seconds + ' seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大' + seconds + '秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
   ${decisions.some((d) => d.action === 'mutate') ? '<p>' + t('Kiểm tra khả năng bắt lỗi sẽ chạy lại test với tối đa 12 thay đổi nhỏ, mỗi lần một thay đổi, trong tối đa 60 giây. File nguồn giữ nguyên.', 'Check fault detection reruns the tests with up to 12 small code changes, one at a time, for up to 60 seconds. Source files stay unchanged.', '欠陥検出では、最大12件の小さな変更を1件ずつ適用し、最大60秒テストを再実行します。ソースファイルは変更しません。') + '</p>' : ''}
   ${
     decisions.length
@@ -315,10 +349,10 @@ export function renderTestReview(
       : ''
   }
   <script nonce="${nonce}">
-  function notify(status,saved=false,run=null,duplicate=false){
-    parent.postMessage({type:'devanalyst.test',saved,run,duplicate,status},${JSON.stringify(origin)});
+  function notify(status,saved=false,run=null,duplicate=false,others=0,faults=''){
+    parent.postMessage({type:'devanalyst.test',saved,run,duplicate,others,faults,status},${JSON.stringify(origin)});
   }
-  notify(${JSON.stringify(message)},${state === 'saved'},${JSON.stringify(run)},${state === 'duplicate'});
+  notify(${JSON.stringify(message)},${state === 'saved'},${JSON.stringify(run)},${state === 'duplicate'},${old?.failed ?? 0},${JSON.stringify(mutationSummary)});
   ${approvalScript}
   for(const form of document.querySelectorAll('form')){
     const b=form.querySelector('button');

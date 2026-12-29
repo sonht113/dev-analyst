@@ -25,6 +25,7 @@ export type Outcome =
       coverage?: Coverage;
       branches?: BranchGaps;
       observedAt?: number;
+      /** The other tests of the file, without the approved cases. */
       existing?: { passed: number; failed: number; skipped: number };
       /** Approved cases whose existing test could not be told apart in the report. */
       unmatched?: string[];
@@ -51,65 +52,57 @@ export function verdict(
   const rows: unknown = suite['assertionResults'];
   if (!Array.isArray(rows)) return 'error';
   const failed: string[] = [];
+  // Every other test of the file. Approved cases are counted on their own.
   const existing = { passed: 0, failed: 0, skipped: 0 };
-  function count(status: unknown) {
-    switch (status) {
-      case 'passed':
-        existing.passed++;
-        return true;
-      case 'failed':
-        existing.failed++;
-        return true;
-      case 'pending':
-      case 'skipped':
-      case 'todo':
-        existing.skipped++;
-        return true;
-      default:
-        return false;
-    }
-  }
-  if (draft.covered) {
-    const found = new Map<string, unknown[]>();
-    for (const row of rows) {
-      if (!record(row) || typeof row['title'] !== 'string') return 'error';
-      const ancestors: unknown = row['ancestorTitles'];
-      if (!Array.isArray(ancestors) || !count(row['status'])) return 'error';
-      const key = JSON.stringify([...ancestors, row['title']]);
-      found.set(key, [...(found.get(key) ?? []), row['status']]);
-    }
-    const unmatched: string[] = [];
-    for (const { id, path } of draft.covered) {
-      const statuses = (path && found.get(JSON.stringify(path))) ?? [];
-      // Two tests with the same titles cannot be told apart, so neither proves this case.
-      if (statuses.length !== 1 || (statuses[0] !== 'passed' && statuses[0] !== 'failed'))
-        unmatched.push(id);
-      else if (statuses[0] === 'failed') failed.push(id);
-    }
-    const success = !existing.failed;
-    if (!rows.length || exit !== (success ? 0 : 1) || data['success'] !== success) return 'error';
-    return { failed, duration, existing, unmatched };
-  }
-  const remaining = new Set((draft.merged?.lines ?? draft.lines).map((l) => l.id));
+  const statuses = {
+    passed: 'passed',
+    failed: 'failed',
+    pending: 'skipped',
+    skipped: 'skipped',
+    todo: 'skipped',
+  } as const;
+  const isStatus = (value: unknown): value is keyof typeof statuses =>
+    typeof value === 'string' && Object.hasOwn(statuses, value);
+  const { merged, covered } = draft;
+  const remaining = new Set((covered ? [] : (merged?.lines ?? draft.lines)).map((l) => l.id));
+  const found = new Map<string, (keyof typeof existing)[]>();
   for (const row of rows) {
     if (!record(row) || typeof row['title'] !== 'string') return 'error';
-    if (draft.merged) {
+    const { title, status } = row;
+    if (merged || covered) {
       const ancestors: unknown = row['ancestorTitles'];
       if (!Array.isArray(ancestors)) return 'error';
-      if (ancestors.length !== 1 || ancestors[0] !== draft.merged.suite) {
-        if (!count(row['status'])) return 'error';
+      if (!merged?.lines.length || ancestors.length !== 1 || ancestors[0] !== merged.suite) {
+        if (!isStatus(status)) return 'error';
+        const state = statuses[status];
+        existing[state]++;
+        const key = JSON.stringify([...ancestors, title]);
+        found.set(key, [...(found.get(key) ?? []), state]);
         continue;
       }
-      if (!draft.merged.lines.some((l) => l.title === row['title'])) return 'error';
+      if (!merged.lines.some((l) => l.title === title)) return 'error';
     }
-    const id = row['title'].split(' · ')[0];
+    const id = title.split(' · ')[0];
     if (!id || !remaining.delete(id)) return 'error';
-    if (row['status'] === 'failed') failed.push(id);
-    else if (row['status'] !== 'passed') return 'error';
+    if (status === 'failed') failed.push(id);
+    else if (status !== 'passed') return 'error';
   }
   const success = !failed.length && !existing.failed;
-  if (remaining.size || exit !== (success ? 0 : 1) || data['success'] !== success) return 'error';
-  return { failed, duration, ...(draft.merged ? { existing } : {}) };
+  if (!rows.length || remaining.size || exit !== (success ? 0 : 1) || data['success'] !== success)
+    return 'error';
+  if (!merged && !covered) return { failed, duration };
+  const unmatched: string[] = [];
+  for (const { id, path } of covered ?? merged?.tests ?? []) {
+    const [state, other] = (path && found.get(JSON.stringify(path))) ?? [];
+    // Two tests with the same titles cannot be told apart, so neither proves this case.
+    if (!state || other || state === 'skipped') {
+      unmatched.push(id);
+      continue;
+    }
+    existing[state]--;
+    if (state === 'failed') failed.push(id);
+  }
+  return { failed, duration, existing, unmatched };
 }
 
 type Coverage = Record<'lines' | 'branches' | 'functions' | 'statements', string>;
@@ -462,7 +455,7 @@ export interface MutationReport {
     before: string;
     after: string;
     outcome: 'caught' | 'missed' | 'timeout' | 'failed' | 'skipped';
-    /** New case IDs that failed. Empty when only an existing test noticed. */
+    /** Approved case IDs that failed. Empty when only another test of the file noticed. */
     by: string[];
   }[];
   omitted: number;

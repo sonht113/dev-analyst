@@ -4,13 +4,21 @@ import type { InspectionSnapshot } from './inspection-client.js';
 import type { ElementMetadata } from './metadata.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { words } from './qa-cases.js';
-import { createReview } from './test-review.js';
+import { createReview, isRendered } from './test-review.js';
 import { paintBlock } from './code-view.js';
-import { showScenarios, testGuide } from './scenario-panel.js';
+import { showScenarios } from './scenario-panel.js';
 import { draftPanel } from './test-draft-panel.js';
 import { runtimeChecks } from './runtime-checks.js';
 import { controlsAt } from './overview.js';
 import { suggestedEndpoints } from './api-fixtures-panel.js';
+import {
+  createSession,
+  hasTest,
+  lastResult,
+  targetDetails,
+  targetNotes,
+  unitPanel,
+} from './unit-panel.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '') {
   const node = document.createElement(tag);
@@ -23,7 +31,12 @@ const locationOf = (ref: SourceReference) =>
 const rank = (target: TestTarget) =>
   target.renderForm ? (target.possibleForm ? 2 : 0) : target.kind === 'unit' ? 1 : 3;
 const identityOf = (target: TestTarget) => locationOf(target.source) + '@' + target.revision;
+/** Local values of a component. Their screen lists conditions, but no test can be created. */
+const isCondition = (target: TestTarget) => target.kind === 'component' && !isRendered(target);
+/** Targets with a screen of their own. The others only state why they need another kind of test. */
+const isTestable = (target: TestTarget) => target.kind === 'unit' || target.kind === 'component';
 
+/** A list of what can be tested, then one screen for the chosen target. */
 export function createTestsPanel(
   body: HTMLElement,
   request: ReturnType<typeof createComponentClient>['testTargets'] | undefined,
@@ -34,16 +47,35 @@ export function createTestsPanel(
   section.className = 'test-targets-panel';
   section.hidden = true;
   const status = add(section, 'p');
-  const live = runtimeChecks(section);
   status.setAttribute('role', 'status');
+  status.tabIndex = -1;
+  const back = add(section, 'button');
+  back.type = 'button';
+  back.className = 'test-link test-back';
+  back.onclick = () => {
+    const key = selected;
+    close();
+    render();
+    body.scrollTop = listScroll;
+    const button = buttons.get(key);
+    const group = button?.closest('details');
+    if (group) group.open = true;
+    button?.focus({ preventScroll: true });
+  };
   const list = add(section, 'div');
+  const host = add(section, 'section');
+  const live = runtimeChecks(section);
   let identity = '',
     selected = '',
     key = '',
-    epoch = 0;
-  const vitestFormats = new Set<string>();
+    epoch = 0,
+    listScroll = 0;
+  const buttons = new Map<string, HTMLButtonElement>();
+  const reviews = new Map<
+    string,
+    { review: ReturnType<typeof createReview>; session: ReturnType<typeof createSession> }
+  >();
   let result: TestReport | undefined;
-  let review: ReturnType<typeof createReview> | undefined;
   let graph: string | undefined;
   let generation = 0;
   let running = false;
@@ -64,68 +96,85 @@ export function createTestsPanel(
       if (queued) void schedule(queued);
     }
   }
-  const host = document.createElement('section');
   let draft: AbortController | undefined;
-  function discard() {
+  /** Leave the screen of a target. Its cases stay until the source changes. */
+  function close() {
     draft?.abort();
     generation++;
     next = undefined;
-    review = undefined;
+    selected = '';
+    host.className = '';
     host.replaceChildren();
-    host.remove();
   }
-  function choose(target: TestTarget, card: HTMLElement, trigger?: HTMLButtonElement) {
+  function choose(target: TestTarget) {
     const report = result;
     if (!report || !request) return;
-    card.after(host);
-    const disabled = report.context.some((entry) =>
-      entry.code.replace(/\s/g, '').includes('disabled={!' + target.name + '}'),
-    );
     draft?.abort();
-    const session = new AbortController();
-    draft = session;
+    const controller = new AbortController();
+    draft = controller;
     const send = request;
-    function show(current: ReturnType<typeof createReview>, snapshot: TestReport) {
-      showScenarios(
-        host,
-        locale,
-        target,
-        current,
-        open,
-        disabled,
-        (bar, guide) =>
-          draftPanel(
-            host,
-            bar,
-            locale,
-            current,
-            target,
-            snapshot,
-            send,
-            session.signal,
-            guide,
-            refreshTargets,
-            ask,
-            suggestions,
-            open,
-          ),
-        !!snapshot.generation,
-      );
-      if (trigger?.matches(':focus') && !session.signal.aborted) {
-        body.scrollTop += host.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
-        host.querySelector('h4')?.focus({ preventScroll: true });
+    const identity = identityOf(target);
+    function show(entry: NonNullable<ReturnType<typeof reviews.get>>, snapshot: TestReport) {
+      const { review, session } = entry;
+      if (target.kind === 'unit')
+        unitPanel({
+          host,
+          locale,
+          target,
+          review,
+          session,
+          report: snapshot,
+          request: send,
+          signal: controller.signal,
+          open,
+          ask,
+          reload() {
+            loadTargets(send);
+            status.focus({ preventScroll: true });
+          },
+        });
+      else {
+        const disabled = snapshot.context.some((entry) =>
+          entry.code.replace(/\s/g, '').includes('disabled={!' + target.name + '}'),
+        );
+        showScenarios(
+          host,
+          locale,
+          target,
+          review,
+          open,
+          disabled,
+          (bar, guide) =>
+            draftPanel(
+              host,
+              bar,
+              locale,
+              review,
+              target,
+              snapshot,
+              send,
+              controller.signal,
+              guide,
+              refreshTargets,
+              ask,
+              suggestions,
+              open,
+            ),
+          !!snapshot.generation,
+        );
+        for (const note of targetNotes(target, locale)) add(host, 'p', note);
+        host.append(targetDetails(target, locale));
       }
+      if (back.matches(':focus') || status.matches(':focus'))
+        host.querySelector('h4')?.focus({ preventScroll: true });
     }
-    if (review && review.target === identityOf(target) && review.revision === report.graph) {
-      show(review, report);
-      return;
-    }
+    const known = reviews.get(identity);
+    if (known && known.review.revision === report.graph) return show(known, report);
     const run = ++generation;
     host.textContent = label(locale, 'waiting');
-    const fetch = request;
     const load = async () => {
       if (run !== generation) return;
-      const response = await fetch(report.snapshot, report.inspection, target.id);
+      const response = await send(report.snapshot, report.inspection, target.id);
       if (run !== generation) return;
       if (
         !response?.review ||
@@ -136,8 +185,12 @@ export function createTestsPanel(
         host.textContent = label(locale, 'sourceChanged');
         return;
       }
-      review = createReview(response.review.plan, identityOf(target), response.graph);
-      show(review, report);
+      const entry = {
+        review: createReview(response.review.plan, identity, response.graph),
+        session: createSession(target),
+      };
+      reviews.set(identity, entry);
+      show(entry, report);
     };
     void schedule(load);
   }
@@ -146,82 +199,98 @@ export function createTestsPanel(
   function reset() {
     live.reset();
     epoch++;
-    discard();
+    close();
+    reviews.clear();
     graph = undefined;
-    key = identity = selected = '';
-    vitestFormats.clear();
+    key = identity = '';
     result = undefined;
     loading = false;
     status.textContent = '';
     list.replaceChildren();
+    back.hidden = true;
+    delete section.dataset['view'];
   }
   function refreshTargets() {
     if (!request || !key || !identity) return;
-    discard();
-    selected = '';
+    reviews.delete(selected);
+    close();
     body.scrollTop = 0;
     loadTargets(request);
-    status.tabIndex = -1;
     status.focus({ preventScroll: true });
   }
   function render() {
     const { t } = words(locale);
-    const unknown = t('Chưa xác định', 'Unknown', '未確認');
     list.replaceChildren();
+    buttons.clear();
+    const target = result?.targets.find(
+      (item) => isTestable(item) && identityOf(item) === selected,
+    );
+    section.dataset['view'] = target ? 'target' : 'list';
+    list.hidden = !!target;
+    host.hidden = !target;
+    back.hidden = !target;
+    back.textContent = '‹ ' + t('Danh sách', 'All targets', '一覧');
     if (!result) {
       status.textContent = loading ? label(locale, 'waiting') : label(locale, 'sourceChanged');
       return;
     }
-    const { targets, candidates, limited } = result;
-    const available = new Set(
-      targets
-        .filter((target) => target.kind === 'unit' || target.kind === 'component')
-        .map(identityOf),
-    );
-    for (const key of vitestFormats) if (!available.has(key)) vitestFormats.delete(key);
-    if (!available.has(selected)) selected = '';
-    const units = targets.some((target) => target.kind === 'unit');
-    if (available.size) {
-      const guide = testGuide(locale, units && !!result.generation);
-      list.append(guide.element);
-      guide.show(
-        'choose',
-        units
-          ? t(
-              'Bấm tên hàm có nhãn Unit Test để xem dữ liệu mẫu và kết quả mong đợi.',
-              'Choose a Unit Test function to review sample inputs and expected results.',
-              'Unit Test の関数名を選ぶと、入力例と期待値が表示されます。',
-            )
-          : t(
-              'Chọn tên có nhãn Component Test để xem bảng điều kiện.',
-              'Choose a Component Test to review its conditions.',
-              'Component Test を選び、条件表を確認します。',
-            ),
-      );
+    if (target) {
+      status.textContent = '';
+      choose(target);
+      return;
     }
+    selected = '';
+    const { targets, candidates, limited } = result;
+    const testable = targets.filter(isTestable).sort((a, b) => rank(a) - rank(b));
     status.textContent = candidates.length
       ? t(
           'Chưa xác định được nơi gọi. Kiểm tra các vị trí sau.',
           'Ambiguous caller. Check these locations.',
           '呼び出し元の候補を確認してください。',
         )
-      : targets.length
-        ? available.size
-          ? ''
-          : t(
+      : !targets.length
+        ? t(
+            'Chưa tìm thấy đích từ JSX đã chọn.',
+            'No target found for this JSX.',
+            '選択した JSX の対象が見つかりません。',
+          )
+        : !testable.length
+          ? t(
               'Chưa có hàm phù hợp để kiểm thử độc lập.',
               'No eligible standalone function found.',
               '単体テストに適した関数は見つかりません。',
             )
-        : t(
-            'Chưa tìm thấy đích từ JSX đã chọn.',
-            'No target found for this JSX.',
-            '選択した JSX の対象が見つかりません。',
-          );
-    if (limited)
-      status.textContent +=
-        (status.textContent ? ' · ' : '') + label(locale, result.reason ?? 'testScope');
+          : testable.some((item) => item.kind === 'unit')
+            ? t(
+                'Chọn hàm muốn test.',
+                'Choose a function to test.',
+                'テストする関数を選択してください。',
+              )
+            : t(
+                'Chọn phần muốn test.',
+                'Choose what to test.',
+                'テストする対象を選択してください。',
+              );
     for (const candidate of candidates) add(list, 'code', locationOf(candidate));
+    const direct = testable.filter((item) => !isCondition(item));
+    const conditions = testable.filter(isCondition);
+    direct.forEach((item, index) => {
+      drawTarget(list, item, 'test-target-' + index);
+    });
+    if (conditions.length) {
+      const group = add(list, 'details');
+      group.className = 'test-conditions';
+      group.open = !direct.length;
+      add(
+        group,
+        'summary',
+        t('Chỉ xem điều kiện', 'Conditions only', '条件のみ') + ' · ' + conditions.length,
+      );
+      conditions.forEach((item, index) => {
+        drawTarget(group, item, 'test-condition-' + index);
+      });
+    }
+    drawOthers(targets.filter((item) => !isTestable(item)));
     if (result.context.length) {
       const detail = add(list, 'details');
       add(detail, 'summary', t('JSX và nơi gọi', 'JSX and call site', 'JSX と呼び出し元'));
@@ -232,6 +301,75 @@ export function createTestsPanel(
         ]);
       }
     }
+    if (limited) add(list, 'p', label(locale, result.reason ?? 'testScope'));
+    if (targets.length)
+      add(
+        list,
+        'p',
+        label(locale, 'noCache') + ' · ' + new Date(result.observedAt).toLocaleTimeString(locale),
+      ).className = 'test-time';
+  }
+  function drawTarget(parent: HTMLElement, target: TestTarget, id: string) {
+    const { t } = words(locale);
+    const identity = identityOf(target);
+    const button = add(parent, 'button');
+    button.type = 'button';
+    button.className = 'test-pick';
+    button.dataset['kind'] = target.kind;
+    button.setAttribute('aria-label', target.name);
+    button.setAttribute('aria-describedby', id);
+    buttons.set(identity, button);
+    const about = add(button, 'span');
+    add(about, 'strong', target.name);
+    const place = add(about, 'span');
+    place.id = id;
+    add(
+      place,
+      'span',
+      target.source.file + (target.source.start ? ':' + target.source.start.line : ''),
+    ).className = 'test-file';
+    if (target.kind === 'component')
+      add(place, 'span', ' · ' + (target.renderForm ? 'Form' : 'Component Test'));
+    if (target.possibleForm)
+      add(
+        place,
+        'span',
+        ' · ' +
+          t(
+            'Phần tử này còn được dùng ở nơi khác. Chỉ chọn nếu đây là form đang mở.',
+            'This element is also used elsewhere. Choose it only if this form is open.',
+            'この要素は他の場所でも使われています。このフォームが開いている場合のみ選択してください。',
+          ),
+      );
+    const entry = reviews.get(identity);
+    const last = entry && lastResult(entry.session, entry.review);
+    const state = add(
+      button,
+      'span',
+      last
+        ? last.passed + '/' + last.total + ' ' + t('đạt', 'passed', '合格')
+        : isCondition(target)
+          ? t('Xem điều kiện', 'View conditions', '条件を表示')
+          : entry?.session.saved || hasTest(target)
+            ? t('Đã có test', 'Has a test', 'テストあり')
+            : t('Chưa có test', 'No test yet', 'テストなし'),
+    );
+    state.className = 'test-state';
+    if (last) state.dataset['result'] = last.passed === last.total ? 'passed' : 'failed';
+    state.id = id + '-state';
+    button.setAttribute('aria-describedby', id + ' ' + state.id);
+    button.onclick = () => {
+      selected = identity;
+      listScroll = body.scrollTop;
+      render();
+      body.scrollTop = 0;
+      // The heading takes over once the cases are on screen.
+      (host.querySelector('h4') ?? back).focus({ preventScroll: true });
+    };
+  }
+  function drawOthers(targets: readonly TestTarget[]) {
+    if (!targets.length) return;
+    const { t } = words(locale);
     const reasons = {
       standalone: t(
         'Hàm export đồng bộ với dữ liệu đơn giản.',
@@ -275,188 +413,30 @@ export function createTestsPanel(
       component: 'Component Test',
       hook: 'Hook Test',
       dependency: t('Cần xem xét', 'Needs review', '要確認'),
-      unknown,
+      unknown: t('Chưa xác định', 'Unknown', '未確認'),
     };
-    const references = {
-      file: t('File cạnh module', 'Adjacent file', '隣接ファイル'),
-      import: t('Import hàm', 'Imported', 'インポート'),
-      call: t('Có lời gọi', 'Call found', '呼び出しあり'),
-    };
-    const buttons = new Map<HTMLButtonElement, string>();
-    const ranked = [...targets].sort((a, b) => rank(a) - rank(b));
-    for (const target of ranked) {
-      const card = add(list, 'article');
-      card.dataset['kind'] = target.kind;
-      const head = add(card, 'div');
-      const key = identityOf(target);
-      if (target.kind === 'unit' || target.kind === 'component') {
-        const button = add(head, 'button', target.name);
-        button.type = 'button';
-        button.className = 'test-pick';
-        buttons.set(button, key);
-        button.setAttribute('aria-pressed', String(selected === key));
-        button.addEventListener('click', () => {
-          if (selected !== key) discard();
-          selected = key;
-          for (const [item, value] of buttons)
-            item.setAttribute('aria-pressed', String(value === key));
-          choose(target, card, button);
-        });
-      } else add(head, 'strong', target.name);
-      add(head, 'span', kinds[target.kind]);
-      add(
-        card,
-        'p',
-        target.renderForm
-          ? t(
-              'Điền form, bấm gửi và kiểm tra callback bằng React + jsdom · ',
-              'Fill in the form, submit it and check the callback in React + jsdom · ',
-              'React + jsdom でフォームを入力・送信し、コールバックを確認します · ',
-            ) + target.renderForm.submit.callback
-          : target.renderControl
-            ? 'React + jsdom · ' +
-              target.renderControl +
-              ' · ' +
-              (target.renderControl === 'submit' ? 'onSubmit' : 'onChange')
-            : target.renderButton
-              ? t(
-                  'Kiểm tra disabled và onClick bằng React + jsdom.',
-                  'Check disabled and onClick in React + jsdom.',
-                  'React + jsdom で disabled と onClick を確認します。',
-                )
-              : target.async
-                ? t(
-                    'Hàm async với kết quả Promise có kiểu.',
-                    'Async function with a typed Promise result.',
-                    '戻り値の型が指定された非同期関数です。',
-                  )
-                : reasons[target.reason],
-      );
-      if (target.possibleForm)
-        add(
-          card,
-          'p',
-          t(
-            'Phần tử này còn được dùng ở nơi khác. Chỉ chọn nếu đây là form đang mở.',
-            'This element is also used elsewhere. Choose it only if this form is open.',
-            'この要素は他の場所でも使われています。このフォームが開いている場合のみ選択してください。',
-          ),
-        );
-      if (target.notes?.includes('load'))
-        add(
-          card,
-          'p',
-          t(
-            'Khi chạy test, import file này sẽ chạy thêm mã khởi tạo hoặc thư viện.',
-            'Importing this file in a test also runs setup code or packages.',
-            'テストでこのファイルを読み込むと、初期化コードやライブラリも実行されます。',
-          ),
-        );
-      if (target.notes?.includes('timezone'))
-        add(
-          card,
-          'p',
-          t(
-            'Kết quả có thể đổi theo múi giờ của máy chạy test.',
-            'The result can change with the time zone of the test machine.',
-            '結果はテストを実行する環境のタイムゾーンによって変わることがあります。',
-          ),
-        );
+    const detail = add(list, 'details');
+    detail.className = 'test-others';
+    add(
+      detail,
+      'summary',
+      t('Chưa test được', 'Not testable yet', 'まだテストできない対象') + ' · ' + targets.length,
+    );
+    for (const target of targets) {
+      const item = add(detail, 'div');
+      item.dataset['kind'] = target.kind;
+      add(item, 'strong', target.name);
+      add(item, 'span', ' · ' + kinds[target.kind]);
+      add(item, 'p', reasons[target.reason]);
       const ref = locationOf(target.source);
       if (open) {
-        const jump = add(card, 'button', ref);
+        const jump = add(item, 'button', ref);
         jump.type = 'button';
+        jump.className = 'test-file';
         jump.title = label(locale, 'openSource');
-        jump.addEventListener('click', () => void open(target.source));
-      } else add(card, 'code', ref);
-      const detail = add(card, 'details');
-      add(
-        detail,
-        'summary',
-        t('Nguồn và test liên quan', 'Source and related tests', 'ソースと関連テスト'),
-      );
-      add(detail, 'code', [...target.via, target.source].map(locationOf).join(' → '));
-      if (target.preview) paintBlock(add(detail, 'pre'), [{ code: target.preview, line: null }]);
-      const local = target.manifests.find((m) => m.file !== 'package.json');
-      const frameworks = new Set([
-        ...target.tests.flatMap((f) => f.runners),
-        ...(local?.runners.length ? local.runners : target.manifests.flatMap((f) => f.runners)),
-      ]);
-      add(
-        detail,
-        'strong',
-        t('Công cụ', 'Framework', 'フレームワーク') +
-          ' · ' +
-          ([...frameworks].join(', ') || unknown),
-      );
-      if (target.kind === 'unit' && (frameworks.size !== 1 || !frameworks.has('vitest'))) {
-        const option = add(detail, 'label');
-        const checkbox = add(option, 'input');
-        checkbox.type = 'checkbox';
-        option.append(t(' Xem định dạng Vitest', ' Preview Vitest format', ' Vitest 形式を確認'));
-        const example = add(detail, 'output');
-        const display = () => {
-          example.hidden = !checkbox.checked;
-          example.textContent = checkbox.checked
-            ? target.source.file.replace(/\.[cm]?[jt]sx?$/, '.test.ts') +
-              " · import { expect, it } from 'vitest'"
-            : '';
-        };
-        checkbox.checked = vitestFormats.has(key);
-        display();
-        checkbox.addEventListener('change', () => {
-          if (checkbox.checked) vitestFormats.add(key);
-          else vitestFormats.delete(key);
-          display();
-        });
-      }
-      if (selected === key) choose(target, card);
-      for (const m of target.manifests)
-        add(detail, 'p', m.file + ' · ' + (m.runners.join(', ') || unknown));
-      for (const test of target.tests)
-        add(
-          detail,
-          'p',
-          references[test.reference] + ' · ' + test.file + ' ' + test.runners.join(', '),
-        );
-      if (!target.tests.length)
-        add(
-          detail,
-          'p',
-          t(
-            'Chưa thấy file .test hoặc .spec cạnh module trong phạm vi cho phép.',
-            'No adjacent .test or .spec file found in scope.',
-            '範囲内の隣接する .test または .spec は見つかりません。',
-          ),
-        );
-      add(
-        detail,
-        'p',
-        t(
-          'Chưa xác minh việc thu thập test và độ bao phủ.',
-          'Test collection and coverage are unverified.',
-          'テスト収集とカバレッジは未確認です。',
-        ),
-      );
-      add(
-        detail,
-        'code',
-        'VERIFIED · ' +
-          t('Liên kết tĩnh', 'Static link', '静的参照') +
-          ' · ' +
-          (target.kind === 'unknown' ? 'UNKNOWN' : 'INFERRED') +
-          ' · ' +
-          kinds[target.kind] +
-          ' · ' +
-          target.revision.slice(0, 10),
-      );
+        jump.onclick = () => void open(target.source);
+      } else add(item, 'code', ref);
     }
-    if (targets.length)
-      add(
-        list,
-        'p',
-        label(locale, 'noCache') + ' · ' + new Date(result.observedAt).toLocaleTimeString(locale),
-      );
   }
   function update(
     language: DisplayLanguage,
@@ -492,6 +472,7 @@ export function createTestsPanel(
     if (snapshot.state !== 'READY' || analysis?.state !== 'READY') {
       status.textContent = label(locale, 'waiting');
       list.replaceChildren();
+      host.hidden = back.hidden = true;
       key = '';
       epoch++;
       generation++;
@@ -519,8 +500,8 @@ export function createTestsPanel(
       if (run !== epoch) return;
       loading = false;
       if (!report || graph !== report.graph) {
-        selected = '';
-        discard();
+        close();
+        reviews.clear();
       }
       graph = report?.graph;
       result = report;

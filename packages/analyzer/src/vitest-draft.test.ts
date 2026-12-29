@@ -150,6 +150,106 @@ it('appends only new assertions, reuses aliases and finds duplicates across rege
   ).toEqual({ kind: 'conflicting', ids: ['R1'] });
 });
 
+it('replaces only the expectation of a generated test and leaves tests written by hand', () => {
+  const file = 'src/total.test.ts';
+  const cases = [
+    { id: 'R1', input: '[1]', expected: '50' },
+    { id: 'R2', input: '[2]', expected: '"it\'s \\"new\\""' },
+    { id: 'R3', input: '[3]', expected: '{"sum":3}' },
+    { id: 'M4', input: '[4]', expected: '4' },
+    { id: 'R5', input: '[5]', expected: '5' },
+  ];
+  const labels = {
+    suite: 'Approved',
+    cases: cases.map(({ id }) => ({ id, title: 'title ' + id })),
+  };
+  const original = [
+    "import { describe, expect, it } from 'vitest';",
+    "import { total as subject } from './total.js';",
+    "describe('mine', () => {",
+    "  it('R1 · total is 250', () => {",
+    '    // checked with the team',
+    '    expect(subject(1)).toBe(250);',
+    '  });',
+    "  it('R7 · old text', () => expect(subject(2)).toBe('old'));",
+    "  it('R3 · a record', () => {",
+    '    expect(subject(3)).toStrictEqual({',
+    '      sum: 1,',
+    '    });',
+    '  });',
+    "  it('by hand', () => expect(subject(5)).toBe(5));",
+    '});',
+    '',
+  ].join('\r\n');
+  const result = planVitestMerge(original, file, target, cases, labels);
+  if (result.kind !== 'merge') throw Error('Expected a change to review');
+  expect(result.updates).toEqual([
+    {
+      id: 'R1',
+      line: 6,
+      before: "'R1 · total is 250' → toBe(250)",
+      after: "'R1 · title R1' → toBe(50)",
+    },
+    {
+      id: 'R2',
+      line: 8,
+      before: "'R7 · old text' → toBe('old')",
+      after: `'R7 · title R2' → toBe('it\\'s "new"')`,
+    },
+    {
+      id: 'R3',
+      line: 10,
+      before: "'R3 · a record' → toStrictEqual({ sum: 1, })",
+      after: `'R3 · title R3' → toStrictEqual({"sum":3})`,
+    },
+  ]);
+  expect(result.skipped).toEqual(['R5']);
+  expect(result.lines.map(({ id }) => id)).toEqual(['M4']);
+  expect(result.content).toBe(
+    original
+      .replace("'R1 · total is 250'", "'R1 · title R1'")
+      .replace('toBe(250)', 'toBe(50)')
+      .replace("'R7 · old text'", "'R7 · title R2'")
+      .replace("toBe('old')", `toBe('it\\'s "new"')`)
+      .replace("'R3 · a record'", "'R3 · title R3'")
+      .replace('toStrictEqual({\r\n      sum: 1,\r\n    })', 'toStrictEqual({"sum":3})') +
+      result.addition,
+  );
+  // Lines and titles come from the changed file, because that is what runs.
+  expect(result.tests).toEqual([
+    { id: 'R1', line: 6, path: ['mine', 'R1 · title R1'] },
+    { id: 'R2', line: 8, path: ['mine', 'R7 · title R2'] },
+    { id: 'R3', line: 10, path: ['mine', 'R3 · title R3'] },
+    { id: 'R5', line: 12, path: ['mine', 'by hand'] },
+  ]);
+  const content = result.content.split('\r\n');
+  for (const { id, line } of [...result.tests, ...result.lines])
+    expect(content[line - 1]).toContain('expect(subject(' + id.slice(1) + ')).');
+  expect(planVitestMerge(result.content, file, target, cases, labels).kind).toBe('duplicate');
+
+  const only = planVitestMerge(original, file, target, cases.slice(0, 1), labels);
+  expect(only).toMatchObject({ kind: 'merge', addition: '', lines: [], skipped: [] });
+
+  for (const other of [
+    // The same input has a second answer, so replacing one would leave a contradiction.
+    "it('R9 · again', () => expect(subject(1)).toBe(250));",
+    "it('again', () => expect(subject(1)).toEqual(7));",
+  ])
+    expect(planVitestMerge(original + other, file, target, cases.slice(0, 1), labels)).toEqual({
+      kind: 'conflicting',
+      ids: ['R1'],
+    });
+  expect(
+    planVitestMerge(
+      original.replace("'R1 · total is 250'", "'total is 250'"),
+      file,
+      target,
+      cases.slice(0, 1),
+      labels,
+    ),
+  ).toEqual({ kind: 'conflicting', ids: ['R1'] });
+});
+
 it('names the existing test of each case only when its titles are fixed', () => {
   const find = (...tests: string[]) => {
     const original = [

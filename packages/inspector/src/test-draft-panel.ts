@@ -1,79 +1,26 @@
-import type {
-  SourceReference,
-  TestDraft,
-  TestDraftIntent,
-  TestReport,
-  TestTarget,
-} from '@devanalyst/core';
-import { isRendered, validRun, type createReview } from './test-review.js';
+import type { SourceReference, TestReport, TestTarget } from '@devanalyst/core';
+import type { createReview } from './test-review.js';
 import { coveragePanel } from './specification-panel.js';
-import { comparisonPanel } from './comparison-panel.js';
 import type { createComponentClient } from './component-client.js';
 import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
 import type { testGuide } from './scenario-panel.js';
-import { paintBlock, inlineCode } from './code-view.js';
+import { inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
 import { apiFixturesPanel, type suggestedEndpoints } from './api-fixtures-panel.js';
 import type { LocalSetup } from './api-fixtures.js';
+import {
+  approvalUnavailable,
+  connectionMessage,
+  draftCode,
+  failureQuestion,
+  openApproval,
+  providerName,
+  requestDraft,
+  type DraftPreview,
+  type DraftRequest,
+} from './draft-view.js';
 
-type Preview = Extract<TestDraft, { stage: 'preview' }>;
-
-function providerName(preview?: Preview) {
-  if (!preview) return 'AI';
-  return preview.destination.provider === 'claude' ? 'Claude' : 'Codex';
-}
-
-function connectionMessage(error: string, locale: DisplayLanguage, provider: string) {
-  const { t } = words(locale);
-  switch (error) {
-    case 'AI_PROVIDER_UNAVAILABLE':
-      return t(
-        `Chưa kết nối được với ${provider}. Kiểm tra mạng hoặc đợi một lát rồi thử lại.`,
-        `Couldn’t reach ${provider}. Check your connection or wait a moment and try again.`,
-        `${provider} に接続できません。ネットワークを確認するか、少し待ってから再試行してください。`,
-      );
-    case 'AI_TIMEOUT':
-      return t(
-        `${provider} chưa phản hồi kịp. Hãy thử lại sau ít phút.`,
-        `${provider} took too long to respond. Try again in a few minutes.`,
-        `${provider} の応答がタイムアウトしました。数分後に再試行してください。`,
-      );
-    case 'AI_AUTH_UNAVAILABLE':
-      return t(
-        `Hãy đăng nhập lại vào ${provider} trong terminal rồi thử lại.`,
-        `Sign in to ${provider} again in your terminal, then retry.`,
-        `ターミナルで ${provider} に再ログインしてから再試行してください。`,
-      );
-    case 'AI_RATE_LIMITED':
-      return t(
-        'Đã gửi quá nhiều yêu cầu. Đợi một lát rồi thử lại.',
-        'Too many requests. Wait a moment and try again.',
-        'リクエストが多すぎます。少し待ってから再試行してください。',
-      );
-    case 'AI_QUOTA_EXHAUSTED':
-      return t(
-        `Đã hết lượt sử dụng ${provider}. Thử lại khi tài khoản có thêm lượt.`,
-        `The ${provider} usage limit was reached. Retry when quota is available.`,
-        `${provider} の利用上限に達しました。利用枠が回復してから再試行してください。`,
-      );
-    case 'AI_CLI_FAILED':
-      return t(
-        `Không chạy được yêu cầu. Kiểm tra ${provider} trong terminal rồi thử lại.`,
-        `The request failed. Check ${provider} in your terminal and try again.`,
-        `リクエストに失敗しました。ターミナルで ${provider} を確認してから再試行してください。`,
-      );
-    case 'ANALYSIS_BUSY':
-    case 'AI_QUEUE_FULL':
-      return t(
-        'DevAnalyst đang bận. Đợi một lát rồi thử lại.',
-        'DevAnalyst is busy. Try again shortly.',
-        'DevAnalyst は処理中です。少し待ってから再試行してください。',
-      );
-    case 'BRIDGE_DISCONNECTED':
-      return uiLabel(locale, 'followupDisconnected');
-  }
-}
-
+/** Drafts for targets that are rendered in jsdom. Functions use the unit panel. */
 export function draftPanel(
   parent: HTMLElement,
   bar: HTMLElement,
@@ -89,35 +36,19 @@ export function draftPanel(
   suggestions: ReturnType<typeof suggestedEndpoints> = [],
   open?: (source: SourceReference, revision?: string) => Promise<void>,
 ) {
-  let runner: 'vitest' | 'jest' = 'vitest';
-  const t = (vi: string, en: string, ja: string) =>
-    words(locale)
-      .t(vi, en, ja)
-      .replaceAll('Vitest', runner === 'jest' ? 'Jest' : 'Vitest');
+  const { t } = words(locale);
   const box = document.createElement('section');
   box.className = 'test-draft';
   box.tabIndex = -1;
   box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
   const coverage = coveragePanel(locale, target, review, open);
-  const comparison = comparisonPanel(
-    locale,
-    target,
-    review,
-    report,
-    request,
-    signal,
-    (error) => connectionMessage(error, locale, 'DevAnalyst'),
-    () => !!work,
-    open,
-  );
-  parent.append(coverage.element, comparison.element, box);
+  parent.append(coverage.element, box);
   let work: AbortController | undefined;
   let last = review.locked;
   const reload = t('Tải lại danh sách hàm', 'Refresh targets', '対象を再取得');
   let closeReview: (() => void) | undefined;
   function stop() {
     coverage.update();
-    comparison.ran();
     closeReview?.();
     work?.abort();
     work = undefined;
@@ -147,133 +78,49 @@ export function draftPanel(
     const approved = review.locked;
     if (!approved) return;
     coverage.update();
-    comparison.ran();
-    const origin = new URL('http://127.0.0.1:' + port).origin;
-    const dialog = add('dialog');
-    dialog.className = 'edit-dialog test-dialog';
-    dialog.setAttribute('aria-label', title);
-    const close = action(t('Đóng', 'Close', '閉じる'), dispose, dialog);
-    const frame = document.createElement('iframe');
-    frame.name = 'devanalyst-' + crypto.randomUUID();
-    frame.title = title;
-    dialog.append(frame);
-    const form = document.createElement('form');
-    form.method = 'post';
-    form.action = origin + '/__devanalyst/test-review';
-    form.target = frame.name;
-    for (const [name, value] of Object.entries({ key, language: locale })) {
-      const field = add('input', '', form);
-      field.type = 'hidden';
-      field.name = name;
-      field.value = value;
-    }
-    function dispose() {
-      window.clearTimeout(timeout);
-      window.removeEventListener('message', receive);
-      dialog.close();
-      dialog.remove();
-      closeReview = undefined;
-    }
-    function failed() {
-      dispose();
-      status.textContent = t(
-        'Không thể mở xác nhận. Kiểm tra kết nối hoặc tạo lại bản nháp.',
-        'Review unavailable. Check the connection or regenerate the draft.',
-        '接続を確認するか下書きを再生成してください。',
-      );
-    }
-    function receive(event: MessageEvent<unknown>) {
-      const data = event.data;
-      if (
-        event.origin !== origin ||
-        event.source !== frame.contentWindow ||
-        signal.aborted ||
-        !approved ||
-        approved !== review.locked ||
-        !data ||
-        typeof data !== 'object' ||
-        !('type' in data) ||
-        data.type !== 'devanalyst.test' ||
-        !('status' in data) ||
-        typeof data.status !== 'string' ||
-        data.status.length > 640
-      )
-        return;
-      window.clearTimeout(timeout);
-      status.textContent = data.status;
-      box.querySelector('.test-diagnose')?.remove();
-      const duplicate = 'duplicate' in data && data.duplicate === true;
-      const run =
-        (duplicate || ('saved' in data && data.saved === true)) &&
-        'run' in data &&
-        validRun(data.run, approved.cases)
-          ? data.run
-          : undefined;
-      coverage.update(run, !run && duplicate);
-      comparison.ran(run);
-      const ids = run?.failed ?? [];
-      const rows = review.locked?.cases.filter((row) => ids.includes(row.id));
-      if (ask && rows?.length && rows.length === ids.length) {
-        const intro = t(
-          'Phân tích các ca lỗi và đề xuất sửa mã. Giữ nguyên kỳ vọng. Nêu rõ nếu thiếu bằng chứng.',
-          'Diagnose the failed cases and propose a source fix. Preserve expectations. Identify missing evidence.',
-          '失敗の原因と修正案を示し、期待値は変更しないでください。根拠不足を明記してください。',
-        );
-        const details = rows
-          .map(
-            (r) =>
-              r.id +
-              ' ' +
-              (r.expected.length < 200
-                ? (r.input.length + r.expected.length < 320 ? r.input : '…') + ' → ' + r.expected
-                : ''),
-          )
-          .join('\n');
-        const question =
-          intro +
-          '\n' +
-          target.name +
-          '\n' +
-          (intro.length + target.name.length + details.length + 2 <= 500
-            ? details
-            : rows.map((r) => r.id).join(', '));
-        const diagnose = action(
-          t(
-            'Xem câu hỏi phân tích lỗi với AI',
-            'Review failure question for AI',
-            'AI への失敗分析の質問を確認',
-          ),
-          () => ask(question),
-        );
-        diagnose.className = 'test-diagnose';
-        status.after(diagnose);
-      }
-      if ('saved' in data && data.saved === true && !box.querySelector('.test-refresh')) {
-        guide.show(
-          'ready',
-          t(
-            'Đã lưu file. Để thêm ca mới, tải lại danh sách hàm rồi chọn lại hàm cần kiểm thử.',
-            'File saved. To add more cases, refresh the list and select the function again.',
-            '保存しました。ケースを追加するには、一覧を更新して関数を選び直します。',
-          ),
-        );
-        action(reload, refreshTargets).className = 'test-refresh';
-      }
-    }
-    const timeout = window.setTimeout(failed, 10000);
-    closeReview = dispose;
-    dialog.oncancel = dispose;
-    window.addEventListener('message', receive);
-    document.body.append(form);
-    try {
-      dialog.showModal();
-      close.focus();
-      form.submit();
-    } catch {
-      failed();
-    } finally {
-      form.remove();
-    }
+    closeReview = openApproval({
+      parent: box,
+      locale,
+      port,
+      key,
+      title,
+      cases: approved.cases,
+      current: () => !signal.aborted && approved === review.locked,
+      closed(failed) {
+        closeReview = undefined;
+        if (failed) status.textContent = approvalUnavailable(locale);
+      },
+      message({ status: text, saved, duplicate, run }) {
+        status.textContent = text;
+        box.querySelector('.test-diagnose')?.remove();
+        coverage.update(run, !run && duplicate);
+        const ids = run?.failed ?? [];
+        const rows = approved.cases.filter((row) => ids.includes(row.id));
+        if (ask && rows.length) {
+          const diagnose = action(
+            t(
+              'Xem câu hỏi phân tích lỗi với AI',
+              'Review failure question for AI',
+              'AI への失敗分析の質問を確認',
+            ),
+            () => ask(failureQuestion(locale, target.name, rows)),
+          );
+          diagnose.className = 'test-diagnose';
+          status.after(diagnose);
+        }
+        if (saved && !box.querySelector('.test-refresh')) {
+          guide.show(
+            'ready',
+            t(
+              'Đã lưu file. Để thêm ca mới, tải lại danh sách rồi chọn lại mục cần kiểm thử.',
+              'File saved. To add more cases, refresh the list and select the target again.',
+              '保存しました。ケースを追加するには、一覧を更新して対象を選び直します。',
+            ),
+          );
+          action(reload, refreshTargets).className = 'test-refresh';
+        }
+      },
+    });
   }
   // Scroll just the inspector. A sticky toolbar may already cover the start of the draft.
   function reveal(focus: HTMLElement) {
@@ -287,20 +134,18 @@ export function draftPanel(
       anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - bar.offsetHeight - 12;
     focus.focus({ preventScroll: true });
   }
-  const label = isRendered(target)
-    ? t(
-        'Sinh Component Test với AI',
-        'Generate component tests with AI',
-        'AI でコンポーネントテストを生成',
-      )
-    : t('Sinh Unit Test với AI', 'Generate unit tests with AI', 'AI で単体テストを生成');
+  const label = t(
+    'Sinh Component Test với AI',
+    'Generate component tests with AI',
+    'AI でコンポーネントテストを生成',
+  );
   /** Names for form cases come from the approved result, so they need no provider. */
   const provider = !!report.generation && !target.renderForm;
   const environment: LocalSetup = {};
   // An unfinished endpoint table must not fall back to the shared response.
   let blocked = false;
   // A form test uses the providers of the application and blocks every request.
-  if (isRendered(target) && !target.renderForm) {
+  if (!target.renderForm) {
     const options = add('details', '', parent);
     add(
       'summary',
@@ -388,30 +233,19 @@ export function draftPanel(
     options.append(fixtures.element);
     box.before(options);
   }
-  function preview(approved?: Preview, local = false) {
+  function preview(approved?: DraftPreview, local = false) {
     if (!review.locked || work || blocked || (!local && !provider)) return;
     void run(
       {
         action: 'preview',
         ...(local ? { local: { ...environment } } : {}),
-        format: runner,
+        format: 'vitest',
         graph: review.locked.revision,
         language: locale,
         cases: review.locked.cases.map((c) => ({ ...c })),
       },
       approved,
     );
-  }
-  if (target.kind === 'unit') {
-    const select = add('select', '', bar);
-    select.setAttribute('aria-label', t('Trình chạy test', 'Test runner', 'テストランナー'));
-    for (const name of ['Vitest', 'Jest']) add('option', name, select).value = name.toLowerCase();
-    select.onchange = () => {
-      runner = select.value === 'jest' ? 'jest' : 'vitest';
-      guide.runner(runner === 'jest' ? 'Jest' : 'Vitest');
-      box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
-      start();
-    };
   }
   const entry = action(
     label,
@@ -487,7 +321,7 @@ export function draftPanel(
     guide.show(stage === 'generating' ? 'preview' : stage, hint);
   }
   const cancel = t('Hủy', 'Cancel', 'キャンセル');
-  function showRetry(message: string, approved: Preview | undefined, focused: boolean) {
+  function showRetry(message: string, approved: DraftPreview | undefined, focused: boolean) {
     steps(
       'preview',
       t(
@@ -522,9 +356,8 @@ export function draftPanel(
     if (approved) action(t('Xem lại dữ liệu', 'Review data', '送信内容を確認'), () => preview());
     if (focused) reveal(retry);
   }
-  async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>, approved?: Preview) {
+  async function run(intent: DraftRequest, approved?: DraftPreview) {
     if (signal.aborted || !review.locked || work) return;
-    comparison.cancel();
     coverage.update();
     const controller = new AbortController();
     work = controller;
@@ -570,30 +403,21 @@ export function draftPanel(
     }
     action(cancel, () => start(t('Đã hủy.', 'Cancelled.', 'キャンセルしました。'), true));
     reveal(box);
-    let error = 'SOURCE_CHANGED';
-    const response = await request(report.snapshot, report.inspection, target.id, {
+    const answer = await requestDraft({
+      request,
+      report,
+      review,
+      target,
+      runner: 'vitest',
       intent,
       signal: controller.signal,
-      failed: (code) => {
-        error = code;
-      },
     }).finally(() => window.clearInterval(clock));
     if (controller.signal.aborted || signal.aborted || work !== controller || !review.locked)
       return;
     work = undefined;
     const focused = box.matches(':focus-within');
-    const draft = response?.draft;
-    if (
-      !draft ||
-      response.graph !== review.revision ||
-      (draft.runner ?? 'vitest') !== runner ||
-      draft.target !== target.id ||
-      (intent.action === 'generate'
-        ? draft.stage !== 'ready' || draft.grant !== intent.grant
-        : intent.local
-          ? draft.stage !== 'ready' || draft.destination !== null
-          : draft.stage !== 'preview')
-    ) {
+    if ('error' in answer) {
+      const { error } = answer;
       if (error === 'SOURCE_CHANGED') {
         start(
           t(
@@ -626,6 +450,7 @@ export function draftPanel(
         focused,
       );
     }
+    const { draft } = answer;
     // Retry is explicit consent for the same request. The previous grant was consumed.
     if (
       draft.stage === 'preview' &&
@@ -639,10 +464,7 @@ export function draftPanel(
       return;
     }
     box.toggleAttribute('data-local', !draft.destination);
-    if (!draft.destination) {
-      guide.local();
-      guide.runner(runner === 'jest' ? 'Jest' : 'Vitest');
-    }
+    if (!draft.destination) guide.local();
     steps(
       draft.stage,
       draft.stage === 'preview'
@@ -748,13 +570,13 @@ export function draftPanel(
           t(
             'Bấm mã ca để xem dòng kiểm tra. Chọn “' +
               title +
-              '”, duyệt phần ghi file rồi bấm “Chạy Vitest”.',
+              '”, kiểm tra mã rồi duyệt một lần để ghi và chạy.',
             'Select a case ID to locate its assertion. Choose “' +
               title +
-              '”, review the changes, then run Vitest.',
+              '” and review the code. One approval saves and runs it.',
             'ケース ID で検証行を表示します。「' +
               title +
-              '」で変更を確認し、保存してから Vitest を実行します。',
+              '」でコードを確認すると、1 回の承認で保存と実行を行います。',
           ),
         );
       }
@@ -770,73 +592,26 @@ export function draftPanel(
         ),
       );
     }
-    const code = add('pre');
-    code.tabIndex = 0;
-    code.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
-    paintBlock(code, [{ code: draft.code, line: 1, verbatim: true }]);
-    function selectCode(first: Node, last: Node) {
-      code.focus({ preventScroll: true });
-      const range = document.createRange();
-      range.setStartBefore(first);
-      range.setEndAfter(last);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    code.onkeydown = (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-        event.preventDefault();
-        selectCode(code, code);
-      }
-    };
-    const links = add('div');
-    links.className = 'test-lines';
-    for (const { id, line } of draft.lines) {
-      const row = code.children.item(line - 1);
-      if (!(row instanceof HTMLElement)) continue;
-      row.dataset['assertion'] = id;
-      action(
-        id + ' · L' + line,
-        () => {
-          let last = row;
-          while (
-            !last.textContent?.trimEnd().endsWith(';') &&
-            last.nextElementSibling instanceof HTMLElement
-          )
-            last = last.nextElementSibling;
-          selectCode(row, last);
-          const body = parent.closest<HTMLElement>('#panel-body');
-          if (body && code.getBoundingClientRect().top < bar.getBoundingClientRect().bottom)
-            body.scrollTop +=
-              code.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4;
-          code.scrollTop += row.getBoundingClientRect().top - code.getBoundingClientRect().top - 28;
-        },
-        links,
-      );
-    }
-    const copy = action(
-      t('Sao chép mã', 'Copy code', 'コードをコピー'),
+    const { code, links, copy } = draftCode(
+      locale,
+      draft,
+      t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'),
       () => {
-        if (signal.aborted || !review.locked || !code.isConnected) return;
-        void Promise.resolve()
-          .then(() => navigator.clipboard.writeText(draft.code))
-          .then(() => {
-            copy.textContent = t('Đã sao chép', 'Copied', 'コピー済み');
-          })
-          .catch(() => {
-            selectCode(code, code);
-            copy.textContent = t('Dùng Ctrl/Cmd+C', 'Use Ctrl/Cmd+C', 'Ctrl/Cmd+C でコピー');
-          });
+        const body = parent.closest<HTMLElement>('#panel-body');
+        if (body && code.getBoundingClientRect().top < bar.getBoundingClientRect().bottom)
+          body.scrollTop +=
+            code.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4;
       },
-      header,
+      () => !signal.aborted && !!review.locked,
     );
+    box.append(code, links);
+    header.append(copy);
     if (!permissions) copy.className = 'test-primary';
     action(t('Tạo lại', 'Start over', '再作成'), () => start('', true));
     if (focused) reveal(box);
   }
   start();
   return () => {
-    comparison.refresh();
     if (last !== review.locked) {
       last = review.locked;
       start('', !!last);

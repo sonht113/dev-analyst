@@ -31,7 +31,7 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
   const list = add(element, 'ol');
   list.setAttribute('aria-label', t('Các bước kiểm thử', 'Testing steps', 'テストの手順'));
   const steps = [
-    ['choose', t('Chọn hàm', 'Select', '対象選択')],
+    ['choose', t('Chọn', 'Select', '対象選択')],
     ['review', t('Duyệt ca', 'Review', 'ケース確認')],
   ] as const;
   const stages = generation
@@ -43,7 +43,7 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
   }));
   const hint = add(element, 'p');
   hint.setAttribute('aria-live', 'polite');
-  function show(stage: 'choose' | 'review' | 'preview' | 'ready', instruction: string) {
+  function show(stage: 'review' | 'preview' | 'ready', instruction: string) {
     const current = items.findIndex((item) => item.stage === stage);
     items.forEach(({ node }, index) => {
       if (index === current) node.setAttribute('aria-current', 'step');
@@ -52,17 +52,14 @@ export function testGuide(locale: DisplayLanguage, generation: boolean) {
     });
     hint.textContent = instruction;
   }
-  function runner(name: 'Vitest' | 'Jest') {
-    const final = items.find((i) => i.stage === 'ready');
-    if (final) final.node.textContent = name;
-  }
   function local() {
     if (items.some((item) => item.stage === 'ready')) return;
     items.push({ stage: 'ready', node: add(list, 'li', 'Vitest') });
   }
-  return { element, show, runner, local };
+  return { element, show, local };
 }
 
+/** Cases of a component, form or control. Functions have their own screen in the unit panel. */
 export function showScenarios(
   host: HTMLElement,
   locale: DisplayLanguage,
@@ -77,10 +74,7 @@ export function showScenarios(
   const { t, expected } = words(locale);
   host.replaceChildren();
   host.className = 'test-review';
-  const guide = testGuide(
-    locale,
-    generation && (target.kind === 'unit' || (isRendered(target) && !target.renderForm)),
-  );
+  const guide = testGuide(locale, generation && isRendered(target) && !target.renderForm);
   host.append(guide.element);
   const heading = add(
     host,
@@ -212,7 +206,7 @@ export function showScenarios(
         ),
       }[target.formIssue],
     );
-  if (target.kind === 'component' && !isRendered(target)) {
+  if (!isRendered(target)) {
     guide.show(
       'review',
       t(

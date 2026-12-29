@@ -193,6 +193,10 @@ export function suggestCases(
   if (result.shape) plan.resultShape = result.shape;
   const base = plan.parameters.map((p) => sample(p.shape));
   const unique = new Set<string>();
+  const only = plan.parameters.length === 1 ? plan.parameters[0]?.shape : undefined;
+  const fields = only?.kind === 'array' ? only.item : only;
+  const read = new Set<string>();
+  let followed = true;
   function add(args: Data[], kind: TestScenario['kind'], rule = 0) {
     const input = JSON.stringify(args);
     if (unique.has(input)) return;
@@ -201,8 +205,16 @@ export function suggestCases(
       plan.omitted++;
       return;
     }
-    const expected = inferValue(checker, node, args, budget);
+    const records = new Set<unknown>(Array.isArray(args[0]) ? args[0] : args);
+    const expected = inferValue(checker, node, args, budget, {
+      condition: ({ outcome }) => outcome,
+      read(from, key) {
+        if (key !== undefined && records.has(from)) read.add(key);
+      },
+      stop: () => undefined,
+    });
     if (expected === undefined) plan.partial = true;
+    followed &&= expected !== undefined;
     plan.cases.push({
       kind,
       input,
@@ -358,5 +370,9 @@ export function suggestCases(
     }
   }
   if (!plan.cases.length) add(base, 'base');
+  if (followed && fields?.kind === 'record') {
+    const reads = Object.keys(fields.fields).filter((name) => read.has(name));
+    if (reads.length) plan.reads = reads;
+  }
   return plan;
 }
