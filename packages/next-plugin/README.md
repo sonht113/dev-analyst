@@ -2,7 +2,7 @@
 
 Development-only DevAnalyst integration for Next.js App Router client JSX, using a public custom development server and compiler loader.
 
-This documentation covers `0.1.0-beta.11`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.12`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 Requires `next` `^15.5.0 || ^16.4.6` and `react` `^19.0.0`. The other `@devanalyst/*` packages are installed automatically.
 
@@ -45,7 +45,7 @@ DevAnalyst is development-only. AI is opt-in, source access is bounded by explic
 
 Use the [source tools and API impact guide](https://sonht113.github.io/dev-analyst/guide/qa/) to inspect hidden controls, review business flows and trace API references. [Project terminology](https://sonht113.github.io/dev-analyst/guide/configuration/#tu-dien) also works offline.
 
-Version 0.1.0-beta.11 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
+Version 0.1.0-beta.12 supports manual switching and opt-in fallback between Claude Code and Codex CLI. Codex requires a ChatGPT file login and native CLI 0.177.4 on macOS or 0.177.3/0.177.4 on [Windows x64](https://github.com/sonht113/dev-analyst/blob/master/docs/adr/0048-windows-codex.md). With automatic fallback, both destinations can receive permitted source and questions. Each edit request stays with the provider chosen for that edit. See [provider settings](https://github.com/sonht113/dev-analyst/blob/master/docs/configuration.md#ai-providers).
 
 Since beta.11, the **Tests** tab drafts Vitest or Jest tests from the selected element without AI. Set `inspector.layout` to `'ide'` to see it. Writing, merging and running tests are separate permissions, off by default. See the [testing guide](https://sonht113.github.io/dev-analyst/guide/tests/).
 

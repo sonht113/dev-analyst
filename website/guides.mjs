@@ -40,7 +40,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản <code>0.1.0-beta.11</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản <code>0.1.0-beta.12</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -195,7 +195,7 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.11</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.12</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
@@ -402,6 +402,18 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
         <p>Mở <strong>Chi tiết kỹ thuật</strong> để xem hàm xử lý, payload và vị trí nguồn. Nếu có hộp thoại xác nhận, thao tác tiếp theo là một bước riêng được suy ra từ trạng thái dùng chung. Hãy kiểm tra thực tế trước khi kết luận yêu cầu đã được gửi.</p>`,
       },
       {
+        id: 'bang-chung-request',
+        title: 'Địa chỉ API này chắc chắn tới đâu?',
+        body: `<p>Từ beta.12, chọn bước <strong>gọi API</strong> trên sơ đồ. Nhãn cạnh tên file cho biết method và địa chỉ có đủ bằng chứng trong mã nguồn hay không.</p>
+        <table><thead><tr><th scope="col">Nhãn</th><th scope="col">Ý nghĩa</th><th scope="col">Ví dụ</th></tr></thead><tbody>
+        <tr><th scope="row">Đã xác minh</th><td>Method và địa chỉ có đủ trong mã đã đọc.</td><td><code>fetch('/api/orders')</code></td></tr>
+        <tr><th scope="row">Suy luận</th><td>Địa chỉ dựa trên một giả định được ghi rõ.</td><td><code>baseURL</code> lấy từ biến môi trường</td></tr>
+        <tr><th scope="row">Chưa xác định</th><td>Địa chỉ chỉ có khi chạy, hoặc bị đổi trước khi gửi.</td><td>Interceptor thêm <code>/v2</code> vào đường dẫn</td></tr>
+        </tbody></table>
+        <p>Bên dưới là đường gọi từ nút tới request và vị trí của từng giả định. Bấm một vị trí để mở trong editor. Biến môi trường chỉ hiện tên, không hiện giá trị. Các request gửi mà không chờ nhau có dòng <strong>Bắt đầu cùng lúc</strong>.</p>
+        ${callout('Nhãn này nói về mã nguồn', 'Đã xác minh không có nghĩa là request đã gửi hay máy chủ đã lưu dữ liệu. Kiểm tra trong Network. Interceptor nằm ngoài các file mà màn hình dùng tới có thể không được thấy.')}`,
+      },
+      {
         id: 'anh-huong-api',
         title: 'API thay đổi thì cần kiểm thử lại ở đâu?',
         body: `<p>Mở <strong>Ảnh hưởng API</strong> và nhập <code>POST /api/next-orders</code>. Nếu thay đổi cách gửi dữ liệu, hãy bắt đầu từ nhóm thao tác. Nếu cấu trúc phản hồi đổi, kiểm tra thêm nhóm hiển thị.</p>
@@ -487,6 +499,17 @@ Danh sách rỗng có doanh thu bằng 0.
 | \`[[]]\` | \`0\`      |`,
 )}
         <p><code>input</code> là mảng đối số JSON của hàm. Tên test sinh ra có ID và phiên bản, ví dụ <code>[REV-01 v1]</code>, để biết test nào kiểm tra quy tắc nào. Mô tả quy tắc ở lại trong trình duyệt, không gửi tới dev server hay AI.</p>`,
+      },
+      {
+        id: 'so-voi-source',
+        title: 'Code có đúng với đáp án đã duyệt không?',
+        body: `<p>Từ beta.12, bấm <strong>So đáp án với source</strong> sau khi xác nhận bộ ca. Cần ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã trên máy, không chạy code dự án và không gọi AI.</p>
+        <p>Ví dụ, quy tắc cho phép duyệt từ 100.000.000 nhưng code viết <code>amount &gt; 100_000_000</code>. Ca đúng mốc sẽ hiện <strong>Lệch</strong>, kèm điều kiện, vị trí và gợi ý đổi thành <code>&gt;=</code>.</p>
+        <ul>
+          <li><strong>Chưa xác định</strong> nghĩa là Inspector không tính được biểu thức, thường là định dạng chữ hoặc ngày. Hãy chạy test để kiểm tra ca đó.</li>
+          <li><strong>Chưa có ca nào đúng mốc</strong> liệt kê các mốc số trong code chưa có ví dụ. Hỏi lại người phụ trách nghiệp vụ rồi thêm ca.</li>
+        </ul>
+        <p>Gợi ý là suy luận từ mã nguồn. Đối chiếu lại quy tắc trước khi sửa code hoặc đáp án. Tính năng này áp dụng cho hàm độc lập.</p>`,
       },
       {
         id: 'doc-ket-qua',
@@ -673,6 +696,16 @@ DEVANALYST_RUNTIME_TEXT=0`,
           <li>Với Vite, kiểm tra <code>devanalyst()</code> trong <code>vite.config.ts</code>. Với Next, kiểm tra cả wrapper <code>dev.mjs</code>, <code>withDevAnalyst</code> và <code>&lt;DevAnalystClient /&gt;</code>.</li>
           <li>Kiểm tra terminal tìm <code>INVALID_CONFIG</code> hoặc lỗi bind port. Sửa config hoặc dùng port loopback còn trống rồi restart.</li>
         </ol>`,
+      },
+      {
+        id: 'phan-tich-cham',
+        title: 'Phân tích chậm, lỗi hoặc mất kết nối',
+        body: `<p>Từ beta.12, panel tự hiện kết quả khi phân tích xong, kể cả khi phải chờ lâu. Bạn không cần chọn lại phần tử.</p>
+        <ul>
+          <li>Nếu phân tích lỗi, bấm <strong>Phân tích lại</strong>.</li>
+          <li>Nếu mất kết nối và đã hết lượt tự thử, kiểm tra dev server còn chạy rồi bấm <strong>Kết nối lại</strong>.</li>
+        </ul>
+        <p>Ghi file, chạy test, hoàn tác và gửi câu hỏi cho AI không tự chạy lại sau khi kết nối.</p>`,
       },
       {
         id: 'mapping-unknown',

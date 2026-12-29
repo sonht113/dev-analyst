@@ -8,6 +8,19 @@ Treat the new names as separate packages and check trusted publishing for each o
 
 Once the new packages are available, replace the old direct dependencies and all matching imports together, including `devanalyst.config.ts`, Vite or Next configuration, Next's dev server and the `/client` entry. Reinstall to update the lockfile. The CLI remains `devanalyst`. Existing applications can stay on the original packages until they migrate.
 
+## 0.1.0-beta.12
+
+All nine active packages move from `0.1.0-beta.11` to `0.1.0-beta.12`, prepared on 2026-12-29. The documentation, website and [`examples/react-ja`](../examples/react-ja/README.md) already name this version, so tag the release soon after merging them. Check the [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. This section does not confirm publication. Publication needs a passing Full verification on the commit to be tagged and the owner's approval.
+
+**Before tagging**, configure [trusted publishing](#automated-publication-trusted-publishing) for all nine `@devanalyst/*` packages and push the tag on the same day. The workflow could not upload beta.11, and a new configuration expires if no publish succeeds within 2 days.
+
+The [changelog](../CHANGELOG.md) lists the changes. Requests in the Business tab state how certain their address is ([ADR 0097](adr/0097-request-trace-evidence.md)), approved answers can be compared with source ([ADR 0096](adr/0096-approved-rule-comparison.md)), and a slow or failed analysis recovers without another selection ([ADR 0095](adr/0095-slow-analysis-recovery.md)). Package names, peer dependency ranges and permissions stay the same, so upgrading from beta.11 needs no configuration change. Two differences are visible after an upgrade:
+
+- Requests whose base address comes from an environment variable are now inferred and show the variable name. Earlier versions showed the path alone. Static results in the persistent cache are computed again.
+- Next.js applications now follow the `bridge` section of `devanalyst.config.ts`, which was ignored before. Check its port and retry settings if the file has one.
+
+Known limits are in [remaining limitations](remaining-limitations.md).
+
 ## 0.1.0-beta.11
 
 **Published on 2026-12-28** from [commit 11de5fd](https://github.com/sonht113/dev-analyst/commit/11de5fd) (tag `v0.1.0-beta.11`), after all 30 Full verification jobs passed on that commit. All nine active packages move from `0.1.0-beta.10` to `0.1.0-beta.11`, and both `latest` and `beta` point to it.
