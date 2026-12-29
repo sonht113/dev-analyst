@@ -53,6 +53,23 @@ function formTitle(row: { id: string; expected: string }, plan: TestPlan) {
   const suggestion = row.id.startsWith('R') ? plan.cases[Number(row.id.slice(1)) - 1] : undefined;
   return suggestion?.kind === 'empty' ? 'blocks the untouched form' : 'blocks the submission';
 }
+/** Say what the case checks, so a failure is clear without opening the file. */
+function unitTitle(name: string, row: { input: string; expected: string }, language: string) {
+  const { input, expected } = row;
+  const call = name + '(' + input.slice(1, -1) + ')';
+  if (call.length <= 60 && expected.length <= 40) return call + ' → ' + expected;
+  if (expected.length <= 60)
+    return language === 'vi'
+      ? 'trả về ' + expected
+      : language === 'ja'
+        ? expected + ' を返す'
+        : 'returns ' + expected;
+  return language === 'vi'
+    ? 'đúng kết quả đã duyệt'
+    : language === 'ja'
+      ? '確認済みの期待値と一致する'
+      : 'matches the approved result';
+}
 export async function testDraft(options: {
   config: DevAnalystConfig;
   workspaceRoot: string;
@@ -180,11 +197,7 @@ export async function testDraft(options: {
               ? row.expected === 'true'
                 ? 'calls the handler once'
                 : 'skips the handler'
-              : language === 'vi'
-                ? 'Đúng kết quả đã duyệt'
-                : language === 'ja'
-                  ? '確認済みの期待値と一致する'
-                  : 'matches the approved result',
+              : unitTitle(target.name, row, language),
         })),
         ...(isRendered(target) ? { environment: local } : {}),
       },

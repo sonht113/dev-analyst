@@ -93,7 +93,7 @@ function setup() {
   return { review, answer, open, panel, confirm, reply, compare, state };
 }
 
-it('compares only confirmed answers that came from a person', () => {
+it('offers a comparison only for answers that came from a person', () => {
   const { review, panel, confirm } = setup();
   panel.refresh();
   expect(panel.element.hidden).toBe(true);
@@ -196,8 +196,19 @@ it('reports failures, keeps the action available and drops an outdated answer', 
   if (first) review.edit(first, { expected: 'true' });
   panel.refresh();
   expect(answer.mock.calls[2]?.[3]?.signal.aborted).toBe(true);
-  expect(panel.element.hidden).toBe(true);
   finish(reply(boundary));
   await Promise.resolve();
   expect(panel.element.querySelector('table')).toBeNull();
+  // The edited answers are approved by choosing the button again.
+  expect(panel.element.hidden).toBe(false);
+  expect(review.locked).toBeUndefined();
+  answer.mockResolvedValueOnce(reply(boundary));
+  compare();
+  await vi.waitFor(() => expect(panel.element.querySelector('table')).not.toBeNull());
+  expect(review.locked).toBeDefined();
+  const last = answer.mock.calls[3]?.[3]?.intent;
+  expect(last?.action === 'compare' && last.compare.cases.map((item) => item.expected)).toEqual([
+    'true',
+    'true',
+  ]);
 });

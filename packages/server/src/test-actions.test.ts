@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createWorkspaceAccess } from '@devanalyst/analyzer';
+import { buildVitestDraft, createWorkspaceAccess, planVitestMerge } from '@devanalyst/analyzer';
 import { bridgeOptionsSchema } from '@devanalyst/core';
 import { expect, it, vi } from 'vitest';
 import { startLocalBridge } from './bridge.js';
@@ -33,6 +33,127 @@ function ready(): ReadyDraft {
   };
 }
 
+/** Send the forms that the page and the approval frame submit. */
+function poster(port: number, parent: string) {
+  const origin = 'http://127.0.0.1:' + port;
+  return (review: boolean, key: string, user = true, extra = {}, from = review ? parent : origin) =>
+    new Promise<string>((done, reject) => {
+      const data = new URLSearchParams({ key, language: 'en', ...extra }).toString();
+      const req = request(
+        origin + '/__devanalyst/test-' + (review ? 'review' : 'decision'),
+        {
+          method: 'POST',
+          headers: {
+            Origin: from,
+            'Sec-Fetch-Dest': 'iframe',
+            ...(user ? { 'Sec-Fetch-User': '?1' } : {}),
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Content-Length': Buffer.byteLength(data),
+          },
+        },
+        (res) => {
+          let html = '';
+          res.setEncoding('utf8');
+          res.on('data', (value: string) => {
+            html += value;
+          });
+          res.once('error', reject);
+          res.once('end', () => done(html || String(res.statusCode)));
+        },
+      );
+      req.once('error', reject);
+      req.end(data);
+    });
+}
+
+it('saves and runs with one approval, then updates and runs the changed case the same way', async () => {
+  // Vitest resolves from the workspace, so the isolated project stays inside it.
+  const root = await mkdtemp(resolve('tests/fixtures/.test-approval-'));
+  const source = {
+    include: ['*.ts'],
+    exclude: [],
+    writeTests: true,
+    runTests: true,
+    mergeTests: true,
+  };
+  const parent = 'http://localhost:5173';
+  let port = 0;
+  const actions = createTestActions(root, createWorkspaceAccess(root, source), source, () => port);
+  const bridge = await startLocalBridge({
+    testActions: actions,
+    settings: bridgeOptionsSchema.parse({ port: 0 }),
+    origins: () => [parent],
+    onEvent: () => undefined,
+    onError: (e) => {
+      throw e;
+    },
+  });
+  port = bridge.port;
+  const post = poster(port, parent);
+  const file = join(root, 'fee.test.ts');
+  const target = {
+    id: randomUUID(),
+    name: 'fee',
+    kind: 'unit' as const,
+    reason: 'standalone' as const,
+    revision: '1'.repeat(64),
+    via: [],
+    manifests: [],
+    tests: [],
+    source: { file: 'fee.ts', start: { line: 1, column: 17 }, end: null },
+  };
+  /** Approve through the same page as a user: one form, one click. */
+  async function approve(expected: string, button: string) {
+    const cases = [{ id: 'R1', input: '[50]', expected }];
+    const names = { suite: 'fee', cases: [{ id: 'R1', title: 'fee(50) → ' + expected }] };
+    const draft: ReadyDraft = {
+      stage: 'ready',
+      target: target.id,
+      grant: randomUUID(),
+      destination: null,
+      ...buildVitestDraft(target, cases, names),
+    };
+    actions.register(
+      'user',
+      draft,
+      async () => true,
+      (original) => planVitestMerge(original, draft.file, target, cases, names),
+      'fee.ts',
+    );
+    const html = await post(true, draft.grant);
+    expect(html.match(/<button disabled>[^<]+/g)).toEqual(['<button disabled>' + button]);
+    expect(html).toContain('Project code runs with your local privileges');
+    const key = /name="key" value="([^"]+)"/.exec(html)?.[1];
+    if (!key) throw Error('Missing approval');
+    return post(false, key);
+  }
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    await writeFile(
+      join(root, 'fee.ts'),
+      'export function fee(total: number) {\n  return total >= 100 ? 0 : 20;\n}\n',
+    );
+    const wrong = await approve('30', 'Write file and run');
+    expect(wrong).toContain('0/1 passed');
+    expect(wrong).toContain('R1 · L6 FAIL');
+    expect(wrong).toContain('<button disabled>Run again</button>');
+    await writeFile(file, (await readFile(file, 'utf8')) + "it('by hand', () => {});\n");
+    const fixed = await approve('20', 'Update file and run');
+    expect(fixed).toContain('1/1 passed');
+    expect(fixed).toContain('Other tests in the file 1 PASS · 0 FAIL · 0 SKIP');
+    const saved = await readFile(file, 'utf8');
+    expect(saved).toContain('it("R1 · fee(50) → 20"');
+    expect(saved).toContain('expect(subject(50)).toBe(20);');
+    expect(saved).toContain("it('by hand', () => {});");
+    expect(saved).not.toContain('30');
+    expect(await approve('20', 'Run Vitest')).toContain('1/1 passed');
+    expect(await readFile(file, 'utf8')).toBe(saved);
+  } finally {
+    await bridge.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 60000);
+
 it.each([false, true])(
   'requires isolated one-use approval and rechecks the exact original with merge permission %s',
   async (mergeTests) => {
@@ -58,41 +179,7 @@ it.each([false, true])(
       },
     });
     port = bridge.port;
-    const origin = 'http://127.0.0.1:' + port;
-    const post = (
-      review: boolean,
-      key: string,
-      user = true,
-      extra = {},
-      from = review ? parent : origin,
-    ) =>
-      new Promise<string>((done, reject) => {
-        const data = new URLSearchParams({ key, language: 'en', ...extra }).toString();
-        const req = request(
-          origin + '/__devanalyst/test-' + (review ? 'review' : 'decision'),
-          {
-            method: 'POST',
-            headers: {
-              Origin: from,
-              'Sec-Fetch-Dest': 'iframe',
-              ...(user ? { 'Sec-Fetch-User': '?1' } : {}),
-              'Content-Type': 'application/x-www-form-urlencoded',
-              'Content-Length': Buffer.byteLength(data),
-            },
-          },
-          (res) => {
-            let html = '';
-            res.setEncoding('utf8');
-            res.on('data', (value: string) => {
-              html += value;
-            });
-            res.once('error', reject);
-            res.once('end', () => done(html || String(res.statusCode)));
-          },
-        );
-        req.once('error', reject);
-        req.end(data);
-      });
+    const post = poster(port, parent);
     try {
       const draft = ready(),
         file = join(root, draft.file);
@@ -125,21 +212,27 @@ it.each([false, true])(
       await writeFile(file, 'manual');
       expect(await post(true, draft.grant)).toContain('Source changed');
       expect(await readFile(file, 'utf8')).toBe('manual');
-      const plan = () => ({
+      const plan = (original: string) => ({
         kind: 'merge' as const,
         suite: 'Group',
         lines: [{ id: 'R1', line: 5, title: 'R1 · one' }],
         skipped: [],
+        updates: [{ id: 'R2', line: 2, before: '</pre>old', after: 'new' }],
+        tests: [{ id: 'R2', line: 2 }],
+        content: original + '\n// appended',
         addition: '\n// appended',
       });
       actions.register('user', draft, async () => true, plan);
       const initial = await post(true, draft.grant);
       if (!mergeTests) {
         expect(initial).toContain('File differs');
-        expect(initial).not.toContain('Merge into existing file');
+        expect(initial).not.toContain('Update file');
       } else {
         const decisionKey = (html: string) => {
-          expect(html).toContain('Merge into existing file');
+          expect(html).toContain('<button disabled>Update file</button>');
+          expect(html).toContain('Updated R2 · Added R1');
+          expect(html).toContain('- &lt;/pre&gt;old');
+          expect(html).toContain('+ new');
           const value = /name="key" value="([^"]+)"/.exec(html)?.[1];
           if (!value) throw Error('Missing merge approval');
           return value;
@@ -160,7 +253,7 @@ it.each([false, true])(
           owners.push(actions.writer(draft.file, hash));
         };
         try {
-          expect(await post(false, merged)).toContain('Merged into');
+          expect(await post(false, merged)).toContain('Test file updated');
           owners.push(actions.writer(draft.file, hash));
           expect(owners).toEqual(['user', 'user']);
           expect(actions.writer(draft.file, 'another revision')).toBeUndefined();
@@ -183,7 +276,7 @@ it.each([false, true])(
           }),
         );
         const covered = await post(true, draft.grant);
-        expect(covered).toContain('All cases already exist');
+        expect(covered).toContain('already has these cases');
         expect(covered).toContain('appended');
         expect(covered).not.toContain('&lt;script&gt;');
         expect(covered).not.toContain('Run Vitest');
@@ -254,15 +347,64 @@ it('reports an existing test only when its suite and title identify one result',
   expect(verdict(report('passed', true), 0, file, draft, 9)).toEqual({
     failed: [],
     duration: 9,
-    existing: { passed: 4, failed: 0, skipped: 1 },
+    existing: { passed: 3, failed: 0, skipped: 1 },
     unmatched,
   });
   expect(verdict(report('failed', false), 1, file, draft, 9)).toMatchObject({
     failed: ['R1'],
-    existing: { passed: 3, failed: 1 },
+    existing: { passed: 3, failed: 0 },
     unmatched,
   });
   expect(verdict(report('failed', false), 0, file, draft, 9)).toBe('error');
   expect(verdict(report('unknown', true), 0, file, draft, 9)).toBe('error');
   expect(verdict(report('', true, []), 0, file, draft, 9)).toBe('error');
+});
+
+it('matches updated, kept and new cases of one file and counts the other tests apart', () => {
+  const file = resolve('orders.test.ts');
+  const merged = {
+    kind: 'merge' as const,
+    content: '',
+    addition: '// new',
+    suite: 'New',
+    updates: [{ id: 'R1', line: 3, before: 'a', after: 'b' }],
+    tests: [
+      { id: 'R1', line: 3, path: ['orders', 'R1 · one'] },
+      { id: 'R2', line: 4, path: ['orders', 'two'] },
+    ],
+    skipped: ['R2'],
+    lines: [{ id: 'R3', line: 9, title: 'R3 · three' }],
+  };
+  const report = (updated: string, manual: string) =>
+    JSON.stringify({
+      success: updated === 'passed' && manual === 'passed',
+      testResults: [
+        {
+          name: file,
+          assertionResults: [
+            { ancestorTitles: ['orders'], title: 'R1 · one', status: updated },
+            { ancestorTitles: ['orders'], title: 'two', status: 'passed' },
+            { ancestorTitles: ['orders'], title: 'by hand', status: manual },
+            { ancestorTitles: ['New'], title: 'R3 · three', status: 'passed' },
+          ],
+        },
+      ],
+    });
+  const draft = { ...ready(), merged };
+  expect(verdict(report('passed', 'passed'), 0, file, draft, 9)).toEqual({
+    failed: [],
+    duration: 9,
+    existing: { passed: 1, failed: 0, skipped: 0 },
+    unmatched: [],
+  });
+  expect(verdict(report('failed', 'failed'), 1, file, draft, 9)).toMatchObject({
+    failed: ['R1'],
+    existing: { passed: 0, failed: 1, skipped: 0 },
+  });
+  // Without new cases the file has no suite of its own.
+  const only = { ...draft, merged: { ...merged, addition: '', suite: '', lines: [] } };
+  expect(verdict(report('passed', 'passed'), 0, file, only, 9)).toMatchObject({
+    failed: [],
+    existing: { passed: 2, failed: 0, skipped: 0 },
+  });
 });

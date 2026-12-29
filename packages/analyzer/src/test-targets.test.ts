@@ -62,6 +62,29 @@ it('models early returns, negation, nested comparisons and array boundaries dete
     expect(plan?.cases.find((c) => c.kind === 'empty')?.expected).toBe(false);
   }
 });
+it('lists the record fields that every suggested case reads, also through a helper', async () => {
+  const inspect = await project(
+    `interface Row {id:number;kind:'a'|'b';price:number;note:string}
+  const cost=(row:Row)=>row.price*2;
+  export function revenue(rows:readonly Row[]):number {return rows.filter(row=>row.kind!=='b').reduce((sum,row)=>sum+cost(row),0)}
+  export function first(row:Row):boolean {return row.kind==='a'}
+  export function count(rows:Row[]):number {return rows.length}
+  export function text(row:Row):string {return row.kind+row.note.padEnd(4)}
+  export function pair(row:Row,limit:number):boolean {return row.price>limit}`,
+    {},
+    ['**/*'],
+    true,
+  );
+  expect((await inspect('revenue')).plan?.reads).toEqual(['kind', 'price']);
+  expect((await inspect('first')).plan?.reads).toEqual(['kind']);
+  // Nothing read, a result that syntax cannot follow, and more than one parameter.
+  for (const name of ['count', 'text', 'pair']) {
+    const { plan } = await inspect(name);
+    expect(plan?.cases.length).toBeGreaterThan(0);
+    expect(plan).not.toHaveProperty('reads');
+  }
+});
+
 it('keeps null and the empty string distinct, and varies one guard at a time', async () => {
   const inspect = await project(
     `export function optional(ok:boolean):string|null{return ok?'':null}

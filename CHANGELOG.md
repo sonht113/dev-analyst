@@ -8,12 +8,19 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Changed
 
-- Tab Kiểm thử của Inspector đổi tên thành Unit Test trong cả ba ngôn ngữ. Nội dung và quyền giữ nguyên.
+- Tab Kiểm thử của Inspector đổi tên thành Unit Test trong cả ba ngôn ngữ.
+- Test một hàm chỉ còn một màn hình. Mỗi ca là một dòng gồm dữ liệu vào, kết quả mong đợi và kết quả chạy. Các tùy chọn ít dùng được gom vào một mục.
+- Một lần duyệt sẽ ghi file test rồi chạy luôn khi đã bật `source.runTests`, và nút ghi rõ cả hai việc. Muốn chỉ ghi file, hãy tắt quyền này. Component và form cũng dùng một nút này.
+- Khi đổi kết quả mong đợi của một ca đã ghi, Inspector cập nhật đúng test đó thay vì báo mâu thuẫn. Test bạn tự viết không bao giờ bị sửa.
+- Kết quả là chữ không cần dấu ngoặc kép. Ca chưa điền kết quả được bỏ qua.
+- Tên test tạo trên máy ghi rõ lời gọi và kết quả, ví dụ `activeRevenue([]) → 0`.
+- Các ca và kết quả được giữ khi chuyển sang hàm khác hoặc sau khi lưu file test.
 
 ### Fixed
 
-- Khi chưa thể xác nhận bộ ca, tab Unit Test nêu lý do cạnh nút và mã ca cần sửa. Nếu chữ thiếu dấu ngoặc kép, Inspector gợi ý cách viết đúng.
+- Khi nút tạo test hoặc xác nhận bộ ca bị mờ, tab Unit Test nêu lý do và mã ca cần sửa.
 - Có thể chạy Vitest khi file test đã có đủ các ca đã duyệt. Trước đây hộp thoại chỉ báo không cần ghép và không có nút chạy.
+- Dev server tắt nhanh hơn trên màn hình có nhiều phần tử. Trước đây, nhấn Ctrl+C có thể phải chờ vài giây để ghi hết chỉ mục cache.
 
 ## [0.1.0-beta.12] - 2026-12-29
 

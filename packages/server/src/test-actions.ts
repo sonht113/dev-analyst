@@ -168,6 +168,7 @@ export function createTestActions(
     delete session.decisions;
     const language = body.get('language');
     const { draft, controller } = session;
+    const execute = !!source.runTests;
     const render = (state: State | 'error' | 'busy', action?: Action) => {
       const result = runnable(state) ? session.result : undefined;
       // A fault is only informative when every test passed on the original source.
@@ -183,6 +184,7 @@ export function createTestActions(
         existing: state === 'duplicate' ? session.preview?.original : undefined,
         state,
         decisions,
+        execute,
         result,
         mutation: runnable(state) ? session.mutation : undefined,
       });
@@ -202,11 +204,31 @@ export function createTestActions(
           ...(preview?.change.kind === 'merge' ? { merged: preview.change } : {}),
           ...(preview?.change.kind === 'duplicate' ? { covered: preview.change.tests } : {}),
         };
+        // The approval page names both steps when saving also runs the file.
+        const run = async () => {
+          const reviewed = state;
+          delete session.mutation;
+          delete session.result;
+          const originalSource = draft.subject
+            ? await (await access).readSource(draft.subject)
+            : undefined;
+          session.result = await runVitest(
+            await realpath(root),
+            {
+              ...prepared,
+              ...(originalSource !== undefined ? { originalSource } : {}),
+            },
+            signal,
+            async () => (await inspect(session)) === reviewed,
+          );
+          state = await inspect(session);
+        };
         if (decision.action === 'write' && source.writeTests && state === 'absent') {
           await save(session, draft.code, () =>
             writeFile(resolve(root, draft.file), draft.code, { flag: 'wx', mode: 0o600 }),
           );
           state = await inspect(session);
+          if (execute && runnable(state)) await run();
         } else if (
           decision.action === 'merge' &&
           source.mergeTests &&
@@ -214,7 +236,7 @@ export function createTestActions(
           preview?.change.kind === 'merge'
         ) {
           const { original, change } = preview;
-          const updated = original + change.addition;
+          const updated = change.content;
           await save(session, updated, async () =>
             commitEdit(
               root,
@@ -234,25 +256,12 @@ export function createTestActions(
             ),
           );
           state = await inspect(session);
-        } else if (decision.action === 'run' && source.runTests && runnable(state)) {
-          delete session.mutation;
-          delete session.result;
-          const originalSource = draft.subject
-            ? await (await access).readSource(draft.subject)
-            : undefined;
-          session.result = await runVitest(
-            await realpath(root),
-            {
-              ...prepared,
-              ...(originalSource !== undefined ? { originalSource } : {}),
-            },
-            signal,
-            async () => (await inspect(session)) === reviewed,
-          );
-          state = await inspect(session);
+          if (execute && runnable(state)) await run();
+        } else if (decision.action === 'run' && execute && runnable(state)) {
+          await run();
         } else if (
           decision.action === 'mutate' &&
-          source.runTests &&
+          execute &&
           runnable(state) &&
           session.mutants &&
           draft.subject &&
@@ -275,7 +284,7 @@ export function createTestActions(
         state,
         state === 'merge' && source.mergeTests
           ? 'merge'
-          : runnable(state) && source.runTests
+          : runnable(state) && execute
             ? 'run'
             : state === 'absent' && source.writeTests
               ? 'write'

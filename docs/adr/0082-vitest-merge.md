@@ -25,3 +25,7 @@ A review whose cases all exist in the file used to end without an action, so tho
 - The frame shows the whole existing file instead of the draft, because that file is what runs. It stays on the isolated bridge origin, and the page and AI requests never receive it. The file must still match the reviewed contents before the run and before its result is shown.
 - The analyzer records the assertion line and the suite and test titles of each matching test. A case passes or fails only when those titles are fixed strings and match exactly one result. A repeated, computed or skipped title leaves the case without a result, and the totals of the whole file are still shown.
 - Fault detection follows the same rules as for a merged file.
+
+## Update · 2026-12-29 · Change a generated expectation
+
+[ADR 0098](0098-one-approval-to-save-and-run.md) replaces two statements above. Approving a merge also runs the file when `source.runTests` is on. A new expectation now replaces the old one in a test that DevAnalyst generated, if that is the only test with an exact result for the input. The approval page shows both texts. Tests written by hand are still never changed or deleted, and a contradiction with one still blocks the merge.

@@ -140,6 +140,16 @@
       "import": "./dist/comparison-panel.js",
       "default": "./dist/comparison-panel.js"
     },
+    "./draft-view": {
+      "types": "./dist/draft-view.d.ts",
+      "import": "./dist/draft-view.js",
+      "default": "./dist/draft-view.js"
+    },
+    "./unit-panel": {
+      "types": "./dist/unit-panel.d.ts",
+      "import": "./dist/unit-panel.js",
+      "default": "./dist/unit-panel.js"
+    },
     "./request-trace": {
       "types": "./dist/request-trace.d.ts",
       "import": "./dist/request-trace.js",

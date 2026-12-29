@@ -20,6 +20,14 @@ import { isSafeCacheContent } from '@devanalyst/cache';
 import { reviewedCases } from './reviewed-cases.js';
 
 type Placement = ReturnType<typeof createSourceLinks>['placement'];
+/**
+ * Whether the files behind a target list are unchanged. Only an approved save can replace the
+ * recorded hash of a test file. The proposed output may also be missing or new.
+ */
+export type CheckTestFiles = (
+  saved: Readonly<Record<string, string>>,
+  output?: string,
+) => Promise<boolean>;
 export type DiscoverTargets = ReturnType<typeof createWorkerAnalyzer>['testTargets'];
 
 function sameStart(a: SourceReference, b: SourceReference) {
@@ -195,7 +203,7 @@ export async function discoverTests(
   request: NonNullable<ComponentRequest['tests']>,
   signal: AbortSignal,
   prior?: TestReport,
-  remember?: (check: (output?: string, savedHash?: string) => Promise<boolean>) => void,
+  remember?: (check: CheckTestFiles) => void,
 ): Promise<TestReport | undefined> {
   const revision = result.hashes[source.file];
   if (!revision || signal.aborted) return;
@@ -297,11 +305,10 @@ export async function discoverTests(
   // A prepared page and an on-demand screen can have different unrelated roots.
   // Fingerprint the actual JSX paths and the worker's transitive dependencies.
   const { hashes, missing, aliases } = analysis;
-  // Only a successfully approved write can advance this one dependency's digest.
-  remember?.((output, savedHash) =>
+  remember?.((saved, output) =>
     validate(
-      output && savedHash ? { ...hashes, [output]: savedHash } : hashes,
-      output ? missing.filter((file) => file !== output) : missing,
+      { ...hashes, ...saved },
+      missing.filter((file) => file !== output && !Object.hasOwn(saved, file)),
       aliases,
     ),
   );
@@ -311,8 +318,12 @@ export async function discoverTests(
     relevant.add(edge.target.file);
     for (const token of via) relevant.add(token.file);
   }
+  // Saving a test does not change the reviewed source. Such files, and names that only a test
+  // tried to resolve, stay out of this digest. `remember` still checks all of them.
+  const isSource = (path: string) => !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path);
   const entries = (map: Readonly<Record<string, string>>) =>
     Object.keys(map)
+      .filter(isSource)
       .sort()
       .map((key) => [key, map[key]]);
   report.graph = createHash('sha256')
@@ -320,7 +331,6 @@ export async function discoverTests(
       JSON.stringify([
         [...relevant].sort().map((file) => [file, result.hashes[file]]),
         entries(analysis.hashes),
-        [...analysis.missing].sort(),
         entries(analysis.aliases),
       ]),
     )

@@ -195,6 +195,27 @@ async function select(page: Page, selector: string) {
     .toBe('VERIFIED');
   return page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping);
 }
+
+/** Open one function in the Unit Test tab. Its cases, approval and results share one screen. */
+async function openUnit(page: Page, name: string) {
+  const panel = page.locator('devanalyst-inspector #panel');
+  await panel.locator('.ide-tabs [data-icon=tests]').click();
+  await panel.getByRole('button', { name, exact: true }).click({ timeout: 20000 });
+  const review = panel.locator('.test-unit');
+  await expect(review.locator('[data-case]').first()).toBeVisible({ timeout: 15000 });
+  return {
+    panel,
+    review,
+    draft: review.locator('.test-draft'),
+    main: review.locator('.test-actions > .test-primary'),
+    status: review.locator('.test-actions [role=status]'),
+    options: review.locator('.test-options > summary'),
+    frame: review.frameLocator('iframe'),
+    field: (id: string) =>
+      review.locator('[data-case=' + id + '] .test-row :is(input,select,textarea)'),
+    result: (id: string) => review.locator('[data-case=' + id + '] .test-side [data-result]'),
+  };
+}
 for (const [framework, bundler] of [
   ['react', 'vite'],
   ['next', 'webpack'],
@@ -1842,38 +1863,34 @@ test('Unit Test retries a failed Claude request only on explicit approval', asyn
     await page.goto(app.url);
     await connected(page);
     await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-    const panel = page.locator('devanalyst-inspector #panel');
-    await panel.locator('.ide-tabs [data-icon=tests]').click();
-    await panel
-      .getByRole('button', { name: 'activeRevenue', exact: true })
-      .click({ timeout: 20000 });
-    const review = panel.locator('.test-review');
-    const draft = review.locator('.test-draft');
-    const r3 = review.locator('[data-case=R3]');
-    await r3.locator('input:not([type=checkbox])').fill('50', { timeout: 15000 });
-    await r3.locator('textarea').last().fill('local only note');
-    await review.getByRole('button', { name: 'Xác nhận bộ ca' }).click();
-    await review.getByRole('button', { name: 'Sinh Unit Test với AI' }).click();
-    const send = draft.getByRole('button', { name: 'Gửi AI và tạo bản nháp Vitest' });
-    await expect(send).toBeVisible({ timeout: 15000 });
+    const { review, draft, main, options, field } = await openUnit(page, 'activeRevenue');
+    await field('R3').fill('50');
+    await review.getByRole('button', { name: 'Chi tiết ca R3' }).click();
+    const note = review.getByRole('textbox', { name: 'R3 ghi chú' });
+    await note.fill('local only note');
+    await options.click();
+    await review.getByRole('checkbox', { name: /Nhờ AI đặt tên ca/ }).check();
+    await main.click();
+    await expect(main).toHaveText('Gửi AI và tạo test', { timeout: 15000 });
     const exact = await draft.locator('pre').textContent();
     const calls = async () =>
       (await cli.calls()).flatMap((c) => (c.input?.includes('"unitTests"') ? [c.input] : []));
-    await send.click();
-    const retry = draft.getByRole('button', { name: 'Thử lại', exact: true });
+    expect(await calls()).toEqual([]);
+    await main.click();
     await expect(draft.getByRole('alert')).toContainText('Chưa kết nối được với Claude', {
       timeout: 20000,
     });
     await expect(draft).not.toContainText('AI_PROVIDER_UNAVAILABLE');
-    await expect(retry).toBeFocused();
-    await expect(retry).toBeInViewport();
-    await expect(draft.getByRole('button', { name: 'Xem lại dữ liệu' })).toBeVisible();
+    await expect(main).toHaveText('Thử lại');
+    await expect(main).toBeFocused();
+    await expect(main).toBeInViewport();
+    await expect(review.getByRole('button', { name: 'Xem lại dữ liệu' })).toBeVisible();
     expect(await calls()).toEqual([exact]);
-    await retry.press('Enter');
-    await expect(retry).toHaveCount(0);
+    await main.press('Enter');
     await expect(draft.locator('pre.source-code')).toContainText('.toBe(50)', { timeout: 20000 });
     expect(await calls()).toEqual([exact, exact]);
-    await expect(r3.locator('textarea').last()).toHaveValue('local only note');
+    await review.getByRole('button', { name: 'Quay lại sửa' }).click();
+    await expect(note).toHaveValue('local only note');
   } finally {
     await app?.close();
     await rm(cli.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
@@ -1908,63 +1925,50 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     await page.goto(app.url);
     await connected(page);
     await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-    const card = page.locator('devanalyst-inspector #panel');
-    await card.locator('.ide-tabs [data-icon=tests]').click();
-    const tests = card.locator('.test-targets-panel');
-    await tests
-      .getByRole('button', { name: 'activeRevenue', exact: true })
-      .click({ timeout: 15000 });
-    const review = tests.locator('.test-review'),
-      r3 = review.locator('[data-case=R3]');
-    await expect(r3).toBeVisible({ timeout: 15000 });
-    await expect(review.locator('[aria-current=step]')).toHaveText('Review');
-    await expect(r3.locator('.test-json .tok-number').first()).toBeVisible();
-    await r3.locator('input:not([type=checkbox])').fill('50');
-    await r3.locator('textarea').last().fill('private PM note');
-    const draft = review.locator('.test-draft');
-    const toolbar = review.locator('.test-review-actions');
-    const confirm = toolbar.getByRole('button', { name: 'Confirm cases' });
-    const preview = toolbar.getByRole('button', { name: 'Generate unit tests with AI' });
-    const generate = draft.getByRole('button', { name: 'Send to AI and generate Vitest draft' });
-    const hostScroll = await page.evaluate(() => window.scrollY);
-    await expect(preview).toBeDisabled();
-    await confirm.click();
-    await expect(preview).toBeFocused();
-    await expect(review.locator('[aria-current=step]')).toHaveText('Preview');
-    await expect(preview).toBeInViewport({ ratio: 0.95 });
-    await expect(draft).toBeInViewport({ ratio: 0.95 });
-    await expect(tests.locator('article:has([aria-pressed=true]) details')).not.toHaveAttribute(
-      'open',
-      '',
+    const { panel, review, draft, main, status, options, field } = await openUnit(
+      page,
+      'activeRevenue',
     );
+    await expect(review.locator('[data-case=R3] tbody tr')).toHaveCount(3);
+    await field('R3').fill('50');
+    await review.getByRole('button', { name: 'Details of case R3' }).click();
+    await review.getByRole('textbox', { name: 'R3 note' }).fill('private PM note');
+    await options.click();
+    const naming = review.getByRole('checkbox', { name: /Let AI name the cases/ });
+    await naming.check();
+    const hostScroll = await page.evaluate(() => window.scrollY);
     const calls = async () => (await cli.calls()).filter((c) => c.input?.includes('"unitTests"'));
-    await preview.press('Enter');
+    await expect(main).toBeInViewport({ ratio: 0.95 });
+    await main.press('Enter');
     const payload = draft.locator('pre');
     await expect(payload).toContainText('function activeRevenue', { timeout: 15000 });
     await expect(payload).toContainText('"expected":50');
     await expect(payload).not.toContainText('private PM note');
     await expect(payload).not.toContainText('function countByStatus');
+    await expect(payload).toBeInViewport();
     const exact = await payload.textContent();
     expect(await calls()).toHaveLength(0);
-    await expect(generate).toBeInViewport({ ratio: 0.95 });
-    await expect(draft.locator('[aria-current=step]')).toHaveText('Preview');
-    await generate.press('Enter');
-    await expect(draft).toHaveAttribute('data-stage', 'generating');
-    await expect(draft.getByRole('timer')).toContainText(/Waiting [1-9]/);
-    await expect(draft.getByRole('button', { name: 'Cancel' })).toBeInViewport();
+    await expect(main).toHaveText('Send to AI and create test');
+    await expect(main).toBeInViewport({ ratio: 0.95 });
+    await expect(main).toBeFocused();
+    await main.press('Enter');
+    await expect(review).toHaveAttribute('data-stage', 'work');
+    await expect(review.getByRole('timer')).toContainText(/Waiting [1-9]/);
+    await expect(review.getByRole('button', { name: 'Cancel' })).toBeInViewport();
     const code = draft.locator('pre.source-code');
     await expect(code).toBeVisible({ timeout: 20000 });
     await expect(code).toBeInViewport({ ratio: 0.8 });
-    await expect(draft.locator('[aria-current=step]')).toHaveText('Vitest');
     await expect(code.locator('.tok-function').first()).toHaveText('describe');
-    await expect(draft.getByRole('timer')).toHaveCount(0);
+    await expect(review.getByRole('timer')).toHaveCount(0);
     await expect(draft.getByRole('button', { name: 'Copy code' })).toBeInViewport();
     expect(await page.evaluate(() => window.scrollY)).toBe(hostScroll);
     expect((await calls()).map((c) => c.input)).toEqual([exact]);
     await expect(code).toContainText('activeRevenue as subject');
     await expect(code).toContainText('.toBe(50)');
-    await expect(draft).toContainText('Not run');
-    await expect(draft.getByRole('button', { name: /Write file|Run Vitest/ })).toHaveCount(0);
+    // Without permission the code can only be copied.
+    await expect(status).toContainText('Nothing was written to the project.');
+    await expect(main).toBeHidden();
+    await expect(review.locator('iframe')).toHaveCount(0);
     await draft.getByRole('button', { name: /R3 · L/ }).click();
     await expect(code.locator('[data-assertion=R3]')).toBeInViewport();
     const selection = () => page.evaluate(() => window.getSelection()?.toString());
@@ -1986,24 +1990,27 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
     await draft.getByRole('button', { name: 'Copied' }).click();
     await expect(draft).toContainText('Ctrl/Cmd+C');
     expect(await selection()).toBe(await code.textContent());
-    await r3.locator('input:not([type=checkbox])').fill('250');
+    await review.getByRole('button', { name: 'Back to cases' }).click();
     await expect(code).toHaveCount(0);
-    await expect(preview).toBeDisabled();
+    await expect(main).toBeFocused();
+    await field('R3').fill('250');
     await page.setViewportSize({ width: 375, height: 640 });
-    await confirm.click();
-    await expect(preview).toBeInViewport({ ratio: 0.95 });
-    await preview.click();
-    await expect(generate).toBeVisible();
-    expect(await tests.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await generate.click();
-    await draft.getByRole('button', { name: 'Cancel' }).click();
-    await expect(draft).toContainText('Cancelled');
-    await expect(draft.getByRole('timer')).toHaveCount(0);
-    await expect(preview).toBeFocused();
+    await expect(main).toBeInViewport({ ratio: 0.95 });
+    await main.click();
+    await expect(main).toHaveText('Send to AI and create test', { timeout: 15000 });
+    expect(
+      await panel.locator('.test-targets-panel').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await main.click();
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toHaveText('Cancelled.');
+    await expect(review.getByRole('timer')).toHaveCount(0);
+    await expect(main).toBeFocused();
     await expect(code).toHaveCount(0);
-    await preview.click();
+    await main.click();
+    await expect(main).toHaveText('Send to AI and create test', { timeout: 15000 });
     const before = (await calls()).length;
-    await generate.click();
+    await main.click();
     await expect.poll(async () => (await calls()).length, { timeout: 15000 }).toBe(before + 1);
     const selectors = join(app.root, 'src/entities/order/selectors.ts');
     const original = await readFile(selectors, 'utf8');
@@ -2011,9 +2018,8 @@ test('Unit Test previews the exact AI payload and copies the confirmed expectati
       selectors,
       original.replace('order.quantity * order.unitPrice', 'order.unitPrice'),
     );
-    await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
-    await expect(code).toHaveCount(0);
-    await expect(draft.getByRole('button', { name: 'Copy code' })).toHaveCount(0);
+    await expect(review).toHaveCount(0, { timeout: 15000 });
+    await expect(panel.locator('pre.source-code:visible')).toHaveCount(0);
   } finally {
     // Windows holds the fixture executable until the cancelled provider exits.
     try {
@@ -2099,6 +2105,30 @@ for (const [target, runner] of [
               ? '#action'
               : '#summary',
         );
+        if (target === 'summarize') {
+          const { review, draft, main, status, options, frame } = await openUnit(page, target);
+          await options.click();
+          await review.getByLabel('Test runner').selectOption(runner.toLowerCase());
+          await review.getByRole('checkbox', { name: /Let AI name the cases/ }).check();
+          await main.click();
+          await expect(main).toHaveText('Send to AI and create test', { timeout: 15000 });
+          await main.click();
+          await expect(draft.locator('pre.source-code')).toContainText(
+            'expect(await subject(1)).toStrictEqual',
+            { timeout: 20000 },
+          );
+          await frame.getByRole('button', { name: 'Write file and run' }).click();
+          await expect(status).toHaveText(
+            '2/2 cases passed · summary.' + (runner === 'Jest' ? 'jest.' : '') + 'test.ts',
+            { timeout: 40000 },
+          );
+          await main.click();
+          await expect(frame.getByRole('status')).toContainText(
+            /2\/2 passed .*Coverage · Lines \d/,
+          );
+          await expect(frame.getByRole('button', { name: 'Run again' })).toBeVisible();
+          return;
+        }
         const panel = page.locator('devanalyst-inspector #panel');
         await panel.locator('.ide-tabs [data-icon=tests]').click();
         await expect(panel.locator('.test-targets-panel .test-pick')).toContainText([target], {
@@ -2107,22 +2137,15 @@ for (const [target, runner] of [
         await panel.getByRole('button', { name: target, exact: true }).click({ timeout: 10000 });
         const review = panel.locator('.test-review');
         await review.getByRole('button', { name: 'Confirm cases' }).click({ timeout: 15000 });
-        if (runner === 'Jest') await review.getByLabel('Test runner').selectOption('jest');
-        await review.getByRole('button', { name: /Generate .*tests? with AI/i }).click();
+        await review.getByRole('button', { name: 'Generate component tests with AI' }).click();
         const draft = review.locator('.test-draft');
-        await draft
-          .getByRole('button', { name: 'Send to AI and generate ' + runner + ' draft' })
-          .click();
-        await expect(draft.locator('pre.source-code')).toContainText(
-          target !== 'summarize'
-            ? 'toHaveBeenCalledTimes'
-            : 'expect(await subject(1)).toStrictEqual',
-          { timeout: 20000 },
-        );
-        await draft.getByRole('button', { name: 'Write file / Run ' + runner }).click();
+        await draft.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
+        await expect(draft.locator('pre.source-code')).toContainText('toHaveBeenCalledTimes', {
+          timeout: 20000,
+        });
+        await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
         const frame = draft.frameLocator('iframe');
-        await frame.getByRole('button', { name: 'Write new file' }).click();
-        await frame.getByRole('button', { name: 'Run ' + runner }).click();
+        await frame.getByRole('button', { name: 'Write file and run' }).click();
         await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
         await expect(frame.getByRole('status')).toContainText(/Coverage · Lines \d/);
       } finally {
@@ -2188,42 +2211,33 @@ for (const { expected, matcher, suffix, offline = false } of [
         await page.goto(app.url);
         await connected(page);
         await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-        const card = page.locator('devanalyst-inspector #panel');
-        await card.locator('.ide-tabs [data-icon=tests]').click();
-        const tests = card.locator('.test-targets-panel');
-        await tests
-          .getByRole('button', { name: 'activeRevenue', exact: true })
-          .click({ timeout: 15000 });
-        const review = tests.locator('.test-review');
-        await review
-          .locator('[data-case=R3] input:not([type=checkbox])')
-          .fill(expected, { timeout: 15000 });
-        await review.getByRole('button', { name: 'Confirm cases' }).click();
-        if (offline) {
-          await review.getByRole('button', { name: 'Generate without AI' }).click();
-          expect(await cli.calls()).toEqual([]);
-        } else {
-          await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
-          await review
-            .getByRole('button', { name: 'Send to AI and generate Vitest draft' })
-            .click();
+        const { panel, review, main, status, options, frame, field, result } = await openUnit(
+          page,
+          'activeRevenue',
+        );
+        await field('R3').fill(expected);
+        if (!offline) {
+          await options.click();
+          await review.getByRole('checkbox', { name: /Let AI name the cases/ }).check();
         }
-        const draft = review.locator('.test-draft');
-        const open = draft.getByRole('button', {
-          name: merge ? 'Review and merge tests' : 'Write file / Run Vitest',
-        });
-        await open.click({ timeout: 20000 });
-        const frame = draft.frameLocator('iframe');
+        await main.click();
+        if (!offline) {
+          await expect(main).toHaveText('Send to AI and create test', { timeout: 15000 });
+          await main.click();
+        }
+        // One approval names both steps: saving this file and running it.
         const save = frame.getByRole('button', {
-          name: merge ? 'Merge into existing file' : 'Write new file',
+          name: merge ? 'Add to file and run' : 'Write file and run',
         });
-        await expect(save).toBeEnabled();
+        await expect(save).toBeEnabled({ timeout: 20000 });
+        if (offline) expect(await cli.calls()).toEqual([]);
         await expect(frame.locator('pre .tok-function').first()).toBeVisible();
-        await draft.locator('iframe').evaluate((el) => {
+        const approval = review.locator('iframe');
+        await approval.evaluate((el) => {
           if (el instanceof HTMLElement) el.style.opacity = '0';
         });
         await expect(save).toBeDisabled();
-        await draft.locator('iframe').evaluate((el) => {
+        await approval.evaluate((el) => {
           if (el instanceof HTMLElement) el.style.removeProperty('opacity');
         });
         await expect(save).toBeEnabled();
@@ -2233,20 +2247,27 @@ for (const { expected, matcher, suffix, offline = false } of [
         if (merge) {
           expect(await readFile(file, 'utf8')).toBe(original);
           await expect(frame.locator('body')).toContainText(
-            partial ? 'Kept for review because only the inputs match R1' : 'Duplicates skipped R1',
+            partial ? 'Kept for review because only the inputs match R1' : 'Already there R1',
           );
           await expect(frame.locator('pre')).not.toContainText('previous failure');
         } else await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
-        await draft.getByRole('button', { name: 'Close' }).click();
-        await open.click();
+        await review.getByRole('button', { name: 'Close', exact: true }).click();
+        const code = await review.locator('.test-draft pre').textContent();
+        await expect(main).toHaveText('Review and run');
+        await main.click();
         await save.click();
-        const run = frame.getByRole('button', { name: 'Run Vitest' });
-        // Saving syncs the file to disk, which can stall on a busy CI runner.
-        await expect(frame.getByRole('status')).toContainText(
-          merge ? 'Merged into the existing test file' : 'Saved file matches the draft',
-          { timeout: 20000 },
+        // The page closes by itself. The cases show the result.
+        const passed = expected === '50' ? 7 : 8;
+        await expect(status).toHaveText(
+          passed +
+            '/8 cases passed · selectors.' +
+            suffix +
+            (merge ? ' · Other failing tests in this file: 1' : ''),
+          { timeout: 55000 },
         );
-        await expect(run).toBeVisible();
+        await expect(approval).toHaveCount(0);
+        await expect(result('R3')).toHaveText(expected === '50' ? '✗ Fail' : '✓ Pass');
+        await expect(result('R1')).toHaveText('✓ Pass');
         if (merge) {
           const saved = await readFile(file, 'utf8');
           expect(saved.startsWith(original + '\r\n\r\n')).toBe(true);
@@ -2254,39 +2275,43 @@ for (const { expected, matcher, suffix, offline = false } of [
           expect(saved.match(/expect\(sum\(\[\]\)\)/g)).toHaveLength(partial ? 2 : 1);
           if (partial) expect(saved).toContain('expect(sum([])).toBe(0);');
           expect(saved).toContain('check("R3 · ');
-        } else
-          expect(await readFile(file, 'utf8')).toBe(
-            await draft.locator('pre.source-code').textContent(),
-          );
-        await run.click();
-        const total = merge && !partial ? 7 : 8;
-        const summary =
-          (merge ? 'New ' : '') + (expected === '50' ? total - 1 : total) + '/' + total + ' passed';
-        await expect(frame.getByRole('status')).toContainText(summary, { timeout: 35000 });
-        if (merge)
-          await expect(frame.getByRole('status')).toContainText('Existing 1 PASS · 1 FAIL');
+        } else expect(await readFile(file, 'utf8')).toBe(code);
+        await expect(main).toHaveText('Run again');
+        await main.click();
+        await expect(frame.getByRole('button', { name: 'Run again' })).toBeVisible();
         await expect(frame.getByRole('status')).toContainText(
           expected === '50' ? /R3 · L\d+ FAIL/ : /R3 · L\d+ PASS/,
         );
-        await draft.getByRole('button', { name: 'Close' }).click();
-        await expect(draft.getByRole('status')).toContainText(summary);
-        const refresh = draft.getByRole('button', { name: 'Refresh targets' });
-        await expect(refresh).toBeVisible();
-        if (!merge && expected === '250') {
-          await refresh.click();
-          await expect(tests.locator('.test-guide [aria-current=step]')).toHaveText('Select');
-          await tests.getByRole('button', { name: 'activeRevenue', exact: true }).click();
-          await expect(review.locator('[aria-current=step]')).toHaveText('Review');
-          await review.getByRole('button', { name: 'Confirm cases' }).click();
-          await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
-          await draft.getByRole('button', { name: 'Send to AI and generate Vitest draft' }).click();
-          await expect(open).toBeVisible({ timeout: 20000 });
-        }
-        await open.click();
-        await expect(run).toBeVisible();
-        if (!merge && expected === '50') {
-          await draft.getByRole('button', { name: 'Close' }).click();
-          await draft.getByRole('button', { name: 'Review failure question for AI' }).click();
+        if (merge)
+          await expect(frame.getByRole('status')).toContainText(
+            'Other tests in the file ' + (partial ? 1 : 0) + ' PASS · 1 FAIL',
+          );
+        await review.getByRole('button', { name: 'Close', exact: true }).click();
+        if (offline) {
+          // Correcting the answer changes only that test and needs no refresh of the list.
+          await field('R3').fill('250');
+          await expect(result('R3')).toHaveCount(0);
+          await expect(main).toHaveText('Run test');
+          await main.click();
+          await expect(frame.locator('body')).toContainText('Updated R3', { timeout: 20000 });
+          await frame.getByRole('button', { name: 'Update file and run' }).click();
+          await expect(status).toContainText('8/8 cases passed', { timeout: 55000 });
+          const saved = await readFile(file, 'utf8');
+          expect(saved.startsWith(original + '\r\n\r\n')).toBe(true);
+          expect(saved.match(/check\("R3 · /g)).toHaveLength(1);
+        } else if (!merge && expected === '250') {
+          await field('R3').fill('50');
+          await review.getByRole('checkbox', { name: /Let AI name the cases/ }).uncheck();
+          await main.click();
+          await expect(frame.getByRole('status')).toContainText('Enable source.mergeTests', {
+            timeout: 20000,
+          });
+          await expect(frame.getByRole('button')).toHaveCount(0);
+          await review.getByRole('button', { name: 'Close', exact: true }).click();
+          expect(await readFile(file, 'utf8')).toBe(code);
+          await review.getByRole('button', { name: 'Back to cases' }).click();
+        } else if (!merge) {
+          await review.getByRole('button', { name: 'Ask AI why it fails' }).click();
           await expect(page.getByRole('textbox', { name: 'Follow-up question' })).toHaveValue(
             /Preserve expectations[\s\S]*R3 .*→ 50/,
           );
@@ -2301,9 +2326,15 @@ for (const { expected, matcher, suffix, offline = false } of [
               { timeout: 15000 },
             )
             .toBe(true);
+          // The cases and their results are still there after the chat.
+          await panel.locator('.ide-tabs [data-icon=tests]').click();
+          await expect(status).toContainText('7/8 cases passed', { timeout: 20000 });
+          await expect(field('R3')).toHaveValue('50');
         }
+        await main.click();
+        await expect(approval).toHaveCount(1, { timeout: 20000 });
         await writeFile(file, '// existing manual test');
-        await expect(draft.locator('iframe')).toHaveCount(0);
+        await expect(approval).toHaveCount(0, { timeout: 15000 });
         expect(await readFile(file, 'utf8')).toBe('// existing manual test');
       } finally {
         await app?.close();
@@ -2313,7 +2344,7 @@ for (const { expected, matcher, suffix, offline = false } of [
   );
 }
 
-test('Unit Test says why cases cannot be confirmed and runs a file that already has them', async ({
+test('Unit Test says what is missing and runs a file that already has the cases', async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -2342,51 +2373,48 @@ test('Unit Test says why cases cannot be confirmed and runs a file that already 
     await page.goto(app.url);
     await connected(page);
     await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-    const card = page.locator('devanalyst-inspector #panel');
-    await card.locator('.ide-tabs [data-icon=tests]').click();
-    const tests = card.locator('.test-targets-panel');
-    const review = tests.locator('.test-review');
-    const confirm = review.getByRole('button', { name: 'Confirm cases' });
-    const reason = review.locator('.test-blocker');
-    const field = (id: string) =>
-      review.locator('[data-case=' + id + '] input:not([type=checkbox])');
+    // The result of this function is unknown from source, so the fields start blank.
+    const money = await openUnit(page, 'formatMoney');
+    await expect(money.status).toHaveText('Enter the result of at least one case.');
+    await expect(money.main).toBeDisabled();
+    await money.field('R1').fill('￥1');
+    await expect(money.status).toHaveText('Skipped without a result: 1.');
+    await expect(money.main).toBeEnabled();
+    await money.panel.getByRole('button', { name: '‹ All targets' }).click();
+    const row = money.panel.getByRole('button', { name: 'activeRevenue', exact: true });
+    await expect(row).toContainText('Has a test');
 
-    // The result of this function is unknown from source, so nothing is selected at first.
-    await tests.getByRole('button', { name: 'formatMoney', exact: true }).click({ timeout: 15000 });
-    await expect(reason).toHaveText('Select at least one case to confirm.', { timeout: 15000 });
-    await expect(confirm).toBeDisabled();
-    await review.locator('[data-case=R1] input[type=checkbox]').check();
-    await expect(reason).toHaveText('Enter the expected value for R1.');
-    await field('R1').fill('￥1');
-    await expect(reason).toHaveText('Put the text in double quotes in R1.');
-    await expect(review.locator('[data-case=R1]')).toContainText('Write it as "￥1"');
-    await expect(reason).toBeInViewport();
-    await expect(confirm).toBeDisabled();
-    await field('R1').fill('"￥1"');
-    await expect(reason).toBeHidden();
-    await expect(confirm).toBeEnabled();
-
-    await tests.getByRole('button', { name: 'activeRevenue', exact: true }).click();
-    await expect(field('R1')).toHaveValue('0', { timeout: 15000 });
-    await expect(reason).toBeHidden();
-    const selected = review.locator('[data-case] input[type=checkbox]');
-    for (let i = 1; i < (await selected.count()); i++) await selected.nth(i).uncheck();
-    await confirm.click();
-    await review.getByRole('button', { name: 'Generate without AI' }).click();
-    const draft = review.locator('.test-draft');
-    await draft.getByRole('button', { name: 'Review and merge tests' }).click({ timeout: 20000 });
-    const frame = draft.frameLocator('iframe');
-    const status = frame.getByRole('status');
-    await expect(status).toContainText('All cases already exist');
+    const { review, main, status, frame, field } = await openUnit(page, 'activeRevenue');
+    await expect(field('R1')).toHaveValue('0');
+    await field('R2').fill('none');
+    await expect(review.locator('[data-case=R2]')).toContainText('The result must be number');
+    await expect(status).toHaveText('Fix case R2.');
+    await expect(status).toBeInViewport();
+    await expect(main).toBeDisabled();
+    const count = await review.locator('[data-case]').count();
+    for (let index = 2; index <= count; index++) await field('R' + index).fill('');
+    await expect(main).toHaveText('Run test');
+    await main.click();
+    await expect(frame.getByRole('status')).toContainText('The file already has these cases.', {
+      timeout: 20000,
+    });
     await expect(frame.locator('pre')).toContainText('my revenue tests');
-    await expect(frame.locator('body')).toContainText('every test already in this file');
-    await expect(frame.getByRole('button', { name: 'Merge into existing file' })).toHaveCount(0);
+    await expect(frame.locator('body')).toContainText('Vitest will run every test in this file.');
+    await expect(frame.getByRole('button')).toHaveCount(1);
     await frame.getByRole('button', { name: 'Run Vitest' }).click();
-    await expect(status).toContainText('1/1 passed', { timeout: 35000 });
-    await expect(status).toContainText('Whole file 1 PASS · 1 FAIL');
-    await expect(status).toContainText('R1 · L4 PASS');
-    await draft.getByRole('button', { name: 'Close' }).click();
-    await expect(draft.getByRole('status')).toContainText('1/1 passed');
+    await expect(status).toHaveText(
+      '1/1 cases passed · selectors.test.ts · Other failing tests in this file: 1',
+      { timeout: 40000 },
+    );
+    await main.click();
+    await expect(frame.getByRole('status')).toContainText('R1 · L4 PASS');
+    await expect(frame.getByRole('status')).toContainText(
+      'Other tests in the file 0 PASS · 1 FAIL',
+    );
+    await review.getByRole('button', { name: 'Close', exact: true }).click();
+    await money.panel.getByRole('button', { name: '‹ All targets' }).click();
+    await expect(row).toContainText('1/1 passed');
+    await expect(row).toBeFocused();
     expect(await readFile(file, 'utf8')).toBe(original);
   } finally {
     await app.close();
@@ -2455,13 +2483,11 @@ test('Unit Test imports a specification, finds the mismatch and keeps rule text 
     await page.goto(app.url);
     await connected(page);
     await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-    const card = page.locator('devanalyst-inspector #panel');
-    await card.locator('.ide-tabs [data-icon=tests]').click();
-    const tests = card.locator('.test-targets-panel');
-    await tests
-      .getByRole('button', { name: 'activeRevenue', exact: true })
-      .click({ timeout: 15000 });
-    const review = tests.locator('.test-review');
+    const { review, draft, main, status, options, frame, field } = await openUnit(
+      page,
+      'activeRevenue',
+    );
+    await options.click();
     const panel = review.locator('.test-spec');
     await panel.locator('summary').click({ timeout: 15000 });
     const text = panel.getByRole('textbox', { name: 'Specification text' });
@@ -2481,15 +2507,18 @@ test('Unit Test imports a specification, finds the mismatch and keeps rule text 
     await expect(panel.getByRole('listitem')).toContainText(['REV-02 v1 · No example']);
     const cases = review.locator('[data-case]');
     await expect(cases).toHaveCount(2);
-    await expect(cases.first().locator('legend')).toContainText('REV-01 v2');
-    await expect(cases.first()).toContainText('Count shipped orders only.');
-    await review.getByRole('button', { name: 'Confirm cases' }).click();
-    const draft = review.locator('.test-draft');
-    await review.getByRole('button', { name: 'Generate unit tests with AI' }).click();
+    await expect(cases.first().locator('.test-rule')).toHaveText(
+      'REV-01 v2 · Count shipped orders only.',
+    );
+    const naming = review.getByRole('checkbox', { name: /Let AI name the cases/ });
+    await naming.check();
+    await main.click();
     const payload = draft.locator('pre').first();
     await expect(payload).toContainText('unitTests', { timeout: 15000 });
     await expect(payload).not.toContainText('REV-01');
-    await review.getByRole('button', { name: 'Generate without AI' }).click();
+    await review.getByRole('button', { name: 'Back to cases' }).click();
+    await naming.uncheck();
+    await main.click();
     await expect(draft.locator('pre.source-code')).toContainText('[REV-01 v2]', {
       timeout: 20000,
     });
@@ -2499,21 +2528,18 @@ test('Unit Test imports a specification, finds the mismatch and keeps rule text 
     const sent = JSON.stringify(await cli.calls());
     for (const text of ['REV-01', 'Count shipped orders only.', 'unitTests'])
       expect(sent).not.toContain(text);
-    await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
-    const frame = draft.frameLocator('iframe');
-    await frame.getByRole('button', { name: 'Write new file' }).click();
-    await frame.getByRole('button', { name: 'Run Vitest' }).click();
+    await frame.getByRole('button', { name: 'Write file and run' }).click();
     // The playground also counts pending orders. The specification must expose that.
-    await expect(frame.getByRole('status')).toContainText('1/2 passed', { timeout: 35000 });
+    await expect(status).toContainText('1/2 cases passed', { timeout: 40000 });
     expect(
       await readFile(join(app.root, 'src/entities/order/selectors.test.ts'), 'utf8'),
     ).toContain('[REV-01 v2]');
-    await draft.getByRole('button', { name: 'Close' }).click();
     const coverage = review.locator('.test-coverage');
     await expect(coverage).toContainText('Rule examples · 2/2 · 1 PASS · 1 FAIL');
     await expect(coverage).toContainText('REV-02 v1 · No example');
-    await cases.first().locator('input:not([type=checkbox])').fill('250');
-    await expect(cases.first().locator('legend')).not.toContainText('REV-01');
+    const first = await cases.first().getAttribute('data-case');
+    await field(first ?? '').fill('250');
+    await expect(cases.first().locator('.test-rule')).toBeHidden();
     await expect(coverage).toContainText('Edited or removed');
     await expect(coverage).not.toContainText('Run at');
   } finally {
@@ -2552,11 +2578,9 @@ test('Unit Test shows specification gaps and unexecuted branches even on a green
   await page.goto(app.url);
   await connected(page);
   await select(page, '#fee');
-  const panel = page.locator('devanalyst-inspector #panel');
-  await panel.locator('.ide-tabs [data-icon=tests]').click();
-  await panel.getByRole('button', { name: 'fee', exact: true }).click({ timeout: 15000 });
-  const review = panel.locator('.test-review');
-  await review.locator('.test-spec summary').click({ timeout: 15000 });
+  const { panel, review, main, status, options, frame } = await openUnit(page, 'fee');
+  await options.click();
+  await review.locator('.test-spec summary').click();
   await review.getByRole('textbox', { name: 'Specification text' }).fill(
     JSON.stringify({
       schema: 1,
@@ -2589,17 +2613,14 @@ test('Unit Test shows specification gaps and unexecuted branches even on a green
     }),
   );
   await review.getByRole('button', { name: 'Import rules' }).click();
-  const cases = review.locator('fieldset[data-case]');
-  for (const index of [2, 3]) await cases.nth(index).locator('legend input').uncheck();
-  await review.getByRole('button', { name: 'Confirm cases' }).click();
-  await review.getByRole('button', { name: 'Generate without AI' }).click();
-  const draft = review.locator('.test-draft');
-  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
-  const frame = draft.frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Write new file' }).click();
-  await frame.getByRole('button', { name: 'Run Vitest' }).click();
-  await expect(frame.getByRole('status')).toContainText('1/1 passed', { timeout: 35000 });
-  await draft.getByRole('button', { name: 'Close' }).click();
+  // The example without an answer is left out by itself. The user leaves out another one.
+  const extra = review.locator('[data-case]').nth(2);
+  await extra.getByRole('button', { name: /^Details of case/ }).click();
+  await extra.getByRole('button', { name: 'Skip this case' }).click();
+  await expect(extra).toContainText('Skipped.');
+  await main.click();
+  await frame.getByRole('button', { name: 'Write file and run' }).click({ timeout: 20000 });
+  await expect(status).toHaveText('1/1 cases passed · fee.test.ts', { timeout: 40000 });
   const evidence = review.locator('.test-coverage');
   await expect(evidence).toContainText('Rule examples · 2/4 · 2 PASS · 0 FAIL');
   await expect(evidence).toContainText('Rules with gaps 2');
@@ -2654,29 +2675,23 @@ test('Unit Test compares approved rules with source and points at a boundary err
   });
   await page.goto(app.url);
   await connected(page);
-  const panel = page.locator('devanalyst-inspector #panel');
-  const review = panel.locator('.test-review');
+  const review = page.locator('devanalyst-inspector #panel .test-unit');
   const compared = review.locator('.test-compare');
-  async function confirmRules() {
+  async function importRules() {
     await select(page, '#result');
-    await panel.locator('.ide-tabs [data-icon=tests]').click();
-    await panel.getByRole('button', { name: 'approve', exact: true }).click({ timeout: 15000 });
-    await review.locator('.test-spec summary').click({ timeout: 15000 });
+    const screen = await openUnit(page, 'approve');
+    await screen.options.click();
+    await review.locator('.test-spec summary').click();
     await review.getByRole('textbox', { name: 'Specification text' }).fill(spec);
     await expect(compared).toBeHidden();
     await review.getByRole('button', { name: 'Import rules' }).click();
-    await review.getByRole('button', { name: 'Confirm cases' }).click();
+    return screen;
   }
-  await confirmRules();
+  const { main, status, frame } = await importRules();
   // The comparison also works after the approved test was saved and failed.
-  await review.getByRole('button', { name: 'Generate without AI' }).click();
-  const draft = review.locator('.test-draft');
-  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
-  const frame = draft.frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Write new file' }).click();
-  await frame.getByRole('button', { name: 'Run Vitest' }).click();
-  await expect(frame.getByRole('status')).toContainText('2/3 passed', { timeout: 35000 });
-  await draft.getByRole('button', { name: 'Close' }).click();
+  await main.click();
+  await frame.getByRole('button', { name: 'Write file and run' }).click({ timeout: 20000 });
+  await expect(status).toContainText('2/3 cases passed', { timeout: 40000 });
   const compare = compared.getByRole('button', { name: 'Compare answers with source' });
   await compare.focus();
   await page.keyboard.press('Enter');
@@ -2692,9 +2707,9 @@ test('Unit Test compares approved rules with source and points at a boundary err
   await expect(compared.locator('[data-finding] button')).toHaveText('src/approve.ts:2:10');
   await expect(compared).not.toContainText('Rely on the test run');
   // The approved answer stays as it was imported.
-  await expect(
-    review.locator('fieldset[data-case]').nth(1).locator('input:not([type=checkbox])'),
-  ).toHaveValue('true');
+  await expect(review.locator('[data-case]').nth(1).locator('.test-row select')).toHaveValue(
+    'true',
+  );
 
   // Nothing in this page accepts the update, so Vite reloads it after the panel drops the result.
   const reloaded = page.waitForEvent('load');
@@ -2702,7 +2717,7 @@ test('Unit Test compares approved rules with source and points at a boundary err
   await expect(compared).toHaveCount(0, { timeout: 15000 });
   await reloaded;
   await connected(page);
-  await confirmRules();
+  await importRules();
   await compare.click();
   await expect(heading).toContainText('Match 3 · Differ 0 · Unknown 0', { timeout: 15000 });
   await expect(compared.locator('[data-finding],[data-gap]')).toHaveCount(0);
@@ -2727,13 +2742,7 @@ test('Unit Test reports injected faults that the approved cases miss', async ({ 
     await page.goto(app.url);
     await connected(page);
     await select(page, '.cards .kpi:nth-child(4) .kpi-value');
-    const card = page.locator('devanalyst-inspector #panel');
-    await card.locator('.ide-tabs [data-icon=tests]').click();
-    const tests = card.locator('.test-targets-panel');
-    await tests
-      .getByRole('button', { name: 'activeRevenue', exact: true })
-      .click({ timeout: 15000 });
-    const review = tests.locator('.test-review');
+    const { review, main, status, options, frame } = await openUnit(page, 'activeRevenue');
     // An empty list alone passes on the original and on every injected fault.
     const spec = [
       '## REV-01 · v1 · activeRevenue',
@@ -2743,22 +2752,18 @@ test('Unit Test reports injected faults that the approved cases miss', async ({ 
       '| --- | --- |',
       '| `[[]]` | `0` |',
     ].join('\n');
-    await review.locator('.test-spec summary').click({ timeout: 15000 });
+    await options.click();
+    await review.locator('.test-spec summary').click();
     await review.getByRole('textbox', { name: 'Specification text' }).fill(spec);
     await review.getByRole('button', { name: 'Import rules' }).click();
-    await review.getByRole('button', { name: 'Confirm cases' }).click();
-    await review.getByRole('button', { name: 'Generate without AI' }).click();
-    const draft = review.locator('.test-draft');
-    await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
-    const frame = draft.frameLocator('iframe');
-    await frame.getByRole('button', { name: 'Write new file' }).click();
+    await main.click();
     const check = frame.getByRole('button', { name: 'Check fault detection' });
-    const run = frame.getByRole('button', { name: 'Run Vitest' });
-    await expect(run).toBeVisible();
+    const save = frame.getByRole('button', { name: 'Write file and run' });
+    await expect(save).toBeVisible({ timeout: 20000 });
     await expect(check).toHaveCount(0);
-    await run.click();
-    await expect(frame.getByRole('status')).toContainText('1/1 passed', { timeout: 35000 });
-    await expect(run).toBeVisible();
+    await save.click();
+    await expect(status).toHaveText('1/1 cases passed · selectors.test.ts', { timeout: 40000 });
+    await main.click();
     await check.click();
     await expect(frame.getByRole('status')).toContainText(
       'Injected faults 4 · Caught 0 · Missed 4',
@@ -2768,15 +2773,15 @@ test('Unit Test reports injected faults that the approved cases miss', async ({ 
     );
     await expect(frame.getByRole('listitem').first()).toContainText('X1 · L11 Missed');
     await expect(frame.getByRole('listitem').first()).toContainText('(order) => true');
-    await draft.getByRole('button', { name: 'Close' }).click();
-    await expect(draft.getByRole('status')).toContainText('Missed 4');
+    await review.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(status).toContainText('Missed 4');
     expect(await readFile(subject, 'utf8')).toBe(original);
   } finally {
     await app.close();
   }
 });
 
-test('Unit Test invalidates confirmed cases on helper and caller changes with the same JSX', async ({
+test('Unit Test drops edited cases on helper and caller changes with the same JSX', async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -2801,30 +2806,24 @@ test('Unit Test invalidates confirmed cases on helper and caller changes with th
   await writeFile(parent, code(2));
   await page.goto(app.url);
   await connected(page);
-  const card = page.locator('devanalyst-inspector #panel');
-  const tab = card.locator('[data-icon=tests]');
-  const review = card.locator('.test-review');
-  const status = review.locator('[role=status]');
-  const confirm = async () => {
+  const edit = async () => {
     await select(page, '#price');
-    await tab.click();
-    await card
-      .locator('.test-targets-panel')
-      .getByRole('button', { name: 'price', exact: true })
-      .click({ timeout: 15000 });
-    await expect(status).toContainText('Unconfirmed');
-    await review.getByRole('button', { name: 'Confirm cases' }).click();
-    await expect(status).toContainText('Confirmed');
+    const { review, status, field } = await openUnit(page, 'price');
+    await expect(field('R1')).not.toHaveValue('77');
+    await field('R1').fill('77');
+    await expect(status).toHaveText('');
+    await expect(review.locator('[data-case=R1]')).toContainText('The code gives');
+    return review;
   };
-  await confirm();
+  const review = await edit();
   await writeFile(helper, 'export function unit(n:number){return n+2}');
   await expect(page.locator('#price')).toHaveText('4', { timeout: 15000 });
-  await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
+  await expect(review).toHaveCount(0, { timeout: 15000 });
   await page.keyboard.press('Escape');
-  await confirm();
+  await edit();
   await writeFile(parent, code(3));
   await expect(page.locator('#price')).toHaveText('5', { timeout: 15000 });
-  await expect(card).not.toContainText('Confirmed ·', { timeout: 15000 });
+  await expect(review).toHaveCount(0, { timeout: 15000 });
 });
 
 test('Unit Test leaves indistinguishable callers unresolved', async ({ page }) => {
@@ -2875,72 +2874,73 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await tab.press('Enter');
   const revenue = tests.getByRole('button', { name: 'activeRevenue', exact: true });
   await expect(revenue).toBeVisible({ timeout: 20000 });
-  await expect(tests.locator('.test-guide [aria-current=step]')).toHaveText('Chọn hàm');
+  await expect(tests).toContainText('Chọn hàm muốn test.');
+  await expect(revenue).toContainText('Chưa có test');
   await expect(tests).toContainText('orderTotal');
   await expect(tests).toContainText('value={formatMoney(activeRevenue(orders))}');
   await expect(tests).not.toContainText('countByStatus');
   await revenue.press('Enter');
-  await expect(revenue).toHaveAttribute('aria-pressed', 'true');
-  const review = tests.locator('.test-review');
+  const review = tests.locator('.test-unit');
+  await expect(review.locator('h4')).toBeFocused({ timeout: 15000 });
+  await expect(tests.locator('.test-pick')).toHaveCount(0);
+  const main = review.locator('.test-actions > .test-primary');
+  const state = review.locator('.test-actions [role=status]');
   const r3 = review.locator('[data-case=R3]');
-  const result = r3.locator('input:not([type=checkbox])');
-  await expect(result).toHaveValue('250', { timeout: 15000 });
-  await expect(review.locator('[aria-current=step]')).toHaveText('Duyệt ca');
-  await expect(review.locator('.test-guide li')).toHaveCount(2);
-  await r3.getByRole('button', { name: 'R3 · Sửa Đối số JSON' }).click();
-  await expect(r3.locator('textarea').first()).toBeFocused();
+  const result = r3.locator('.test-row input');
+  const r4 = review.locator('[data-case=R4] .test-row input');
   await expect(result).toHaveValue('250');
-  await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('280');
+  await expect(r4).toHaveValue('280');
+  // Only the fields that the function reads are shown.
+  await expect(r3.locator('th')).toHaveText(['quantity', 'unitPrice', 'status']);
+  await expect(r3.locator('tbody tr')).toHaveCount(3);
+  await expect(r3).not.toContainText('customerId');
+  const details = r3.getByRole('button', { name: 'Chi tiết ca R3' });
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await details.press('Enter');
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  await expect(r3.getByRole('textbox', { name: 'R3 đối số JSON' })).toHaveValue(/customerId/);
+  await expect(r3).toContainText("order.status !== 'cancelled'");
   await result.fill('50');
-  await r3.locator('textarea').last().fill('PM chỉ tính đơn đã giao');
-  await expect(r3).toContainText('Suy ra từ source · 250');
-  await expect(r3).toContainText('Kỳ vọng khác source');
-  const confirm = review.getByRole('button', { name: 'Xác nhận bộ ca' });
-  await confirm.click();
-  await expect(review.locator('[role=status]')).toContainText('Đã xác nhận');
-  await expect(review.getByRole('button', { name: 'Sinh Unit Test với AI' })).toBeDisabled();
-  await expect(review.locator('.test-draft')).toContainText('ai.generateTests');
-  await tests.locator('article:has([aria-pressed=true]) summary').click();
-  await expect(tests.locator('pre:visible')).toContainText('orderTotal(order)');
-  const format = tests.getByRole('checkbox', { name: /Vitest/ });
-  await format.check();
-  await expect(tests.locator('output:visible')).toContainText('selectors.test.ts');
+  await r3.getByRole('textbox', { name: 'R3 ghi chú' }).fill('PM chỉ tính đơn đã giao');
+  await expect(r3).toContainText('Code đang cho 250. Giữ nguyên nếu yêu cầu đúng là 50.');
+  await review.locator('.test-options > summary').click();
+  await expect(review.locator('.test-options')).toContainText('ai.generateTests');
+  await review.locator('.test-related > summary').click();
+  await expect(review.locator('.test-related pre')).toContainText('orderTotal(order)');
   await card.locator('.ide-tabs [data-icon=overview]').click();
   await tab.click();
-  await expect(revenue).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
-  await tests.locator('article:has([aria-pressed=true]) summary').click();
-  await expect(format).toBeChecked();
-  await expect(result).toHaveValue('50');
-  await expect(review.locator('[role=status]')).toContainText('Đã xác nhận');
-  await result.fill('');
-  await expect(confirm).toBeDisabled();
+  // Leaving the tab keeps the open function and its edits.
+  await expect(result).toHaveValue('50', { timeout: 15000 });
+  await result.fill('nhiều');
+  await expect(main).toBeDisabled();
+  await expect(state).toHaveText('Sửa ca R3.');
   await result.fill('50');
-  await expect(confirm).toBeEnabled();
-  await review.getByRole('button', { name: 'Thêm ca' }).click();
-  const manual = review.locator('fieldset').first();
-  await manual.locator('input:not([type=checkbox])').fill('1');
-  await expect(manual).toContainText('Cùng đầu vào');
+  await expect(main).toBeEnabled();
+  await review.getByRole('button', { name: '+ Thêm ca' }).click();
+  const manual = review.locator('[data-case]').last();
+  await expect(manual.locator('.test-more textarea').first()).toBeFocused();
+  await manual.locator('.test-row input').fill('1');
+  await expect(manual).toContainText('Cùng đầu vào với R1');
   await manual.getByRole('button', { name: /Xóa ca/ }).click();
-  await confirm.click();
-  await review.getByRole('button', { name: 'Nhập kỳ vọng theo nghiệp vụ' }).click();
+  await expect(main).toBeEnabled();
+  await review.locator('.test-options > summary').click();
+  await review.getByRole('button', { name: 'Tự nhập kết quả, không xem gợi ý' }).click();
   await expect(result).toHaveValue('50');
-  await expect(review.locator('[data-case=R4] input:not([type=checkbox])')).toHaveValue('');
-  await expect(confirm).toBeDisabled();
-  await expect(r3).not.toContainText('Suy ra từ source');
-  for (const selection of await review
-    .locator('[data-case]:not([data-case=R3]) input[type=checkbox]')
-    .all())
-    await selection.uncheck();
-  await confirm.click();
-  await review.getByRole('button', { name: 'Tạo test không dùng AI' }).click();
+  await expect(r4).toHaveValue('');
+  await expect(r3).not.toContainText('Code đang cho');
+  await expect(state).toHaveText('Bỏ qua 7 ca chưa điền.');
+  await main.click();
   const local = review.locator('.test-draft pre');
   await expect(local).toContainText('toBe(50)', { timeout: 15000 });
   await expect(local).not.toContainText('PM chỉ tính');
-  await result.fill('51');
+  await expect(state).toContainText('Mã chưa được ghi vào dự án.');
+  await review.getByRole('button', { name: 'Quay lại sửa' }).click();
   await expect(local).toHaveCount(0);
+  const back = tests.getByRole('button', { name: '‹ Danh sách' });
+  await back.click();
+  await expect(revenue).toBeFocused();
   await tests.getByRole('button', { name: 'orderTotal', exact: true }).click();
-  await expect(review.locator('h4')).toContainText('orderTotal');
-  await expect(review.locator('[role=status]')).toContainText('Chưa xác nhận');
+  await expect(review.locator('h4')).toHaveText('orderTotal');
   await page.setViewportSize({ width: 375, height: 640 });
   await expect.poll(() => tests.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.keyboard.press('Escape');
@@ -2957,15 +2957,20 @@ test('Unit Test targets follow the selected revenue card and approval button wit
   await expect(tests.locator('[data-kind=component]')).toContainText(['canApprove']);
   await expect(tests).not.toContainText('handleShip');
   await tests.getByRole('button', { name: 'isPending', exact: true }).click();
-  await expect(review.locator('[data-case=R1] input:not([type=checkbox])')).toHaveValue('true');
-  await expect(review.locator('[data-case=R2] input:not([type=checkbox])')).toHaveValue('false');
+  await expect(review.locator('[data-case=R1] select')).toHaveValue('true', { timeout: 15000 });
+  await expect(review.locator('[data-case=R2] select')).toHaveValue('false');
+  await back.click();
+  // Local conditions of a component stay one step away from what can be tested here.
+  await tests.locator('.test-conditions > summary').click();
   await tests.getByRole('button', { name: 'canApprove', exact: true }).click();
-  await expect(review.locator('table')).toContainText('selected.length > 0');
-  await expect(review.locator('table')).toContainText('Trạng thái trộn');
-  await expect(review.locator('table')).toContainText('!saving');
+  const conditions = tests.locator('.test-review');
+  await expect(conditions.locator('table')).toContainText('selected.length > 0');
+  await expect(conditions.locator('table')).toContainText('Trạng thái trộn');
+  await expect(conditions.locator('table')).toContainText('!saving');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await review.getByRole('button', { name: 'Sao chép bảng' }).click();
+  await conditions.getByRole('button', { name: 'Sao chép bảng' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('canEdit');
+  await back.click();
   const runtime = tests.locator('.test-runtime');
   await runtime.locator(':scope > summary').click();
   await runtime.getByRole('button', { name: 'Bắt đầu theo dõi' }).click();
@@ -3443,6 +3448,9 @@ for (const bundler of ['webpack', 'turbopack']) {
           ['canApprove'],
           { timeout: 20000 },
         );
+        await card.locator('.test-conditions').evaluate((group) => {
+          if (group instanceof HTMLDetailsElement) group.open = true;
+        });
         await card
           .locator('.test-targets-panel')
           .getByRole('button', { name: 'canApprove', exact: true })
@@ -3614,6 +3622,7 @@ test('Local component drafts and Playwright steps follow two distinct selections
     "vi.mock('axios'",
   ])
     await expect(code).toContainText(token);
+  await tests.getByRole('button', { name: '‹ All targets' }).click();
   await runtime.locator(':scope > summary').click();
   await runtime.getByLabel(/data-testid/).fill('order-save');
   await runtime.getByRole('button', { name: 'Add click' }).click();
@@ -3706,8 +3715,7 @@ for (const [name, jsx, selector, event] of [
       );
       await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
       const frame = draft.frameLocator('iframe');
-      await frame.getByRole('button', { name: 'Write new file' }).click();
-      await frame.getByRole('button', { name: 'Run Vitest' }).click();
+      await frame.getByRole('button', { name: 'Write file and run' }).click();
       await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
     },
   );
@@ -3779,8 +3787,7 @@ test('Local component answers each endpoint in order and checks how often it is 
   await expect(draft.locator('pre')).toContainText('"2 × POST /api/orders"');
   await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
   const frame = draft.frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Write new file' }).click();
-  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await frame.getByRole('button', { name: 'Write file and run' }).click();
   await expect(frame.getByRole('status')).toContainText('2/2 passed', { timeout: 35000 });
   // The generated file must notice a component that stops sending the reviewed payload.
   const file = join(app.root, 'src/SaveOrder.tsx');
@@ -3834,11 +3841,10 @@ test('Local form test fills in a modal and notices a form that stops validating'
   await select(page, '.ant-modal span:text-is("Detail")');
   const panel = page.locator('devanalyst-inspector #panel');
   await panel.locator('.ide-tabs [data-icon=tests]').click();
-  const card = panel.locator('.test-targets-panel article').first();
-  await expect(card).toContainText('Fill in the form, submit it and check the callback', {
-    timeout: 15000,
-  });
-  await card.getByRole('button', { name: 'RefundModal', exact: true }).click();
+  const form = panel.locator('.test-pick').first();
+  await expect(form).toContainText('Form', { timeout: 15000 });
+  await expect(form).toHaveAttribute('aria-label', 'RefundModal');
+  await form.click();
   const review = panel.locator('.test-review');
   await expect(review).toContainText('These expectations come from the current source.');
   await expect(review.locator('summary').filter({ hasText: 'Local Vitest setup' })).toHaveCount(0);
@@ -3852,8 +3858,7 @@ test('Local form test fills in a modal and notices a form that stops validating'
   await expect(draft.locator('pre')).toContainText('blocks the untouched form');
   await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click();
   const frame = draft.frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Write new file' }).click();
-  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await frame.getByRole('button', { name: 'Write file and run' }).click();
   await expect(frame.getByRole('status')).toContainText('6/6 passed', { timeout: 45000 });
   const file = join(app.root, folder, 'RefundModal.tsx');
   const code = await readFile(file, 'utf8');

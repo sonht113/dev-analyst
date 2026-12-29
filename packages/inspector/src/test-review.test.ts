@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest';
 import type { TestPlan } from '@devanalyst/core';
-import { assessReview, createReview, quoted, reviewBlocker, safe } from './test-review.js';
+import {
+  answer,
+  assessReview,
+  callText,
+  createReview,
+  inputRows,
+  quoted,
+  reviewBlocker,
+  safe,
+  shown,
+} from './test-review.js';
 
 const plan: TestPlan = {
   parameters: [{ name: 'n', shape: { kind: 'number' } }],
@@ -208,4 +218,60 @@ it('accepts declared alternatives, omitted optional fields and free-form JSON on
     expect(check(input), JSON.stringify(input)).toBe(false);
   expect(check([null, {}, 1], 'text')).toBe(false);
   expect(check([null, {}, 1], { token: 'x' })).toBe(false);
+});
+
+it('accepts a text result without quotes and shows it the same way', () => {
+  const text: TestPlan = { ...plan, returns: ['string'] };
+  for (const [typed, stored] of [
+    ['￥1', '"￥1"'],
+    ['50', '"50"'],
+    ['true', '"true"'],
+    ['"￥1"', '"￥1"'],
+    ['""', '""'],
+    ['  ', ''],
+  ] as const)
+    expect(answer(typed, text)).toBe(stored);
+  expect(shown('"￥1"', text)).toBe('￥1');
+  expect(shown('"50"', text)).toBe('50');
+  // Quotes stay when the plain text would mean something else.
+  expect(shown('""', text)).toBe('""');
+  expect(shown('" a"', text)).toBe('" a"');
+  expect(shown('"50"', plan)).toBe('"50"');
+  expect(answer('50', plan)).toBe('50');
+  expect(answer('abc', { ...plan, returns: ['number'] })).toBe('abc');
+  for (const value of ['"￥1"', '"50"', '""', '" a"', '"null"', '50', 'null'])
+    expect(answer(shown(value, plan), plan)).toBe(value);
+});
+
+it('lists the fields that decide the result and groups a long run of equal records', () => {
+  const orders: TestPlan = { ...plan, reads: ['status', 'quantity'] };
+  const order = (status: string, quantity: number) => ({ id: 'sample', status, quantity });
+  const lines = (value: unknown) => inputRows(JSON.stringify([value]), orders);
+  expect(lines([])).toEqual([]);
+  expect(lines([order('open', 2), { id: 'sample', status: 'open' }])).toEqual([
+    { cells: ['open', '2'], count: 1 },
+    { cells: ['open', '—'], count: 1 },
+  ]);
+  expect(lines(order('open', 2))).toEqual([{ cells: ['open', '2'], count: 1 }]);
+  expect(lines([...Array.from({ length: 5 }, () => order('open', 1)), order('done', 1)])).toEqual([
+    { cells: ['open', '1'], count: 5 },
+    { cells: ['done', '1'], count: 1 },
+  ]);
+  expect(lines([order('x'.repeat(200), 1)])?.[0]?.cells[0]).toHaveLength(61);
+  expect(lines([5])).toBeUndefined();
+  expect(inputRows('[[', orders)).toBeUndefined();
+  expect(inputRows('[1]', plan)).toBeUndefined();
+  expect(callText('fee', '[50, true, "a"]')).toBe('fee(50, true, "a")');
+  expect(callText('fee', '[50')).toBe('fee([50)');
+});
+
+it('keeps an approval while a note is written and adds a case at the end on request', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  const [row] = review.rows;
+  if (!row) throw Error();
+  const locked = review.confirm();
+  review.edit(row, { note: 'Ask the owner' });
+  expect(review.locked).toBe(locked);
+  expect(review.add(true)).toBe(review.rows.at(-1));
+  expect(review.locked).toBeUndefined();
 });

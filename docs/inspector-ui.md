@@ -115,30 +115,59 @@ Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **X
 
 Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
 
-Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Unit Test** (trong beta.11 và beta.12, tab này tên là **Kiểm thử**). Tab chứa cả Component Test và Hook Test. Thanh hướng dẫn đánh dấu bước hiện tại và gợi ý thao tác tiếp theo. Với Unit Test đã bật AI, bạn đi qua **Chọn hàm → Duyệt ca → Xem trước → Vitest hoặc Jest**. Khi chỉ duyệt trên máy hoặc xem bảng điều kiện, hướng dẫn kết thúc ở **Duyệt ca**.
+Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Unit Test**. Tab liệt kê các hàm và component liên quan tới phần tử, kèm trạng thái như **Chưa có test** hoặc **Đã có test**. Chọn một mục để mở màn hình riêng của nó. Bấm **‹ Danh sách** để quay lại.
 
-Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, kiểm tra các vị trí ứng viên và chọn lại phần tử có thể xác minh.
+> Phần này mô tả bản sau `0.1.0-beta.12`. Trong beta.12, tab tên là **Kiểm thử** và mỗi hàm cần nhiều nút hơn: **Xác nhận bộ ca**, **Tạo test không dùng AI**, **Ghi file / Chạy Vitest**, **Ghi file mới** rồi **Chạy Vitest**.
 
-- Chọn tên hàm có nhãn **Unit Test** bằng chuột hoặc **Tab** và **Enter**. Mở **Nguồn và test liên quan** để xem khai báo, đường dẫn qua các vị trí mã nguồn và dấu hiệu dùng Vitest hoặc Jest. Lựa chọn chỉ tồn tại trong phiên hiện tại.
-- Đọc ghi chú cạnh hàm nếu có. Ghi chú về nạp module nghĩa là import file sẽ chạy thêm thư viện hoặc mã khởi tạo. Ghi chú về múi giờ nghĩa là kết quả có thể khác nhau giữa các máy.
-- Trên React playground, chọn số tiền trong thẻ doanh thu để xem `activeRevenue` và `orderTotal`. Trên trang đơn hàng, chọn nút duyệt để xem `disabled={!canApprove}`. Hàm `isPending` chỉ kiểm tra trạng thái một đơn. Quyền duyệt, trạng thái lưu và callback cần kiểm tra qua component.
-- DevAnalyst tìm tối đa bốn file `.test` hoặc `.spec` cùng tên cạnh module và xem manifest được phép đọc. Một file, một import và một lời gọi là ba mức bằng chứng riêng. Chưa xác minh việc runner thu thập file hay độ bao phủ.
+### Test một hàm
 
-### Duyệt ca và xác nhận kỳ vọng
+Ví dụ dưới đây dùng số tiền trong thẻ doanh thu của [playground React](playgrounds.md#react-playground). Muốn ghi và chạy ngay trong Inspector, bật [các quyền tương ứng](configuration.md#save-and-run-from-inspector) trước.
 
-1. Chọn `activeRevenue`. Mở **Điều kiện trong source** để đối chiếu vị trí phép lọc và cộng dồn. Các ca dùng dữ liệu giả lập. Nhãn **Suy ra từ source** mô tả hành vi dự đoán từ mã hiện tại, có thể khác yêu cầu của PM.
-2. Chọn hoặc bỏ từng ca. Mở **Cách nhập dữ liệu** để xem định dạng. Bấm **Sửa** cạnh **Đối số JSON** để thay dữ liệu mẫu đã tô màu. **Thêm ca** đặt ca mới ở đầu danh sách. Nhập mảng đối số JSON theo thứ tự tham số. Hàm nhận một mảng đơn hàng nên `[[]]` biểu diễn một đối số là danh sách rỗng. Sửa đầu vào sẽ xóa kỳ vọng đang nhập của ca đó.
-3. Nhập kết quả mong đợi dạng JSON. `false`, `0`, `""` và `null` là giá trị riêng biệt nếu đúng kiểu. Để trống khi chưa rõ. Ghi yêu cầu hoặc câu hỏi ở ô ghi chú. Chỉ dùng dữ liệu giả và tránh thông tin nhạy cảm.
-4. Thử giả định PM chỉ muốn tính đơn đã giao. Ở R3, đổi `250` thành `50`. Giá trị `250` vẫn hiện để đối chiếu. Nếu hai ca có cùng đầu vào và khác kỳ vọng, sửa hoặc bỏ chọn một ca. Các ca trùng cả đầu vào lẫn kỳ vọng sẽ gộp khi xác nhận.
-5. Bấm **Xác nhận bộ ca**. Nếu nút bị mờ, dòng chữ ngay dưới các nút nêu lý do và mã ca cần sửa, ví dụ chữ thiếu dấu ngoặc kép. Mỗi thay đổi đều yêu cầu xác nhận lại. Rời tab sẽ hủy bản nháp. Khi quay lại, các ca có thể được giữ nếu nguồn và đích chưa đổi. Đổi đích, đóng Inspector hoặc làm mới mã nguồn sẽ xóa phiên duyệt. Dữ liệu nhập nằm trong bộ nhớ trình duyệt cho đến khi bạn yêu cầu xem trước.
+1. Chọn `activeRevenue`. Mỗi dòng là một ca, gồm dữ liệu đưa vào và ô **Phải trả về**.
+2. Đối chiếu từng kết quả với yêu cầu rồi sửa ô nào chưa đúng. Kết quả điền sẵn được suy ra từ code hiện tại, nên code sai thì gợi ý cũng sai theo. Giả sử PM chỉ tính đơn đã giao, đổi R3 từ `250` thành `50`. Inspector nhắc code đang cho `250` và giữ giá trị của bạn.
+3. Bấm **Tạo test**. Kiểm tra đường dẫn và mã trong hộp duyệt rồi bấm **Ghi file và chạy**. Một lần duyệt gồm cả ghi lẫn chạy.
+4. Hộp duyệt tự đóng khi có kết quả. Mỗi ca hiện **✓ Đạt** hoặc báo sai ngay trên dòng của nó.
+5. Sửa ca rồi bấm **Chạy test** để cập nhật file và chạy lại. Nếu chưa sửa gì, nút tên là **Chạy lại**.
 
-Với **Component Test**, chọn `canApprove` để xem bảng điều kiện và bấm **Sao chép bảng**. Kiểm tra trạng thái nút và callback trong môi trường component. Các dòng trong bảng là tình huống đề xuất, chưa chạy.
+Các ca chưa điền kết quả được bỏ qua, và Inspector báo có bao nhiêu ca như vậy. Nếu nút bị mờ, dòng chữ bên cạnh nêu ca cần sửa. Kết quả là chữ không cần dấu ngoặc kép, ví dụ `￥50`. Để kiểm tra chuỗi rỗng, nhập `""`.
 
-[Phase 2](adr/0079-unit-test-review.md) hỗ trợ tối đa 12 ca mỗi đích. Biểu thức phức tạp có thể thiếu kỳ vọng, và một số kiểu dữ liệu chưa tạo được mẫu an toàn. Bạn vẫn có thể duyệt ca khi AI tắt.
+Bấm **Chi tiết** cạnh một ca để xem điều kiện trong code, sửa đầu vào dạng JSON, ghi chú, bỏ qua hoặc xóa ca. `[[]]` nghĩa là truyền vào một danh sách rỗng. Sửa đầu vào sẽ xóa kết quả của ca đó. Chỉ dùng dữ liệu giả. Bấm **+ Thêm ca** nếu còn thiếu tình huống, tối đa 12 ca mỗi hàm.
+
+Mục **Tùy chọn** có các phần ít dùng hơn:
+
+| Mục                                  | Dùng khi                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| **Trình chạy**                       | Dự án dùng Jest. Inspector tạo file `.jest.test.ts` riêng.                                     |
+| **Nhờ AI đặt tên ca**                | Muốn tên test dễ đọc hơn. Mặc định tắt, xem [cách dùng](#đặt-tên-ca-bằng-ai).                  |
+| **Nhập đặc tả nghiệp vụ**            | Đã có quy tắc và ví dụ được duyệt, xem [định dạng](#nhập-đặc-tả-nghiệp-vụ).                    |
+| **Tự nhập kết quả, không xem gợi ý** | Muốn điền theo yêu cầu mà không bị gợi ý từ code ảnh hưởng. Các ô suy ra từ code bị xóa.       |
+| **Điều kiện trong source**           | Muốn xem phép lọc, phép tính nằm ở dòng nào.                                                   |
+| **Nguồn và test liên quan**          | Cần xem khai báo, đường dẫn từ JSX tới hàm và các file test cạnh module.                       |
+| **So đáp án với source**             | Muốn biết [điều kiện nào gây lệch](#so-đáp-án-với-source). Khi có ca sai, nút nằm dưới các ca. |
+
+Khi chuyển sang hàm khác hoặc tab khác, các ca và kết quả vẫn được giữ. Chúng nằm trong bộ nhớ trình duyệt và mất khi đóng Inspector hoặc khi mã nguồn thay đổi.
+
+Đọc ghi chú cạnh tên hàm nếu có. Import file có thể chạy thêm mã khởi tạo, hoặc kết quả có thể đổi theo múi giờ của máy.
+
+### Khi danh sách không có hàm cần tìm
+
+- Mở **Chưa test được** để xem lý do, ví dụ hàm chỉ dùng nội bộ hoặc cần môi trường chạy hook.
+- Mở **Chỉ xem điều kiện** để xem bảng điều kiện của một giá trị trong component, ví dụ `canApprove`, rồi bấm **Sao chép bảng**. Các dòng trong bảng là tình huống đề xuất, chưa chạy.
+- Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân tích. Nếu có nhiều nơi gọi chưa phân biệt được, chọn lại phần tử cụ thể hơn.
+
+DevAnalyst tìm tối đa bốn file `.test` hoặc `.spec` cùng tên cạnh module. **Đã có test** nghĩa là một file trong số đó có gọi hàm. Inspector chưa xác minh runner có thu thập file đó hay không. Xem [ADR 0079](adr/0079-unit-test-review.md) và [ADR 0098](adr/0098-one-approval-to-save-and-run.md).
+
+### Duyệt ca của component và form
+
+Component và form dùng màn hình duyệt ca riêng.
+
+1. Tích chọn ca cần dùng. Mở **Cách nhập dữ liệu** để xem định dạng. Đối số và kết quả đều là JSON, nên chữ cần dấu ngoặc kép.
+2. Bấm **Xác nhận bộ ca**. Nếu nút bị mờ, dòng chữ ngay dưới các nút nêu lý do và mã ca cần sửa. Mỗi thay đổi đều yêu cầu xác nhận lại.
+3. Bấm **Tạo test không dùng AI**, kiểm tra mã rồi bấm **Ghi file / Chạy Vitest**. Trong hộp duyệt, **Ghi file và chạy** làm cả hai bước.
 
 ### Nhập đặc tả nghiệp vụ
 
-Mở **Nhập đặc tả nghiệp vụ** trong bước duyệt ca để lấy kỳ vọng từ yêu cầu đã thống nhất. Dán nội dung hoặc chọn file `.md`, `.json`, kiểm tra lại rồi bấm **Nhập quy tắc**. Mỗi quy tắc gồm ID, phiên bản, tên hàm, mô tả và ví dụ.
+Trong **Tùy chọn** của hàm, mở **Nhập đặc tả nghiệp vụ** để lấy kỳ vọng từ yêu cầu đã thống nhất. Dán nội dung hoặc chọn file `.md`, `.json`, kiểm tra lại rồi bấm **Nhập quy tắc**. Mỗi quy tắc gồm ID, phiên bản, tên hàm, mô tả và ví dụ.
 
 ```md
 ## REV-01 · v1 · activeRevenue
@@ -168,7 +197,7 @@ Bản JSON tương đương:
 ```
 
 - `input` là mảng đối số JSON. Nếu nhiều file có hàm trùng tên, ghi `src/orders.ts#activeRevenue`. Trong bảng Markdown, viết `|` thành `\|`.
-- Để trống `expected` nếu chưa chốt. Ca đó cần được điền hoặc bỏ chọn trước khi xác nhận. Quy tắc chưa có ví dụ được liệt kê riêng.
+- Để trống `expected` nếu chưa chốt. Ca đó được bỏ qua cho đến khi bạn điền kết quả. Quy tắc chưa có ví dụ được liệt kê riêng.
 - Nếu thiếu trường, trùng ID hoặc hai quy tắc cho kết quả khác nhau với cùng đầu vào, Inspector báo vị trí và không nhập phần nào.
 - Khi nhập thành công, các gợi ý suy ra từ source được thay bằng ví dụ trong đặc tả. Ca bạn tự nhập được giữ lại. Mỗi hàm có tối đa 12 ca.
 - Tên test sinh ra có ID và phiên bản, ví dụ `[REV-01 v1]`. Nếu sửa đầu vào hoặc kỳ vọng sau khi nhập, ca đó mất liên kết với quy tắc.
@@ -177,7 +206,7 @@ Bản JSON tương đương:
 
 ### So đáp án với source
 
-Từ beta.12, sau khi xác nhận bộ ca, bấm **So đáp án với source** để biết code hiện tại có cho ra đúng đáp án bạn đã duyệt không. Nút này xuất hiện với hàm độc lập khi có ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã nguồn trên máy. Code dự án không chạy và không có dữ liệu nào gửi tới AI.
+Bấm **So đáp án với source** để biết code hiện tại có cho ra đúng đáp án của bạn không. Nút nằm trong **Tùy chọn**. Khi có ca chạy sai, nút chuyển xuống dưới các ca. Tính năng này có từ beta.12, dành cho hàm độc lập có ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã nguồn trên máy. Code dự án không chạy và không có dữ liệu nào gửi tới AI.
 
 Bảng kết quả tách riêng ba cột: đáp án đã duyệt, kết quả suy ra từ source và kết quả chạy test nếu có.
 
@@ -214,9 +243,11 @@ Bấm **Thêm bước bấm** hoặc **Thêm bước kiểm tra hiển thị**. 
 
 ### Tạo bản nháp Vitest
 
-1. Mở một hàm trong **Unit Test**. Chọn **Nhập kỳ vọng theo nghiệp vụ** để ẩn gợi ý, xóa kết quả suy ra và giữ phần đã nhập thủ công. Dùng dữ liệu giả và điền kết quả theo đặc tả.
-2. Bấm **Xác nhận bộ ca** rồi **Tạo test không dùng AI**. Bộ sinh chạy trên máy và không cần đăng nhập Claude. Nếu sửa ca, hãy xác nhận lại.
-3. Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn, trừ khi chọn **Theo từng endpoint…** ([hướng dẫn](#mock-api-theo-từng-endpoint)). Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
+Bộ sinh chạy trên máy, không cần AI hay đăng nhập. Nếu chưa bật quyền ghi, nút **Tạo test** vẫn cho xem mã để bạn bấm **Sao chép mã** và tự lưu. DevAnalyst kiểm tra cú pháp và import của hàm, chưa kiểm tra đủ kiểu.
+
+- Với kết quả object hoặc mảng, nhập JSON đúng cấu trúc từng trường. Với hàm async đơn giản khai báo `Promise<T>`, test dùng `await`.
+- Bấm ID ca để đến assertion tương ứng trong mã.
+- Với component đủ điều kiện, mở **Môi trường Vitest cục bộ** trước khi tạo. Có thể chọn Redux Toolkit và React Redux với store rỗng, TanStack Query tắt retry hoặc MemoryRouter tại `/`. Bật **Mock fetch** hoặc **Mock Axios** rồi chọn **Phản hồi API giả**. Có thể thử 200 với JSON rỗng hoặc danh sách mẫu, 401, 422, 500 và mất mạng. Mọi request dùng cùng lựa chọn, trừ khi chọn **Theo từng endpoint…** ([hướng dẫn](#mock-api-theo-từng-endpoint)). Với lỗi HTTP, fetch trả phản hồi có mã lỗi, Axios từ chối promise. Kiểm tra các phụ thuộc khác trước khi chạy. Các tùy chọn này chỉ áp dụng khi tạo trên máy.
 
 #### Component Test với form và trường nhập
 
@@ -247,39 +278,45 @@ Dùng khi các request cần phản hồi khác nhau, ví dụ GET danh sách tr
 
 Endpoint khớp đầu tiên trong danh sách sẽ trả lời, nên đặt endpoint cụ thể hơn lên trước. Request ngoài danh sách bị chặn và làm test thất bại. Inspector chỉ báo ca nào trượt. Chạy file đã lưu trong terminal để xem request bị lệch. Chỉ dùng dữ liệu giả. Xem [ADR 0092](adr/0092-endpoint-response-tables.md).
 
-#### Tùy chọn đặt tên bằng AI
+#### Đặt tên ca bằng AI
 
-- Với kết quả object hoặc mảng, nhập JSON đúng cấu trúc từng trường. Với hàm async đơn giản khai báo `Promise<T>`, test dùng `await`. Chọn **Jest** ở **Trình chạy test** để tạo Unit Test `.jest.test.ts` riêng. Đổi runner sẽ hủy bản xem trước.
-- Với **Button** đủ điều kiện, xác nhận hai ca rồi bấm **Sinh Component Test với AI**. Vitest dùng React và jsdom để kiểm tra `disabled` và số lần gọi `onClick` với props mẫu. Kỳ vọng `true` nghĩa là gọi một lần, `false` là không gọi. Bảng `canApprove` vẫn dùng để kiểm tra điều kiện nghiệp vụ riêng.
+AI chỉ đặt tên nhóm và từng ca. Kết quả mong đợi luôn lấy từ ca bạn đã duyệt.
 
-1. Bật [quyền sinh test](configuration.md#vitest-drafts) và cấp quyền cho file chứa hàm. Chọn một hàm TypeScript đủ điều kiện rồi bấm **Xác nhận bộ ca**. Nút **Sinh Unit Test với AI** bên cạnh sẽ sáng lên.
-2. Bấm **Sinh Unit Test với AI** để mở bản xem trước trên máy. Kiểm tra khai báo hàm, từng ID, đối số và kết quả dự kiến trong JSON, provider, model, số byte và đường dẫn gợi ý. Ghi chú PM ở lại trình duyệt. Bạn có thể kiểm tra runner trong **Nguồn và test liên quan** trước khi quyết định dùng Vitest.
-3. Bấm **Gửi AI và tạo bản nháp Vitest** để chọn định dạng Vitest và gửi dữ liệu đã xem cho AI đặt tên nhóm và từng ca. Phiên xem trước dùng một lần trong hai phút. Inspector hiển thị thời gian chờ và cuộn đến kết quả. Nếu đang xem ca khác, bấm **Xem bản nháp** để quay lại. **Hủy** dừng chờ kết quả. Dữ liệu đã gửi tới provider không thể thu hồi.
-4. Bản nháp có màu cú pháp và số dòng. Bấm ID ca để chọn toàn bộ assertion, kể cả khi dữ liệu trải trên nhiều dòng. Ví dụ, nếu đã xác nhận R3 là `50` thì assertion phải là `.toBe(50)`. Đổi kỳ vọng sẽ xóa bản nháp và yêu cầu xác nhận lại.
-5. Bấm **Sao chép mã** hoặc dùng **Ctrl/Cmd+C** nếu trình duyệt chặn clipboard. Kiểm tra import và tên trùng khi ghép vào test hiện có. DevAnalyst kiểm tra cú pháp và import đích, chưa kiểm tra đủ kiểu.
+1. Bật [quyền sinh test](configuration.md#vitest-drafts) và cấp quyền cho file chứa hàm.
+2. Với hàm, tích **Nhờ AI đặt tên ca** trong **Tùy chọn** rồi bấm **Tạo test**. Với nút, xác nhận hai ca rồi bấm **Sinh Component Test với AI**.
+3. Kiểm tra dữ liệu sẽ gửi, gồm khai báo hàm, ID, đối số, kết quả dự kiến, provider và model. Ghi chú của bạn không được gửi.
+4. Bấm **Gửi AI và tạo test**. Với component, nút tên là **Gửi AI và tạo bản nháp Vitest**. Phiên xem trước dùng một lần trong hai phút. **Hủy** dừng chờ kết quả, còn dữ liệu đã gửi tới provider thì không thể thu hồi.
 
-Nếu không kết nối được với Claude, tab vẫn giữ bộ ca đã xác nhận. Bấm **Thử lại** để gửi lại dữ liệu đã duyệt hoặc **Xem lại dữ liệu** để kiểm tra trước khi gửi. Nếu dữ liệu, file đích, provider hoặc model thay đổi, bạn cần duyệt lại. Nếu lỗi xảy ra ở bước xem trước, **Thử lại** chỉ kiểm tra trên máy.
+Nếu không kết nối được, tab vẫn giữ các ca. Bấm **Thử lại** để gửi lại dữ liệu đã duyệt hoặc **Xem lại dữ liệu** để kiểm tra trước khi gửi. Nếu dữ liệu, file đích, provider hoặc model thay đổi, bạn cần duyệt lại.
 
 ### Ghi file và chạy Vitest
 
-1. Bật [quyền ghi và chạy](configuration.md#save-and-run-from-inspector) rồi khởi động lại dev server. Trong vòng 5 phút sau khi tạo bản nháp, bấm **Ghi file / Chạy Vitest**. Kiểm tra đường dẫn và mã trong cửa sổ xác nhận. Bấm **Đóng** nếu muốn quay lại.
-2. Bấm **Ghi file mới** để tạo file `.test.ts` cạnh module. Nếu đã có file, xem hướng dẫn ghép bên dưới.
-3. Bấm **Chạy Vitest** khi file khớp bản nháp. Chỉ chạy trong dự án tin cậy vì mã dự án có quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Xem số ca đạt, thời gian, ID và dòng assertion của từng ca. Bấm lại để chạy lại. Ví dụ R3 của `activeRevenue` báo FAIL với kỳ vọng `50` và PASS với `250` trên dữ liệu mẫu ban đầu.
-4. Sau khi lưu, bấm **Đóng** rồi **Tải lại danh sách hàm** để thêm ca vào file vừa tạo. Chọn lại hàm và duyệt bộ ca mới. Thao tác tải lại xóa chỉnh sửa ca trong phiên hiện tại. Nếu phiên đã hết hạn, hãy kiểm tra lại phần tử và tạo bản nháp mới.
+Hộp duyệt hiện đường dẫn, mã sẽ ghi và một nút. Tên nút cho biết việc sẽ làm:
 
-Kết quả có thể kèm độ phủ dòng, nhánh, hàm và câu lệnh cho file nguồn được chọn trong lượt chạy này. Khi có ca mới thất bại, đóng hộp duyệt rồi bấm **Xem câu hỏi phân tích lỗi với AI**. Kiểm tra câu hỏi trong Chat trước khi gửi. Dữ liệu giả dài có thể bị lược bớt. AI chỉ đề xuất cách sửa dựa trên câu hỏi và bằng chứng được phép. Kỳ vọng đã duyệt được giữ nguyên.
+| Nút                       | Khi nào                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| **Ghi file và chạy**      | Chưa có file test. Inspector tạo file mới cạnh module.                           |
+| **Thêm vào file và chạy** | File đã có, và có ca mới.                                                        |
+| **Cập nhật file và chạy** | Kết quả mong đợi của ca đã ghi trước đó thay đổi. Hộp duyệt hiện dòng cũ và mới. |
+| **Chạy Vitest**           | File đã có đủ các ca. Không ghi thêm gì.                                         |
+
+Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết hạn sau 5 phút, khi đó hãy tạo lại. Bấm **Đóng** để giữ nguyên dự án.
+
+**Chỉ chạy trong dự án tin cậy**, vì mã dự án chạy với quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Dưới các ca có thể kèm độ phủ của file nguồn trong lượt chạy.
+
+Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
 
 ### Đọc khoảng trống theo quy tắc và nhánh
 
-Mở **Ví dụ theo quy tắc** sau khi nhập đặc tả. Tỷ lệ đếm số ví dụ đã chạy trên tổng số ví dụ của hàm. Mỗi dòng hiển thị ID, phiên bản và mã ca. Hai ví dụ cùng đầu vào và đáp án có thể trỏ tới một assertion. Ví dụ `M4 → M3` dùng kết quả của M3. Mỗi quy tắc thiếu ít nhất một kết quả chỉ được tính một lần trong **Quy tắc còn thiếu**. Quy tắc chưa có ví dụ cũng được tính ở đây.
+Sau khi nhập đặc tả, mở **Ví dụ theo quy tắc** dưới các ca. Tỷ lệ đếm số ví dụ đã chạy trên tổng số ví dụ của hàm. Mỗi dòng hiển thị ID, phiên bản và mã ca. Hai ví dụ cùng đầu vào và đáp án có thể trỏ tới một assertion. Ví dụ `M4 → M3` dùng kết quả của M3. Mỗi quy tắc thiếu ít nhất một kết quả chỉ được tính một lần trong **Quy tắc còn thiếu**. Quy tắc chưa có ví dụ cũng được tính ở đây.
 
-Sau khi chạy, đóng cửa sổ duyệt để xem kết quả. Ví dụ đã bỏ chọn, thiếu đáp án, bị sửa hoặc xóa vẫn hiện trong danh sách. Ca trùng bị bỏ qua khi ghép chưa có kết quả gắn với quy tắc. Nhập lại đặc tả sau khi sửa để thiết lập lại liên kết. Khi lần nhập bị từ chối vì vượt 12 ca, bộ đã nhập trước đó vẫn có hiệu lực.
+Ví dụ đã bỏ qua, thiếu đáp án, bị sửa hoặc xóa vẫn hiện trong danh sách. Ca trùng bị bỏ qua khi ghép chưa có kết quả gắn với quy tắc. Nhập lại đặc tả sau khi sửa để thiết lập lại liên kết. Khi lần nhập bị từ chối vì vượt 12 ca, bộ đã nhập trước đó vẫn có hiệu lực.
 
 Mở **Nhánh chưa chạy trong file** để xem các vị trí V8 ghi nhận có số lượt chạy bằng 0. Bấm vị trí để mở editor khi được cấu hình. Danh sách có tối đa 32 liên kết và ghi số vị trí còn thiếu hoặc vượt giới hạn. `UNKNOWN` kèm lý do khi thiếu dữ liệu. Kết quả thuộc toàn bộ file nguồn trong lượt chạy, gồm cả các test cũ khi ghép. Một nhánh có thể đã chạy mà thiếu assertion cho quy tắc cần kiểm tra. Xem [ADR 0093](adr/0093-rule-and-branch-gaps.md).
 
 ### Kiểm tra khả năng bắt lỗi
 
-Test đạt chưa cho biết nó có phát hiện được lỗi hay không. Sau khi **Chạy Vitest** đạt toàn bộ, hộp duyệt có thêm nút **Kiểm tra khả năng bắt lỗi** cho hàm đồng bộ độc lập. Inspector lần lượt thử tối đa 12 thay đổi nhỏ như đảo `!==` thành `===`, đổi `>=` thành `>` hoặc bỏ một điều kiện, rồi chạy lại file test với từng thay đổi.
+Test đạt chưa cho biết nó có phát hiện được lỗi hay không. Khi mọi ca đều đạt, bấm **Chạy lại** để mở hộp duyệt rồi chọn **Kiểm tra khả năng bắt lỗi**. Nút này dành cho hàm đồng bộ độc lập. Inspector lần lượt thử tối đa 12 thay đổi nhỏ như đảo `!==` thành `===`, đổi `>=` thành `>` hoặc bỏ một điều kiện, rồi chạy lại file test với từng thay đổi.
 
 - **Bắt được** kèm ID các ca đã phát hiện lỗi.
 - **Lọt** nghĩa là mọi ca vẫn đạt dù mã đã bị đổi. Thêm một ca phân biệt được hai cách tính, ví dụ giá trị đúng tại mốc biên. Một số thay đổi có thể không làm đổi kết quả của hàm nên cần tự đánh giá.
@@ -289,14 +326,22 @@ Mỗi thay đổi chỉ nằm trong bộ nhớ của tiến trình Vitest tạm.
 
 ### Ghép vào file Vitest đã có
 
-Bật `source.mergeTests` rồi khởi động lại dev server. Sau khi sinh bản nháp, chọn **Xem trước và ghép test**. Inspector ưu tiên file `.test.ts` cạnh module. Nếu chỉ có một file Vitest cạnh module với đuôi `.spec.ts`, `.test.tsx` hoặc `.spec.tsx`, Inspector dùng file đó.
+Bật `source.mergeTests` rồi khởi động lại dev server. Quyền này cũng cần khi bạn sửa ca của một file vừa tạo. Jest và Component Test chưa hỗ trợ ghép, nên Inspector dừng lại nếu file đã có nội dung khác.
 
-- Kiểm tra đường dẫn, phần mã sẽ thêm vào cuối file và ID các ca trùng được bỏ qua. Bấm **Ghép vào file hiện có** để lưu. Đóng cửa sổ trước khi xác nhận sẽ giữ nguyên file.
-- Inspector đối chiếu các ca gọi trực tiếp cùng hàm với dữ liệu cố định và một assertion. Với số, chuỗi, boolean và `null`, các matcher `toBe`, `toEqual`, `toStrictEqual` và `toBeOneOf([giáTrị])` với đúng một giá trị có thể xác nhận trùng. `toBeNull()` tương đương `toBe(null)`.
-- Nếu cùng đầu vào nhưng kỳ vọng chính xác khác nhau, Inspector dừng ghép để bạn kiểm tra. `toBeUndefined()` và `toBeNaN()` cũng mâu thuẫn với các giá trị hiện có thể duyệt.
-- Nếu chỉ khớp đầu vào, bản xem trước liệt kê ID các ca vẫn được giữ lại. Ví dụ, `toBeFalsy()` cũng chấp nhận `false` và chuỗi rỗng, nên Inspector giữ `toBe(0)`. Các phép so sánh gần đúng, kiểm tra một phần và phủ định cũng cần xem lại. Hãy đối chiếu thủ công các ca dùng fixture, vòng lặp hoặc nhiều assertion.
-- Nếu file đã có đủ các ca, bạn không cần ghép. Hộp thoại hiện nội dung file và nút **Chạy Vitest** khi đã bật `source.runTests`. Kết quả gắn với từng ca khi tên nhóm và tên test là chuỗi cố định, không trùng nhau. Các ca còn lại chỉ có tổng số của cả file.
-- Bấm **Chạy Vitest** để chạy toàn bộ file đã ghép. Xem riêng kết quả ca mới và tổng số ca cũ đạt, lỗi hoặc bị bỏ qua. File đổi trong lúc duyệt sẽ làm phiên xác nhận mất hiệu lực.
+Inspector ưu tiên file `.test.ts` cạnh module. Nếu chỉ có một file Vitest cạnh module với đuôi `.spec.ts`, `.test.tsx` hoặc `.spec.tsx`, Inspector dùng file đó. Hộp duyệt chỉ hiện phần thay đổi.
+
+- **Ca mới** được thêm vào cuối file.
+- **Ca do DevAnalyst tạo trước đây** được cập nhật tại chỗ khi bạn đổi kết quả mong đợi. Inspector nhận ra ca đó theo đầu vào. Vì vậy, nếu bạn sửa đầu vào, ca được thêm mới và ca cũ vẫn còn trong file.
+- **Test bạn tự viết** không bao giờ bị sửa. Nếu test đó có cùng đầu vào nhưng khác kết quả, Inspector dừng lại và nêu mã ca để bạn kiểm tra.
+- **Ca đã có sẵn** được bỏ qua, và kết quả vẫn hiện trên đúng dòng khi tên nhóm và tên test là chuỗi cố định, không trùng nhau.
+
+Inspector không xóa test nào. Muốn bỏ một ca đã ghi, hãy xóa nó trong file.
+
+Inspector so các ca gọi trực tiếp cùng hàm với dữ liệu cố định và một assertion. Với số, chuỗi, boolean và `null`, các matcher `toBe`, `toEqual`, `toStrictEqual` và `toBeOneOf([giáTrị])` với đúng một giá trị được coi là như nhau. `toBeNull()` tương đương `toBe(null)`. `toBeUndefined()` và `toBeNaN()` luôn mâu thuẫn với các giá trị có thể duyệt.
+
+Các phép kiểm tra lỏng hơn như `toBeFalsy()`, so sánh gần đúng hoặc phủ định không được coi là trùng. Ca mới vẫn được thêm, và hộp duyệt liệt kê ID để bạn xem lại. Hãy tự đối chiếu các test dùng fixture, vòng lặp hoặc nhiều assertion.
+
+Vitest luôn chạy cả file. Kết quả ghi riêng số test khác trong file đang lỗi, nên việc ghép có thể làm lộ lỗi có từ trước. Nếu file đổi trong lúc duyệt, bạn cần tạo lại.
 
 ## Sửa cục bộ
 

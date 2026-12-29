@@ -116,7 +116,8 @@ function clean(value: unknown, shape: TestShape): unknown {
   }
   throw Error();
 }
-function validArgs(raw: string, plan: TestPlan) {
+/** The arguments as compact JSON, or nothing when they do not fit the declared parameters. */
+export function validArgs(raw: string, plan: TestPlan) {
   if (raw.length > 4096) return;
   try {
     const values: unknown = JSON.parse(raw);
@@ -153,6 +154,71 @@ export function quoted(raw: string, plan: TestPlan) {
     const text = JSON.stringify(raw.trim());
     return validExpected(text, plan) === undefined ? undefined : text;
   }
+}
+const plainText = (value: unknown) =>
+  typeof value === 'string' && value === value.trim() && !!value;
+/** Turn typed text into JSON. A text result needs no quotes, for example ￥50. */
+export function answer(raw: string, plan: TestPlan) {
+  const text = raw.trim();
+  if (!text || validExpected(text, plan) !== undefined || text.startsWith('"')) return text;
+  const json = JSON.stringify(text);
+  return validExpected(json, plan) === undefined ? text : json;
+}
+/** The shortest text that `answer` turns back into the same JSON. */
+export function shown(expected: string, plan: TestPlan) {
+  try {
+    const value: unknown = JSON.parse(expected);
+    if (typeof value === 'string' && plainText(value) && answer(value, plan) === expected)
+      return value;
+  } catch {
+    // Show an incomplete answer as it was typed.
+  }
+  return expected;
+}
+const maxCell = 60;
+function cell(value: unknown) {
+  if (value === undefined) return '—';
+  const text = typeof value === 'string' && plainText(value) ? value : JSON.stringify(value);
+  return text.length > maxCell ? text.slice(0, maxCell) + '…' : text;
+}
+/**
+ * Only the fields that decide the result, one line for each record. Equal neighbours of a long list
+ * share one line. Absent when the plan has no such fields or the input is incomplete.
+ */
+export function inputRows(raw: string, plan: TestPlan) {
+  const { reads } = plan;
+  if (!reads) return;
+  let argument: unknown;
+  try {
+    const values: unknown = JSON.parse(raw);
+    if (!Array.isArray(values) || values.length !== 1) return;
+    argument = values[0];
+  } catch {
+    return;
+  }
+  const items: unknown[] = Array.isArray(argument) ? argument : [argument];
+  const lines: { cells: string[]; count: number }[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    const cells = reads.map((name) =>
+      cell(Object.hasOwn(item, name) ? Reflect.get(item, name) : undefined),
+    );
+    const last = lines.at(-1);
+    if (items.length > 4 && last?.cells.every((text, i) => text === cells[i])) last.count++;
+    else lines.push({ cells, count: 1 });
+  }
+  return lines;
+}
+/** The call as a developer would read it, for inputs without a field table. */
+export function callText(name: string, raw: string) {
+  let args = raw;
+  try {
+    const values: unknown = JSON.parse(raw);
+    if (Array.isArray(values)) args = values.map((value) => JSON.stringify(value)).join(', ');
+  } catch {
+    // Show the incomplete input for correction.
+  }
+  return name + '(' + (args.length > 200 ? args.slice(0, 200) + '…' : args) + ')';
 }
 type ReviewIssue = 'invalid' | 'unquoted' | 'conflict' | 'duplicate' | 'missing';
 type ReviewedCase = { id: string; input: string; expected: string; requirements?: string[] };
@@ -281,7 +347,8 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     change: Partial<Pick<ReviewRow, 'input' | 'expected' | 'note' | 'selected'>>,
   ) {
     if (!rows.includes(row)) return;
-    locked = undefined;
+    // A note stays in the browser, so it does not change what was approved.
+    if (Object.keys(change).some((name) => name !== 'note')) locked = undefined;
     if (change.input !== undefined && change.input !== row.input) {
       row.expected = '';
       row.edited = true;
@@ -296,7 +363,7 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
     }
     Object.assign(row, change);
   }
-  function add() {
+  function add(last = false) {
     if (rows.length >= 12) return;
     locked = undefined;
     const row: ReviewRow = {
@@ -307,7 +374,8 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
       expected: '',
       edited: true,
     };
-    rows.unshift(row);
+    if (last) rows.push(row);
+    else rows.unshift(row);
     return row;
   }
   function remove(row: ReviewRow) {
@@ -408,9 +476,12 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
       : undefined;
     return locked;
   }
-  /** Approved answers that came from a person. An inferred answer always agrees with its source. */
+  /**
+   * Answers that came from a person: the approved ones, or the ones ready for approval. An inferred
+   * answer always agrees with its source.
+   */
   function supplied() {
-    return (locked?.cases ?? []).filter(
+    return (locked?.cases ?? assessReview(plan, rows).cases).filter(
       (item) => item.requirements || rows.find((row) => row.id === item.id)?.edited,
     );
   }

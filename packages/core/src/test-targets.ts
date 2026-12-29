@@ -117,6 +117,11 @@ export const testPlanSchema = z.strictObject({
   parameters: z.array(z.strictObject({ name: z.string().min(1).max(64), shape })).max(8),
   returns: z.array(z.enum(['number', 'boolean', 'string', 'null', 'record', 'array'])).max(6),
   resultShape: shape.optional(),
+  /**
+   * Fields of the only parameter, a record or a list of records, that the suggested cases read.
+   * Absent when a case could not be followed to its result.
+   */
+  reads: z.array(z.string().min(1).max(64)).min(1).max(80).optional(),
   rules: z
     .array(z.strictObject({ source: sourceReferenceSchema, text: z.string().min(1).max(180) }))
     .max(16),
@@ -335,6 +340,7 @@ export type BranchGaps =
 export interface TestRunEvidence {
   passed: string[];
   failed: string[];
+  /** Approved cases without a result of their own. */
   skipped: string[];
   branches: BranchGaps;
   observedAt: number;
@@ -351,6 +357,8 @@ export const partialReasonSchema = z.enum([
 export const testReportSchema = z.strictObject({
   reason: partialReasonSchema.optional(),
   generation: z.boolean().optional(),
+  /** An approved test file can also be run from the Inspector. */
+  runs: z.boolean().optional(),
   draft: testDraftSchema.optional(),
   graph: digest.optional(),
   comparison: caseComparisonSchema.optional(),

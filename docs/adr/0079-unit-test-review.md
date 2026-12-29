@@ -19,3 +19,7 @@ The confirmed set is a frozen copy of selected arguments and expectations scoped
 ## Consequences
 
 Suggestions describe inferred behavior and cannot establish correctness, runtime coverage or test success. Unsupported types and expressions need manual review. Developers can copy the component table. Phase 3 still requires separate approval for draft generation and transmission.
+
+## Update · 2026-12-29 · Several functions in one session
+
+[ADR 0098](0098-one-approval-to-save-and-run.md) changes two points for functions. The main button confirms the cases, so there is no separate confirmation. Switching to another function keeps the cases and results of the first one until its source changes or the Inspector closes.
