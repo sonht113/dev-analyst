@@ -2488,8 +2488,12 @@ test('Unit Test compares approved rules with source and points at a boundary err
     review.locator('fieldset[data-case]').nth(1).locator('input:not([type=checkbox])'),
   ).toHaveValue('true');
 
+  // Nothing in this page accepts the update, so Vite reloads it after the panel drops the result.
+  const reloaded = page.waitForEvent('load');
   await writeFile(join(app.root, 'src/approve.ts'), approve('>='));
   await expect(compared).toHaveCount(0, { timeout: 15000 });
+  await reloaded;
+  await connected(page);
   await confirmRules();
   await compare.click();
   await expect(heading).toContainText('Match 3 · Differ 0 · Unknown 0', { timeout: 15000 });

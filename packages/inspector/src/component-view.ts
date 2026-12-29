@@ -290,6 +290,8 @@ export function createComponentView(
     });
     const summary = make('summary', node);
     summary.dataset['focus'] = 'open:' + key;
+    // The browser reports `toggle` later. An update in between would close the group again.
+    summary.addEventListener('click', () => opened.set(key, !node.open));
     return node;
   }
   function section(key: string, title: Label, count?: number): HTMLElement {

@@ -13,6 +13,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Fixed
 
+- Một nhóm vừa mở trong tab Tổng quan không còn tự đóng khi panel cập nhật ngay sau đó.
 - Tab Mã nguồn không còn trống sau một lần phân tích chậm. Panel báo đang chờ lâu và tự hiện kết quả khi xong, tối đa 30 giây.
 - Next.js áp dụng mục `bridge` trong `devanalyst.config.ts`, gồm cổng và số lần tự kết nối lại. Trước đây các giá trị này bị bỏ qua.
 - Ghi hoặc gộp file test khi ổ đĩa phản hồi chậm không còn làm mất phiên duyệt dù file đã được lưu.
