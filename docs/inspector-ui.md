@@ -1,6 +1,6 @@
 # Translation and AI inspector
 
-Hướng dẫn này mô tả [0.1.0-beta.11](releasing.md#010-beta11). Inspector mở thẳng giao diện lập trình viên. Beta.10 trở về trước có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này mô tả [0.1.0-beta.12](releasing.md#010-beta12). Inspector mở thẳng giao diện lập trình viên. Beta.10 trở về trước có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 **Beta.11** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
 
@@ -56,7 +56,7 @@ Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JS
 
 ### Đọc bằng chứng của một request
 
-Chọn bước **gọi API** trên sơ đồ. Nhãn cạnh tên file cho biết method và địa chỉ chắc chắn tới đâu. Phần đầu khung mã ghi trạng thái cache và giờ đọc mã nguồn.
+Từ beta.12, chọn bước **gọi API** trên sơ đồ. Nhãn cạnh tên file cho biết method và địa chỉ chắc chắn tới đâu. Phần đầu khung mã ghi trạng thái cache và giờ đọc mã nguồn.
 
 | Nhãn          | Ý nghĩa                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------- |
@@ -95,7 +95,7 @@ Nếu vừa lưu file và Inspector báo mã đã thay đổi hoặc `SOURCE_MAP
 
 ### Khi phân tích chậm hoặc mất kết nối
 
-Nếu sau 6 giây chưa có kết quả, panel báo đang phân tích lâu hơn thường lệ. Kết quả tự hiện khi xong, bạn không cần chọn lại phần tử. Server chờ tối đa 30 giây.
+Từ beta.12, nếu sau 6 giây chưa có kết quả, panel báo đang phân tích lâu hơn thường lệ. Kết quả tự hiện khi xong, bạn không cần chọn lại phần tử. Server chờ tối đa 30 giây.
 
 Nếu phân tích lỗi, bấm **Phân tích lại**. Inspector hỏi lại cho đúng phần tử đang chọn, theo mã nguồn và trang hiện tại. Khi mất kết nối, Inspector tự kết nối lại và nạp lại phần tử. Hết lượt thử thì bấm **Kết nối lại**. Các thao tác cần duyệt như ghi file, chạy test, hoàn tác và gửi câu hỏi cho AI không tự chạy lại. Xem [ADR 0095](adr/0095-slow-analysis-recovery.md).
 
@@ -177,7 +177,7 @@ Bản JSON tương đương:
 
 ### So đáp án với source
 
-Sau khi xác nhận bộ ca, bấm **So đáp án với source** để biết code hiện tại có cho ra đúng đáp án bạn đã duyệt không. Nút này xuất hiện với hàm độc lập khi có ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã nguồn trên máy. Code dự án không chạy và không có dữ liệu nào gửi tới AI.
+Từ beta.12, sau khi xác nhận bộ ca, bấm **So đáp án với source** để biết code hiện tại có cho ra đúng đáp án bạn đã duyệt không. Nút này xuất hiện với hàm độc lập khi có ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã nguồn trên máy. Code dự án không chạy và không có dữ liệu nào gửi tới AI.
 
 Bảng kết quả tách riêng ba cột: đáp án đã duyệt, kết quả suy ra từ source và kết quả chạy test nếu có.
 

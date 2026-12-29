@@ -22,14 +22,13 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/sonht113/dev-analyst/releases)
 
-### Điểm mới trong beta.11
+### Điểm mới trong beta.12
 
-- **[Tạo và chạy test](docs/inspector-ui.md#kiểm-thử)** từ phần tử đang chọn, không cần AI. Duyệt từng ca trước khi tạo Vitest hoặc Jest, hỗ trợ cả nút, ô nhập và form React Hook Form gọi callback.
-- **[Lấy kỳ vọng từ yêu cầu nghiệp vụ](docs/inspector-ui.md#nhập-đặc-tả-nghiệp-vụ)** bằng Markdown hoặc JSON, xem quy tắc và nhánh nào còn thiếu, rồi [kiểm tra test có bắt được lỗi không](docs/inspector-ui.md#kiểm-tra-khả-năng-bắt-lỗi).
-- **[Đọc cả component](docs/inspector-ui.md#mã-nguồn)** trong tab Mã nguồn và bấm tên hàm để tới khai báo.
-- **[Sửa trực tiếp nhãn và thuộc tính](docs/inspector-ui.md#sửa-cục-bộ)** mà không gọi AI, hoặc [chọn model AI cho từng tác vụ](docs/configuration.md#models-by-task).
+- **[Biết địa chỉ API chắc chắn tới đâu](docs/inspector-ui.md#đọc-bằng-chứng-của-một-request)**. Mỗi request có nhãn Đã xác minh, Suy luận hoặc Chưa xác định, đường gọi từ nút và vị trí của từng giả định như `baseURL` hay interceptor.
+- **[So đáp án đã duyệt với source](docs/inspector-ui.md#so-đáp-án-với-source)** ngay trong tab Kiểm thử. Inspector chỉ ra ca lệch và điều kiện có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`.
+- **[Phục hồi khi phân tích chậm hoặc mất kết nối](docs/inspector-ui.md#khi-phân-tích-chậm-hoặc-mất-kết-nối)**. Kết quả tự hiện khi xong. Có nút Phân tích lại và Kết nối lại.
 
-Tab Kiểm thử nằm trong bố cục IDE, bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md), gồm model AI mặc định mới và việc gỡ chế độ Tester.
+Từ beta.11, Inspector có tab **[Kiểm thử](docs/inspector-ui.md#kiểm-thử)** để tạo và chạy Vitest hoặc Jest mà không cần AI. Bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md).
 
 ### Trong Inspector
 

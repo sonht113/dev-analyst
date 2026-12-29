@@ -49,7 +49,7 @@ function layout({ title, description, base, content, changelog = false }) {
   <a class="skip-link" href="#noi-dung">Đến nội dung chính</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.11</a></div>
+      <div class="site-identity">${brand()}<a class="release-pill" href="{{base}}guide/compatibility/#phien-ban">beta.12</a></div>
       <nav class="topnav" aria-label="Điều hướng chính">${menu}</nav>
       <div class="top-actions">
         <button class="search-trigger" type="button" data-search aria-label="Tìm tài liệu" aria-keyshortcuts="/ Control+K Meta+K" hidden><span class="search-icon" aria-hidden="true"></span><span class="search-label">Tìm tài liệu</span><kbd aria-hidden="true">Ctrl K</kbd></button>
@@ -281,9 +281,9 @@ export function renderHome() {
     </section>
     <section class="frame changes" aria-label="Phiên bản">
       <h2>Cập nhật gần đây</h2>
+      <a href="{{base}}guide/qa/#bang-chung-request"><strong>beta.12</strong> Biết địa chỉ API chắc chắn tới đâu ${icon('arrow')}</a>
       <a href="{{base}}guide/tests/"><strong>beta.11</strong> Tạo và chạy test trong Inspector ${icon('arrow')}</a>
       <a href="{{base}}guide/inspector/#sua-bieu-mau"><strong>npm beta.9</strong> Sửa biểu mẫu và tự chuyển ngữ cảnh ${icon('arrow')}</a>
-      <a href="{{base}}guide/inspector/#sua-voi-ai"><strong>npm beta.8</strong> Duyệt diff, tinh chỉnh và hoàn tác ${icon('arrow')}</a>
       <a href="{{base}}changelog/"><strong>Changelog</strong> Xem lịch sử phát hành ${icon('arrow')}</a>
     </section>
   </main>
@@ -366,7 +366,7 @@ export function renderGuide(guide) {
     <nav class="sidebar" aria-label="Tài liệu DevAnalyst">${navigation}</nav>
     <details class="mobile-side"><summary>Mục lục tài liệu</summary><nav aria-label="Tài liệu DevAnalyst">${navigation}</nav></details>
     <main class="article" id="noi-dung" tabindex="-1">
-      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">beta.11</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
+      <div class="article-intro"><nav class="breadcrumbs" aria-label="Đường dẫn"><a href="{{base}}">Trang chủ</a><span aria-hidden="true">/</span><span>${group}</span>${lab ? '<span class="release-pill">beta.12</span>' : ''}<button type="button" class="md-copy" data-markdown hidden>${icon('copy')} <span>Chép Markdown</span></button></nav>
       <h1>${guide.heading || title}</h1>
       <p class="article-lead">${description}</p>
       ${lab ? '' : `<details class="inline-toc"><summary>Trong trang này</summary>${sectionLinks}</details>`}</div>

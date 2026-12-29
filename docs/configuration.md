@@ -336,7 +336,7 @@ Enable the [local actions](adr/0081-vitest-actions.md) you need and restart the 
 
 ## Reviewed source edits
 
-`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.11](releasing.md#010-beta11). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@devanalyst/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
+`ai.editSource` defaults to `false`. Enable it only in a trusted development project using [0.1.0-beta.12](releasing.md#010-beta12). Both `source.include` and `ai.permittedPaths` must cover the target and any references. For a Next app under `app/`, replace `src/**` with `app/**` in both lists and import the helper from `@devanalyst/next-plugin`. The coding controls pin one provider and model per submission, including in auto-fallback mode. The [in-page review dialog](adr/0047-in-page-source-review.md) requires explicit approval before writing. Allow iframe and form navigation to the local bridge origin in development.
 
 ```ts
 import { defineConfig } from '@devanalyst/vite-plugin';

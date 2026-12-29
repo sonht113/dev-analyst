@@ -141,7 +141,7 @@ pnpm build           # bản production không được chứa inspector
 
 ## Thử bản beta mới
 
-Ví dụ cố định CLI và plugin ở `0.1.0-beta.11`. Để thử bản mặc định trên npm, chạy lệnh sau trong thư mục ví dụ.
+Ví dụ cố định CLI và plugin ở `0.1.0-beta.12`. Để thử bản mặc định trên npm, chạy lệnh sau trong thư mục ví dụ.
 
 ```sh
 pnpm add -D @devanalyst/vite-plugin@latest @devanalyst/cli@latest

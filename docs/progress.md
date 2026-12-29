@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## Beta.12 preparation · 2026-12-29
+
+The nine packages are at `0.1.0-beta.12` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website, package documentation and React example already name beta.12. See [the release notes](releasing.md#010-beta12) for the trusted publishing step before the tag and for what changes on upgrade.
+
+Full verification passed all 30 jobs on `76d34d6`, which contains every runtime change of this release. The two scenarios that had failed on `da82600` passed there. The release commit needs its own passing run before the tag.
+
+On macOS with Node 26.13.1, 1,061 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, package checks, independent builds, the website build and a publication dry run passed. Two clean applications were installed from the packed archives. The React example passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check on Vite 8.4.6. A new Next.js 16.5.1 application showed an inferred request with its environment variable under Turbopack and webpack. Its production build contained no inspector code or local paths. The repository's browser suite was not rerun, because no runtime source changed after `76d34d6`.
+
 ## P0 · A2.3, request evidence · 2026-12-29
 
 Each request in a traced action now states how far source supports its method and address, with the call path and the position behind every assumption ([ADR 0097](adr/0097-request-trace-evidence.md)). This completes A2 of the [release plan](p0-release-plan.md).
