@@ -947,6 +947,9 @@ export function startBridgeRuntime(options: {
       onInspection: (metadata, expanded, target, deferExplanation) => {
         if (analysisEnabled) inspection?.inspect(metadata, expanded, target, deferExplanation);
       },
+      onRetryInspection: () => {
+        if (analysisEnabled) inspection?.retry();
+      },
       onTranslateRuntimeText: (metadata) => {
         if (analysisEnabled) runtimeText?.translate(metadata);
       },

@@ -101,6 +101,7 @@ export function createSourcePanel(
     identity = '',
     stamp = '',
     findings: readonly InspectorItem[] = [],
+    failed = false,
     epoch = 0;
   const wrap = button(bar, 'src-wrap', () => {
     wrap.setAttribute('aria-pressed', String(!reader.classList.toggle('nowrap')));
@@ -327,7 +328,7 @@ export function createSourcePanel(
     message.textContent =
       value === 'loading'
         ? label(lang, 'loading') + '…'
-        : value === 'unavailable'
+        : value === 'unavailable' && !failed
           ? words(lang).t(
               'Chưa có thêm mã ở vị trí này.',
               'No additional code at this location.',
@@ -736,6 +737,7 @@ export function createSourcePanel(
     issued = snapshot?.requestId;
     lang = language;
     findings = analysis.items;
+    failed = analysis.state === 'FAILED';
     const { t } = words(lang);
     const {
       rows: fresh,
@@ -757,7 +759,8 @@ export function createSourcePanel(
     summary.textContent = t('Bằng chứng tại vị trí này', 'Selected evidence', '選択位置の根拠');
     if (snapshot?.state === 'ANALYZING') issues.push(label(lang, 'waiting'));
     if (snapshot?.state === 'FAILED') issues.push(label(lang, 'partialAnalysis'));
-    if (analysis.state === 'FAILED' || analysis.limited || analysis.completion === 'partial')
+    // The panel reports a failed analysis itself, together with the way to repeat it.
+    if (analysis.state !== 'FAILED' && (analysis.limited || analysis.completion === 'partial'))
       issues.push(label(lang, 'partialAnalysis'));
     warnings.textContent = [...new Set(issues)].join(' ');
     list.replaceChildren();

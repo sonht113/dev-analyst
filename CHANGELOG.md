@@ -6,6 +6,16 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ## [Unreleased]
 
+### Added
+
+- Khi phân tích mã nguồn bị lỗi, panel có nút Phân tích lại cho phần tử đang chọn. Khi đã hết lượt tự kết nối, panel có nút Kết nối lại. Cả hai dùng được bằng bàn phím.
+
+### Fixed
+
+- Tab Mã nguồn không còn trống sau một lần phân tích chậm. Panel báo đang chờ lâu và tự hiện kết quả khi xong, tối đa 30 giây.
+- Next.js áp dụng mục `bridge` trong `devanalyst.config.ts`, gồm cổng và số lần tự kết nối lại. Trước đây các giá trị này bị bỏ qua.
+- Ghi hoặc gộp file test khi ổ đĩa phản hồi chậm không còn làm mất phiên duyệt dù file đã được lưu.
+
 ## [0.1.0-beta.11] - 2026-12-28
 
 ### Added

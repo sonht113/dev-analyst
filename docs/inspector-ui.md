@@ -77,6 +77,12 @@ Khi mở trang dev ngay sau khi lưu file, DevAnalyst có thể chờ tối đa 
 
 Nếu vừa lưu file và Inspector báo mã đã thay đổi hoặc `SOURCE_MAPPING_UNAVAILABLE`, hãy đợi trang cập nhật rồi chọn lại phần tử. Mở lại tab Mã nguồn trên cùng lượt kiểm tra vẫn dùng lựa chọn cũ. Nếu vẫn thiếu bằng chứng, tải lại trang dev và kiểm tra lại.
 
+### Khi phân tích chậm hoặc mất kết nối
+
+Nếu sau 6 giây chưa có kết quả, panel báo đang phân tích lâu hơn thường lệ. Kết quả tự hiện khi xong, bạn không cần chọn lại phần tử. Server chờ tối đa 30 giây.
+
+Nếu phân tích lỗi, bấm **Phân tích lại**. Inspector hỏi lại cho đúng phần tử đang chọn, theo mã nguồn và trang hiện tại. Khi mất kết nối, Inspector tự kết nối lại và nạp lại phần tử. Hết lượt thử thì bấm **Kết nối lại**. Các thao tác cần duyệt như ghi file, chạy test, hoàn tác và gửi câu hỏi cho AI không tự chạy lại. Xem [ADR 0095](adr/0095-slow-analysis-recovery.md).
+
 ### Xem toàn file
 
 Chỉ bật [`source.fullFile`](configuration.md#full-file-preview) trên trang phát triển đáng tin cậy. Mọi script trên trang có thể quan sát mã gốc, kể cả comment. Quyền này mặc định tắt và độc lập với AI và Quick Edit.

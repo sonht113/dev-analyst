@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { createStaticAnalyzer } from '@devanalyst/analyzer';
+import { DevAnalystError } from '@devanalyst/core';
 import {
   openPersistentCache,
   cacheFingerprint,
@@ -333,16 +334,29 @@ describe('SQLite persistent cache', () => {
     const f = await fixture();
     const second = await openPersistentCache({ workspaceRoot: f.root });
     caches.push(second);
+    // A slow disk can hold the lock past the busy timeout. Callers may then retry safely.
+    const settled = async (write: () => Promise<unknown>) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await write();
+        } catch (error: unknown) {
+          if (attempt === 5 || !(error instanceof DevAnalystError) || error.code !== 'CACHE_BUSY')
+            throw error;
+        }
+      }
+    };
     await Promise.all(
-      Array.from({ length: 20 }, async (_, index) => {
+      Array.from({ length: 20 }, (_, index) => {
         const cache = index % 2 ? f.cache : second,
           identity = { ...f.identity, subject: cacheFingerprint(index) };
-        const previous = await cache.get(identity);
-        await cache.put({
-          identity,
-          payload: f.payload,
-          hashes: f.hashes,
-          generation: previous.generation,
+        return settled(async () => {
+          const previous = await cache.get(identity);
+          await cache.put({
+            identity,
+            payload: f.payload,
+            hashes: f.hashes,
+            generation: previous.generation,
+          });
         });
       }),
     );

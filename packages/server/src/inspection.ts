@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sourceValidator } from './validate-sources.js';
+import { ANALYSIS_WAIT_MS, waitForAnalysis } from './analysis-wait.js';
 import {
   eligibleEditSources,
   eligibleLocalLiterals,
@@ -715,21 +716,22 @@ export function createInspectionService(options: {
         return;
       }
       send(client, session, 'analysis', 'QUEUED');
-      // A priority event may have queued a short hash recheck just before
-      // selection. Split the first 50 ms while retaining the same wait budget.
-      const initialDelays = [15, 15, 20];
-      for (let waited = 0; !result && waited < 6000 && !session.controller.signal.aborted;) {
-        const snapshot = engine.getSnapshot(subscriber);
-        if (snapshot?.items[0]?.state === 'FAILED') break;
-        const state = snapshot?.items[0]?.state ?? 'QUEUED';
-        if (waited === 50 || state === 'STALE')
-          send(client, session, 'analysis', state, [], {
-            cache: state === 'STALE' ? 'stale' : 'miss',
-          });
-        const delay = initialDelays.shift() ?? 50;
-        await wait(delay, session.controller.signal);
-        waited += delay;
-        result = engine.getResult(request.element.file, request.element.revision);
+      if (!result) {
+        const outcome = await waitForAnalysis({
+          result: () => engine.getResult(request.element.file, request.element.revision),
+          state: () => engine.getSnapshot(subscriber)?.items[0]?.state,
+          report: (state) =>
+            send(client, session, 'analysis', state, [], {
+              cache: state === 'STALE' ? 'stale' : 'miss',
+            }),
+          pause: wait,
+          signal: session.controller.signal,
+        });
+        if ('result' in outcome) result = outcome.result;
+        else {
+          send(client, session, 'analysis', 'FAILED', [], { error: outcome.error });
+          return;
+        }
       }
     } else if (!result) {
       // Hover never starts analysis. It only waits for page analysis that is already running.
@@ -1108,7 +1110,11 @@ export function createInspectionService(options: {
         send(client, session, 'analysis', 'FAILED', [], { error: 'SOURCE_MAPPING_UNAVAILABLE' });
         return;
       }
-      const deadline = setTimeout(() => cancel(client, true), options.config.ai.timeoutMs + 10000);
+      // A slow analysis must not consume the time reserved for the AI explanation after it.
+      const deadline = setTimeout(
+        () => cancel(client, true),
+        ANALYSIS_WAIT_MS + options.config.ai.timeoutMs + 10000,
+      );
       const run = Promise.allSettled([translation(client, session), analysis(client, session)])
         .then((results) => {
           for (let index = 0; index < results.length; index++)

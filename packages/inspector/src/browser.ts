@@ -13,15 +13,18 @@ import { routeMessage, createModelSettings, type ModelControls } from './model-s
 import type { BrowserBridgeSnapshot } from './bridge-runtime.js';
 import { createIdePanel } from './ide-panel.js';
 import { createInspectionPanel, setIcon } from './inspection-panel.js';
-import type {
-  ReviewEdit,
-  AskResult,
-  InspectionSnapshot,
-  PreparedTranslation,
+import {
+  analysisNotice,
+  canRetry,
+  type ReviewEdit,
+  type AskResult,
+  type InspectionSnapshot,
+  type PreparedTranslation,
 } from './inspection-client.js';
 import {
   componentChain,
   componentTarget,
+  type ComponentSnapshot,
   type ComponentTarget,
   type createComponentClient,
 } from './component-client.js';
@@ -64,6 +67,8 @@ export interface ElementInspectorOptions {
     target: ComponentTarget | null,
     deferExplanation?: boolean,
   ) => void;
+  /** Forgets an unfinished selection, so the next render asks for it again. */
+  readonly onRetryInspection?: () => void;
   readonly onTranslateSource?: () => void;
   readonly onExplain?: () => void;
   readonly getPreparedTranslation?: () => PreparedTranslation | null;
@@ -408,7 +413,7 @@ export function startElementInspector(
     #panel.moved{left:0;max-width:calc(var(--move-width) - 16px);--room:calc(var(--move-height) - 16px);translate:clamp(8px,var(--move-x),var(--move-width) - 100% - 8px) clamp(8px,var(--move-y),var(--move-height) - 100% - 8px)}
     #actions button{width:28px;height:28px;padding:5px;line-height:0;border-color:transparent} #actions button[aria-pressed=true]:hover{background:#123d99} #actions button:disabled{opacity:.4;cursor:default}
     #actions svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-    #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #ai-status{font-size:11px;opacity:.8;margin:2px 0 6px} #diagnostics{font-size:11px;opacity:.8}
+    #hint{font-size:12px;opacity:.8;margin-bottom:4px;overflow-wrap:anywhere} #status{font-size:12px;margin-top:6px} #recovery{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0;font-size:12px} #recovery span:empty+button{margin-left:-10px} #recovery[hidden],#recovery button[hidden]{display:none} #recovery button[aria-disabled=true]{opacity:.65;cursor:default} #ai-status{font-size:11px;opacity:.8;margin:2px 0 6px} #diagnostics{font-size:11px;opacity:.8}
     .component-card .card-translation{font-weight:600} .component-card dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:8px 0 0;font-size:12px} .component-card dt{opacity:.7} .component-card dd{margin:0;overflow-wrap:anywhere} .component-card .confidence{margin:0 0 0 4px}
     .analysis-tools{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0;font-size:12px}
     .analysis-tools button{padding:4px 7px} .analysis-tools button[aria-pressed=true]:hover{background:#123d99}
@@ -534,6 +539,11 @@ export function startElementInspector(
   const status = make('div', 'status', body);
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
+  const recovery = make('div', 'recovery', body);
+  recovery.hidden = true;
+  const recoveryText = make('span', '', recovery);
+  recoveryText.setAttribute('role', 'status');
+  const recover = button('', recovery, () => recoverNow());
   const aiLine = make('div', 'ai-status', body);
   aiLine.setAttribute('role', 'status');
   const providerControls = make('div', 'provider-controls', body);
@@ -960,6 +970,8 @@ export function startElementInspector(
     pointerInPanel = false;
     focusInPanel = false;
     cancelHover();
+    clearTimeout(recoveryTimer);
+    recovering = false;
     clearTimeout(releaseTimer);
     releaseTimer = undefined;
     selected = null;
@@ -1151,6 +1163,71 @@ export function startElementInspector(
       displayLanguage,
       snapshot.lastErrorScope === 'cache' ? 'cacheWarning' : 'bridgeError',
     );
+  }
+  let recoveryKey = '',
+    recoverySince = 0,
+    recovering = false,
+    recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Asks again for the element that is still selected, with its current source and route. */
+  function recoverNow(): void {
+    if (recovering) return;
+    recovering = true;
+    const bridge = window.__DEVANALYST_BRIDGE__;
+    if (bridge?.getSnapshot().status === 'failed') bridge.reconnect();
+    else {
+      options.onRetryInspection?.();
+      if (components?.getSnapshot()?.state === 'FAILED') components.cancel();
+    }
+    render();
+  }
+  /** Explains a missing or slow result, and keeps the button in place while it is asked again. */
+  function renderRecovery(
+    bridge: BrowserBridgeSnapshot | undefined,
+    inspection: InspectionSnapshot | null,
+    facts: ComponentSnapshot | null,
+  ): void {
+    clearTimeout(recoveryTimer);
+    const lost = bridge?.status === 'failed' && detailed;
+    const failedFacts = facts?.state === 'FAILED' && canRetry(facts.error);
+    const probe = bridge?.status === 'connected' && detailed && explicitlySelected;
+    const kindOf = (elapsed: number) => (probe ? analysisNotice(inspection, elapsed) : null);
+    const kind = lost ? 'lost' : failedFacts ? 'failed' : kindOf(0)?.kind;
+    const key = kind ? kind + ':' + (inspection?.requestId ?? '') : '';
+    if (key !== recoveryKey) {
+      recoveryKey = key;
+      recoverySince = performance.now();
+    }
+    const after = lost || failedFacts ? 0 : (kindOf(performance.now() - recoverySince)?.after ?? 0);
+    if (after) recoveryTimer = setTimeout(schedule, after + 20);
+    const settled = kind === 'failed' || kind === 'lost' || kind === 'stale';
+    const waiting =
+      bridge?.status === 'connecting' ||
+      bridge?.status === 'reconnecting' ||
+      bridge?.status === 'disconnected' ||
+      kind === 'slow' ||
+      facts?.state === 'ANALYZING';
+    if (recovering && (settled ? !after : !waiting)) recovering = false;
+    const shown = kind && !after ? kind : null;
+    const visible = recovering || !!shown;
+    const focused = shadow.activeElement === recover;
+    text(
+      recoveryText,
+      shown === 'slow'
+        ? label(displayLanguage, 'slowAnalysis')
+        : recovering
+          ? label(displayLanguage, 'waiting')
+          : shown === 'failed'
+            ? label(displayLanguage, 'failedAnalysis')
+            : shown === 'stale'
+              ? label(displayLanguage, 'staleAnalysis')
+              : '',
+    );
+    text(recover, label(displayLanguage, lost ? 'reconnect' : 'analyzeAgain'));
+    recover.hidden = !recovering && (!shown || shown === 'slow');
+    recover.setAttribute('aria-disabled', String(recovering));
+    recovery.hidden = !visible;
+    if (focused && (recovery.hidden || recover.hidden))
+      (panel.querySelector<HTMLElement>('.ide-tabs [aria-pressed=true]') ?? closeAction).focus();
   }
   /**
    * Component facts are source facts, so a private or unmapped element or an area without
@@ -1504,6 +1581,7 @@ export function startElementInspector(
       exactPreview?.source,
       context,
     );
+    let facts: ComponentSnapshot | null = null;
     if (ide?.business || ide?.sourceTab || ide?.testsTab) {
       const allowed =
         metadata &&
@@ -1512,6 +1590,7 @@ export function startElementInspector(
         inspection?.analysis.error !== 'ROUTE_EXCLUDED' &&
         inspection?.analysis.error !== 'PRIVATE_CONTEXT';
       const controls = allowed && view?.requestControls() ? components?.getSnapshot() : null;
+      facts = controls ?? null;
       if (ide.testsTab)
         ide.tests.update(displayLanguage, selected, metadata, controls ?? null, inspection);
       else if (ide.sourceTab) ide.evidence(displayLanguage, metadata, controls ?? null, inspection);
@@ -1525,6 +1604,7 @@ export function startElementInspector(
           components?.getTranslations(),
         );
     }
+    renderRecovery(bridge, inspection, facts);
     ide?.refresh();
     panel.classList.toggle('expanded', detailed);
     const component = described && components?.getSnapshot();

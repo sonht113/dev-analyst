@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## C1 recovery and unstable checks · 2026-12-29
+
+A slow or failed analysis no longer leaves the Source tab empty ([ADR 0095](adr/0095-slow-analysis-recovery.md)). The server waits while the worker is still busy, and the panel offers a retry after a failure or a lost connection. With an artificial nine-second delay in the server, the code appeared 9.3 seconds after selection without another click. The work also showed that the Next.js integration ignored the `bridge` section of the configuration file, which is fixed.
+
+Two checks that had failed once on `a3e5981` were traced. Both failures match a stalled disk, which was reproduced locally but not observed on the runner. In the merge scenario, a six-second stall made the server treat its own saved test file as an outside change and discard the review. That was a product fault and is fixed. The cache test expected concurrent writers never to report `CACHE_BUSY`, which [ADR 0010](adr/0010-persistent-analysis-cache.md) allows. It now retries that code only.
+
+On macOS with Node 26.13.1, 955 unit and integration tests passed with 17 skips, and all 160 Chromium scenarios passed. Lint, type checks, both playground builds and the package checks passed. The recovery scenario passed 30 further repeats each on Vite, Next.js webpack and Turbopack. Windows, Vite 7 and the independent builds were not run locally. The three-worker load test in the plan is still open.
+
 ## Beta.11 published · 2026-12-28
 
 All nine packages are on npm at `0.1.0-beta.11`, and clean React and Next.js applications install and run from the registry. The Release workflow could not upload them, so they were published outside it. See [the publication record](releasing.md#010-beta11) for the checks and the trusted publishing follow-up.

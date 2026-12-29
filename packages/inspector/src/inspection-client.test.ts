@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { inspectorItemSchema, inspectorUpdateSchema, type InspectorUpdate } from '@devanalyst/core';
 import {
+  analysisNotice,
   createInspectionClient,
   FOLLOWUP_LIMIT,
   isInspectorUpdate,
@@ -458,4 +459,38 @@ it('isolates historical purposes and chat by the structural JSX placement', asyn
   client.inspect(metadata, true, sibling);
   expect(client.getSnapshot()?.requestId).not.toBe(requestId);
   expect(client.getSnapshot()?.followups).toEqual([]);
+});
+
+it('explains a slow, failed or outdated analysis and asks again for the same element', () => {
+  const { client, update, send } = fixture();
+  const notice = (elapsed: number) => analysisNotice(client.getSnapshot(), elapsed);
+  const analysis = (change: Partial<InspectorUpdate>) =>
+    client.accept({ ...update, lane: 'analysis', items: [], ...change });
+  expect(notice(0)).toEqual({ kind: 'slow', after: 6000 });
+  analysis({ state: 'ANALYZING' });
+  expect(notice(6500)).toEqual({ kind: 'slow', after: 0 });
+  analysis({ state: 'READY' });
+  expect(notice(60000)).toBeNull();
+  client.retry();
+  expect(client.getSnapshot()?.analysis.state).toBe('READY');
+  analysis({ state: 'STALE', error: 'SOURCE_CHANGED' });
+  expect(notice(500)).toEqual({ kind: 'stale', after: 1500 });
+  for (const error of ['PRIVATE_CONTEXT', 'ROUTE_EXCLUDED', 'SOURCE_MAPPING_UNAVAILABLE']) {
+    analysis({ state: 'FAILED', error });
+    expect(notice(0)).toBeNull();
+  }
+  analysis({ state: 'FAILED', error: 'ANALYSIS_TIMEOUT' });
+  expect(notice(0)).toEqual({ kind: 'failed', after: 0 });
+  // The same selection is not requested again until the user asks.
+  const before = client.getSnapshot()?.requestId;
+  client.inspect(metadata, true);
+  expect(client.getSnapshot()?.requestId).toBe(before);
+  client.retry();
+  expect(send).toHaveBeenLastCalledWith('inspector.cancel', { requestId: before });
+  client.inspect(metadata, true);
+  const retried = client.getSnapshot();
+  expect(retried?.requestId).not.toBe(before);
+  // A late answer to the abandoned request must not appear in the new one.
+  analysis({ state: 'READY' });
+  expect(client.getSnapshot()?.analysis).toEqual(retried?.analysis);
 });
