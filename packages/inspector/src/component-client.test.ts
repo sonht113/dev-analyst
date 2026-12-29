@@ -236,6 +236,84 @@ it('cancels only the active Vitest draft and ignores late or malformed preview d
   }
 });
 
+it('accepts a complete comparison for the requested target only', async () => {
+  const { client, send, id } = setup();
+  client.describe({ ...target('App'), explore: 'controls' });
+  client.accept(update(id()));
+  const snapshot = id(),
+    inspection = crypto.randomUUID(),
+    subject = crypto.randomUUID();
+  const compare = {
+    graph: 'a'.repeat(64),
+    cases: [{ id: 'M1', input: '[1]', expected: '0' }],
+  };
+  const ask = () => {
+    const pending = client.testTargets(snapshot, inspection, subject, {
+      intent: { action: 'compare', compare },
+      signal: new AbortController().signal,
+      failed: vi.fn(),
+    });
+    const sent = send.mock.calls.at(-1)?.[1];
+    return { pending, sent, requestId: String(Reflect.get(Object(sent), 'requestId')) };
+  };
+  const place = { source: { file: 'src/a.ts', start: { line: 1, column: 1 }, end: null } };
+  const comparison = {
+    target: subject,
+    cases: [{ id: 'M1', state: 'differ', actual: '1', stop: place }],
+    findings: [
+      {
+        ...place,
+        kind: 'boundary',
+        operator: '>',
+        replacement: '>=',
+        operands: [{ left: 1, right: 1, outcome: false }],
+        cases: ['M1'],
+      },
+      { ...place, kind: 'unused', input: 'role', cases: ['M1'] },
+    ],
+    gaps: [{ ...place, operator: '<', value: 3 }],
+    limited: false,
+  };
+  const tests = {
+    snapshot,
+    inspection,
+    revision: target('App').revision,
+    observedAt: '2026-12-29T00:00:00.000Z',
+    targets: [],
+    candidates: [],
+    context: [],
+    limited: false,
+    comparison,
+  };
+  const first = ask();
+  expect(first.sent).toMatchObject({ tests: { snapshot, inspection, target: subject, compare } });
+  expect(first.sent).not.toHaveProperty('tests.draft');
+  const message = (change: object) =>
+    update(first.requestId, {
+      items: [],
+      tests: { ...tests, comparison: { ...comparison, ...change } },
+    });
+  for (const change of [
+    { cases: [{ id: 'M1', state: 'passed' }] },
+    { findings: [{ ...comparison.findings[0], replacement: '===' }] },
+    { findings: [{ ...comparison.findings[0], operands: [{ outcome: 'no' }] }] },
+    { findings: [{ kind: 'unused', input: 'role', cases: ['M1'] }] },
+    { gaps: [{ ...place, operator: '<', value: '3' }] },
+    { limited: 1 },
+  ])
+    expect(isComponentUpdate(message(change)), JSON.stringify(change)).toBe(false);
+  client.accept(message({}));
+  expect(await first.pending).toEqual(tests);
+  const second = ask();
+  client.accept(
+    update(second.requestId, {
+      items: [],
+      tests: { ...tests, comparison: { ...comparison, target: inspection } },
+    }),
+  );
+  expect(await second.pending).toBeUndefined();
+});
+
 it('joins a long draft and rejects missing, repeated or inconsistent parts', async () => {
   const { client, send, id } = setup();
   client.describe({ ...target('App'), explore: 'controls' });

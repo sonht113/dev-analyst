@@ -1,10 +1,10 @@
 # M0 · Mốc đối chứng trước v0.1.0
 
-Đo ngày 27/12/2026 trên bản sao Git `6f0ba3b` của DevAnalyst, trước thay đổi hành vi A1. Theo lựa chọn của chủ dự án, dùng [playground React](../apps/playground-react/src/) và [fixture react-orders](../tests/fixtures/react-orders/src/) với dữ liệu tổng hợp. **Toàn bộ đáp án dưới đây đang chờ QA và người phụ trách nghiệp vụ duyệt.** Các số liệu chỉ áp dụng cho hai mẫu trong repo.
+Đo ngày 27/12/2026 trên bản sao Git `6f0ba3b` của DevAnalyst, trước thay đổi hành vi A1. Theo lựa chọn của chủ dự án, dùng [playground React](../apps/playground-react/src/) và [fixture react-orders](../tests/fixtures/react-orders/src/) với dữ liệu tổng hợp. **Chủ dự án đã duyệt cả 12 quy tắc ngày 29/12/2026.** Đáp án của REV-OPEN được sửa theo [quyết định bên dưới](#quyết-định-về-rev-open), 11 quy tắc còn lại giữ nguyên. Đáp án của 12 tương tác component chưa được duyệt. Các số liệu chỉ áp dụng cho hai mẫu trong repo.
 
 ## Bộ quy tắc
 
-Trong tab Tests, chọn hàm tương ứng rồi [nhập file JSON](../tests/fixtures/p0/requirements.json). Tám quy tắc phát triển dùng phiên bản 1. File gồm 23 ví dụ. Inspector chỉ nhập các ví dụ của hàm đang chọn. Các câu trả lời dự kiến đã được ghi trước khi đối chiếu. Giữ nguyên kết quả bất đồng để người duyệt quyết định.
+Trong tab Tests, chọn hàm tương ứng rồi [nhập file JSON](../tests/fixtures/p0/requirements.json). Bảng dưới là kết quả đo với phiên bản 1 của cả tám quy tắc phát triển. File gồm 23 ví dụ. Inspector chỉ nhập các ví dụ của hàm đang chọn. Các câu trả lời dự kiến đã được ghi trước khi đối chiếu.
 
 | Quy tắc  | Hàm           | Đối chứng                                         | Khớp khi gọi trực tiếp |
 | -------- | ------------- | ------------------------------------------------- | ---------------------: |
@@ -17,13 +17,17 @@ Trong tab Tests, chọn hàm tương ứng rồi [nhập file JSON](../tests/fix
 | PERCENT  | formatPercent | 0, 0,124, 0,125, 1                                |                    4/4 |
 | DATE     | formatDate    | Ngày nhuận, chuỗi đã chuẩn hóa, chuỗi rỗng        |                    3/3 |
 
-**Tổng 20/23.** Đã đọc bộ ca qua `readRequirements`, gọi trực tiếp các hàm của playground với đối số JSON và so sánh kết quả với từng đáp án. Lượt này dùng Node, không qua cache Inspector. [activeRevenue](../apps/playground-react/src/entities/order/selectors.ts) chỉ loại đơn hủy. Ba ví dụ REV-OPEN cho kết quả 50, 50 và 250 so với đáp án tạm thời 0, 0 và 50. Cần QA chốt thời điểm ghi nhận doanh thu trước khi phân loại lỗi.
+**Tổng 20/23.** Đã đọc bộ ca qua `readRequirements`, gọi trực tiếp các hàm của playground với đối số JSON và so sánh kết quả với từng đáp án. Lượt này dùng Node, không qua cache Inspector. [activeRevenue](../apps/playground-react/src/entities/order/selectors.ts) chỉ loại đơn hủy. Ba ví dụ REV-OPEN cho kết quả 50, 50 và 250 so với đáp án tạm thời 0, 0 và 50.
+
+#### Quyết định về REV-OPEN
+
+Đơn chờ và đơn đã duyệt được tính vào doanh thu, chỉ trừ đơn hủy. Code hiện tại đúng, đáp án tạm thời sai. REV-OPEN chuyển sang phiên bản 2 với đáp án 50, 50 và 250. Gọi trực tiếp lại ngày 29/12/2026 khớp 23/23 ví dụ.
 
 ### Bốn quy tắc dự trữ cho vòng D
 
-Giữ riêng khỏi file dùng để phát triển. Chưa chạy bốn bộ ví dụ này. Các trường còn lại của Order và Product dùng cùng dữ liệu giả trong file JSON.
+Giữ riêng khỏi file dùng để phát triển. Đáp án đã được duyệt trước khi chạy. Chưa chạy bốn bộ ví dụ này. Các trường còn lại của Order và Product dùng cùng dữ liệu giả trong file JSON.
 
-| Quy tắc                  | Đầu vào                                                                        | Đáp án tạm thời     |
+| Quy tắc                  | Đầu vào                                                                        | Đáp án đã duyệt     |
 | ------------------------ | ------------------------------------------------------------------------------ | ------------------- |
 | TOTAL v1 · orderTotal    | Đơn giá 75 với số lượng 1, 2, 99                                               | 75, 150, 7.425      |
 | PENDING v1 · isPending   | pending, approved, cancelled                                                   | true, false, false  |

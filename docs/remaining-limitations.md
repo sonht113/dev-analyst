@@ -45,9 +45,11 @@ Tab Tests cho phép ẩn kết quả suy ra, nhập kỳ vọng thủ công ho�
 
 Ví dụ, PM yêu cầu chỉ tính doanh thu đơn đã giao. Nếu hàm cộng cả đơn đang xử lý và test chấp nhận luôn kết quả đó, lỗi sẽ tồn tại sau mỗi lần chạy. Cần giữ một bộ đáp án độc lập với hàm được kiểm tra.
 
-### 2. Chưa tự đối chiếu yêu cầu với source
+### 2. Đối chiếu yêu cầu với source còn giới hạn
 
-Inspector có thể giải thích điều kiện hiện tại và chỉ ra dòng code liên quan. Người duyệt vẫn phải tự phát hiện quy tắc bị thiếu, điều kiện thừa hoặc sai mốc biên. Ví dụ, yêu cầu cho phép duyệt từ 100 nhưng code dùng `> 100`. Ca đúng bằng 100 mới phân biệt được hai cách hiểu.
+Tab Tests đã [so đáp án đã duyệt với source](inspector-ui.md#so-đáp-án-với-source) cho hàm độc lập và chỉ ra điều kiện có thể gây lệch. Công cụ chỉ dùng các ví dụ có đáp án, không diễn giải phần mô tả bằng chữ. Nhiều hàm định dạng chữ và ngày còn ở trạng thái chưa xác định, xem [ADR 0096](adr/0096-approved-rule-comparison.md).
+
+Người duyệt vẫn phải tự cung cấp ví dụ cho từng quy tắc và phát hiện quy tắc bị thiếu. Ví dụ, yêu cầu cho phép duyệt từ 100 nhưng code dùng `> 100`. Ca đúng bằng 100 mới phân biệt được hai cách hiểu.
 
 Khi thiếu bằng chứng, cần giữ kết luận `UNKNOWN`. Một quy tắc chưa tìm thấy trong phạm vi phân tích có thể được thực thi ở lớp khác.
 
@@ -129,7 +131,7 @@ Chưa thể lần từ một nút qua API đến service, transaction, cơ sở 
 
 Ưu tiên tạo nguồn kỳ vọng độc lập trước khi tăng số lượng test. Cột cuối mô tả cách kiểm chứng đề xuất cho từng hạng mục.
 
-Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục 6 đã có cho ví dụ nhập trong phiên duyệt và coverage của file theo [ADR 0093](adr/0093-rule-and-branch-gaps.md). Mục 2 và 5 thuộc A2 trong [kế hoạch P0](p0-release-plan.md). Ở nhóm P1, mục 7 và 8 đã có phần form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md).
+Thứ tự thực hiện là 1 → 3 → 4 → 6 → 2 → 5. Mục 1 đã có cho Markdown và JSON theo [ADR 0088](adr/0088-business-specification-import.md), phần Excel để lại sau. Mục 3 đã có cho hàm đồng bộ độc lập theo [ADR 0089](adr/0089-fault-detection-checks.md). Hai điểm nghẽn phát hiện khi thử trên bản sao web admin đã được xử lý theo [ADR 0091](adr/0091-module-load-and-library-selects.md). Mục 4 đã có cho Component Test theo [ADR 0092](adr/0092-endpoint-response-tables.md). Mục 6 đã có cho ví dụ nhập trong phiên duyệt và coverage của file theo [ADR 0093](adr/0093-rule-and-branch-gaps.md). Mục 2 đã có cho hàm độc lập theo [ADR 0096](adr/0096-approved-rule-comparison.md). Mục 5 là phần còn lại của A2 trong [kế hoạch P0](p0-release-plan.md). Ở nhóm P1, mục 7 và 8 đã có phần form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md).
 
 | STT | Hạng mục                                          | Cách kiểm chứng                                                                                                                     |
 | --: | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

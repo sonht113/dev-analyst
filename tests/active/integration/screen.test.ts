@@ -785,6 +785,32 @@ function other(){return 0}`;
         tests: { ...choose.tests, draft: { ...preview, cases: [{ ...row, note: 'private' }] } },
       }).success,
     ).toBe(false);
+    const compare = { graph: report?.graph, cases: [row] };
+    const judge = (change: object) =>
+      get({ tests: { ...choose.tests, compare: { ...compare, ...change } } });
+    const compared = await judge({ cases: [row, { id: 'M2', input: '[2]', expected: '3' }] });
+    expect(compared?.tests).toMatchObject({
+      graph: report?.graph,
+      targets: [],
+      comparison: {
+        target: report?.targets[0]?.id,
+        cases: [
+          { id: 'R1', state: 'differ', actual: '2' },
+          { id: 'M2', state: 'match', actual: '3' },
+        ],
+      },
+    });
+    expect(compared?.tests).not.toHaveProperty('review');
+    expect((await judge({ graph: sha('old') }))?.error).toBe('SOURCE_CHANGED');
+    expect((await judge({ cases: [{ ...row, input: '["wrong"]' }] }))?.error).toBe(
+      'SOURCE_CHANGED',
+    );
+    for (const tests of [
+      { ...choose.tests, compare, draft: preview },
+      { ...request.tests, compare },
+      { ...choose.tests, compare: { ...compare, rule: 'private' } },
+    ])
+      expect(componentRequestSchema.safeParse({ ...request, tests }).success).toBe(false);
     const offline = { ...preview, local: {} };
     expect((await submit(offline))?.tests?.draft).toMatchObject({
       stage: 'ready',

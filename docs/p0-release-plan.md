@@ -2,7 +2,7 @@
 
 Đề xuất ngày 27/12/2026, lấy `master` tại `6f0ba3b` làm mốc. Mục tiêu là giúp developer đi từ phần tử trên màn hình tới đúng source, đối chiếu quy tắc nghiệp vụ và chạy test đã duyệt, kể cả khi ứng dụng có nhiều tầng component hoặc đang cập nhật qua HMR.
 
-**M0 và A1 đã triển khai, đáp án M0 còn chờ QA duyệt. Phần đầu của B đã xong**, gồm form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). C1 đã triển khai theo [ADR 0095](adr/0095-slow-analysis-recovery.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
+**M0 và A1 đã triển khai, chủ dự án đã duyệt đáp án M0. A2 đã có phần so sánh và kiểm tra biên** theo [ADR 0096](adr/0096-approved-rule-comparison.md), còn phần truy vết API. **Phần đầu của B đã xong**, gồm form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). C1 đã triển khai theo [ADR 0095](adr/0095-slow-analysis-recovery.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
 
 ## Thứ tự thực hiện
 
@@ -21,7 +21,7 @@ Bốn nhóm A–D bao quát các rủi ro trước phát hành. Trong [danh sác
 
 ## M0 · Chốt dữ liệu và đo hiện trạng
 
-Xem [bộ đối chứng M0](p0-baseline.md) cho lần đo trên playground và fixture theo lựa chọn của chủ dự án. Đáp án đang chờ QA duyệt.
+Xem [bộ đối chứng M0](p0-baseline.md) cho lần đo trên playground và fixture theo lựa chọn của chủ dự án. Chủ dự án đã duyệt đáp án ngày 29/12/2026.
 
 1. **Kỹ sư phụ trách** ghi SHA, hệ điều hành, CPU/RAM, Node, pnpm, trình duyệt, bundler, phiên bản thư viện, cấu hình AI và quy mô dự án. Cố định các phiên bản trong mỗi cặp trước/sau. Bắt đầu với AI tắt và dữ liệu tổng hợp.
 2. **QA và người phụ trách nghiệp vụ** chọn trước 12 quy tắc có ID, phiên bản và đáp án độc lập. Mỗi quy tắc có ca hợp lệ, ca sai và ca biên nếu áp dụng được. Chia theo hàm để tuân thủ giới hạn 12 ca mỗi đích. Dùng 8 quy tắc để phát triển và giữ riêng 4 quy tắc tới vòng D để kiểm tra khả năng áp dụng cho ca mới.

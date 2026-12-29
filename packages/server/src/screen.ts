@@ -225,7 +225,7 @@ export function createScreenService(options: {
           update.completion = 'partial';
         }
         if (!fits()) return reply(undefined, 'ANALYSIS_LIMIT');
-        if (view && !report.review && !report.draft) view.testReport = report;
+        if (view && !report.review && !report.draft && !report.comparison) view.testReport = report;
       }
       options.sendComponent(client, update);
     }
@@ -274,14 +274,22 @@ export function createScreenService(options: {
       if (recent.length >= 10) return reply(undefined, 'AI_RATE_LIMITED');
       draftsStarted.set(client, [...recent, now]);
     }
-    options.testActions?.revoke(client);
-    if (draft?.action !== 'generate') delete view.testGrant;
+    // A comparison only reads source, so a prepared draft and its approval stay valid.
+    if (!intent.compare) {
+      options.testActions?.revoke(client);
+      if (draft?.action !== 'generate') delete view.testGrant;
+    }
     const task = new AbortController();
     testing.set(client, { controller: task, requestId });
     const signal = AbortSignal.any([selection.signal, task.signal]);
     try {
       // Discovery also reads type dependencies and test manifests outside the screen graph.
-      if (intent.target && view.testDependencies && !(await view.testDependencies()))
+      const saved = intent.compare && options.testActions?.saved(client);
+      if (
+        intent.target &&
+        view.testDependencies &&
+        !(await view.testDependencies(saved?.file, saved?.hash))
+      )
         return reply();
       if (!intent.target) view.testScope = await testScope(client, view, request, signal);
       const scope = view.testScope ?? { run: view.run, placement: view.navigation.placement };

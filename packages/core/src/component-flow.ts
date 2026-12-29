@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { partialReasonSchema, testReportSchema, testDraftIntentSchema } from './test-targets.js';
+import {
+  caseComparisonIntentSchema,
+  partialReasonSchema,
+  testReportSchema,
+  testDraftIntentSchema,
+} from './test-targets.js';
 import { aiDestinationSchema, workspacePathSchema } from './config.js';
 import { sourcePositionSchema, sourceReferenceSchema, type SourceReference } from './findings.js';
 
@@ -275,8 +280,9 @@ export const componentRequestSchema = z
         inspection: z.uuid(),
         target: z.uuid().optional(),
         draft: testDraftIntentSchema.optional(),
+        compare: caseComparisonIntentSchema.optional(),
       })
-      .refine((t) => !t.draft || !!t.target)
+      .refine((t) => (!t.draft && !t.compare) || (!!t.target && !(t.draft && t.compare)))
       .optional(),
     requestId: z.uuid(),
     /** One step of the last delivered business diagram. No client-supplied source ranges. */

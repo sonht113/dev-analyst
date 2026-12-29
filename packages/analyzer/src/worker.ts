@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import {
   DevAnalystError,
+  type ReviewedCases,
   type ScreenAnalysisResult,
   type SourceReference,
   type StaticAnalysisResult,
@@ -120,6 +121,7 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
       readonly screen?: true;
       readonly tests?: true;
       readonly scenarios?: boolean;
+      readonly cases?: ReviewedCases;
       readonly edits?: EditLookup;
       readonly draft?: DraftInput;
     },
@@ -193,9 +195,19 @@ export function createWorkerAnalyzer(input: StaticAnalyzerOptions) {
         sources,
         signal,
       )) satisfies ScreenAnalyzer as ScreenAnalyzer,
-    testTargets: (sources: readonly SourceReference[], signal?: AbortSignal, scenarios = false) =>
+    testTargets: (
+      sources: readonly SourceReference[],
+      signal?: AbortSignal,
+      scenarios = false,
+      cases?: ReviewedCases,
+    ) =>
       run<TargetAnalysis>(
-        { options: { ...options, limits: screenLimits }, tests: true, scenarios },
+        {
+          options: { ...options, limits: screenLimits },
+          tests: true,
+          scenarios,
+          ...(cases ? { cases } : {}),
+        },
         sources,
         signal,
       ),

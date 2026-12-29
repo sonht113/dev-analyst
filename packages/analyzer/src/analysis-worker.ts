@@ -1,5 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import { createStaticAnalyzer } from './engine.js';
+import { reviewedCasesSchema } from '@devanalyst/core';
 import { analyzerOptionsSchema, analysisSourcesSchema } from './analysis-options.js';
 import { checkDraftSource, draftSchema } from './draft-check.js';
 import { editRanges, lookupSchema } from './edit-ranges.js';
@@ -34,6 +35,9 @@ parentPort?.on('message', async (input: unknown) => {
               options,
               sources,
               'scenarios' in input && input.scenarios === true,
+              'cases' in input && input.cases !== undefined
+                ? reviewedCasesSchema.parse(input.cases)
+                : undefined,
             )
           : 'edits' in input
             ? await editRanges(options, sources, lookupSchema.parse(input.edits))

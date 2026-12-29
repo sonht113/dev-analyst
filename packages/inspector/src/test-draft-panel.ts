@@ -7,6 +7,7 @@ import type {
 } from '@devanalyst/core';
 import { isRendered, validRun, type createReview } from './test-review.js';
 import { coveragePanel } from './specification-panel.js';
+import { comparisonPanel } from './comparison-panel.js';
 import type { createComponentClient } from './component-client.js';
 import { label as uiLabel, type DisplayLanguage } from './inspection-strings.js';
 import type { testGuide } from './scenario-panel.js';
@@ -98,13 +99,25 @@ export function draftPanel(
   box.tabIndex = -1;
   box.setAttribute('aria-label', t('Bản nháp Vitest', 'Vitest draft', 'Vitest 下書き'));
   const coverage = coveragePanel(locale, target, review, open);
-  parent.append(coverage.element, box);
+  const comparison = comparisonPanel(
+    locale,
+    target,
+    review,
+    report,
+    request,
+    signal,
+    (error) => connectionMessage(error, locale, 'DevAnalyst'),
+    () => !!work,
+    open,
+  );
+  parent.append(coverage.element, comparison.element, box);
   let work: AbortController | undefined;
   let last = review.locked;
   const reload = t('Tải lại danh sách hàm', 'Refresh targets', '対象を再取得');
   let closeReview: (() => void) | undefined;
   function stop() {
     coverage.update();
+    comparison.ran();
     closeReview?.();
     work?.abort();
     work = undefined;
@@ -134,6 +147,7 @@ export function draftPanel(
     const approved = review.locked;
     if (!approved) return;
     coverage.update();
+    comparison.ran();
     const origin = new URL('http://127.0.0.1:' + port).origin;
     const dialog = add('dialog');
     dialog.className = 'edit-dialog test-dialog';
@@ -196,6 +210,7 @@ export function draftPanel(
           ? data.run
           : undefined;
       coverage.update(run, !run && 'duplicate' in data && data.duplicate === true);
+      comparison.ran(run);
       const ids = run?.failed ?? [];
       const rows = review.locked?.cases.filter((row) => ids.includes(row.id));
       if (ask && rows?.length && rows.length === ids.length) {
@@ -509,6 +524,7 @@ export function draftPanel(
   }
   async function run(intent: Exclude<TestDraftIntent, { action: 'cancel' }>, approved?: Preview) {
     if (signal.aborted || !review.locked || work) return;
+    comparison.cancel();
     coverage.update();
     const controller = new AbortController();
     work = controller;
@@ -820,6 +836,7 @@ export function draftPanel(
   }
   start();
   return () => {
+    comparison.refresh();
     if (last !== review.locked) {
       last = review.locked;
       start('', !!last);

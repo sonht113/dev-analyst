@@ -386,8 +386,15 @@ export function createReview(plan: TestPlan, target: string, revision: string) {
       : undefined;
     return locked;
   }
+  /** Approved answers that came from a person. An inferred answer always agrees with its source. */
+  function supplied() {
+    return (locked?.cases ?? []).filter(
+      (item) => item.requirements || rows.find((row) => row.id === item.id)?.edited,
+    );
+  }
   return {
     rows,
+    supplied,
     plan,
     target,
     revision,

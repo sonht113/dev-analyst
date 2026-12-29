@@ -164,7 +164,8 @@ export function resolved(checker: ts.TypeChecker, node: ts.Node): ts.Symbol | un
       : checker.getSymbolAtLocation(node);
   return ref && ref.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(ref) : ref;
 }
-function constant(checker: ts.TypeChecker, node: ts.Node): ts.Node | undefined {
+/** The initializer of a `const`, followed through imports. */
+export function constant(checker: ts.TypeChecker, node: ts.Node): ts.Node | undefined {
   const decl = resolved(checker, node)?.valueDeclaration;
   return decl &&
     ts.isVariableDeclaration(decl) &&

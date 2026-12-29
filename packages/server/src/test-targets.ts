@@ -17,6 +17,7 @@ import type { createSourceLinks } from './source-links.js';
 import { sourceValidator } from './validate-sources.js';
 import { isRendered, testPlanSchema } from '@devanalyst/core';
 import { isSafeCacheContent } from '@devanalyst/cache';
+import { reviewedCases } from './reviewed-cases.js';
 
 type Placement = ReturnType<typeof createSourceLinks>['placement'];
 export type DiscoverTargets = ReturnType<typeof createWorkerAnalyzer>['testTargets'];
@@ -225,7 +226,9 @@ export async function discoverTests(
       !paths.has(JSON.stringify(target.source))
     )
       return;
-    const analysis = await analyze([target.source], signal, true);
+    const { compare } = request;
+    if (compare && (target.kind !== 'unit' || compare.graph !== prior.graph)) return;
+    const analysis = await analyze([target.source], signal, true, compare?.cases);
     const current = analysis.targets[0];
     if (
       signal.aborted ||
@@ -251,6 +254,21 @@ export async function discoverTests(
       plan.rules.some((rule) => rule.source.file !== target.source.file)
     )
       return;
+    if (compare) {
+      const { comparison } = analysis;
+      if (
+        !comparison ||
+        !reviewedCases(plan, compare.cases) ||
+        !isSafeCacheContent(JSON.stringify(comparison))
+      )
+        return;
+      return {
+        ...report,
+        graph: prior.graph,
+        limited: comparison.limited,
+        comparison: { target: target.id, ...comparison },
+      };
+    }
     return {
       ...report,
       graph: prior.graph,

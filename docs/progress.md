@@ -1,5 +1,15 @@
 # DevAnalyst progress
 
+## P0 · A2, approved rules against source · 2026-12-29
+
+The Tests review can compare approved answers with the source of a standalone function ([ADR 0096](adr/0096-approved-rule-comparison.md)). A difference names the example, the condition and its position, such as `>` where the rule needs `>=`. Numeric limits without an example are listed. No project code runs and AI is not used. This covers A2.1 and A2.2 of the [release plan](p0-release-plan.md). Tracing a button to its API is not started.
+
+The owner approved the twelve M0 rules. For REV-OPEN the current code was right and the proposed answer was wrong, so the rule moved to version 2. Direct calls now match 23 of 23 examples. The source comparison matches 16 of them, leaves seven that format percentages or dates as unknown, and reports no difference. The four rules reserved for D have not been run.
+
+In a local copy of the admin application, read with AI off, the comparison could evaluate every suggested case for 52 of 441 eligible functions and some cases for 93.
+
+On macOS with Node 26.13.1, 971 unit and integration tests passed with 17 skips, as did lint, type checks, both playground builds and the package checks. Chromium passed 160 of 161 scenarios. The failing one opened the full file while the component listing was still loading. The listing then replaced the reason for the refusal. No private source was sent. It failed once more in 24 repeats under load and comes from code that this work had not changed. After the fix, 75 repeats under load, a new unit test and 17 related browser scenarios passed. The complete browser suite was not repeated after that fix. Windows, Vite 7 and the independent builds were not run locally.
+
 ## C1 recovery and unstable checks · 2026-12-29
 
 A slow or failed analysis no longer leaves the Source tab empty ([ADR 0095](adr/0095-slow-analysis-recovery.md)). The server waits while the worker is still busy, and the panel offers a retry after a failure or a lost connection. With an artificial nine-second delay in the server, the code appeared 9.3 seconds after selection without another click. The work also showed that the Next.js integration ignored the `bridge` section of the configuration file, which is fixed.
@@ -36,7 +46,7 @@ Forms that call an API themselves, search forms and tables are not covered. Vite
 
 ## P0 · M0 and A1 · 2026-12-27
 
-The [M0 baseline](p0-baseline.md) uses the React playground and react-orders fixture at `6f0ba3b` with AI disabled. The proposed answers await QA review. Direct calls matched 20 of 23 examples across eight rules. The three REV-OPEN differences concern when to recognize revenue. Four rules are reserved for D. None of the twelve selected parent interactions matched a component test template. On react-orders the first selection reached the panel in 1,262.5 ms at p95, above the proposed one-second target. Cached p95 stayed below 100 ms across one, two and four tabs. The 60-minute run completed all cycles.
+The [M0 baseline](p0-baseline.md) uses the React playground and react-orders fixture at `6f0ba3b` with AI disabled. The proposed answers awaited QA review at the time. The owner [approved them on 2026-12-29](#p0--a2-approved-rules-against-source--2026-12-29) with one correction. Direct calls matched 20 of 23 examples across eight rules. The three REV-OPEN differences concern when to recognize revenue. Four rules are reserved for D. None of the twelve selected parent interactions matched a component test template. On react-orders the first selection reached the panel in 1,262.5 ms at p95, above the proposed one-second target. Cached p95 stayed below 100 ms across one, two and four tabs. The 60-minute run completed all cycles.
 
 [A1](adr/0093-rule-and-branch-gaps.md) shows which imported examples lack a reviewed result and which V8 branches had zero hits in the selected file. The green Chromium fixture passed one assertion linked to two examples and retained two gaps, one deselected and one unanswered. Chromium verified the uncovered branch link displayed `src/fee.ts:2:3`. The runner tests checked original TypeScript coordinates under both Vitest and Jest and discarded results when the dependency check changed.
 

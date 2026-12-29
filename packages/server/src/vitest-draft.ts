@@ -21,8 +21,8 @@ import {
   type TestPlan,
   type TestTarget,
 } from '@devanalyst/core';
-import { assessReview } from '@devanalyst/inspector/test-review';
 import { fixtureIssues } from '@devanalyst/inspector/api-fixtures';
+import { reviewedCases } from './reviewed-cases.js';
 
 export interface TestGrant {
   id: string;
@@ -124,28 +124,12 @@ export async function testDraft(options: {
   const language = request.action === 'preview' ? request.language : prior?.input.language;
   if (!rows || !language || (request.action === 'preview' && request.graph !== graph))
     reject('SOURCE_CHANGED');
-  const validation = assessReview(
-    plan,
-    rows.map((row) => ({ ...row, selected: true, note: '', edited: true })),
-  );
-  if (
-    !validation.ready ||
-    validation.cases.length !== rows.length ||
-    rows.some((row, i) => {
-      const normalized = validation.cases[i];
-      return (
-        !normalized ||
-        normalized.input !== row.input ||
-        normalized.expected !== row.expected ||
-        (row.id.startsWith('R') && Number(row.id.slice(1)) > plan.cases.length)
-      );
-    })
-  )
-    reject('AI_CONTEXT_REJECTED');
+  const cases = reviewedCases(plan, rows);
+  if (!cases) reject('AI_CONTEXT_REJECTED');
   const input: TestNameInput = {
     source: range,
     revision: target.revision,
-    cases: validation.cases,
+    cases,
     language,
   };
   const finish = (

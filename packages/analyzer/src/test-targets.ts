@@ -4,7 +4,14 @@ import { formPlan } from './form-cases.js';
 import { FormModel, formSubject } from './form-template.js';
 import { posix, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { SourceReference, TestTarget, TestPlan } from '@devanalyst/core';
+import type {
+  CaseComparison,
+  ReviewedCases,
+  SourceReference,
+  TestTarget,
+  TestPlan,
+} from '@devanalyst/core';
+import { compareCases } from './case-comparison.js';
 import { suggestCases } from './test-scenarios.js';
 import { AnalysisBudget, AnalysisStop, type ResolvedAnalyzerOptions } from './analysis-options.js';
 import { loadProject, type StaticProject } from './project.js';
@@ -16,6 +23,7 @@ type Target = Omit<TestTarget, 'id' | 'via' | 'preview'>;
 export interface TargetAnalysis {
   targets: Target[];
   plan?: TestPlan;
+  comparison?: Omit<CaseComparison, 'target'>;
   limited: boolean;
   hashes: Readonly<Record<string, string>>;
   missing: readonly string[];
@@ -107,10 +115,11 @@ export async function analyzeTestTargets(
   options: ResolvedAnalyzerOptions,
   sources: readonly SourceReference[],
   scenarios = false,
+  cases?: ReviewedCases,
 ): Promise<TargetAnalysis> {
   if (sources.length > (scenarios ? 1 : 8)) throw new AnalysisStop('TARGET_LIMIT');
   try {
-    return await inspectSources(options, sources, scenarios);
+    return await inspectSources(options, sources, scenarios, cases);
   } catch (error) {
     if (!(error instanceof AnalysisStop)) throw error;
     return { targets: [], hashes: {}, missing: [], aliases: {}, limited: true };
@@ -120,6 +129,7 @@ async function inspectSources(
   options: ResolvedAnalyzerOptions,
   sources: readonly SourceReference[],
   scenarios: boolean,
+  cases: ReviewedCases | undefined,
 ): Promise<TargetAnalysis> {
   const budget = new AnalysisBudget(options.limits);
   const files = [...new Set(sources.map((s) => s.file))];
@@ -174,6 +184,7 @@ async function inspectSources(
   }
   const targets: Target[] = [];
   let plan: TestPlan | undefined;
+  let comparison: TargetAnalysis['comparison'];
   for (const source of sources) {
     const sf = project.files.get(source.file);
     const revision = project.hashes[source.file];
@@ -251,6 +262,8 @@ async function inspectSources(
       };
     } else if (scenarios && (type.kind === 'unit' || type.kind === 'component'))
       plan = suggestCases(project, value, type.kind, budget);
+    if (cases && type.kind === 'unit')
+      comparison = compareCases(project.checker, value, cases, project.hashes, budget);
     const tests: Target['tests'] = [];
     for (const candidate of neighbors(source.file)) {
       const evidence = testEvidence(project, candidate, symbol, budget);
@@ -272,5 +285,6 @@ async function inspectSources(
     aliases: project.sourceAliases,
     limited,
     ...(plan ? { plan } : {}),
+    ...(comparison ? { comparison } : {}),
   };
 }

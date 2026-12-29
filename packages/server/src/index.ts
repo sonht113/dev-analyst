@@ -956,6 +956,7 @@ export function createDevelopmentIntegration(
     'api-fixtures-panel.js': '@devanalyst/inspector/api-fixtures-panel',
     'requirements.js': '@devanalyst/inspector/requirements',
     'specification-panel.js': '@devanalyst/inspector/specification-panel',
+    'comparison-panel.js': '@devanalyst/inspector/comparison-panel',
     'test-review.js': '@devanalyst/inspector/test-review',
     'ide-panel.js': '@devanalyst/inspector/ide-panel',
     'ide-styles.js': '@devanalyst/inspector/ide-styles',

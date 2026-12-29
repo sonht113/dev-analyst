@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+[ADR 0096](adr/0096-approved-rule-comparison.md) compares approved answers with the result that the analyzer infers from syntax. The comparison runs in the analysis worker on an explicit request and executes no project code.
+
 [ADR 0095](adr/0095-slow-analysis-recovery.md) keeps a selection waiting while its analysis runs and lets the user repeat a failed one.
 
 [ADR 0094](adr/0094-callback-form-tests.md) adds component tests for React Hook Form components that call a callback. The analyzer evaluates a bounded subset of the source to suggest cases. Long drafts reach the browser in numbered parts.

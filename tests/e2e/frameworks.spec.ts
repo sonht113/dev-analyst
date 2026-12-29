@@ -2408,6 +2408,94 @@ test('Unit Test shows specification gaps and unexecuted branches even on a green
   await expect(panel).not.toContainText('Run at', { timeout: 15000 });
 });
 
+test('Unit Test compares approved rules with source and points at a boundary error', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const approve = (operator: string) =>
+    'export function approve(amount: number): boolean {\n' +
+    `  return amount ${operator} 100_000_000;\n}`;
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide',language:'en'},source:{writeTests:true,runTests:true},ai:{enabled:false}}",
+    true,
+    async (root) => {
+      await writeFile(
+        join(root, 'src/main.tsx'),
+        "import {createRoot} from 'react-dom/client';import {approve} from './approve';function App(){return <p id=\"result\">{String(approve(5))}</p>}createRoot(document.getElementById('root')).render(<App/>);",
+      );
+      await writeFile(join(root, 'src/approve.ts'), approve('>'));
+    },
+  );
+  const spec = JSON.stringify({
+    schema: 1,
+    requirements: [
+      {
+        id: 'APPROVE',
+        version: 1,
+        target: 'approve',
+        rule: 'Allow an order of 100,000,000 or more.',
+        examples: [
+          { input: [99999999], expected: false },
+          { input: [100000000], expected: true },
+          { input: [100000001], expected: true },
+        ],
+      },
+    ],
+  });
+  await page.goto(app.url);
+  await connected(page);
+  const panel = page.locator('devanalyst-inspector #panel');
+  const review = panel.locator('.test-review');
+  const compared = review.locator('.test-compare');
+  async function confirmRules() {
+    await select(page, '#result');
+    await panel.locator('.ide-tabs [data-icon=tests]').click();
+    await panel.getByRole('button', { name: 'approve', exact: true }).click({ timeout: 15000 });
+    await review.locator('.test-spec summary').click({ timeout: 15000 });
+    await review.getByRole('textbox', { name: 'Specification text' }).fill(spec);
+    await expect(compared).toBeHidden();
+    await review.getByRole('button', { name: 'Import rules' }).click();
+    await review.getByRole('button', { name: 'Confirm cases' }).click();
+  }
+  await confirmRules();
+  // The comparison also works after the approved test was saved and failed.
+  await review.getByRole('button', { name: 'Generate without AI' }).click();
+  const draft = review.locator('.test-draft');
+  await draft.getByRole('button', { name: 'Write file / Run Vitest' }).click({ timeout: 20000 });
+  const frame = draft.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Write new file' }).click();
+  await frame.getByRole('button', { name: 'Run Vitest' }).click();
+  await expect(frame.getByRole('status')).toContainText('2/3 passed', { timeout: 35000 });
+  await draft.getByRole('button', { name: 'Close' }).click();
+  const compare = compared.getByRole('button', { name: 'Compare answers with source' });
+  await compare.focus();
+  await page.keyboard.press('Enter');
+  const heading = compared.getByRole('heading', { level: 5 });
+  await expect(heading).toContainText('Match 2 · Differ 1 · Unknown 0', { timeout: 15000 });
+  await expect(heading).toBeFocused();
+  const different = compared.locator('tr[data-compare=differ]');
+  await expect(different).toHaveCount(1);
+  await expect(different.locator('td')).toHaveText([/APPROVE v1/, 'true', /false/, 'FAIL']);
+  await expect(compared.locator('[data-finding=boundary]')).toContainText(
+    '100000000 > 100000000 → false. With >= instead of >',
+  );
+  await expect(compared.locator('[data-finding] button')).toHaveText('src/approve.ts:2:10');
+  await expect(compared).not.toContainText('Rely on the test run');
+  // The approved answer stays as it was imported.
+  await expect(
+    review.locator('fieldset[data-case]').nth(1).locator('input:not([type=checkbox])'),
+  ).toHaveValue('true');
+
+  await writeFile(join(app.root, 'src/approve.ts'), approve('>='));
+  await expect(compared).toHaveCount(0, { timeout: 15000 });
+  await confirmRules();
+  await compare.click();
+  await expect(heading).toContainText('Match 3 · Differ 0 · Unknown 0', { timeout: 15000 });
+  await expect(compared.locator('[data-finding],[data-gap]')).toHaveCount(0);
+});
+
 test('Unit Test reports injected faults that the approved cases miss', async ({ page }) => {
   test.setTimeout(120000);
   const app = await fixture(
