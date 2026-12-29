@@ -265,7 +265,7 @@ npm view @devanalyst/next-plugin dist-tags`,
           <li>Mở <strong>Tổng quan → Cấu trúc component</strong>. Chọn một nhánh để xem component con hoặc quay lại component cha. Khi bấm vào chữ trong vùng đã ghim, viền liền giữ nguyên quanh phần tử ban đầu và viền nét đứt đánh dấu chữ đang xem bản dịch.</li>
           <li>Trong <strong>Nghiệp vụ</strong>, chọn phạm vi phần tử hoặc component, chọn thao tác rồi bấm từng bước để xem mã liên quan. Sơ đồ mô tả các nhánh có thể xảy ra theo mã nguồn. Cần kiểm tra khi chạy để biết nhánh nào thực sự đã chạy.</li>
           <li>Trong <strong>Mã nguồn</strong>, đọc cả component với phần tử đang chọn được tô sáng. Bấm một dòng trong <strong>Vị trí liên quan</strong> hoặc tên có gạch chân để tới điều kiện, hàm xử lý và khai báo. Với nút dùng chung, Inspector chỉ tới nơi gọi. <strong>Sao chép mã</strong> giữ thụt dòng và bỏ số dòng.</li>
-          <li>Trong <strong>Kiểm thử</strong>, <a href="{{base}}guide/tests/">tạo và chạy test</a> cho hàm hoặc component liên quan tới phần tử.</li>
+          <li>Trong <strong>Unit Test</strong>, <a href="{{base}}guide/tests/">tạo và chạy test</a> cho hàm hoặc component liên quan tới phần tử.</li>
         </ol>`,
       },
       {
@@ -434,8 +434,8 @@ ${snippet('React + Vite · Terminal', 'DEVANALYST_AI=1 DEVANALYST_EDIT_SOURCE=1 
     sections: [
       {
         id: 'bat-kiem-thu',
-        title: 'Bật tab Kiểm thử',
-        body: `<p>Tab <strong>Kiểm thử</strong> có từ <code>0.1.0-beta.11</code> và nằm trong bố cục IDE. Mặc định Inspector dùng bố cục gọn, nên hãy đặt <code>inspector.layout</code> thành <code>'ide'</code>. AI có thể tắt trong toàn bộ hướng dẫn này.</p>
+        title: 'Bật tab Unit Test',
+        body: `<p>Tab <strong>Unit Test</strong> có từ <code>0.1.0-beta.11</code> và nằm trong bố cục IDE. Trong beta.11 và beta.12, tab này tên là <strong>Kiểm thử</strong>. Mặc định Inspector dùng bố cục gọn, nên hãy đặt <code>inspector.layout</code> thành <code>'ide'</code>. AI có thể tắt trong toàn bộ hướng dẫn này.</p>
 ${snippet(
   'devanalyst.config.ts · Vite',
   `import { defineConfig } from '@devanalyst/vite-plugin';
@@ -465,18 +465,18 @@ export default defineConfig({
         body: `<p>Thử trên <a href="${upstream('docs/playgrounds.md#react-playground')}">playground React</a> của repository.</p>
 ${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANALYST_RUN_TESTS=1 pnpm dev:react')}
         <ol>
-          <li>Trên trang tổng quan, dùng <kbd>Alt</kbd> + click vào số tiền trong thẻ <span lang="ja">有効な注文の合計金額</span> rồi mở <strong>Kiểm thử</strong>.</li>
+          <li>Trên trang tổng quan, dùng <kbd>Alt</kbd> + click vào số tiền trong thẻ <span lang="ja">有効な注文の合計金額</span> rồi mở <strong>Unit Test</strong>.</li>
           <li>Chọn hàm <code>activeRevenue</code>. Mở <strong>Điều kiện trong source</strong> để xem hàm lọc và cộng tiền ở dòng nào.</li>
           <li>Đọc từng ca và sửa kết quả mong đợi theo yêu cầu. Các gợi ý được suy ra từ code hiện tại, nên nếu code sai thì gợi ý cũng sai theo.</li>
-          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>.</li>
+          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>. Nếu nút xác nhận bị mờ, kiểm tra ca đã được chọn và có kết quả mong đợi. Chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.</li>
           <li>Bấm <strong>Ghi file / Chạy Vitest</strong>. Kiểm tra đường dẫn và mã, chọn <strong>Ghi file mới</strong>, rồi <strong>Chạy Vitest</strong>.</li>
         </ol>
-        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn.</p>`,
+        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn. Sau <code>0.1.0-beta.12</code>, file đã có đủ các ca cũng chạy được ngay từ hộp thoại này.</p>`,
       },
       {
         id: 'component-test',
         title: 'Test cho nút, ô nhập và form',
-        body: `<p>Chọn một nút, ô nhập có nhãn hoặc form. Component đủ điều kiện có nhãn <strong>Component Test</strong> trong tab Kiểm thử.</p>
+        body: `<p>Chọn một nút, ô nhập có nhãn hoặc form. Component đủ điều kiện có nhãn <strong>Component Test</strong> trong tab Unit Test.</p>
         <ul>
           <li><strong>Nút, ô nhập và form đơn giản.</strong> Test kiểm tra trạng thái khóa và số lần callback được gọi.</li>
           <li><strong>Form React Hook Form gọi callback.</strong> Hỗ trợ cả form trong modal Ant Design với yup. Inspector gợi ý ca hợp lệ, ca để trống và ca sai theo từng luật. Test tự điền form, bấm gửi rồi so dữ liệu gửi đi và thông báo lỗi.</li>

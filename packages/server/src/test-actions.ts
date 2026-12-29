@@ -35,6 +35,8 @@ interface Session {
   writing?: { hash: string; until: number };
 }
 
+/** The file on disk is the reviewed one: just saved, or it already had every approved case. */
+const runnable = (state: State | 'error' | 'busy') => state === 'saved' || state === 'duplicate';
 const passed = (result: Outcome | undefined) =>
   typeof result === 'object' && !result.failed.length && !result.existing?.failed;
 
@@ -167,7 +169,7 @@ export function createTestActions(
     const language = body.get('language');
     const { draft, controller } = session;
     const render = (state: State | 'error' | 'busy', action?: Action) => {
-      const result = state === 'saved' ? session.result : undefined;
+      const result = runnable(state) ? session.result : undefined;
       // A fault is only informative when every test passed on the original source.
       const actions: Action[] = action ? [action] : [];
       if (action === 'run' && session.mutants && passed(result)) actions.push('mutate');
@@ -178,10 +180,11 @@ export function createTestActions(
         language,
         draft,
         change: session.preview?.change,
+        existing: state === 'duplicate' ? session.preview?.original : undefined,
         state,
         decisions,
         result,
-        mutation: state === 'saved' ? session.mutation : undefined,
+        mutation: runnable(state) ? session.mutation : undefined,
       });
     };
     if (busy) return render('busy');
@@ -193,6 +196,12 @@ export function createTestActions(
       let state = await inspect(session);
       if (!review && decision && !signal.aborted) {
         const preview = session.preview;
+        const reviewed = state;
+        const prepared = {
+          ...draft,
+          ...(preview?.change.kind === 'merge' ? { merged: preview.change } : {}),
+          ...(preview?.change.kind === 'duplicate' ? { covered: preview.change.tests } : {}),
+        };
         if (decision.action === 'write' && source.writeTests && state === 'absent') {
           await save(session, draft.code, () =>
             writeFile(resolve(root, draft.file), draft.code, { flag: 'wx', mode: 0o600 }),
@@ -225,7 +234,7 @@ export function createTestActions(
             ),
           );
           state = await inspect(session);
-        } else if (decision.action === 'run' && source.runTests && state === 'saved') {
+        } else if (decision.action === 'run' && source.runTests && runnable(state)) {
           delete session.mutation;
           delete session.result;
           const originalSource = draft.subject
@@ -234,18 +243,17 @@ export function createTestActions(
           session.result = await runVitest(
             await realpath(root),
             {
-              ...draft,
+              ...prepared,
               ...(originalSource !== undefined ? { originalSource } : {}),
-              ...(preview?.change.kind === 'merge' ? { merged: preview.change } : {}),
             },
             signal,
-            async () => (await inspect(session)) === 'saved',
+            async () => (await inspect(session)) === reviewed,
           );
           state = await inspect(session);
         } else if (
           decision.action === 'mutate' &&
           source.runTests &&
-          state === 'saved' &&
+          runnable(state) &&
           session.mutants &&
           draft.subject &&
           passed(session.result)
@@ -254,20 +262,20 @@ export function createTestActions(
           const plan = session.mutants(await (await access).readSource(draft.subject));
           session.mutation = await runMutants(
             await realpath(root),
-            preview?.change.kind === 'merge' ? { ...draft, merged: preview.change } : draft,
+            prepared,
             signal,
-            async () => (await inspect(session)) === 'saved',
+            async () => (await inspect(session)) === reviewed,
             plan,
           );
           state = await inspect(session);
-        } else return render(state === 'saved' ? 'stale' : state);
+        } else return render(runnable(state) ? 'stale' : state);
       }
       if (signal.aborted) return render('stale');
       render(
         state,
         state === 'merge' && source.mergeTests
           ? 'merge'
-          : state === 'saved' && source.runTests
+          : runnable(state) && source.runTests
             ? 'run'
             : state === 'absent' && source.writeTests
               ? 'write'

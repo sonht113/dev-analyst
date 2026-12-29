@@ -3,8 +3,16 @@ import { isRendered, type ReviewedCases, type TestTarget } from '@devanalyst/cor
 import { hasSyntaxErrors, validSourceSyntax } from './instrumentation.js';
 import { formatAssertion, quote, vitestLocation, type Names } from './vitest-draft.js';
 
+/** An existing test that already checks one approved case. */
+interface ExistingTest {
+  /** Line of its assertion. */
+  line: number;
+  /** Suite titles, then the test title. Absent when a title is computed at run time. */
+  path?: string[];
+}
 export type VitestMerge =
-  | { kind: 'unsupported' | 'duplicate' }
+  | { kind: 'unsupported' }
+  | { kind: 'duplicate'; tests: (ExistingTest & { id: string })[] }
   | { kind: 'conflicting'; ids: string[] }
   | {
       kind: 'merge';
@@ -81,8 +89,8 @@ function exactResult(name: string, args: readonly ts.Expression[]): string | und
 }
 
 function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asynchronous = false) {
-  const known = new Map<string, Set<string>>();
-  function visit(node: ts.Node) {
+  const known = new Map<string, Map<string, ExistingTest>>();
+  function visit(node: ts.Node, suites: string[] | undefined) {
     if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return;
     const fn = bindings.get(node.expression.text);
     const callback = node.arguments[1];
@@ -93,11 +101,15 @@ function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asyn
       callback.parameters.length
     )
       return;
+    const title = node.arguments[0];
+    const path =
+      suites && title && ts.isStringLiteralLike(title) ? [...suites, title.text] : undefined;
     const statements = ts.isBlock(callback.body) ? callback.body.statements : [];
     if (fn === 'describe') {
       // A local declaration can shadow an imported helper or the function under test.
       if (statements.some((item) => !ts.isExpressionStatement(item))) return;
-      for (const item of statements) if (ts.isExpressionStatement(item)) visit(item.expression);
+      for (const item of statements)
+        if (ts.isExpressionStatement(item)) visit(item.expression, path);
       return;
     }
     if (fn !== 'it' && fn !== 'test') return;
@@ -146,13 +158,16 @@ function knownAssertions(ast: ts.SourceFile, bindings: Map<string, string>, asyn
     const input = literals(subject.arguments, 0);
     if (input === undefined) return;
     const expected = negated ? undefined : exactResult(call.expression.name.text, call.arguments);
-    // Empty sets represent input overlap only. A weaker check cannot veto an exact match.
-    const values = known.get(input) ?? new Set<string>();
-    if (expected !== undefined) values.add(expected);
+    // Empty maps represent input overlap only. A weaker check cannot veto an exact match.
+    const values = known.get(input) ?? new Map<string, ExistingTest>();
+    if (expected !== undefined && !values.get(expected)?.path) {
+      const line = ast.getLineAndCharacterOfPosition(call.getStart(ast)).line + 1;
+      values.set(expected, { line, ...(path ? { path } : {}) });
+    }
     known.set(input, values);
   }
   for (const statement of ast.statements)
-    if (ts.isExpressionStatement(statement)) visit(statement.expression);
+    if (ts.isExpressionStatement(statement)) visit(statement.expression, []);
   return known;
 }
 
@@ -216,6 +231,7 @@ export function planVitestMerge(
   }
   if (!vitest && ast.statements.length) return unsupported;
   const known = knownAssertions(ast, bindings, target.async);
+  const tests: (ExistingTest & { id: string })[] = [];
   const skipped: string[] = [],
     related: string[] = [],
     conflicts: string[] = [];
@@ -226,13 +242,15 @@ export function planVitestMerge(
       related.push(row.id);
       return true;
     }
-    if (existing.size === 1 && existing.has(JSON.stringify(JSON.parse(row.expected))))
+    const found = existing.get(JSON.stringify(JSON.parse(row.expected)));
+    if (existing.size === 1 && found) {
       skipped.push(row.id);
-    else conflicts.push(row.id);
+      tests.push({ id: row.id, ...found });
+    } else conflicts.push(row.id);
     return false;
   });
   if (conflicts.length) return { kind: 'conflicting', ids: conflicts };
-  if (!fresh.length) return { kind: 'duplicate' };
+  if (!fresh.length) return { kind: 'duplicate', tests };
 
   // Preserve the existing file byte-for-byte, including comments, aliases, BOM and line endings.
   const imports = new Map<string, string[]>();

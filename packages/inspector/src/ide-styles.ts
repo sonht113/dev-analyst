@@ -153,6 +153,7 @@ export const ideStyles = `
 .test-review h4 {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;font-size:14px}
 .test-review h4 code {color:var(--muted)}
 .test-review-actions {position:sticky;top:-12px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;background:var(--bg);padding:9px 0;z-index:1;border-bottom:1px solid var(--line)}
+#panel.ide .test-review-actions .test-blocker {order:1;flex-basis:100%;margin:0;color:var(--amber)}
 .test-review > [role=status] {font:500 12px/1.55 var(--ui)}
 .test-review > [data-state=confirmed] {color:var(--active)}
 .test-coverage {margin:8px 0;font:500 12px/1.55 var(--ui);overflow-wrap:anywhere}

@@ -15,6 +15,8 @@ export function renderTestReview(
     state:
       'absent' | 'saved' | 'conflict' | 'denied' | 'stale' | 'error' | 'busy' | VitestMerge['kind'];
     change: VitestMerge | undefined;
+    /** Contents of a file that already has every approved case. */
+    existing: string | undefined;
     result: Outcome | undefined;
     mutation: MutationReport | undefined;
     decisions: { key: string; action: 'write' | 'merge' | 'run' | 'mutate' }[];
@@ -29,7 +31,8 @@ export function renderTestReview(
   const change = options.change;
   const merge =
     change?.kind === 'merge' && (state === 'merge' || state === 'saved') ? change : undefined;
-  const lines = merge?.lines ?? draft.lines;
+  const covered = change?.kind === 'duplicate' && state === 'duplicate' ? change.tests : undefined;
+  const lines = merge?.lines ?? covered ?? draft.lines;
   const seconds = runSeconds(draft);
   const list = change?.kind === 'conflicting' ? change.ids.join(', ') : '';
   const labels = {
@@ -121,11 +124,14 @@ export function renderTestReview(
     ),
   };
   const completed = typeof result === 'object' ? result : undefined;
+  const unmatched = completed?.unmatched ?? [];
   const run: TestRunEvidence | null = completed?.observedAt
     ? {
-        passed: lines.map((line) => line.id).filter((id) => !completed.failed.includes(id)),
+        passed: lines
+          .map((line) => line.id)
+          .filter((id) => !completed.failed.includes(id) && !unmatched.includes(id)),
         failed: completed.failed,
-        skipped: merge?.skipped ?? [],
+        skipped: merge?.skipped ?? unmatched,
         branches: completed.branches ?? 'unavailable',
         observedAt: completed.observedAt,
       }
@@ -156,7 +162,7 @@ export function renderTestReview(
       : '';
   const totals = old
     ? ' · ' +
-      t('Ca cũ', 'Existing', '既存') +
+      (covered ? t('Cả file', 'Whole file', 'ファイル全体') : t('Ca cũ', 'Existing', '既存')) +
       ' ' +
       old.passed +
       ' PASS · ' +
@@ -167,7 +173,7 @@ export function renderTestReview(
     : '';
   const summary = completed
     ? (merge ? t('Ca mới ', 'New ', '新規 ') : '') +
-      (lines.length - completed.failed.length) +
+      (lines.length - completed.failed.length - unmatched.length) +
       '/' +
       lines.length +
       ' ' +
@@ -188,9 +194,10 @@ export function renderTestReview(
         : '';
   const report = completed
     ? lines
-        .map(
-          ({ id, line }) =>
-            `<b class="${completed.failed.includes(id) ? 'bad' : 'ok'}">${id} · L${line} ${completed.failed.includes(id) ? 'FAIL' : 'PASS'}</b>`,
+        .map(({ id, line }) =>
+          unmatched.includes(id)
+            ? `<b>${id} · L${line} —</b>`
+            : `<b class="${completed.failed.includes(id) ? 'bad' : 'ok'}">${id} · L${line} ${completed.failed.includes(id) ? 'FAIL' : 'PASS'}</b>`,
         )
         .join(' ')
     : '';
@@ -284,10 +291,12 @@ export function renderTestReview(
   </style><body><h2><strong>${runner}</strong> · ${escapeHtml(draft.file)}</h2>
   <div role="status">${labels[state]}${summary ? '<br><strong>' + summary + '</strong><br>' + report : ''}${mutationSummary ? '<br><strong>' + mutationSummary + '</strong>' : ''}</div>
   ${mutationList}
+  ${unmatched.length ? `<p>${t('Chưa tách được kết quả riêng của ', 'No separate result for ', '個別の結果を特定できません: ')}<strong>${unmatched.join(', ')}</strong>. ${t('Tên test trong file bị trùng, được tạo động hoặc test bị bỏ qua.', 'The test title is repeated, computed or skipped in this file.', 'テスト名の重複、動的な名前、またはスキップが原因です。')}</p>` : ''}
   ${merge ? `<p><strong>+ ${lines.length} ${t('ca mới', 'new cases', '件追加')}</strong> · ${t('Bỏ qua ca trùng', 'Duplicates skipped', '重複を除外')} ${merge.skipped.join(', ') || '0'}</p>` : ''}
   ${merge?.related?.length ? `<p>${t('Giữ lại vì cùng đầu vào nhưng chưa xác nhận trùng', 'Kept for review because only the inputs match', '入力のみ一致したため確認用に保持')} <strong>${escapeHtml(merge.related.join(', '))}</strong></p>` : ''}
-  <pre tabindex="0">${highlight(merge?.addition ?? draft.code)}</pre>
+  <pre tabindex="0">${highlight(merge?.addition ?? options.existing ?? draft.code)}</pre>
   ${merge && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy cả ca cũ và ca mới trong file này.', 'Vitest will run both existing and new tests in this file.', 'このファイルの既存および新規テストを実行します。') + '</strong></p>' : ''}
+  ${covered && action === 'run' ? '<p><strong>' + t('Vitest sẽ chạy toàn bộ test đang có trong file này.', 'Vitest will run every test already in this file.', 'このファイルにある既存のテストをすべて実行します。') + '</strong></p>' : ''}
   ${action === 'run' ? '<p>' + t('Chỉ chạy file trên, tối đa ' + seconds + ' giây. Mã dự án có quyền của bạn trên máy. Chỉ chạy nếu tin cậy dự án.', 'Only this file, up to ' + seconds + ' seconds. Project code runs with your local privileges. Run only in trusted workspaces.', 'このファイルのみ最大' + seconds + '秒実行します。ユーザー権限で動作するため、信頼できるプロジェクトでのみ実行してください。') + '</p>' : ''}
   ${decisions.some((d) => d.action === 'mutate') ? '<p>' + t('Kiểm tra khả năng bắt lỗi sẽ chạy lại test với tối đa 12 thay đổi nhỏ, mỗi lần một thay đổi, trong tối đa 60 giây. File nguồn giữ nguyên.', 'Check fault detection reruns the tests with up to 12 small code changes, one at a time, for up to 60 seconds. Source files stay unchanged.', '欠陥検出では、最大12件の小さな変更を1件ずつ適用し、最大60秒テストを再実行します。ソースファイルは変更しません。') + '</p>' : ''}
   ${

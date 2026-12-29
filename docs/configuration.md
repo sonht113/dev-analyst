@@ -305,7 +305,7 @@ Select **Local Vitest setup** to mock fetch or Axios. Choose one response for bo
 
 For protected Playwright workflows, configure authentication in your own Playwright project using a dedicated test account. Keep any storage state outside version control. Start with a trusted test URL. The inspector never exports the login session.
 
-For AI-assisted case names in the [Tests tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
+For AI-assisted case names in the [Unit Test tab](inspector-ui.md#tạo-bản-nháp-vitest), enable these settings in a trusted development project with a configured Claude Code or Codex provider. Adjust both path lists to match your client code.
 
 ```ts
 export default {

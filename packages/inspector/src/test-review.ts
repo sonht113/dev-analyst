@@ -144,6 +144,17 @@ function validExpected(raw: string, plan: TestPlan) {
     return;
   }
 }
+/** The JSON form of an answer that is only missing its double quotes. */
+export function quoted(raw: string, plan: TestPlan) {
+  try {
+    JSON.parse(raw);
+    return;
+  } catch {
+    const text = JSON.stringify(raw.trim());
+    return validExpected(text, plan) === undefined ? undefined : text;
+  }
+}
+type ReviewIssue = 'invalid' | 'unquoted' | 'conflict' | 'duplicate' | 'missing';
 type ReviewedCase = { id: string; input: string; expected: string; requirements?: string[] };
 
 function branchEvidence(value: unknown): value is BranchGaps {
@@ -198,14 +209,16 @@ export function validRun(value: unknown, cases: readonly ReviewedCase[]): value 
   return !remaining.size && Array.isArray(value.skipped) && value.skipped.length < cases.length;
 }
 export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
-  const issues = new Map<string, 'invalid' | 'conflict' | 'duplicate' | 'missing'>();
+  const issues = new Map<string, ReviewIssue>();
   const unique = new Map<string, ReviewedCase>();
   for (const row of rows) {
     if (!row.selected) continue;
     const input = validArgs(row.input, plan);
     const expected = validExpected(row.expected, plan);
     if (input === undefined || expected === undefined) {
-      issues.set(row.id, input !== undefined && !row.expected.trim() ? 'missing' : 'invalid');
+      if (input === undefined) issues.set(row.id, 'invalid');
+      else if (!row.expected.trim()) issues.set(row.id, 'missing');
+      else issues.set(row.id, quoted(row.expected, plan) ? 'unquoted' : 'invalid');
       continue;
     }
     const prior = unique.get(input);
@@ -230,6 +243,15 @@ export function assessReview(plan: TestPlan, rows: ReviewRow[]) {
   const ready =
     rows.length <= 12 && unique.size > 0 && [...issues.values()].every((v) => v === 'duplicate');
   return { issues, ready, cases: ready ? [...unique.values()] : [] };
+}
+/** The first problem that keeps the cases from being confirmed, with every case that has it. */
+export function reviewBlocker(plan: TestPlan, rows: ReviewRow[]) {
+  if (!rows.some((row) => row.selected)) return { kind: 'empty' as const, ids: [] };
+  const issues = [...assessReview(plan, rows).issues];
+  for (const [, kind] of issues)
+    if (kind !== 'duplicate')
+      return { kind, ids: issues.filter((issue) => issue[1] === kind).map(([id]) => id) };
+  return undefined;
 }
 
 export function createReview(plan: TestPlan, target: string, revision: string) {

@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Unit Test tab · 2026-12-29
+
+The Tests tab is now named **Unit Test** in all three languages. Trying it by hand in the React playground found two dead ends, now fixed. A disabled **Confirm cases** button gave no reason, and a test file that already had every approved case could not be run ([ADR 0082](adr/0082-vitest-merge.md)). In the same session the function list once did not appear within 20 seconds in two pages opened together. It appeared in 22 later attempts, so the cause is unknown. Watch for it in C2 of the [release plan](p0-release-plan.md).
+
 ## Beta.12 published · 2026-12-29
 
 All nine packages are on npm at `0.1.0-beta.12`, and clean React and Next.js applications install and run from the registry. The Release workflow published them with provenance, and both `latest` and `beta` point to this version. See [the publication record](releasing.md#010-beta12). C2, C3 and round D of the [release plan](p0-release-plan.md) remain before v0.1.0.

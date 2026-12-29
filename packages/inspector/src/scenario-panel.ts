@@ -3,7 +3,14 @@ import type { DisplayLanguage } from './inspection-strings.js';
 import { inlineCode } from './code-view.js';
 import { words } from './qa-cases.js';
 import { specificationPanel } from './specification-panel.js';
-import { assessReview, isRendered, type createReview, type ReviewRow } from './test-review.js';
+import {
+  assessReview,
+  isRendered,
+  quoted,
+  reviewBlocker,
+  type createReview,
+  type ReviewRow,
+} from './test-review.js';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, content = '') {
   const el = document.createElement(tag);
@@ -338,6 +345,9 @@ export function showScenarios(
   );
   const bar = add(host, 'div');
   bar.className = 'test-review-actions';
+  // The toolbar stays in view, so the reason is visible beside the case being edited.
+  const reason = add(bar, 'p');
+  reason.className = 'test-blocker';
   const notice = add(host, 'p');
   notice.setAttribute('role', 'status');
   const body = document.createElement('div');
@@ -373,6 +383,38 @@ export function showScenarios(
         cases.length;
     notice.dataset['state'] = review.locked ? 'confirmed' : ready ? 'valid' : 'incomplete';
     updateDraft();
+    const blocker = review.locked ? undefined : reviewBlocker(plan, rows);
+    const ids = blocker?.ids.join(', ') ?? '';
+    const reasons = {
+      empty: t(
+        'Tích chọn ít nhất một ca để xác nhận.',
+        'Select at least one case to confirm.',
+        '確定するケースを 1 つ以上選択してください。',
+      ),
+      missing: t(
+        'Còn thiếu kết quả mong đợi ở ' + ids + '.',
+        'Enter the expected value for ' + ids + '.',
+        ids + ' の期待値を入力してください。',
+      ),
+      unquoted: t(
+        'Đặt chữ trong dấu ngoặc kép ở ' + ids + '.',
+        'Put the text in double quotes in ' + ids + '.',
+        ids + ' の文字列を二重引用符で囲んでください。',
+      ),
+      invalid: t(
+        'Kiểm tra lại dữ liệu ở ' + ids + '.',
+        'Check the data in ' + ids + '.',
+        ids + ' のデータを確認してください。',
+      ),
+      conflict: t(
+        ids + ' cùng đầu vào nhưng khác kết quả mong đợi.',
+        ids + ' share an input but expect different results.',
+        ids + ' は同じ入力で期待値が異なります。',
+      ),
+    };
+    const why = blocker ? reasons[blocker.kind] : '';
+    reason.hidden = !why;
+    if (reason.textContent !== why) reason.textContent = why;
     const labels = {
       duplicate: t(
         'Trùng ca. Sẽ gộp khi xác nhận.',
@@ -394,7 +436,9 @@ export function showScenarios(
     for (const [row, msg] of messages) {
       const issue = issues.get(row.id);
       msg.textContent = issue
-        ? labels[issue]
+        ? issue === 'unquoted'
+          ? t('Viết là ', 'Write it as ', '次のように入力: ') + (quoted(row.expected, plan) ?? '')
+          : labels[issue]
         : !row.selected
           ? t('Đã bỏ chọn', 'Excluded', '対象外')
           : review.locked
