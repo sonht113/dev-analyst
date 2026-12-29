@@ -54,6 +54,22 @@ Trong example React chạy bằng bản workspace, Alt+Click **カートに追�
 
 Khi bật AI, phần giải thích và câu hỏi tiếp theo cho một vùng JSX có thể gửi thêm tối đa 12 bằng chứng về sự kiện, điều kiện khóa và liên kết trong vùng đã chọn, cùng file và component, trong giới hạn 24 bằng chứng. Các bước xem sơ đồ, chuyển phạm vi và mở mã diễn ra cục bộ. Xem [quyền gửi dữ liệu](claude-code.md).
 
+### Đọc bằng chứng của một request
+
+Chọn bước **gọi API** trên sơ đồ. Nhãn cạnh tên file cho biết method và địa chỉ chắc chắn tới đâu. Phần đầu khung mã ghi trạng thái cache và giờ đọc mã nguồn.
+
+| Nhãn          | Ý nghĩa                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| Đã xác minh   | Method và địa chỉ có đủ trong mã nguồn đã đọc                                                           |
+| Suy luận      | Địa chỉ dựa trên một giả định, ví dụ phần đầu lấy từ biến môi trường hoặc giá trị do nơi gọi truyền vào |
+| Chưa xác định | Địa chỉ chỉ có khi chạy, hoặc có đoạn mã đổi nó trước khi gửi                                           |
+
+Bên dưới là đường gọi từ nút tới request, rồi tới lý do của từng giả định kèm vị trí. Bấm một vị trí để mở trong trình soạn thảo. Tab **Mã nguồn** liệt kê cùng các vị trí này để đọc ngay trong Inspector. Khi một thao tác gửi nhiều request mà không chờ nhau, thẻ ghi **Bắt đầu cùng lúc với N request khác**.
+
+Ví dụ, nút duyệt gọi `orders.post('/orders/A-1/approve')` nhưng interceptor thêm `/v2` vào đầu đường dẫn. Inspector giữ địa chỉ viết trong lời gọi, ghi **Chưa xác định** và dẫn tới interceptor. Biến môi trường chỉ hiện tên, không hiện giá trị.
+
+Các nhãn này nói về mã nguồn. Chúng không cho biết request đã gửi, máy chủ đã trả lời gì hay dữ liệu đã được lưu. Xem [ADR 0097](adr/0097-request-trace-evidence.md).
+
 ## Mã nguồn
 
 Alt + Click một phần tử rồi chọn **Mã nguồn**. Trong bố cục IDE, khung đọc hiện cả component chứa phần tử và tô sáng phần tử đang chọn. Trong lúc chờ, khung hiện thẻ mở JSX. Nếu component có vùng riêng tư, giá trị nhập viết sẵn hoặc quá dài, khung hiện phần bao quanh lớn nhất được phép và ghi rõ lý do. Xem [ADR 0076](adr/0076-component-listing.md). Mở tiêu đề khung để xem đường dẫn và tọa độ đầy đủ.

@@ -9,6 +9,7 @@ import type {
   QaDraft,
   ComponentReference,
   ComponentUpdate,
+  RequestNote,
   RoutePayload,
   ScreenTranslation,
   TranslationLanguage,
@@ -129,8 +130,33 @@ const step = (value: unknown): boolean =>
   optional(value['owner'], 160) &&
   optional(value['code'], 320) &&
   (value['source'] === null || source(value['source']));
+const certainty = (value: unknown): boolean =>
+  value === undefined || ['VERIFIED', 'INFERRED', 'UNKNOWN'].includes(String(value));
+const noteKinds: Record<RequestNote['kind'], true> = {
+  argument: true,
+  environment: true,
+  override: true,
+  defaults: true,
+  rewrite: true,
+  interceptor: true,
+  client: true,
+  options: true,
+  dynamic: true,
+};
+const requestEvidence = (value: Record<string, unknown>): boolean =>
+  certainty(value['status']) &&
+  (value['notes'] === undefined ||
+    list(
+      value['notes'],
+      4,
+      (note) =>
+        record(note) && Object.hasOwn(noteKinds, String(note['kind'])) && source(note['source']),
+    ));
+const whole = (value: unknown, min: number, max: number): boolean =>
+  value === undefined || (Number.isInteger(value) && Number(value) >= min && Number(value) <= max);
 const api = (value: unknown): boolean =>
   record(value) &&
+  requestEvidence(value) &&
   (value['inferred'] === undefined || value['inferred'] === true) &&
   optional(value['method'], 16) &&
   text(value['endpoint'], 320) &&
@@ -144,6 +170,9 @@ const gate = (value: unknown) =>
   (value['stateKey'] === undefined || digest(value['stateKey']));
 const effect = (value: unknown): boolean =>
   record(value) &&
+  requestEvidence(value) &&
+  whole(value['batch'], 0, 11) &&
+  whole(value['times'], 2, 24) &&
   text(value['type'], 32) &&
   text(value['text'], 320) &&
   (value['code'] === undefined || text(value['code'], 320)) &&
@@ -212,6 +241,7 @@ function item(value: unknown): value is ComponentItem {
         (value['relation'] === 'action' || value['relation'] === 'data') &&
         list(value['ancestors'], 6, reference) &&
         text(value['api'], 320) &&
+        certainty(value['status']) &&
         text(value['trigger'], 320) &&
         optional(value['when'], 320) &&
         source(value['source']) &&

@@ -8,6 +8,8 @@ For [rule and branch gaps](adr/0093-rule-and-branch-gaps.md), build packages and
 
 For [approved rule comparison](adr/0096-approved-rule-comparison.md), build packages and run `pnpm exec vitest run packages/analyzer/src/case-comparison.test.ts packages/inspector/src/comparison-panel.test.ts packages/inspector/src/component-client.test.ts` and `pnpm exec vitest run tests/active/integration/screen.test.ts -t "binds Tests"`. The analyzer tests also execute each fixture and compare the real result with the inferred one. Run `pnpm test:e2e tests/e2e/frameworks.spec.ts -g "compares approved rules"` for the browser flow with a real Vitest run.
 
+For [request traces](adr/0097-request-trace-evidence.md), run `pnpm exec vitest run packages/analyzer/src/api-trace.test.ts packages/inspector/src/request-trace.test.ts packages/inspector/src/component-client.test.ts packages/server/src/flow-context.test.ts`. The analyzer file presses the same button in every case, sends the request through real Axios with a stubbed transport and compares it with the static result. A case that shows a wrong address as `VERIFIED` fails. After a package build, run `pnpm test:e2e tests/e2e/frameworks.spec.ts -g "one shared button"` for four handlers behind one shared button in Chromium.
+
 The [M0 baseline](p0-baseline.md) documents the opt-in P0 benchmark modes, the approved rule examples and the proposed component interactions.
 
 The merge checks below cover equivalent scalar matchers, typed conflicts, dynamic expectations and input-only matches. Chromium verifies that `toEqual(0)` and `toStrictEqual(0)` each suppress a duplicate, while `toBeFalsy()` keeps the exact zero assertion and displays its case ID for review.

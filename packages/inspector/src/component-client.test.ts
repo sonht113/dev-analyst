@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { componentUpdateSchema } from '@devanalyst/core';
 import {
   createComponentClient,
   isComponentUpdate,
@@ -756,4 +757,59 @@ it('evicts least recently used snapshots when the screen item budget is exhauste
   client.describe(target('Second'));
   expect(send).toHaveBeenCalledTimes(4);
   client.stop();
+});
+it('accepts request evidence exactly when the shared contract accepts it', () => {
+  const id = '74b5936d-a472-430c-95ae-c0275d7e9ead';
+  const source = text.source;
+  const note = { kind: 'environment', source };
+  const message = (change: Record<string, unknown>) =>
+    update(id, {
+      items: [
+        {
+          kind: 'action',
+          event: 'onClick',
+          target: 'button',
+          label: null,
+          handler: 'save',
+          when: null,
+          limited: false,
+          source,
+          effects: [
+            {
+              type: 'api',
+              text: 'GET /api/orders',
+              owner: null,
+              when: null,
+              moment: 'start',
+              response: null,
+              payload: null,
+              goesTo: null,
+              affects: [],
+              source,
+              ...change,
+            },
+          ],
+        },
+      ],
+    });
+  for (const [change, valid] of [
+    [{}, true],
+    [{ status: 'INFERRED', notes: [note], batch: 0, times: 2 }, true],
+    [{ status: 'UNKNOWN', notes: Array.from({ length: 4 }, () => note), batch: 11 }, true],
+    [{ status: 'SENT' }, false],
+    [{ status: null }, false],
+    [{ notes: [{ ...note, kind: 'toString' }] }, false],
+    [{ notes: [{ kind: 'environment' }] }, false],
+    [{ notes: [{ ...note, source: { ...source, file: '../secret' } }] }, false],
+    [{ notes: Array.from({ length: 5 }, () => note) }, false],
+    [{ batch: 12 }, false],
+    [{ batch: 0.5 }, false],
+    [{ batch: '0' }, false],
+    [{ times: 1 }, false],
+    [{ times: 25 }, false],
+  ] as const) {
+    const value = message(change);
+    expect(componentUpdateSchema.safeParse(value).success, JSON.stringify(change)).toBe(valid);
+    expect(isComponentUpdate(value), JSON.stringify(change)).toBe(valid);
+  }
 });

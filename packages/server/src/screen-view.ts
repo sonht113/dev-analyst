@@ -370,6 +370,7 @@ export function exploreComponent(
                   ...base,
                   relation: 'action',
                   api: effect.text,
+                  ...(effect.status ? { status: effect.status } : {}),
                   trigger,
                   when: when.length > 320 ? when.slice(0, 319) + '…' : when || null,
                   source: effect.source,
@@ -382,6 +383,7 @@ export function exploreComponent(
               add({
                 ...base,
                 api: ((api.method ?? '?') + ' ' + api.endpoint).slice(0, 320),
+                ...(api.status ? { status: api.status } : {}),
                 relation: 'data',
                 trigger: data.name,
                 when: null,

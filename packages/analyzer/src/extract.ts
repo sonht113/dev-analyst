@@ -2,6 +2,7 @@ import ts from 'typescript';
 import { valueBindings, declarationsOf } from './value-source.js';
 import type { AnalysisConfidence, SourceReference } from '@devanalyst/core';
 import type { SemanticModel } from './semantic.js';
+import { axiosClientOf } from './request-client.js';
 import {
   conditionExpressions,
   conditionsOf,
@@ -284,50 +285,9 @@ export function extractStructure(model: SemanticModel): TraceRoot[] {
   }
   return roots;
 }
-function axiosClient(
-  model: SemanticModel,
-  node: ts.Node,
-  seen = new Set<ts.Symbol>(),
-): { baseURL: string | null } | null {
-  node = unwrap(node);
-  const origin = model.external(node);
-  if (
-    origin?.module === 'axios' &&
-    ((origin.name === 'default' && !origin.member) ||
-      (origin.name === '*' && origin.member === 'default'))
-  )
-    return { baseURL: null };
-  const local = model.symbol(node);
-  if (!local || seen.has(local) || seen.size > 8 || model.mutated.has(local)) return null;
-  seen.add(local);
-  // Clients are usually created once in a shared module and imported elsewhere.
-  const symbol = model.canonical(local);
-  if (symbol !== local) {
-    if (seen.has(symbol) || model.mutated.has(symbol)) return null;
-    seen.add(symbol);
-  }
-  for (const declaration of symbol.declarations ?? []) {
-    const initializer =
-      ts.isVariableDeclaration(declaration) && model.constant(declaration)
-        ? declaration.initializer
-        : ts.isExportAssignment(declaration) && !declaration.isExportEquals
-          ? declaration.expression
-          : undefined;
-    if (initializer) {
-      const init = unwrap(initializer);
-      if (ts.isCallExpression(init)) {
-        const factory = model.external(init.expression);
-        if (
-          factory?.module === 'axios' &&
-          factory.name === 'default' &&
-          factory.member === 'create'
-        )
-          return { baseURL: literal(property(init.arguments[0], 'baseURL')) };
-      }
-      return axiosClient(model, init, seen);
-    }
-  }
-  return null;
+function axiosClient(model: SemanticModel, node: ts.Node): { baseURL: string | null } | null {
+  const client = axiosClientOf(model, node);
+  return client && { baseURL: literal(property(client.options, 'baseURL')) };
 }
 function navigator(model: SemanticModel, node: ts.Node): string | null {
   node = unwrap(node);

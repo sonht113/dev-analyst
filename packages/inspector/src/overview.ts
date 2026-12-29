@@ -9,7 +9,7 @@ import {
   confidenceText,
   type DisplayLanguage,
 } from './inspection-strings.js';
-import { describeGuard, words } from './qa-cases.js';
+import { describeGuard, doubtOf, words } from './qa-cases.js';
 
 type Kind = 'button' | 'field' | 'select' | 'link' | 'table' | 'text' | 'component';
 export interface OverviewContext {
@@ -213,11 +213,9 @@ export function renderOverview(
             : effect.type === 'navigation'
               ? label(language, 'navigation')
               : '',
-          (effect.inferred
-            ? label(language, 'inferred') + ' · '
-            : effect.type === 'unknown'
-              ? label(language, 'unknown') + ' · '
-              : '') + effect.text,
+          [doubtOf(effect, language), effect.text + (effect.times ? ' ×' + effect.times : '')]
+            .filter(Boolean)
+            .join(' · '),
           effect.source,
           group,
         );
@@ -289,7 +287,12 @@ export function renderOverview(
         for (const api of d.apis.slice(0, 2))
           line(
             'API',
-            (api.method ?? label(language, 'methodUnknown')) + ' ' + api.endpoint,
+            (api.status && api.status !== 'VERIFIED'
+              ? label(language, api.status === 'INFERRED' ? 'inferred' : 'unknown') + ' · '
+              : '') +
+              (api.method ?? label(language, 'methodUnknown')) +
+              ' ' +
+              api.endpoint,
             api.source,
           );
       }

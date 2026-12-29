@@ -9,7 +9,7 @@ import type {
 } from '@devanalyst/core';
 import { translatedLabels, type TranslationSnapshot } from './component-client.js';
 import { label, confidenceText, type DisplayLanguage } from './inspection-strings.js';
-import { actionText, describeGuard, effectText, outcomes, words } from './qa-cases.js';
+import { actionText, describeGuard, doubtOf, effectText, outcomes, words } from './qa-cases.js';
 import type { ElementMetadata } from './metadata.js';
 import { within } from './business-flow.js';
 
@@ -202,7 +202,7 @@ export function renderCompact(
           ? t('Tăng ', 'Increment ', '加算 ') +
             change[1].replace(/^./, (c) => c.toLowerCase()) +
             ' (+1)'
-          : main.type === 'api'
+          : main.type === 'api' && !doubtOf(main, language)
             ? main.text
             : effectText(main, language);
       add(

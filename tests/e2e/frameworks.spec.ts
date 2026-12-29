@@ -1277,6 +1277,134 @@ test('react Vite: selected call sites agree across Source and Business after par
   }
 });
 
+test('react Vite: one shared button shows the request of its own handler and why an address is uncertain', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    "export default {inspector:{layout:'ide'},ai:{enabled:false}}",
+    false,
+    async (root) => {
+      const write = (name: string, code: string) => writeFile(join(root, 'src', name), code);
+      await write(
+        'http.ts',
+        `import axios from 'axios';
+export const orders = axios.create({baseURL:'/api'});
+orders.interceptors.request.use((config) => {
+  config.url = '/v2' + config.url;
+  return config;
+});
+export const reports = axios.create({baseURL:import.meta.env.VITE_REPORTS});
+`,
+      );
+      await write(
+        'use-orders.ts',
+        `import {orders} from './http';
+export function useOrders(){
+  const approve = (id:string) => orders.post('/orders/' + id + '/approve');
+  return {approve};
+}
+`,
+      );
+      await write(
+        'Action.tsx',
+        'export function Action({id,go:run}){return <button id={id} onClick={run}>{id}</button>}',
+      );
+      await write(
+        'App.tsx',
+        `import {Action} from './Action';
+import {reports} from './http';
+import {useOrders} from './use-orders';
+export default function App(){
+  const {approve} = useOrders();
+  function save(){return fetch('/api/drafts',{method:'POST'})}
+  function report(){return reports.get('/daily')}
+  async function refresh(){await Promise.all([fetch('/api/orders'),fetch('/api/customers')])}
+  return <main>
+    <Action id="save" go={save}/>
+    <Action id="report" go={report}/>
+    <Action id="refresh" go={refresh}/>
+    <Action id="approve" go={() => approve('A-1')}/>
+  </main>
+}`,
+      );
+      await writeFile(join(root, '.env.development'), 'VITE_REPORTS=/reports\n');
+    },
+  );
+  const sent: string[] = [];
+  await page.route(/\/(api|reports)\//, async (route) => {
+    const request = route.request();
+    sent.push(request.method() + ' ' + new URL(request.url()).pathname);
+    await route.fulfill({ status: 201, json: {} });
+  });
+  await page.goto(app.url);
+  await connected(page);
+  const panel = page.locator('devanalyst-inspector #panel');
+  const steps = panel.locator('.business-step[data-kind=api]');
+  const trace = panel.locator('.business-proof .request-trace');
+  const status = panel.locator('.business-proof .request-status');
+  const inspect = async (id: string) => {
+    await select(page, '#' + id);
+    await panel.locator('.ide-tabs [data-icon=business]').click();
+    await expect(steps.first()).toBeVisible({ timeout: 15000 });
+    await steps.first().click();
+    await expect(status).toBeInViewport();
+  };
+  /** The page itself decides what the shown address is worth. */
+  const press = async (id: string, expected: string[]) => {
+    sent.length = 0;
+    await page.keyboard.press('Escape');
+    await page.locator('#' + id).click();
+    await expect.poll(() => [...sent].sort()).toEqual(expected);
+  };
+
+  await inspect('save');
+  await expect(steps).toHaveCount(1);
+  await expect(steps).toContainText('POST /api/drafts');
+  await expect(status).toHaveAttribute('data-certainty', 'verified');
+  await expect(trace.locator('.request-observed')).toContainText(/.+ · \d/);
+  await expect(trace.locator('li')).toHaveCount(0);
+  await expect(panel).not.toContainText('/daily');
+  await press('save', ['POST /api/drafts']);
+
+  await inspect('report');
+  await expect(steps).toHaveCount(1);
+  await expect(steps).toContainText('INFERRED');
+  await expect(steps).toContainText('/daily');
+  await expect(status).toHaveAttribute('data-certainty', 'inferred');
+  await expect(trace.locator('li[data-note=environment]')).toContainText('src/http.ts:7:');
+  // Values of environment variables stay out of the panel.
+  await expect(panel).not.toContainText('/reports');
+  await expect(panel).not.toContainText('/api/drafts');
+  await press('report', ['GET /reports/daily']);
+
+  await inspect('refresh');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toContainText('GET /api/orders');
+  await expect(steps.last()).toContainText('GET /api/customers');
+  for (const step of await steps.all())
+    await expect(step).toContainText('Starts together with 1 other request');
+  await press('refresh', ['GET /api/customers', 'GET /api/orders']);
+
+  await inspect('approve');
+  await expect(steps).toHaveCount(1);
+  await expect(steps).toContainText('UNKNOWN');
+  await expect(status).toHaveAttribute('data-certainty', 'unknown');
+  await expect(trace).toContainText('approve');
+  const rewrite = trace.locator('li[data-note=rewrite]');
+  await expect(rewrite).toContainText('src/http.ts:');
+  // An HTTP 201 is not evidence about stored data, and the panel never says so.
+  await expect(trace).not.toContainText(/201|saved|stored/i);
+  await panel.locator('.ide-tabs [data-icon=source]').click();
+  const evidence = panel.locator('.action-evidence');
+  await expect(evidence).toContainText('UNKNOWN');
+  await evidence.getByText('An interceptor changes the address').click();
+  await expect(panel.locator('.src-reader pre')).toContainText("config.url = '/v2' + config.url");
+  await press('approve', ['POST /api/v2/orders/A-1/approve']);
+});
+
 test('react Vite: approval guards, selected row and renamed Lab counter remain source scoped', async ({
   page,
 }) => {
@@ -2488,8 +2616,12 @@ test('Unit Test compares approved rules with source and points at a boundary err
     review.locator('fieldset[data-case]').nth(1).locator('input:not([type=checkbox])'),
   ).toHaveValue('true');
 
+  // Nothing in this page accepts the update, so Vite reloads it after the panel drops the result.
+  const reloaded = page.waitForEvent('load');
   await writeFile(join(app.root, 'src/approve.ts'), approve('>='));
   await expect(compared).toHaveCount(0, { timeout: 15000 });
+  await reloaded;
+  await connected(page);
   await confirmRules();
   await compare.click();
   await expect(heading).toContainText('Match 3 · Differ 0 · Unknown 0', { timeout: 15000 });

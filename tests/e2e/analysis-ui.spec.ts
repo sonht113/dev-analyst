@@ -1668,6 +1668,18 @@ test('Overview navigates the live component tree in both directions and keeps re
       }`,
     );
     await start('standard', undefined, 'ide');
+    // A busy page reports `toggle` late. The panel must already know which group was opened.
+    await page.addInitScript(() => {
+      const add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, listener, options) {
+        const late =
+          type === 'toggle' &&
+          this instanceof HTMLDetailsElement &&
+          typeof listener === 'function' &&
+          ((event: Event) => setTimeout(() => listener.call(this, event), 1500));
+        add.call(this, type, late || listener, options);
+      };
+    });
     await page.goto(url);
     await expect
       .poll(() => page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().status))

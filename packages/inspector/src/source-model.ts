@@ -14,7 +14,8 @@ import {
   sourceDescription,
   type DisplayLanguage,
 } from './inspection-strings.js';
-import { words } from './qa-cases.js';
+import { doubtOf, words } from './qa-cases.js';
+import { noteText, togetherText } from './request-trace.js';
 
 const phases = {
   start: 'momentStart',
@@ -50,6 +51,7 @@ export function locationKey(row: SourceRow) {
     step?.group,
     step?.index,
     step?.via,
+    step?.note,
   ]);
 }
 
@@ -341,11 +343,7 @@ export function sourceRows(
         seen.add(id);
       }
       const phase = label(language, phases[effect.moment]);
-      const uncertain = effect.inferred
-        ? label(language, 'inferred')
-        : effect.type === 'unknown' || effect.type === 'call'
-          ? label(language, 'unknown')
-          : '';
+      const uncertain = doubtOf(effect, language);
       const title =
         uncertain ||
         (effect.type === 'api'
@@ -361,12 +359,31 @@ export function sourceRows(
         name: effect.text,
         source: effect.source,
         step: request,
-        detail: [phase !== title ? phase : null, effect.when, effect.payload, ...effect.affects]
+        detail: [
+          phase !== title ? phase : null,
+          togetherText(effect, action.effects, language),
+          effect.when,
+          effect.payload,
+          ...effect.affects,
+        ]
           .filter(Boolean)
           .join(' · '),
         ...(group ? { group } : {}),
         ...(effect.code ? { code: effect.code } : {}),
       });
+      for (const [note, { kind, source }] of (effect.notes ?? []).entries()) {
+        const id = JSON.stringify([kind, source]);
+        // The request itself already shows an address that is only known at runtime.
+        if (kind === 'dynamic' || seen.has(id)) continue;
+        seen.add(id);
+        rows.push({
+          kind: 'note',
+          title: t('Địa chỉ', 'Address', 'アドレス'),
+          name: noteText(kind, language),
+          source,
+          step: { ...request, note },
+        });
+      }
       for (const derived of effect.derived ?? [])
         rows.push({
           kind: 'derived',

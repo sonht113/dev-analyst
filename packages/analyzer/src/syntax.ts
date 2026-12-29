@@ -14,6 +14,23 @@ export function sourceOf(node: ts.Node): SourceReference {
 export function textOf(node: ts.Node): string {
   return node.getText(node.getSourceFile()).slice(0, 2048);
 }
+export const clip = (value: string, length: number): string =>
+  value.length > length ? value.slice(0, length - 1) + '…' : value;
+/** One readable line of source; comments and formatting do not help a hover. */
+export function codeOf(node: ts.Node, length = 160): string {
+  return clip(
+    textOf(node)
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/(^|[^:'"])\/\/[^\n]*/g, '$1')
+      .replace(/\s+/g, ' ')
+      .replace(/,\s*([)\]}])/g, '$1')
+      .replace(/([([]) /g, '$1')
+      .replace(/ ([)\]])/g, '$1')
+      .replace(/([\w)\]`]) (\??\.[A-Za-z])/g, '$1$2')
+      .trim(),
+    length,
+  );
+}
 export function evidenceOf(node: ts.Node): Evidence {
   return { source: sourceOf(node), code: textOf(node).trim() || '<empty source>' };
 }

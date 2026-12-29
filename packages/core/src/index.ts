@@ -107,6 +107,7 @@ export type {
   ComponentAction,
   ComponentControl,
   ComponentApi,
+  RequestNote,
   ComponentCondition,
   ComponentData,
   ComponentEffect,

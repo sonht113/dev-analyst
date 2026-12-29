@@ -8,11 +8,14 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Added
 
+- Mỗi request trong tab Nghiệp vụ cho biết địa chỉ chắc chắn tới đâu, đường gọi từ nút tới request và vị trí của từng giả định. Địa chỉ có thêm phần đầu lấy từ `baseURL` của Axios. Khi interceptor đổi địa chỉ, Inspector ghi Chưa xác định và dẫn tới interceptor đó. Các request gửi cùng lúc được ghi rõ.
 - So đáp án đã duyệt với source ngay trong tab Kiểm thử. Khi lệch, Inspector chỉ ra ca, điều kiện và vị trí có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`. Các mốc số chưa có ví dụ cũng được liệt kê. Phép so sánh chạy trên máy, không chạy code dự án và không dùng AI.
 - Khi phân tích mã nguồn bị lỗi, panel có nút Phân tích lại cho phần tử đang chọn. Khi đã hết lượt tự kết nối, panel có nút Kết nối lại. Cả hai dùng được bằng bàn phím.
 
 ### Fixed
 
+- Địa chỉ API không còn hiện như đã chắc chắn khi thiếu `baseURL`, khi cấu hình bị đổi ở nơi khác hoặc khi giá trị do nơi gọi truyền vào. Hai request giống nhau gửi cùng lúc không còn bị gộp thành một.
+- Một nhóm vừa mở trong tab Tổng quan không còn tự đóng khi panel cập nhật ngay sau đó.
 - Tab Mã nguồn không còn trống sau một lần phân tích chậm. Panel báo đang chờ lâu và tự hiện kết quả khi xong, tối đa 30 giây.
 - Next.js áp dụng mục `bridge` trong `devanalyst.config.ts`, gồm cổng và số lần tự kết nối lại. Trước đây các giá trị này bị bỏ qua.
 - Ghi hoặc gộp file test khi ổ đĩa phản hồi chậm không còn làm mất phiên duyệt dù file đã được lưu.

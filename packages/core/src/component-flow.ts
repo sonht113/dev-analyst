@@ -28,8 +28,34 @@ export const componentReferenceSchema = z.strictObject({
 });
 export type ComponentReference = z.infer<typeof componentReferenceSchema>;
 
+/** Source that supplies, changes or hides a part of a request address. */
+export const requestNoteSchema = z.strictObject({
+  kind: z.enum([
+    'argument',
+    'environment',
+    'override',
+    'defaults',
+    'rewrite',
+    'interceptor',
+    'client',
+    'options',
+    'dynamic',
+  ]),
+  source: sourceReferenceSchema,
+});
+export type RequestNote = z.infer<typeof requestNoteSchema>;
+/**
+ * How far the read source supports the method and address. `VERIFIED` needs no assumption about an
+ * argument, a setting or an interceptor. It never means that the request was sent or succeeded.
+ */
+const requestEvidence = {
+  status: z.enum(['VERIFIED', 'INFERRED', 'UNKNOWN']).optional(),
+  notes: z.array(requestNoteSchema).max(4).optional(),
+};
+
 export const componentApiSchema = z.strictObject({
   inferred: z.literal(true).optional(),
+  ...requestEvidence,
   method: z.string().max(16).nullable(),
   /** Source literal, or the source expression when the endpoint is computed. */
   endpoint: code,
@@ -141,6 +167,12 @@ export const componentEffectSchema = z.strictObject({
     .optional(),
   type: z.enum(['api', 'state', 'navigation', 'side-effect', 'call', 'unknown']),
   text: code,
+  /** Present on requests only. */
+  ...requestEvidence,
+  /** Requests with the same number start without waiting for each other. */
+  batch: z.number().int().min(0).max(11).optional(),
+  /** Separate calls in that batch that source describes identically. */
+  times: z.number().int().min(2).max(24).optional(),
   /** Bounded source expression for inline inspection of a flow step. */
   code: code.optional(),
   /** Component or function whose source performs the effect. */
@@ -236,6 +268,7 @@ const impactSchema = z.strictObject({
   owner: componentReferenceSchema,
   ancestors: z.array(componentReferenceSchema).max(6),
   api: code,
+  status: requestEvidence.status,
   trigger: code,
   when: code.nullable(),
   source: sourceReferenceSchema,
@@ -311,6 +344,8 @@ export const componentRequestSchema = z
         index: z.number().int().min(0).max(511),
         /** Explicit call-site ordinal within a delivered effect. */
         via: z.number().int().min(0).max(7).optional(),
+        /** Ordinal of the source behind an assumption about a delivered request. */
+        note: z.number().int().min(0).max(3).optional(),
         /** Ordinal of a truncated block in the preview, including related handlers. */
         expand: z.number().int().min(0).max(2).optional(),
       })
@@ -322,6 +357,7 @@ export const componentRequestSchema = z
             ? !!step.inspection && !step.file && step.index === 0 && step.expand === 0
             : !step.inspection) &&
           (step.via === undefined || step.group === 'effect') &&
+          (step.note === undefined || (step.group === 'effect' && step.via === undefined)) &&
           (step.group === 'definition' ? !step.expand : step.index <= 11),
       )
       .optional(),

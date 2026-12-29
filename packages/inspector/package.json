@@ -140,6 +140,11 @@
       "import": "./dist/comparison-panel.js",
       "default": "./dist/comparison-panel.js"
     },
+    "./request-trace": {
+      "types": "./dist/request-trace.d.ts",
+      "import": "./dist/request-trace.js",
+      "default": "./dist/request-trace.js"
+    },
     "./test-review": {
       "types": "./dist/test-review.d.ts",
       "import": "./dist/test-review.js",

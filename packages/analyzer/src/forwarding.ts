@@ -170,14 +170,13 @@ export function forwardedAxios(model: SemanticModel, call: ts.CallExpression) {
   const factory = model.external(init.expression);
   if (factory?.module !== 'axios' || factory.name !== 'default' || factory.member !== 'create')
     return;
-  const endpoint = pathOf(model, call.arguments[0]);
-  return endpoint
-    ? {
-        endpoint,
-        method: verb.toUpperCase(),
-        baseURL: literal(property(init.arguments[0], 'baseURL')),
-      }
-    : undefined;
+  const source = model.symbol(unwrap(assign.right));
+  return {
+    path: call.arguments[0],
+    method: verb.toUpperCase(),
+    keys: [...(source ? [model.canonical(source)] : []), fieldSymbol],
+    options: init.arguments[0],
+  };
 }
 
 export function queryMutation(model: SemanticModel, call: ts.CallExpression) {
