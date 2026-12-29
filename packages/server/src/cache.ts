@@ -18,6 +18,12 @@ import type {
   StaticAnalyzerOptions,
 } from '@devanalyst/analyzer';
 
+/**
+ * Time for writing the page index when the server stops. The index never restores an analysis, and
+ * a large page needs over a hundred writes, so stopping must not wait for all of them.
+ */
+const closeFlushMs = 1000;
+
 /** Node-only composition: persisted context contains fingerprints and source facts, never browser text/values. */
 export function createViteAnalysisCache(options: {
   workspaceRoot: string;
@@ -369,6 +375,11 @@ export function createViteAnalysisCache(options: {
       closing = true;
       clearTimeout(timer);
       timer = undefined;
+      const deadline = setTimeout(() => {
+        // A new generation ends the write in progress after its current record.
+        indexGeneration++;
+        pendingPages.clear();
+      }, closeFlushMs);
       await flush;
       for (const page of pendingPages.values()) {
         try {
@@ -377,6 +388,7 @@ export function createViteAnalysisCache(options: {
           report(error);
         }
       }
+      clearTimeout(deadline);
       pendingPages.clear();
       closed = true;
       await (await opening)?.close();
