@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { planMutants } from '@devanalyst/analyzer';
+import { planMutants, planVitestMerge } from '@devanalyst/analyzer';
 import { expect, it } from 'vitest';
 import { literalGlob, runMutants, runSeconds, runVitest } from './test-runner.js';
 
@@ -143,6 +143,57 @@ it('discards the run when its dependency check changes after launch', async () =
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
 }, 40000);
+
+it('runs a file that already has every case and finds the test of each one', async () => {
+  const root = await mkdtemp(resolve('tests/fixtures/.existing-'));
+  const signal = new AbortController().signal;
+  const code = [
+    "import { describe, expect, it } from 'vitest';",
+    "import { fee } from './fee.js';",
+    "describe('outer', () => { describe('inner', () => {",
+    "  it('below the limit', () => { expect(fee(50)).toBe(20); });",
+    '}); });',
+    "it('at the limit', () => { expect(fee(100)).toBe(20); });",
+    "it('unrelated', () => { expect(1).toBe(1); });",
+  ].join('\n');
+  const cases = [
+    { id: 'R1', input: '[50]', expected: '20' },
+    { id: 'R2', input: '[100]', expected: '20' },
+  ];
+  const point = { line: 1, column: 1 };
+  const change = planVitestMerge(
+    code,
+    'fee.test.ts',
+    {
+      id: 'fee',
+      name: 'fee',
+      kind: 'unit',
+      reason: 'standalone',
+      revision: '1'.repeat(64),
+      via: [],
+      manifests: [],
+      tests: [],
+      source: { file: 'fee.ts', start: point, end: null },
+    },
+    cases,
+    { suite: 'fee', cases: cases.map(({ id }) => ({ id, title: id })) },
+  );
+  if (change.kind !== 'duplicate') throw Error('Expected existing cases');
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'fee.ts'), source);
+    await writeFile(join(root, 'fee.test.ts'), code);
+    const draft = { ...draftFor([['R1', 50, 20]]), covered: change.tests };
+    expect(await runVitest(root, draft, signal, async () => true)).toMatchObject({
+      failed: ['R2'],
+      unmatched: [],
+      existing: { passed: 2, failed: 1, skipped: 0 },
+    });
+    expect(await readFile(join(root, 'fee.test.ts'), 'utf8')).toBe(code);
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 30000);
 
 it('separates caught, missed, stuck and unusable faults without changing the source', async () => {
   // Vitest resolves from the workspace, so the isolated project stays inside it.

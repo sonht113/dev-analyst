@@ -12,6 +12,8 @@ type RunDraft = ReadyDraft & {
   subject?: string;
   originalSource?: string;
   merged?: Extract<VitestMerge, { kind: 'merge' }>;
+  /** The file already had every approved case, so nothing was added. */
+  covered?: Extract<VitestMerge, { kind: 'duplicate' }>['tests'];
 };
 export type Outcome =
   | 'timeout'
@@ -24,6 +26,8 @@ export type Outcome =
       branches?: BranchGaps;
       observedAt?: number;
       existing?: { passed: number; failed: number; skipped: number };
+      /** Approved cases whose existing test could not be told apart in the report. */
+      unmatched?: string[];
     };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -48,6 +52,44 @@ export function verdict(
   if (!Array.isArray(rows)) return 'error';
   const failed: string[] = [];
   const existing = { passed: 0, failed: 0, skipped: 0 };
+  function count(status: unknown) {
+    switch (status) {
+      case 'passed':
+        existing.passed++;
+        return true;
+      case 'failed':
+        existing.failed++;
+        return true;
+      case 'pending':
+      case 'skipped':
+      case 'todo':
+        existing.skipped++;
+        return true;
+      default:
+        return false;
+    }
+  }
+  if (draft.covered) {
+    const found = new Map<string, unknown[]>();
+    for (const row of rows) {
+      if (!record(row) || typeof row['title'] !== 'string') return 'error';
+      const ancestors: unknown = row['ancestorTitles'];
+      if (!Array.isArray(ancestors) || !count(row['status'])) return 'error';
+      const key = JSON.stringify([...ancestors, row['title']]);
+      found.set(key, [...(found.get(key) ?? []), row['status']]);
+    }
+    const unmatched: string[] = [];
+    for (const { id, path } of draft.covered) {
+      const statuses = (path && found.get(JSON.stringify(path))) ?? [];
+      // Two tests with the same titles cannot be told apart, so neither proves this case.
+      if (statuses.length !== 1 || (statuses[0] !== 'passed' && statuses[0] !== 'failed'))
+        unmatched.push(id);
+      else if (statuses[0] === 'failed') failed.push(id);
+    }
+    const success = !existing.failed;
+    if (!rows.length || exit !== (success ? 0 : 1) || data['success'] !== success) return 'error';
+    return { failed, duration, existing, unmatched };
+  }
   const remaining = new Set((draft.merged?.lines ?? draft.lines).map((l) => l.id));
   for (const row of rows) {
     if (!record(row) || typeof row['title'] !== 'string') return 'error';
@@ -55,21 +97,7 @@ export function verdict(
       const ancestors: unknown = row['ancestorTitles'];
       if (!Array.isArray(ancestors)) return 'error';
       if (ancestors.length !== 1 || ancestors[0] !== draft.merged.suite) {
-        switch (row['status']) {
-          case 'passed':
-            existing.passed++;
-            break;
-          case 'failed':
-            existing.failed++;
-            break;
-          case 'pending':
-          case 'skipped':
-          case 'todo':
-            existing.skipped++;
-            break;
-          default:
-            return 'error';
-        }
+        if (!count(row['status'])) return 'error';
         continue;
       }
       if (!draft.merged.lines.some((l) => l.title === row['title'])) return 'error';

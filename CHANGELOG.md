@@ -10,6 +10,11 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 - Tab Kiểm thử của Inspector đổi tên thành Unit Test trong cả ba ngôn ngữ. Nội dung và quyền giữ nguyên.
 
+### Fixed
+
+- Khi chưa thể xác nhận bộ ca, tab Unit Test nêu lý do cạnh nút và mã ca cần sửa. Nếu chữ thiếu dấu ngoặc kép, Inspector gợi ý cách viết đúng.
+- Có thể chạy Vitest khi file test đã có đủ các ca đã duyệt. Trước đây hộp thoại chỉ báo không cần ghép và không có nút chạy.
+
 ## [0.1.0-beta.12] - 2026-12-29
 
 ### Added

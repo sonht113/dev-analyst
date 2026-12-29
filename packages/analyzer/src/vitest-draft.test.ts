@@ -52,12 +52,16 @@ it.each([
   ['toBeNull()', 'null'],
   ['toBeOneOf([true])', 'true'],
 ])('recognizes an exact scalar result from %s', (matcher, expected) => {
-  expect(compareMatchers([matcher], expected)).toEqual({ kind: 'duplicate' });
+  expect(compareMatchers([matcher], expected)).toEqual({
+    kind: 'duplicate',
+    tests: [{ id: 'R1', line: 3, path: ['manual 0'] }],
+  });
 });
 
 it('compares values across matchers and gives conflicting exact results precedence', () => {
   expect(compareMatchers(['toBe(0)', 'toStrictEqual(0)', 'toEqual(0)', 'toBeFalsy()'])).toEqual({
     kind: 'duplicate',
+    tests: [{ id: 'R1', line: 3, path: ['manual 0'] }],
   });
   for (const other of [
     'toEqual("0")',
@@ -129,11 +133,46 @@ it('appends only new assertions, reuses aliases and finds duplicates across rege
     'verify(invoke([{"key":"value"}])).toBe(2)',
   );
   expect(planVitestMerge(updated, file, target, cases, { ...labels, suite: 'Other name' })).toEqual(
-    { kind: 'duplicate' },
+    {
+      kind: 'duplicate',
+      tests: [
+        { id: 'R1', line: 4, path: ['earlier', 'old'] },
+        {
+          id: 'R2',
+          line: result.lines[0]?.line,
+          path: ['DevAnalyst · total · Approved', 'R2 · More'],
+        },
+      ],
+    },
   );
   expect(
     planVitestMerge(updated, file, target, [{ id: 'R1', input: '[1]', expected: '42' }], names),
   ).toEqual({ kind: 'conflicting', ids: ['R1'] });
+});
+
+it('names the existing test of each case only when its titles are fixed', () => {
+  const find = (...tests: string[]) => {
+    const original = [
+      "import {it, expect, describe} from 'vitest';",
+      "import {total} from './total.js';",
+      ...tests,
+    ].join('\n');
+    const result = planVitestMerge(original, 'src/total.test.ts', target, rows, names);
+    return result.kind === 'duplicate' ? result.tests : result.kind;
+  };
+  const check = '()=>expect(total(1)).toBe(0)';
+  const nested = `describe('a',()=>{describe(\`b\`,()=>{it('c',()=>{\nexpect(total(1)).toBe(0)})})});`;
+  expect(find(nested)).toEqual([{ id: 'R1', line: 4, path: ['a', 'b', 'c'] }]);
+  for (const dynamic of [
+    'it(`case ${1}`,' + check + ');',
+    "describe(total.name,()=>{it('c'," + check + ')});',
+  ]) {
+    expect(find(dynamic)).toEqual([{ id: 'R1', line: 3 }]);
+    // A later test with fixed titles can still identify the case.
+    expect(find(dynamic, "it('fixed'," + check + ');')).toEqual([
+      { id: 'R1', line: 4, path: ['fixed'] },
+    ]);
+  }
 });
 
 it('avoids binding and suite collisions, skips identical generated cases and declines unsafe merges', () => {

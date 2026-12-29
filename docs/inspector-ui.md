@@ -130,7 +130,7 @@ Mở **JSX và nơi gọi** để kiểm tra biểu thức đang được phân 
 2. Chọn hoặc bỏ từng ca. Mở **Cách nhập dữ liệu** để xem định dạng. Bấm **Sửa** cạnh **Đối số JSON** để thay dữ liệu mẫu đã tô màu. **Thêm ca** đặt ca mới ở đầu danh sách. Nhập mảng đối số JSON theo thứ tự tham số. Hàm nhận một mảng đơn hàng nên `[[]]` biểu diễn một đối số là danh sách rỗng. Sửa đầu vào sẽ xóa kỳ vọng đang nhập của ca đó.
 3. Nhập kết quả mong đợi dạng JSON. `false`, `0`, `""` và `null` là giá trị riêng biệt nếu đúng kiểu. Để trống khi chưa rõ. Ghi yêu cầu hoặc câu hỏi ở ô ghi chú. Chỉ dùng dữ liệu giả và tránh thông tin nhạy cảm.
 4. Thử giả định PM chỉ muốn tính đơn đã giao. Ở R3, đổi `250` thành `50`. Giá trị `250` vẫn hiện để đối chiếu. Nếu hai ca có cùng đầu vào và khác kỳ vọng, sửa hoặc bỏ chọn một ca. Các ca trùng cả đầu vào lẫn kỳ vọng sẽ gộp khi xác nhận.
-5. Bấm **Xác nhận bộ ca**. Mỗi thay đổi đều yêu cầu xác nhận lại. Rời tab sẽ hủy bản nháp. Khi quay lại, các ca có thể được giữ nếu nguồn và đích chưa đổi. Đổi đích, đóng Inspector hoặc làm mới mã nguồn sẽ xóa phiên duyệt. Dữ liệu nhập nằm trong bộ nhớ trình duyệt cho đến khi bạn yêu cầu xem trước.
+5. Bấm **Xác nhận bộ ca**. Nếu nút bị mờ, dòng chữ ngay dưới các nút nêu lý do và mã ca cần sửa, ví dụ chữ thiếu dấu ngoặc kép. Mỗi thay đổi đều yêu cầu xác nhận lại. Rời tab sẽ hủy bản nháp. Khi quay lại, các ca có thể được giữ nếu nguồn và đích chưa đổi. Đổi đích, đóng Inspector hoặc làm mới mã nguồn sẽ xóa phiên duyệt. Dữ liệu nhập nằm trong bộ nhớ trình duyệt cho đến khi bạn yêu cầu xem trước.
 
 Với **Component Test**, chọn `canApprove` để xem bảng điều kiện và bấm **Sao chép bảng**. Kiểm tra trạng thái nút và callback trong môi trường component. Các dòng trong bảng là tình huống đề xuất, chưa chạy.
 
@@ -295,6 +295,7 @@ Bật `source.mergeTests` rồi khởi động lại dev server. Sau khi sinh b�
 - Inspector đối chiếu các ca gọi trực tiếp cùng hàm với dữ liệu cố định và một assertion. Với số, chuỗi, boolean và `null`, các matcher `toBe`, `toEqual`, `toStrictEqual` và `toBeOneOf([giáTrị])` với đúng một giá trị có thể xác nhận trùng. `toBeNull()` tương đương `toBe(null)`.
 - Nếu cùng đầu vào nhưng kỳ vọng chính xác khác nhau, Inspector dừng ghép để bạn kiểm tra. `toBeUndefined()` và `toBeNaN()` cũng mâu thuẫn với các giá trị hiện có thể duyệt.
 - Nếu chỉ khớp đầu vào, bản xem trước liệt kê ID các ca vẫn được giữ lại. Ví dụ, `toBeFalsy()` cũng chấp nhận `false` và chuỗi rỗng, nên Inspector giữ `toBe(0)`. Các phép so sánh gần đúng, kiểm tra một phần và phủ định cũng cần xem lại. Hãy đối chiếu thủ công các ca dùng fixture, vòng lặp hoặc nhiều assertion.
+- Nếu file đã có đủ các ca, bạn không cần ghép. Hộp thoại hiện nội dung file và nút **Chạy Vitest** khi đã bật `source.runTests`. Kết quả gắn với từng ca khi tên nhóm và tên test là chuỗi cố định, không trùng nhau. Các ca còn lại chỉ có tổng số của cả file.
 - Bấm **Chạy Vitest** để chạy toàn bộ file đã ghép. Xem riêng kết quả ca mới và tổng số ca cũ đạt, lỗi hoặc bị bỏ qua. File đổi trong lúc duyệt sẽ làm phiên xác nhận mất hiệu lực.
 
 ## Sửa cục bộ

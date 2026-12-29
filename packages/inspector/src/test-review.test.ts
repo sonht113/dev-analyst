@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { TestPlan } from '@devanalyst/core';
-import { assessReview, createReview, safe } from './test-review.js';
+import { assessReview, createReview, quoted, reviewBlocker, safe } from './test-review.js';
 
 const plan: TestPlan = {
   parameters: [{ name: 'n', shape: { kind: 'number' } }],
@@ -44,6 +44,35 @@ it('puts manual cases first, merges equivalent arguments and blocks conflicts', 
   expect(review.locked).toBeUndefined();
   for (let i = 0; i < 15; i++) review.add();
   expect(review.rows).toHaveLength(12);
+});
+
+it('names the cases that block confirmation, one problem at a time', () => {
+  const review = createReview(plan, 'sum', 'rev');
+  const [first] = review.rows;
+  const second = review.add();
+  if (!first || !second) throw Error();
+  const why = () => reviewBlocker(plan, review.rows);
+  review.edit(first, { expected: '' });
+  review.edit(second, { input: '[2]', expected: ' ', selected: true });
+  expect(why()).toEqual({ kind: 'missing', ids: [second.id, first.id] });
+  // Text without quotes is the common mistake. Other invalid values stay generic.
+  review.edit(second, { expected: ' ￥1 ' });
+  expect(why()).toEqual({ kind: 'unquoted', ids: [second.id] });
+  expect(quoted(second.expected, plan)).toBe('"￥1"');
+  expect(quoted('"￥1"', plan)).toBeUndefined();
+  expect(quoted('￥1', { ...plan, returns: ['number'] })).toBeUndefined();
+  expect(quoted('my password', plan)).toBeUndefined();
+  review.edit(second, { expected: '[' + '1'.repeat(200) });
+  expect(why()).toEqual({ kind: 'invalid', ids: [second.id] });
+  review.edit(second, { input: '[1]', expected: '1' });
+  review.edit(first, { expected: '2' });
+  expect(why()).toEqual({ kind: 'conflict', ids: [second.id, first.id] });
+  // Equal cases merge on confirmation, so they do not block it.
+  review.edit(first, { expected: '1' });
+  expect(why()).toBeUndefined();
+  expect(review.confirm()?.cases).toHaveLength(1);
+  for (const row of review.rows) review.edit(row, { selected: false });
+  expect(why()).toEqual({ kind: 'empty', ids: [] });
 });
 
 it('allows only the reserved address and URL of the generated samples', () => {

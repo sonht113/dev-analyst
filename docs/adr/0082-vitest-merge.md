@@ -17,3 +17,11 @@ The isolated approval frame displays only the proposed addition and skipped IDs.
 ## Consequences
 
 Running still requires `source.runTests` and separate confirmation. Vitest executes the entire selected file with local user privileges. The reporter checks the new suite and case titles, maps new assertions to actual file lines, and counts existing passes, failures and skips separately. Repeated case IDs in other suites cannot satisfy new assertions. Results require a consistent process exit. Project setup, aliases and environment restrictions from ADR 0081 still apply. There is no automatic replacement of existing expectations or deletion of tests.
+
+## Update · 2026-12-29 · Run a file that already has every case
+
+A review whose cases all exist in the file used to end without an action, so those tests could not be run from the Inspector. With `source.runTests`, that review now offers the same separate run approval. Nothing is written.
+
+- The frame shows the whole existing file instead of the draft, because that file is what runs. It stays on the isolated bridge origin, and the page and AI requests never receive it. The file must still match the reviewed contents before the run and before its result is shown.
+- The analyzer records the assertion line and the suite and test titles of each matching test. A case passes or fails only when those titles are fixed strings and match exactly one result. A repeated, computed or skipped title leaves the case without a result, and the totals of the whole file are still shown.
+- Fault detection follows the same rules as for a merged file.

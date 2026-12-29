@@ -202,14 +202,14 @@ export function draftPanel(
       window.clearTimeout(timeout);
       status.textContent = data.status;
       box.querySelector('.test-diagnose')?.remove();
+      const duplicate = 'duplicate' in data && data.duplicate === true;
       const run =
-        'saved' in data &&
-        data.saved === true &&
+        (duplicate || ('saved' in data && data.saved === true)) &&
         'run' in data &&
         validRun(data.run, approved.cases)
           ? data.run
           : undefined;
-      coverage.update(run, !run && 'duplicate' in data && data.duplicate === true);
+      coverage.update(run, !run && duplicate);
       comparison.ran(run);
       const ids = run?.failed ?? [];
       const rows = review.locked?.cases.filter((row) => ids.includes(row.id));

@@ -172,6 +172,21 @@ it.each([false, true])(
         }
         expect(await post(false, merged)).toBe('403');
         expect(await readFile(file, 'utf8')).toBe('manual change\n// appended');
+        // The review shows the existing file, which is what a run would execute.
+        actions.register(
+          'user',
+          draft,
+          async () => true,
+          () => ({
+            kind: 'duplicate',
+            tests: [{ id: 'R1', line: 1, path: ['one'] }],
+          }),
+        );
+        const covered = await post(true, draft.grant);
+        expect(covered).toContain('All cases already exist');
+        expect(covered).toContain('appended');
+        expect(covered).not.toContain('&lt;script&gt;');
+        expect(covered).not.toContain('Run Vitest');
       }
       actions.register('user', { ...draft, file: 'secret.test.ts' }, async () => true);
       expect(await post(true, draft.grant)).toContain('outside allowed');
@@ -208,4 +223,46 @@ it('accepts only the approved file, case IDs, statuses and matching Vitest exit 
   ]) {
     expect(verdict(invalid, 0, file, draft, 123)).toBe('error');
   }
+});
+
+it('reports an existing test only when its suite and title identify one result', () => {
+  const file = resolve('orders.test.ts');
+  const covered = [
+    { id: 'R1', line: 3, path: ['orders', 'empty'] },
+    { id: 'R2', line: 4, path: ['orders', 'twice'] },
+    { id: 'R3', line: 5 },
+    { id: 'R4', line: 6, path: ['orders', 'off'] },
+  ];
+  const report = (first: string, success: boolean, rows?: unknown[]) =>
+    JSON.stringify({
+      success,
+      testResults: [
+        {
+          name: file,
+          assertionResults: rows ?? [
+            { ancestorTitles: ['orders'], title: 'empty', status: first },
+            { ancestorTitles: ['other'], title: 'empty', status: 'passed' },
+            { ancestorTitles: ['orders'], title: 'twice', status: 'passed' },
+            { ancestorTitles: ['orders'], title: 'twice', status: 'passed' },
+            { ancestorTitles: ['orders'], title: 'off', status: 'skipped' },
+          ],
+        },
+      ],
+    });
+  const draft = { ...ready(), covered };
+  const unmatched = ['R2', 'R3', 'R4'];
+  expect(verdict(report('passed', true), 0, file, draft, 9)).toEqual({
+    failed: [],
+    duration: 9,
+    existing: { passed: 4, failed: 0, skipped: 1 },
+    unmatched,
+  });
+  expect(verdict(report('failed', false), 1, file, draft, 9)).toMatchObject({
+    failed: ['R1'],
+    existing: { passed: 3, failed: 1 },
+    unmatched,
+  });
+  expect(verdict(report('failed', false), 0, file, draft, 9)).toBe('error');
+  expect(verdict(report('unknown', true), 0, file, draft, 9)).toBe('error');
+  expect(verdict(report('', true, []), 0, file, draft, 9)).toBe('error');
 });

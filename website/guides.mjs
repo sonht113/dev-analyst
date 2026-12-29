@@ -468,10 +468,10 @@ ${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANAL
           <li>Trên trang tổng quan, dùng <kbd>Alt</kbd> + click vào số tiền trong thẻ <span lang="ja">有効な注文の合計金額</span> rồi mở <strong>Unit Test</strong>.</li>
           <li>Chọn hàm <code>activeRevenue</code>. Mở <strong>Điều kiện trong source</strong> để xem hàm lọc và cộng tiền ở dòng nào.</li>
           <li>Đọc từng ca và sửa kết quả mong đợi theo yêu cầu. Các gợi ý được suy ra từ code hiện tại, nên nếu code sai thì gợi ý cũng sai theo.</li>
-          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>.</li>
+          <li>Bấm <strong>Xác nhận bộ ca</strong>, rồi <strong>Tạo test không dùng AI</strong>. Nếu nút xác nhận bị mờ, kiểm tra ca đã được chọn và có kết quả mong đợi. Chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.</li>
           <li>Bấm <strong>Ghi file / Chạy Vitest</strong>. Kiểm tra đường dẫn và mã, chọn <strong>Ghi file mới</strong>, rồi <strong>Chạy Vitest</strong>.</li>
         </ol>
-        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn.</p>`,
+        <p>Nếu module đã có file test, chọn <strong>Xem trước và ghép test</strong>. Inspector thêm ca mới vào cuối file, bỏ qua ca trùng và dừng lại khi hai ca cùng đầu vào có kết quả mâu thuẫn. Sau <code>0.1.0-beta.12</code>, file đã có đủ các ca cũng chạy được ngay từ hộp thoại này.</p>`,
       },
       {
         id: 'component-test',

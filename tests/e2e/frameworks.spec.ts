@@ -2313,6 +2313,86 @@ for (const { expected, matcher, suffix, offline = false } of [
   );
 }
 
+test('Unit Test says why cases cannot be confirmed and runs a file that already has them', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    'export default ' +
+      JSON.stringify({
+        inspector: { layout: 'ide', language: 'en' },
+        source: { writeTests: true, mergeTests: true, runTests: true },
+        ai: { enabled: false },
+      }),
+    true,
+  );
+  try {
+    const file = join(app.root, 'src/entities/order/selectors.test.ts');
+    const original = [
+      "import { test as check, describe, expect } from 'vitest';",
+      "import { activeRevenue as sum } from './selectors';",
+      "describe('my revenue tests', () => {",
+      "  check('no orders', () => expect(sum([])).toBe(0));",
+      '});',
+      "check('previous failure', () => expect(1).toBe(2));",
+    ].join('\n');
+    await writeFile(file, original, { flag: 'wx' });
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const card = page.locator('devanalyst-inspector #panel');
+    await card.locator('.ide-tabs [data-icon=tests]').click();
+    const tests = card.locator('.test-targets-panel');
+    const review = tests.locator('.test-review');
+    const confirm = review.getByRole('button', { name: 'Confirm cases' });
+    const reason = review.locator('.test-blocker');
+    const field = (id: string) =>
+      review.locator('[data-case=' + id + '] input:not([type=checkbox])');
+
+    // The result of this function is unknown from source, so nothing is selected at first.
+    await tests.getByRole('button', { name: 'formatMoney', exact: true }).click({ timeout: 15000 });
+    await expect(reason).toHaveText('Select at least one case to confirm.', { timeout: 15000 });
+    await expect(confirm).toBeDisabled();
+    await review.locator('[data-case=R1] input[type=checkbox]').check();
+    await expect(reason).toHaveText('Enter the expected value for R1.');
+    await field('R1').fill('￥1');
+    await expect(reason).toHaveText('Put the text in double quotes in R1.');
+    await expect(review.locator('[data-case=R1]')).toContainText('Write it as "￥1"');
+    await expect(reason).toBeInViewport();
+    await expect(confirm).toBeDisabled();
+    await field('R1').fill('"￥1"');
+    await expect(reason).toBeHidden();
+    await expect(confirm).toBeEnabled();
+
+    await tests.getByRole('button', { name: 'activeRevenue', exact: true }).click();
+    await expect(field('R1')).toHaveValue('0', { timeout: 15000 });
+    await expect(reason).toBeHidden();
+    const selected = review.locator('[data-case] input[type=checkbox]');
+    for (let i = 1; i < (await selected.count()); i++) await selected.nth(i).uncheck();
+    await confirm.click();
+    await review.getByRole('button', { name: 'Generate without AI' }).click();
+    const draft = review.locator('.test-draft');
+    await draft.getByRole('button', { name: 'Review and merge tests' }).click({ timeout: 20000 });
+    const frame = draft.frameLocator('iframe');
+    const status = frame.getByRole('status');
+    await expect(status).toContainText('All cases already exist');
+    await expect(frame.locator('pre')).toContainText('my revenue tests');
+    await expect(frame.locator('body')).toContainText('every test already in this file');
+    await expect(frame.getByRole('button', { name: 'Merge into existing file' })).toHaveCount(0);
+    await frame.getByRole('button', { name: 'Run Vitest' }).click();
+    await expect(status).toContainText('1/1 passed', { timeout: 35000 });
+    await expect(status).toContainText('Whole file 1 PASS · 1 FAIL');
+    await expect(status).toContainText('R1 · L4 PASS');
+    await draft.getByRole('button', { name: 'Close' }).click();
+    await expect(draft.getByRole('status')).toContainText('1/1 passed');
+    expect(await readFile(file, 'utf8')).toBe(original);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Unit Test imports a specification, finds the mismatch and keeps rule text local', async ({
   page,
 }) => {
