@@ -1,5 +1,9 @@
 # DevAnalyst progress
 
+## Beta.11 published · 2026-12-28
+
+All nine packages are on npm at `0.1.0-beta.11`, and clean React and Next.js applications install and run from the registry. The Release workflow could not upload them, so they were published outside it. See [the publication record](releasing.md#010-beta11) for the checks and the trusted publishing follow-up.
+
 ## Beta.11 preparation · 2026-12-28
 
 The nine packages are at `0.1.0-beta.11` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website and package documentation introduce the Tests tab, and the install pins name beta.11 ahead of publication. See [the release notes](releasing.md#010-beta11) for what remains before publication and what changes on upgrade.
