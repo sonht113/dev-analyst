@@ -1982,6 +1982,11 @@ for (const { expected, matcher, suffix, offline = false } of [
         await open.click();
         await save.click();
         const run = frame.getByRole('button', { name: 'Run Vitest' });
+        // Saving syncs the file to disk, which can stall on a busy CI runner.
+        await expect(frame.getByRole('status')).toContainText(
+          merge ? 'Merged into the existing test file' : 'Saved file matches the draft',
+          { timeout: 20000 },
+        );
         await expect(run).toBeVisible();
         if (merge) {
           const saved = await readFile(file, 'utf8');

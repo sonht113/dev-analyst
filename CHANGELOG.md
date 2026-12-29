@@ -6,6 +6,10 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ## [Unreleased]
 
+### Fixed
+
+- Ghi hoặc gộp file test khi ổ đĩa phản hồi chậm không còn làm mất phiên duyệt dù file đã được lưu.
+
 ## [0.1.0-beta.11] - 2026-12-28
 
 ### Added

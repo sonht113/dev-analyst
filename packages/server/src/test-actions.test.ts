@@ -1,14 +1,25 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createWorkspaceAccess } from '@devanalyst/analyzer';
 import { bridgeOptionsSchema } from '@devanalyst/core';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { startLocalBridge } from './bridge.js';
+import type * as sourceEdit from './source-edit.js';
 import { createTestActions } from './test-actions.js';
 import { verdict, type ReadyDraft } from './test-runner.js';
+
+const disk = vi.hoisted((): { stall: (() => void) | undefined } => ({ stall: undefined }));
+vi.mock('./source-edit.js', async (load) => {
+  const actual = await load<typeof sourceEdit>();
+  const commitEdit: typeof actual.commitEdit = async (...args) => {
+    await actual.commitEdit(...args);
+    disk.stall?.();
+  };
+  return { ...actual, commitEdit };
+});
 
 function ready(): ReadyDraft {
   return {
@@ -139,7 +150,26 @@ it.each([false, true])(
         expect(await readFile(file, 'utf8')).toBe('manual change');
         actions.register('user', draft, async () => true, plan);
         const merged = decisionKey(await post(true, draft.grant));
-        expect(await post(false, merged)).toContain('Merged into');
+        // The disk can stall for longer than the watcher's grace period.
+        const hash = createHash('sha256').update('manual change\n// appended').digest('hex');
+        const started = Date.now();
+        const clock = vi.spyOn(Date, 'now');
+        const owners: (string | undefined)[] = [];
+        disk.stall = () => {
+          clock.mockReturnValue(started + 8000);
+          owners.push(actions.writer(draft.file, hash));
+        };
+        try {
+          expect(await post(false, merged)).toContain('Merged into');
+          owners.push(actions.writer(draft.file, hash));
+          expect(owners).toEqual(['user', 'user']);
+          expect(actions.writer(draft.file, 'another revision')).toBeUndefined();
+          clock.mockReturnValue(started + 13001);
+          expect(actions.writer(draft.file, hash)).toBeUndefined();
+        } finally {
+          disk.stall = undefined;
+          clock.mockRestore();
+        }
         expect(await post(false, merged)).toBe('403');
         expect(await readFile(file, 'utf8')).toBe('manual change\n// appended');
       }

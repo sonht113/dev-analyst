@@ -84,6 +84,17 @@ export function createTestActions(
       timer: setTimeout(() => revoke(client), 300000).unref(),
     });
   }
+  /** The grace period for the watcher starts once the file is on disk, which can be slow. */
+  async function save(session: Session, code: string, write: () => Promise<void>) {
+    const own = { hash: digest(code), until: Infinity };
+    session.writing = own;
+    try {
+      await write();
+      session.savedHash = own.hash;
+    } finally {
+      own.until = Date.now() + 5000;
+    }
+  }
   async function inspect(session: Session): Promise<State> {
     const { draft, check, controller } = session;
     const policy = await access;
@@ -183,12 +194,9 @@ export function createTestActions(
       if (!review && decision && !signal.aborted) {
         const preview = session.preview;
         if (decision.action === 'write' && source.writeTests && state === 'absent') {
-          session.writing = {
-            hash: digest(draft.code),
-            until: Date.now() + 5000,
-          };
-          await writeFile(resolve(root, draft.file), draft.code, { flag: 'wx', mode: 0o600 });
-          session.savedHash = session.writing.hash;
+          await save(session, draft.code, () =>
+            writeFile(resolve(root, draft.file), draft.code, { flag: 'wx', mode: 0o600 }),
+          );
           state = await inspect(session);
         } else if (
           decision.action === 'merge' &&
@@ -198,24 +206,24 @@ export function createTestActions(
         ) {
           const { original, change } = preview;
           const updated = original + change.addition;
-          session.writing = { hash: digest(updated), until: Date.now() + 5000 };
-          await commitEdit(
-            root,
-            await access,
-            {
-              source: { file: draft.file, start: null, end: null },
-              original,
-              updated,
-              before: '',
-              after: change.addition,
-              references: new Map(),
+          await save(session, updated, async () =>
+            commitEdit(
+              root,
+              await access,
+              {
+                source: { file: draft.file, start: null, end: null },
+                original,
+                updated,
+                before: '',
+                after: change.addition,
+                references: new Map(),
+                signal,
+                validateSnapshot: session.check,
+              },
+              false,
               signal,
-              validateSnapshot: session.check,
-            },
-            false,
-            signal,
+            ),
           );
-          session.savedHash = session.writing.hash;
           state = await inspect(session);
         } else if (decision.action === 'run' && source.runTests && state === 'saved') {
           delete session.mutation;
