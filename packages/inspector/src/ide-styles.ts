@@ -190,6 +190,17 @@ export const ideStyles = `
 .test-review th {background:var(--tint);color:var(--active)}
 .test-review tr:nth-child(even){background:var(--surface)}
 .test-review :is(td,th):nth-child(2){width:50%}
+.test-compare {margin:8px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:500 12px/1.55 var(--ui);overflow-wrap:anywhere}
+.test-compare[hidden] {display:none}
+.test-compare :is(h5,h6) {margin:4px 0;font:600 12.5px/1.5 var(--ui)}
+.test-compare p {margin:6px 0}
+.test-compare :is(td,th):nth-child(n) {width:25%}
+.test-compare td>span {display:block;margin-top:4px}
+.test-compare tr[data-compare=match] td>span {color:var(--active)}
+.test-compare tr[data-compare=differ] td>span,.test-compare p[data-compare=differ] {color:var(--error);font-weight:600}
+.test-compare tr[data-compare=unknown] td>span,.test-compare h6 {color:var(--amber)}
+.test-compare-item {margin:6px 0;padding:6px 10px;border-left:3px solid var(--amber);background:var(--surface)}
+#panel.ide .test-compare :is(td,.test-compare-item) button {border:none;padding:2px 0;font:11.5px var(--mono);color:var(--blue)}
 .test-spec {margin:8px 0;padding:4px 12px;border:1px solid var(--line);border-radius:8px}
 .test-spec[open] {padding-bottom:10px}
 .test-spec textarea {min-height:120px}

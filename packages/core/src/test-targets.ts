@@ -156,6 +156,73 @@ export const reviewedCasesSchema = z
   .max(12)
   .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length);
 export type ReviewedCases = z.infer<typeof reviewedCasesSchema>;
+
+/** Approved cases to evaluate from syntax. This runs no project code and calls no provider. */
+export const caseComparisonIntentSchema = z.strictObject({
+  graph: digest,
+  cases: reviewedCasesSchema,
+});
+export type CaseComparisonIntent = z.infer<typeof caseComparisonIntentSchema>;
+const condition = {
+  source: sourceReferenceSchema,
+  text: z.string().min(1).max(160).optional(),
+};
+const ordering = z.enum(['>', '>=', '<', '<=']);
+const caseIds = z.array(caseId).min(1).max(12);
+/** What the source would return for each approved case, inferred without running it. */
+export const caseComparisonSchema = z.strictObject({
+  target: z.uuid(),
+  cases: z
+    .array(
+      z.strictObject({
+        id: caseId,
+        state: z.enum(['match', 'differ', 'unknown']),
+        /** The inferred result as JSON. Absent when it is unknown or too long to show. */
+        actual: z.string().min(1).max(240).optional(),
+        /** The first expression that could not be evaluated. */
+        stop: z.strictObject(condition).optional(),
+      }),
+    )
+    .min(1)
+    .max(12),
+  /** Single changes that correct a differing case and keep every matching one. */
+  findings: z
+    .array(
+      z.union([
+        z.strictObject({
+          kind: z.enum(['boundary', 'inverse', 'value']),
+          ...condition,
+          operator: z.union([ordering, z.enum(['===', '!=='])]).optional(),
+          replacement: ordering.optional(),
+          operands: z
+            .array(
+              z.strictObject({
+                left: scalar.optional(),
+                right: scalar.optional(),
+                outcome: z.boolean(),
+              }),
+            )
+            .min(1)
+            .max(4),
+          cases: caseIds,
+        }),
+        /** The approved answers depend on this input, but the source never reads it. */
+        z.strictObject({
+          kind: z.literal('unused'),
+          source: sourceReferenceSchema,
+          input: z.string().min(1).max(160),
+          cases: caseIds,
+        }),
+      ]),
+    )
+    .max(4),
+  /** Limits in source that no approved case reaches exactly. */
+  gaps: z
+    .array(z.strictObject({ ...condition, operator: ordering, value: z.number().finite() }))
+    .max(8),
+  limited: z.boolean(),
+});
+export type CaseComparison = z.infer<typeof caseComparisonSchema>;
 const jsonText = z.string().min(1).max(2048);
 const delay = z.number().int().min(1).max(1000).optional();
 /** One mocked endpoint. The first match in the list answers, and the last reply repeats. */
@@ -286,6 +353,7 @@ export const testReportSchema = z.strictObject({
   generation: z.boolean().optional(),
   draft: testDraftSchema.optional(),
   graph: digest.optional(),
+  comparison: caseComparisonSchema.optional(),
   review: z.strictObject({ target: z.uuid(), plan: testPlanSchema }).optional(),
   inspection: z.uuid(),
   snapshot: z.uuid(),

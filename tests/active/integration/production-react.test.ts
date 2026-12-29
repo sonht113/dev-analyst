@@ -40,6 +40,7 @@ it('excludes bridge code, endpoints, credentials, and local paths from the real 
         'api-fixtures-panel.js',
         'requirements.js',
         'specification-panel.js',
+        'comparison-panel.js',
         'test-review.js',
         'test-draft-panel.js',
         '/__devanalyst/test-review',

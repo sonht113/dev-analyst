@@ -2,6 +2,7 @@ import { glossaryTranslation } from './glossary.js';
 import { validDestination } from './model-settings.js';
 import type {
   TestReport,
+  CaseComparisonIntent,
   TestDraftIntent,
   ComponentItem,
   ComponentRequest,
@@ -380,6 +381,66 @@ const validReason = (v: unknown) =>
       'callerUnknown',
       'testScope',
     ].includes(v));
+function validComparison(value: unknown): boolean {
+  const scalar = (v: unknown) =>
+    v === undefined ||
+    v === null ||
+    typeof v === 'boolean' ||
+    text(v, 160) ||
+    (typeof v === 'number' && Number.isFinite(v));
+  const place = (v: unknown): v is Record<string, unknown> =>
+    record(v) && source(v['source']) && (v['text'] === undefined || text(v['text'], 160));
+  const oneOf = (v: unknown, names: readonly string[]) =>
+    typeof v === 'string' && names.includes(v);
+  const ordering = ['>', '>=', '<', '<='];
+  const ids = (v: unknown) => list(v, 12, (id) => text(id, 7));
+  return (
+    record(value) &&
+    text(value['target'], 36) &&
+    typeof value['limited'] === 'boolean' &&
+    list(
+      value['cases'],
+      12,
+      (item) =>
+        record(item) &&
+        text(item['id'], 7) &&
+        oneOf(item['state'], ['match', 'differ', 'unknown']) &&
+        (item['actual'] === undefined || text(item['actual'], 240)) &&
+        (item['stop'] === undefined || place(item['stop'])),
+    ) &&
+    list(
+      value['findings'],
+      4,
+      (item) =>
+        place(item) &&
+        ids(item['cases']) &&
+        (item['kind'] === 'unused'
+          ? text(item['input'], 160)
+          : oneOf(item['kind'], ['boundary', 'inverse', 'value']) &&
+            (item['operator'] === undefined ||
+              oneOf(item['operator'], [...ordering, '===', '!=='])) &&
+            (item['replacement'] === undefined || oneOf(item['replacement'], ordering)) &&
+            list(
+              item['operands'],
+              4,
+              (pair) =>
+                record(pair) &&
+                scalar(pair['left']) &&
+                scalar(pair['right']) &&
+                typeof pair['outcome'] === 'boolean',
+            )),
+    ) &&
+    list(
+      value['gaps'],
+      8,
+      (item) =>
+        place(item) &&
+        oneOf(item['operator'], ordering) &&
+        typeof item['value'] === 'number' &&
+        Number.isFinite(item['value']),
+    )
+  );
+}
 function validReport(value: unknown): boolean {
   const uuid = (v: unknown) => typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v);
   const runnerFile = (f: unknown) =>
@@ -394,6 +455,7 @@ function validReport(value: unknown): boolean {
       (record(value['review']) &&
         uuid(value['review']['target']) &&
         validPlan(value['review']['plan']))) &&
+    (value['comparison'] === undefined || validComparison(value['comparison'])) &&
     uuid(value['snapshot']) &&
     uuid(value['inspection']) &&
     digest(value['revision']) &&
@@ -755,7 +817,11 @@ export function createComponentClient(options: {
       snapshot: string,
       inspection: string,
       target?: string,
-      draft?: { intent: TestDraftIntent; signal: AbortSignal; failed: (error: string) => void },
+      draft?: {
+        intent: TestDraftIntent | { action: 'compare'; compare: CaseComparisonIntent };
+        signal: AbortSignal;
+        failed: (error: string) => void;
+      },
     ): Promise<TestReport | undefined> {
       tests?.finish();
       return new Promise((resolve) => {
@@ -812,7 +878,11 @@ export function createComponentClient(options: {
             report &&
               report.snapshot === snapshot &&
               report.inspection === inspection &&
-              (draft ? report.draft?.target : report.review?.target) === target &&
+              (draft
+                ? draft.intent.action === 'compare'
+                  ? report.comparison?.target
+                  : report.draft?.target
+                : report.review?.target) === target &&
               controls?.revision === report.revision
               ? report
               : undefined,
@@ -830,7 +900,11 @@ export function createComponentClient(options: {
               snapshot,
               inspection,
               ...(target ? { target } : {}),
-              ...(draft ? { draft: draft.intent } : {}),
+              ...(draft?.intent.action === 'compare'
+                ? { compare: draft.intent.compare }
+                : draft
+                  ? { draft: draft.intent }
+                  : {}),
             },
           })
         )

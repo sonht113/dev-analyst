@@ -135,6 +135,11 @@
       "import": "./dist/specification-panel.js",
       "default": "./dist/specification-panel.js"
     },
+    "./comparison-panel": {
+      "types": "./dist/comparison-panel.d.ts",
+      "import": "./dist/comparison-panel.js",
+      "default": "./dist/comparison-panel.js"
+    },
     "./test-review": {
       "types": "./dist/test-review.d.ts",
       "import": "./dist/test-review.js",

@@ -103,9 +103,9 @@
     },
     {
       "id": "REV-OPEN",
-      "version": 1,
+      "version": 2,
       "target": "activeRevenue",
-      "rule": "Đối chứng chờ QA duyệt. Chỉ ghi nhận doanh thu đã giao.",
+      "rule": "Đơn chờ và đơn đã duyệt được tính vào doanh thu. Chỉ trừ đơn hủy.",
       "examples": [
         {
           "input": [
@@ -125,7 +125,7 @@
               }
             ]
           ],
-          "expected": 0
+          "expected": 50
         },
         {
           "input": [
@@ -145,7 +145,7 @@
               }
             ]
           ],
-          "expected": 0
+          "expected": 50
         },
         {
           "input": [
@@ -178,7 +178,7 @@
               }
             ]
           ],
-          "expected": 50
+          "expected": 250
         }
       ]
     },

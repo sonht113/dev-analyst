@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import type { TestShape } from '@devanalyst/core';
 import type { AnalysisBudget } from './analysis-options.js';
+import { constant } from './purity.js';
 import { unwrap } from './syntax.js';
 
 export type Scalar = number | string | boolean | null;
@@ -329,30 +330,74 @@ function operation(op: string, a: Data, b: Data): Scalar | undefined {
   }
 }
 
+export type Comparison = '===' | '!==' | '>' | '>=' | '<' | '<=';
+/** One answered condition. A bare boolean value has no operator or operands. */
+export interface Condition {
+  readonly node: ts.Node;
+  readonly outcome: boolean;
+  readonly operator?: Comparison;
+  readonly left?: Scalar;
+  readonly right?: Scalar;
+}
+/** Follows one evaluation without changing how the syntax is modelled. */
+export interface Observer {
+  /** The returned value continues the evaluation, so an explanation can be tried out. */
+  condition(condition: Condition): boolean;
+  read(from: string | Data[] | { [key: string]: Data }, key?: string): void;
+  stop(node: ts.Node): void;
+}
+const comparisons: readonly string[] = ['===', '!==', '>', '>=', '<', '<='];
+function isComparison(operator: string): operator is Comparison {
+  return comparisons.includes(operator);
+}
+export function compareValues(operator: Comparison, left: Scalar, right: Scalar) {
+  const result = operation(operator, left, right);
+  return typeof result === 'boolean' ? result : undefined;
+}
+
 // Only model the listed syntax over synthetic data. Unknown nodes stop inference.
+// An expression instead of a function has a value only when it reads nothing but constants.
 export function inferValue(
   checker: ts.TypeChecker,
   root: ts.Node,
   args: Data[],
   budget: AnalysisBudget,
+  observer?: Observer,
 ): Data | undefined {
   type Env = Map<string, Data>;
   let steps = 0;
   const stop = Symbol();
+  function fail(node: ts.Node): never {
+    observer?.stop(node);
+    throw stop;
+  }
+  /** A boolean input used directly as a condition. Comparisons report themselves. */
+  function answer(node: ts.Node, value: Data): Data {
+    if (!observer || typeof value !== 'boolean') return value;
+    node = unwrap(node);
+    const target = ts.isIdentifier(node) ? declaration(checker, node) : undefined;
+    const direct =
+      ts.isPropertyAccessExpression(node) ||
+      (!!target && ts.isParameter(target)) ||
+      (ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'includes');
+    return direct ? observer.condition({ node, outcome: value }) : value;
+  }
   function call(node: ts.Node, inputs: Data[], outer: Env, depth: number): Data {
     const fn = ts.isIdentifier(node) ? declaration(checker, node) : node;
-    if (!fn || !callable(fn) || !fn.body || depth > 10) throw stop;
+    if (!fn || !callable(fn) || !fn.body || depth > 10) return fail(node);
     const env = new Map(ts.isIdentifier(node) ? [] : outer);
     for (const [i, p] of fn.parameters.entries()) {
       const input = inputs[i];
-      if (!ts.isIdentifier(p.name) || input === undefined) throw stop;
+      if (!ts.isIdentifier(p.name) || input === undefined) return fail(p);
       env.set(p.name.text, input);
     }
     const expr = (n: ts.Node) => read(unwrap(n), env, depth);
     function statement(n: ts.Node): Data | undefined {
       if (ts.isReturnStatement(n) && n.expression) return expr(n.expression);
       if (ts.isIfStatement(n)) {
-        const branch = expr(n.expression) ? n.thenStatement : n.elseStatement;
+        const branch = answer(n.expression, expr(n.expression)) ? n.thenStatement : n.elseStatement;
         return branch ? statement(branch) : undefined;
       }
       if (ts.isBlock(n)) {
@@ -365,21 +410,21 @@ export function inferValue(
       if (ts.isVariableStatement(n) && n.declarationList.flags & ts.NodeFlags.Const) {
         for (const decl of n.declarationList.declarations) {
           if (!ts.isIdentifier(decl.name) || !decl.initializer || env.has(decl.name.text))
-            throw stop;
+            return fail(decl);
           env.set(decl.name.text, expr(decl.initializer));
         }
         return;
       }
-      throw stop;
+      return fail(n);
     }
     const result = ts.isBlock(fn.body) ? statement(fn.body) : expr(fn.body);
-    if (result === undefined) throw stop;
-    return result;
+    return result === undefined ? fail(fn.name ?? node) : result;
   }
   function read(node: ts.Node, env: Env, depth: number): Data {
-    if (++steps > 2048) throw stop;
+    if (++steps > 2048) return fail(node);
     budget.check();
     const sub = (n: ts.Node): Data => read(unwrap(n), env, depth);
+    const test = (n: ts.Node) => answer(n, sub(n));
     const value = literal(node);
     if (value !== undefined) return value;
     if (ts.isAwaitExpression(node)) return sub(node.expression);
@@ -394,34 +439,58 @@ export function inferValue(
           !safeName(prop.name.text) ||
           Object.hasOwn(result, prop.name.text)
         )
-          throw stop;
+          return fail(prop);
         result[prop.name.text] = sub(ts.isPropertyAssignment(prop) ? prop.initializer : prop.name);
       }
       return result;
     }
     if (ts.isIdentifier(node)) {
       const item = env.get(node.text);
-      if (item !== undefined) return item;
+      if (item !== undefined) {
+        observer?.read(node.text);
+        return item;
+      }
+      // A constant reads only other constants. Inputs and local results stay out of its scope.
+      const known = depth < 10 ? constant(checker, node) : undefined;
+      if (known) return read(known, new Map(), depth + 1);
     }
-    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken)
-      return !sub(node.operand);
+    if (ts.isPrefixUnaryExpression(node)) {
+      if (node.operator === ts.SyntaxKind.ExclamationToken) return !test(node.operand);
+      const item = node.operator === ts.SyntaxKind.MinusToken ? sub(node.operand) : null;
+      if (typeof item === 'number') return -item;
+    }
     if (ts.isConditionalExpression(node))
-      return sub(node.condition) ? sub(node.whenTrue) : sub(node.whenFalse);
+      return test(node.condition) ? sub(node.whenTrue) : sub(node.whenFalse);
     if (ts.isPropertyAccessExpression(node)) {
+      const field = checker.getSymbolAtLocation(node.name)?.valueDeclaration;
+      const member = field && ts.isEnumMember(field) ? checker.getConstantValue(field) : undefined;
+      if (typeof member === 'number' || (typeof member === 'string' && safeText(member)))
+        return member;
       const item = sub(node.expression),
         key = node.name.text;
       if (key === 'length' && (typeof item === 'string' || Array.isArray(item))) return item.length;
       if (item && typeof item === 'object' && !Array.isArray(item) && Object.hasOwn(item, key)) {
-        const field = item[key];
-        if (field !== undefined) return field;
+        observer?.read(item, key);
+        const value = item[key];
+        if (value !== undefined) return value;
       }
     }
     if (ts.isBinaryExpression(node)) {
-      const a = sub(node.left),
-        op = node.operatorToken.getText();
-      if (op === '&&') return a && sub(node.right);
-      if (op === '||') return a || sub(node.right);
-      const result = operation(op, a, sub(node.right));
+      const op = node.operatorToken.getText();
+      if (op === '&&') return test(node.left) && test(node.right);
+      if (op === '||') return test(node.left) || test(node.right);
+      const a = sub(node.left);
+      if (op === '??') return a ?? sub(node.right);
+      const b = sub(node.right);
+      const result = operation(op, a, b);
+      if (observer && typeof result === 'boolean' && isComparison(op))
+        return observer.condition({
+          node,
+          operator: op,
+          outcome: result,
+          ...(typeof a === 'object' && a ? {} : { left: a }),
+          ...(typeof b === 'object' && b ? {} : { right: b }),
+        });
       if (result !== undefined && (typeof result !== 'number' || Number.isFinite(result)))
         return result;
     }
@@ -430,26 +499,43 @@ export function inferValue(
         return call(node.expression, node.arguments.map(sub), env, depth + 1);
       const fn = node.expression,
         callback = node.arguments[0];
-      if (!ts.isPropertyAccessExpression(fn) || !callback) throw stop;
+      if (!ts.isPropertyAccessExpression(fn) || !callback) return fail(node);
       const array = sub(fn.expression);
-      if (!Array.isArray(array)) throw stop;
+      if (!Array.isArray(array)) return fail(node);
       const apply = (...values: Data[]) => call(callback, values, env, depth + 1);
+      const passes = (...values: Data[]) => {
+        const result = apply(...values);
+        return callable(callback) && !ts.isBlock(callback.body)
+          ? answer(callback.body, result)
+          : result;
+      };
       switch (fn.name.text) {
         case 'map':
           return array.map((v, i) => apply(v, i));
         case 'filter':
-          return array.filter((v, i) => apply(v, i));
+          return array.filter((v, i) => passes(v, i));
         case 'every':
-          return array.every((v, i) => apply(v, i));
+          return array.every((v, i) => passes(v, i));
+        case 'some':
+          return array.some((v, i) => passes(v, i));
+        case 'includes': {
+          const item = sub(callback);
+          // Objects compare by identity, which JSON data does not have.
+          if (node.arguments.length > 1 || [item, ...array].some((v) => v && typeof v === 'object'))
+            break;
+          return array.includes(item);
+        }
         case 'reduce':
           if (node.arguments[1])
             return array.reduce<Data>((acc, v, i) => apply(acc, v, i), sub(node.arguments[1]));
       }
     }
-    throw stop;
+    return fail(node);
   }
   try {
-    const result = call(root, args, new Map(), 0);
+    const result = callable(root)
+      ? call(root, args, new Map(), 0)
+      : read(unwrap(root), new Map(), 0);
     // Bound expansion before JSON serialization, including reused nested values.
     let left = 128;
     function bounded(v: Data, depth: number): boolean {

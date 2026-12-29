@@ -8,6 +8,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 ### Added
 
+- So đáp án đã duyệt với source ngay trong tab Kiểm thử. Khi lệch, Inspector chỉ ra ca, điều kiện và vị trí có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`. Các mốc số chưa có ví dụ cũng được liệt kê. Phép so sánh chạy trên máy, không chạy code dự án và không dùng AI.
 - Khi phân tích mã nguồn bị lỗi, panel có nút Phân tích lại cho phần tử đang chọn. Khi đã hết lượt tự kết nối, panel có nút Kết nối lại. Cả hai dùng được bằng bàn phím.
 
 ### Fixed

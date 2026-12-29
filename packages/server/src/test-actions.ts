@@ -295,6 +295,11 @@ export function createTestActions(
       }
       return undefined;
     },
+    /** The test file that this client approved and saved, so its presence is not a source change. */
+    saved(client: string) {
+      const session = sessions.get(client);
+      return session?.savedHash ? { file: session.draft.file, hash: session.savedHash } : undefined;
+    },
     handle,
     stop() {
       for (const client of sessions.keys()) revoke(client);

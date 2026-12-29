@@ -159,6 +159,29 @@ Bản JSON tương đương:
 
 Đặc tả được đọc trong trình duyệt. Mô tả quy tắc không gửi tới dev server hay AI. ID quy tắc chỉ được gửi tới dev server trên máy để đặt tên test. Xem [ADR 0088](adr/0088-business-specification-import.md).
 
+### So đáp án với source
+
+Sau khi xác nhận bộ ca, bấm **So đáp án với source** để biết code hiện tại có cho ra đúng đáp án bạn đã duyệt không. Nút này xuất hiện với hàm độc lập khi có ít nhất một đáp án do bạn nhập hoặc lấy từ đặc tả. Phép so sánh chỉ đọc mã nguồn trên máy. Code dự án không chạy và không có dữ liệu nào gửi tới AI.
+
+Bảng kết quả tách riêng ba cột: đáp án đã duyệt, kết quả suy ra từ source và kết quả chạy test nếu có.
+
+- **Khớp** hoặc **Lệch** cho biết kết quả suy ra có giống đáp án không. Đáp án của bạn luôn được giữ nguyên.
+- **Chưa xác định** kèm biểu thức đầu tiên không tính được, thường là định dạng chữ, ngày hoặc lời gọi thư viện. Hãy chạy test để kiểm tra ca này.
+- Khi kết quả chạy test khác với suy luận, hãy dựa vào kết quả chạy.
+
+Khi có ca lệch, mục **Nguyên nhân có thể** chỉ ra điều kiện và vị trí trong code:
+
+| Gợi ý                       | Ví dụ                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Sai đúng mốc                | Quy tắc cho phép từ 100.000.000 nhưng code viết `amount > 100_000_000`. Đổi thành `>=` thì khớp. |
+| Điều kiện bị đảo            | Code dùng `<` trong khi mọi ca đều cần kết quả ngược lại.                                        |
+| Một số giá trị bị xử lý sai | `order.status !== 'cancelled'` cho đơn `pending` đi qua, trong khi đáp án không tính đơn đó.     |
+| Thiếu kiểm tra              | Đáp án thay đổi theo `role` nhưng code không đọc giá trị này.                                    |
+
+Mỗi gợi ý sửa được ít nhất một ca lệch và không làm hỏng ca nào đang khớp. Đây vẫn là suy luận, nên hãy đối chiếu lại quy tắc trước khi sửa code hoặc đáp án.
+
+Mục **Chưa có ca nào đúng mốc** liệt kê các mốc số trong code mà bộ ca chưa chạm tới. Hỏi lại người phụ trách nghiệp vụ xem mốc đó có được tính hay không rồi thêm ví dụ. Xem [ADR 0096](adr/0096-approved-rule-comparison.md).
+
 ### Theo dõi API, trạng thái và tạo test Playwright
 
 1. Mở **Theo dõi API và trạng thái · Playwright** rồi bấm **Bắt đầu theo dõi**. Inspector dạng cửa sổ nổi tự tránh phần tử được chọn khi còn chỗ. Nếu bảng vẫn che nút, kéo sang bên hoặc dùng bàn phím. Cửa sổ quan sát kéo dài 60 giây và giữ tối đa 20 sự kiện. Bấm **Dừng theo dõi** để dừng sớm.
