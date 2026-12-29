@@ -588,6 +588,12 @@ export function createPageOrchestrator(options: PageOrchestratorOptions) {
         page.elements.set(element.elementId, element);
         rebuildPriorities();
         const entry = admit(element, urgent !== null);
+        // A user can ask again after a failure. Passive hover and page indexing never repeat it.
+        if (urgent === 'selected' && entry?.state === 'FAILED' && !entry.controller) {
+          entry.stage = 'static';
+          entry.state = 'QUEUED';
+          entry.error = null;
+        }
         if (!entry) page.limited = true;
         else if (
           previous?.file === element.file &&

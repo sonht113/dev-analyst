@@ -195,6 +195,137 @@ async function select(page: Page, selector: string) {
     .toBe('VERIFIED');
   return page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata?.mapping);
 }
+for (const [framework, bundler] of [
+  ['react', 'vite'],
+  ['next', 'webpack'],
+  ['next', 'turbopack'],
+] as const)
+  test(`a slow, failed, late or disconnected analysis recovers without selecting the element again in ${framework} ${bundler}`, async ({
+    page,
+  }, testInfo) => {
+    const app = await fixture(
+      framework,
+      bundler,
+      "export default { bridge: { reconnectAttempts: 2 }, inspector: { layout: 'ide', language: 'en' } };",
+    );
+    test.setTimeout(120000);
+    let mode: 'pass' | 'hold' | 'fail' | 'refuse' = 'pass';
+    let disconnect = async () => {};
+    let release = () => {};
+    let waiting = () => 0;
+    try {
+      await page.routeWebSocket(/__devanalyst\/ws/, async (socket) => {
+        if (mode === 'refuse') return socket.close();
+        const server = socket.connectToServer();
+        const held: (string | Buffer)[] = [];
+        disconnect = () => socket.close();
+        waiting = () => held.length;
+        release = () => {
+          for (const frame of held.splice(0)) socket.send(frame);
+        };
+        server.onMessage((frame) => {
+          const message = JSON.parse(String(frame)) as {
+            type: string;
+            payload: { lane?: string; state?: string };
+          };
+          const answer =
+            message.type === 'inspector.update' &&
+            message.payload.lane === 'analysis' &&
+            message.payload.state === 'READY';
+          if (answer && mode === 'hold') held.push(frame);
+          else if (answer && mode === 'fail')
+            socket.send(
+              JSON.stringify({
+                ...message,
+                payload: {
+                  ...message.payload,
+                  state: 'FAILED',
+                  error: 'ANALYSIS_TIMEOUT',
+                  items: [],
+                  editKey: undefined,
+                },
+              }),
+            );
+          else socket.send(frame);
+        });
+      });
+      await page.goto(app.url);
+      await connected(page);
+      const panel = page.locator('devanalyst-inspector #panel');
+      const notice = panel.locator('#recovery');
+      const reader = panel.locator('.src-code pre');
+      const sourceTab = panel.locator('.ide-tabs [data-icon=source]');
+
+      mode = 'hold';
+      await page.getByLabel('注文を選択: 42', { exact: true }).check();
+      await select(page, '.bulk button');
+      await sourceTab.click();
+      await expect(notice).toBeHidden();
+      await expect(notice).toContainText('taking longer than usual', { timeout: 10000 });
+      await expect(notice.getByRole('button')).toBeHidden();
+      await panel.screenshot({ path: testInfo.outputPath('slow.png') });
+      mode = 'pass';
+      release();
+      await expect(notice).toBeHidden();
+      await expect(reader).toContainText('onApprove');
+
+      // A late answer for the previous element must not replace the current one.
+      mode = 'hold';
+      await select(page, 'h1');
+      await expect.poll(() => waiting()).toBeGreaterThan(0);
+      mode = 'pass';
+      await select(page, '.bulk button');
+      release();
+      await expect(reader).toContainText('onApprove');
+      await expect(reader).not.toContainText('h1');
+
+      // The same applies to an answer about source that changed while it was on its way.
+      mode = 'hold';
+      await select(page, 'h1');
+      await expect.poll(() => waiting()).toBeGreaterThan(0);
+      mode = 'pass';
+      const heading = join(
+        app.root,
+        framework === 'next' ? 'app' : 'src',
+        'components/PageHeading.tsx',
+      );
+      const code = await readFile(heading, 'utf8');
+      await writeFile(heading, code.replace('<h1>', '<h1 className="revised">'));
+      await expect(page.locator('h1.revised')).toBeVisible();
+      release();
+      await expect(reader).toContainText('revised', { timeout: 15000 });
+      await expect(notice).toBeHidden();
+
+      mode = 'fail';
+      await select(page, '.bulk button');
+      await sourceTab.click();
+      await expect(notice).toContainText('did not finish');
+      const again = notice.getByRole('button', { name: 'Analyze again' });
+      await panel.screenshot({ path: testInfo.outputPath('failed.png') });
+      await again.focus();
+      await page.keyboard.press('Enter');
+      await expect(notice).toContainText('did not finish');
+      await expect(again).toBeFocused();
+      mode = 'pass';
+      await page.keyboard.press('Enter');
+      await expect(notice).toBeHidden();
+      await expect(sourceTab).toBeFocused();
+      await expect(reader).toContainText('onApprove');
+
+      mode = 'refuse';
+      await disconnect();
+      const reconnect = notice.getByRole('button', { name: 'Reconnect' });
+      await expect(reconnect).toBeVisible({ timeout: 30000 });
+      await panel.screenshot({ path: testInfo.outputPath('disconnected.png') });
+      mode = 'pass';
+      await reconnect.press('Enter');
+      await connected(page);
+      await expect(notice).toBeHidden();
+      await expect(reader).toContainText('onApprove');
+    } finally {
+      await app.close();
+    }
+  });
 test('React IDE keeps order details accessible and the pinned approval notice current', async ({
   page,
 }, testInfo) => {

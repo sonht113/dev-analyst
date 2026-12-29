@@ -251,6 +251,7 @@ export async function startNextDevelopment(
       ...options,
       framework: 'next-react',
       config,
+      bridge: { ...config.bridge, ...options.bridge },
       preanalysis: {
         ...options.preanalysis,
         analyzer: {

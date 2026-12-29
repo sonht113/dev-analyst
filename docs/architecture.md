@@ -1,5 +1,7 @@
 # DevAnalyst architecture
 
+[ADR 0095](adr/0095-slow-analysis-recovery.md) keeps a selection waiting while its analysis runs and lets the user repeat a failed one.
+
 [ADR 0094](adr/0094-callback-form-tests.md) adds component tests for React Hook Form components that call a callback. The analyzer evaluates a bounded subset of the source to suggest cases. Long drafts reach the browser in numbered parts.
 
 [ADR 0093](adr/0093-rule-and-branch-gaps.md) joins imported examples to reviewed case outcomes in the browser. The local runner validates file-level V8 branch positions against the selected source and sends bounded coordinates through the approval frame.

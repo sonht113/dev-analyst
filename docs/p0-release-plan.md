@@ -2,7 +2,7 @@
 
 Đề xuất ngày 27/12/2026, lấy `master` tại `6f0ba3b` làm mốc. Mục tiêu là giúp developer đi từ phần tử trên màn hình tới đúng source, đối chiếu quy tắc nghiệp vụ và chạy test đã duyệt, kể cả khi ứng dụng có nhiều tầng component hoặc đang cập nhật qua HMR.
 
-**M0 và A1 đã triển khai, đáp án M0 còn chờ QA duyệt. Đang làm phần đầu của B**, form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
+**M0 và A1 đã triển khai, đáp án M0 còn chờ QA duyệt. Phần đầu của B đã xong**, gồm form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). C1 đã triển khai theo [ADR 0095](adr/0095-slow-analysis-recovery.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
 
 ## Thứ tự thực hiện
 

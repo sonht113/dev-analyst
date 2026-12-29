@@ -339,6 +339,31 @@ describe('page analysis queue', () => {
     await tick();
     expect(enrich).not.toHaveBeenCalled();
   });
+  it('repeats a failed analysis only when the element is selected again', async () => {
+    const button = element(1, 'button');
+    let broken = true;
+    const { queue } = setup({
+      analyze: async ({ sources }) => {
+        if (broken) throw new Error('worker failed');
+        return result(sources[0]?.file ?? '');
+      },
+    });
+    const state = () => queue.getSnapshot('inspector')?.items[0]?.state;
+    queue.index('inspector', 'first', route, [button], false, 'selected');
+    await tick();
+    expect(state()).toBe('FAILED');
+    broken = false;
+    queue.index('page', 'page', route, [button]);
+    queue.prioritize('page', 'page', button.elementId, 'hovered');
+    await tick();
+    expect(state()).toBe('FAILED');
+    queue.remove('inspector');
+    queue.index('inspector', 'second', route, [button], false, 'selected');
+    expect(state()).toBe('QUEUED');
+    await tick();
+    expect(state()).toBe('READY');
+    expect(queue.getResult(button.file, button.revision)).not.toBeNull();
+  });
   it('reports queue saturation and admits a selected uncached element ahead of background work', async () => {
     const { queue, analyze } = setup({ limits: { maxEntries: 1 } });
     queue.index('a', 'one', route, [element(1), element(2)]);

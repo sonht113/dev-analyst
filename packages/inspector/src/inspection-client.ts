@@ -213,6 +213,33 @@ function merge(previous: InspectionLane, input: InspectorUpdate): InspectionLane
           items: [...combined.values()],
         };
 }
+/** Failures that asking again can resolve. Privacy, route and mapping limits stay as reported. */
+const retryable = new Set([
+  'ANALYSIS_UNAVAILABLE',
+  'ANALYSIS_TIMEOUT',
+  'INSPECTOR_UNAVAILABLE',
+  'INSPECTOR_LIMIT',
+]);
+export const canRetry = (error: string | null): boolean => error !== null && retryable.has(error);
+export const SLOW_ANALYSIS_MS = 6000;
+export const STALE_NOTICE_MS = 2000;
+/**
+ * What the panel says when the selected element has no usable facts. `after` is the time left
+ * before the notice applies, so brief states during normal editing stay silent.
+ */
+export function analysisNotice(
+  snapshot: InspectionSnapshot | null,
+  elapsed: number,
+): { kind: 'slow' | 'failed' | 'stale'; after: number } | null {
+  const lane = snapshot?.analysis;
+  if (!lane) return null;
+  if (lane.state === 'FAILED') return canRetry(lane.error) ? { kind: 'failed', after: 0 } : null;
+  if (lane.state === 'STALE')
+    return { kind: 'stale', after: Math.max(0, STALE_NOTICE_MS - elapsed) };
+  // A request that was sent and never answered looks the same as a queued one.
+  const open = pending(lane) || (lane.state === 'NOT_ANALYZED' && lane.error === null);
+  return open ? { kind: 'slow', after: Math.max(0, SLOW_ANALYSIS_MS - elapsed) } : null;
+}
 async function digest(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -405,6 +432,10 @@ export function createInspectionClient(options: {
           options.changed();
         }
       });
+    },
+    /** Drops the unfinished selection. The next `inspect` asks again with the current source. */
+    retry(): void {
+      if (!stopped && current && analysisNotice(current, Infinity)) cancel();
     },
     accept(input: unknown): boolean {
       if (!isInspectorUpdate(input)) return false;
