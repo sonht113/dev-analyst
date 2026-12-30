@@ -109,6 +109,8 @@ function setup(change: { plan?: Partial<TestPlan>; actions?: boolean; report?: o
     open: undefined,
     ask,
     reload,
+    settled: () => true,
+    onRenew: () => undefined,
   });
   const row = (id: string) => {
     const node = host.querySelector<HTMLElement>('[data-case=' + id + ']');
@@ -236,6 +238,20 @@ it('approves once, marks each case with its result and clears the marks after an
   expect(host.querySelector('[data-result]')).toBeNull();
   expect(lastResult(session, review)).toBeUndefined();
   expect(main().textContent).toBe('Run test');
+});
+
+it('ends an approval that the bridge refused instead of waiting for its result', async () => {
+  const { host, main, status, send, dialog } = setup();
+  main().click();
+  await dialog();
+  const frame = host.querySelector('iframe');
+  frame?.dispatchEvent(new Event('load'));
+  expect(host.querySelector('dialog')).not.toBeNull();
+  send({ status: 'Saving and running…', saved: false, running: true });
+  expect(status()).toBe('Saving and running…');
+  frame?.dispatchEvent(new Event('load'));
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(status()).toContain('Review unavailable');
 });
 
 it('shows code that can be copied when nothing may be written', async () => {

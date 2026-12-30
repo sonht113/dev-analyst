@@ -17,7 +17,40 @@ test.use({ actionTimeout: 10000 });
 // `pnpm test:versions` runs these journeys on Vite 7 as well.
 const vite7 = Number(viteVersion.split('.')[0]) < 8;
 const activeFixtures = new Set<() => Promise<void>>();
+/**
+ * What the bridge told the page, kept for a failed test. Traces stay off because they would store
+ * credentials. This list only has event names, states, error codes and paths of the fixture.
+ */
+const bridgeEvents: string[] = [];
+test.beforeEach(({ page }) => {
+  bridgeEvents.length = 0;
+  const started = Date.now();
+  const add = (...parts: unknown[]) => {
+    if (bridgeEvents.length >= 400) bridgeEvents.shift();
+    bridgeEvents.push([Date.now() - started, ...parts.filter(Boolean)].join(' '));
+  };
+  page.on('framenavigated', (frame) => add(frame.parentFrame() ? 'frame' : 'page', 'navigated'));
+  page.on('websocket', (socket) => {
+    if (!socket.url().endsWith('/__devanalyst/ws')) return;
+    add('open');
+    socket.on('close', () => add('close'));
+    socket.on('framereceived', ({ payload }) => {
+      const event = serverEventSchema.safeParse(JSON.parse(payload.toString()));
+      if (!event.success) return add('unknown');
+      const { type, payload: data } = event.data;
+      if (type === 'inspector.update') add(type, data.lane, data.state, data.error, data.cache);
+      else if (type === 'component.update')
+        add(type, data.tests && 'tests', data.state, data.error);
+      else if (type === 'source.changed') add(type, data.kind, data.file);
+      else if (type === 'bridge.error') add(type, data.error.code);
+      else if (type !== 'page.progress') add(type);
+    });
+  });
+});
 test.afterEach(async () => {
+  const testInfo = test.info();
+  if (testInfo.status !== testInfo.expectedStatus && bridgeEvents.length)
+    await writeFile(testInfo.outputPath('bridge-events.txt'), bridgeEvents.join('\n') + '\n');
   for (const close of [...activeFixtures]) await close();
 });
 async function freePort() {
@@ -647,7 +680,8 @@ for (const entry of [
       await page.keyboard.press('Escape');
       const navigationStarted = performance.now();
       await page.getByRole('link', { name: '注文42', exact: true }).click();
-      await expect(page.locator('#route-action')).toBeVisible();
+      // The development server compiles this route on its first visit.
+      await expect(page.locator('#route-action')).toBeVisible({ timeout: 20000 });
       await expect
         .poll(() =>
           page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().serverRoute?.pathname),
@@ -2155,6 +2189,79 @@ for (const [target, runner] of [
     },
   );
 }
+
+test('Unit Test keeps the cases and an approved run when another file changes', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const app = await fixture(
+    'react',
+    undefined,
+    'export default ' +
+      JSON.stringify({
+        inspector: { layout: 'ide', language: 'en' },
+        source: { writeTests: true, mergeTests: true, runTests: true },
+        ai: { enabled: false },
+      }),
+    true,
+  );
+  try {
+    let disconnect = async () => {};
+    await page.routeWebSocket(/__devanalyst\/ws/, (socket) => {
+      socket.connectToServer();
+      disconnect = () => socket.close();
+    });
+    const request = () =>
+      page.evaluate(() => window.__DEVANALYST_INSPECTOR__?.getSnapshot().inspection?.requestId);
+    /** Saving any other source file makes the server analyse the selected element again. */
+    const touch = async (name: string) => {
+      const before = await request();
+      await writeFile(join(app.root, 'src', name), 'export const note = 1;');
+      await expect.poll(request, { timeout: 15000 }).not.toBe(before);
+    };
+    await page.goto(app.url);
+    await connected(page);
+    await select(page, '.cards .kpi:nth-child(4) .kpi-value');
+    const { main, status, frame, field, result, review } = await openUnit(page, 'activeRevenue');
+    await field('R3').fill('250');
+    await touch('first-note.ts');
+    await expect(field('R3')).toBeFocused();
+    await page.keyboard.type('0');
+    await expect(field('R3')).toHaveValue('2500');
+    await field('R3').fill('250');
+    await main.click();
+    await frame.getByRole('button', { name: 'Write file and run' }).click({ timeout: 20000 });
+    await expect(status).toHaveText('Saving and running…');
+    await touch('second-note.ts');
+    await expect(status).toHaveText('8/8 cases passed · selectors.test.ts', { timeout: 55000 });
+    await expect(review.locator('iframe')).toHaveCount(0);
+    await expect(result('R3')).toHaveText('✓ Pass');
+    // The earlier approval belongs to the previous analysis, so running again asks for a new one.
+    await main.click();
+    await frame.getByRole('button', { name: 'Run Vitest' }).click({ timeout: 20000 });
+    await expect(status).toHaveText('8/8 cases passed · selectors.test.ts', { timeout: 55000 });
+    // The run goes on while the page connects to the server again.
+    await main.click();
+    await frame.getByRole('button', { name: /^Run/ }).click({ timeout: 20000 });
+    const before = await request();
+    await disconnect();
+    await expect(status).toHaveText('8/8 cases passed · selectors.test.ts', { timeout: 55000 });
+    await connected(page, 15000);
+    await expect.poll(request, { timeout: 15000 }).not.toBe(before);
+    // An approval that is still open describes the file as it was, so it closes.
+    await main.click();
+    await expect(review.locator('iframe')).toHaveCount(1, { timeout: 20000 });
+    await touch('third-note.ts');
+    await expect(review.locator('iframe')).toHaveCount(0, { timeout: 15000 });
+    await expect(field('R3')).toHaveValue('250');
+    // A change of the function itself ends its cases.
+    const source = join(app.root, 'src/entities/order/selectors.ts');
+    await writeFile(source, (await readFile(source, 'utf8')) + '\nexport const changed = 1;\n');
+    await expect(review).toHaveCount(0, { timeout: 15000 });
+  } finally {
+    await app.close();
+  }
+});
 
 for (const { expected, matcher, suffix, offline = false } of [
   { expected: '50', matcher: 'toStrictEqual(0)', suffix: 'test.ts', offline: true },

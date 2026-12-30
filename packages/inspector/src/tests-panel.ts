@@ -1,10 +1,11 @@
 import type { SourceReference, TestReport, TestTarget } from '@devanalyst/core';
 import type { ComponentSnapshot, createComponentClient } from './component-client.js';
-import type { InspectionSnapshot } from './inspection-client.js';
+import { canRetry, type InspectionSnapshot } from './inspection-client.js';
 import type { ElementMetadata } from './metadata.js';
 import { label, type DisplayLanguage } from './inspection-strings.js';
 import { words } from './qa-cases.js';
 import { createReview, isRendered } from './test-review.js';
+import { analysisOf, approvalRunning } from './draft-view.js';
 import { paintBlock } from './code-view.js';
 import { showScenarios } from './scenario-panel.js';
 import { draftPanel } from './test-draft-panel.js';
@@ -97,25 +98,96 @@ export function createTestsPanel(
     }
   }
   let draft: AbortController | undefined;
+  /** The target on screen. A new analysis of the same source updates its target and report. */
+  let shown:
+    | {
+        target: TestTarget;
+        report: TestReport;
+        locale: DisplayLanguage;
+        /** Ends an approval, a payload or an error of the earlier analysis. The cases stay. */
+        renew?: () => void;
+      }
+    | undefined;
+  let subject: Element | null = null;
+  /** Why the element on screen cannot be analysed at the moment. */
+  let failure: string | undefined;
+  /** Requests of the target on screen wait here while its element is analysed again. */
+  let refresh: { done: Promise<void>; finish: () => void } | undefined;
+  function settle() {
+    refresh?.finish();
+    refresh = undefined;
+  }
   /** Leave the screen of a target. Its cases stay until the source changes. */
   function close() {
     draft?.abort();
+    shown = undefined;
+    settle();
     generation++;
     next = undefined;
     selected = '';
     host.className = '';
     host.replaceChildren();
   }
+  /**
+   * Sends the requests of a target with its latest analysis. A new analysis of the same source
+   * drops the request in progress, which is then sent again. AI requests are never repeated.
+   */
+  function sender(
+    ask: NonNullable<typeof request>,
+    current: NonNullable<typeof shown>,
+    signal: AbortSignal,
+  ): NonNullable<typeof request> {
+    return async (_snapshot, _inspection, _target, job) => {
+      for (;;) {
+        await refresh?.done;
+        if (signal.aborted) return;
+        if (failure) {
+          job?.failed(failure);
+          return;
+        }
+        const { snapshot, inspection } = current.report;
+        const analysis = analysisOf(current.report);
+        let error: string | undefined;
+        const response = await ask(
+          snapshot,
+          inspection,
+          current.target.id,
+          job && {
+            ...job,
+            failed: (code) => {
+              error = code;
+            },
+          },
+        );
+        if (!response && (!error || error === 'SOURCE_CHANGED') && !job?.signal.aborted) {
+          // The answer can be dropped just before the panel is told about the new analysis.
+          await new Promise((done) => window.setTimeout(done, 200));
+          await refresh?.done;
+          const renewed = analysis !== analysisOf(current.report);
+          if (renewed && job?.intent.action !== 'generate') continue;
+        }
+        if (error) job?.failed(error);
+        return response;
+      }
+    };
+  }
   function choose(target: TestTarget) {
     const report = result;
     if (!report || !request) return;
     draft?.abort();
+    settle();
     const controller = new AbortController();
     draft = controller;
-    const send = request;
+    const fetch = request;
     const identity = identityOf(target);
     function show(entry: NonNullable<ReturnType<typeof reviews.get>>, snapshot: TestReport) {
       const { review, session } = entry;
+      const current: NonNullable<typeof shown> = { target, report: snapshot, locale };
+      shown = current;
+      const send = sender(fetch, current, controller.signal);
+      const onRenew = (renew: () => void) => {
+        current.renew = renew;
+      };
       if (target.kind === 'unit')
         unitPanel({
           host,
@@ -129,9 +201,11 @@ export function createTestsPanel(
           open,
           ask,
           reload() {
-            loadTargets(send);
+            loadTargets(fetch);
             status.focus({ preventScroll: true });
           },
+          settled: () => !refresh,
+          onRenew,
         });
       else {
         const disabled = snapshot.context.some((entry) =>
@@ -156,6 +230,7 @@ export function createTestsPanel(
               controller.signal,
               guide,
               refreshTargets,
+              onRenew,
               ask,
               suggestions,
               open,
@@ -174,7 +249,7 @@ export function createTestsPanel(
     host.textContent = label(locale, 'waiting');
     const load = async () => {
       if (run !== generation) return;
-      const response = await send(report.snapshot, report.inspection, target.id);
+      const response = await fetch(report.snapshot, report.inspection, target.id);
       if (run !== generation) return;
       if (
         !response?.review ||
@@ -201,7 +276,7 @@ export function createTestsPanel(
     epoch++;
     close();
     reviews.clear();
-    graph = undefined;
+    graph = failure = undefined;
     key = identity = '';
     result = undefined;
     loading = false;
@@ -438,6 +513,9 @@ export function createTestsPanel(
       } else add(item, 'code', ref);
     }
   }
+  /** Failures that end by themselves or when the user asks again. */
+  const temporary = (error: string | null) =>
+    canRetry(error) || error === 'BRIDGE_DISCONNECTED' || error === 'SOURCE_CHANGED';
   function update(
     language: DisplayLanguage,
     element: Element | null,
@@ -447,30 +525,34 @@ export function createTestsPanel(
   ) {
     const changed = locale !== language;
     locale = language;
+    if (element !== subject) reset();
+    subject = element;
     const mapping = metadata?.mapping;
     const analysis = inspection?.analysis;
+    const failed = [analysis, snapshot].find((item) => item?.state === 'FAILED');
     if (
       !request ||
       !metadata ||
       metadata.redacted ||
       mapping?.status !== 'VERIFIED' ||
-      !inspection ||
-      inspection.elementId !== mapping.elementId ||
-      inspection.revision !== mapping.revision ||
-      !snapshot ||
-      snapshot.state === 'FAILED' ||
-      analysis?.state === 'FAILED' ||
-      analysis?.state === 'STALE' ||
-      analysis?.cache === 'stale'
+      (failed && !temporary(failed.error))
     ) {
       reset();
       status.textContent = label(locale, metadata?.redacted ? 'private' : 'unmapped');
       return;
     }
-    if (identity !== inspection.requestId) reset();
-    identity = inspection.requestId;
-    if (snapshot.state !== 'READY' || analysis?.state !== 'READY') {
-      status.textContent = label(locale, 'waiting');
+    const usable =
+      !failed &&
+      !!snapshot &&
+      inspection?.elementId === mapping.elementId &&
+      inspection.revision === mapping.revision &&
+      analysis?.state !== 'STALE' &&
+      analysis?.cache !== 'stale';
+    if (!usable || snapshot.state !== 'READY' || analysis?.state !== 'READY') {
+      // After its tab was left, the screen is built again. Until then it must not take any input.
+      if (shown && !draft?.signal.aborted) return hold(failed?.error ?? undefined);
+      // The cases of every function stay until the next list shows that their source changed.
+      status.textContent = label(locale, usable ? 'waiting' : 'unmapped');
       list.replaceChildren();
       host.hidden = back.hidden = true;
       key = '';
@@ -479,6 +561,7 @@ export function createTestsPanel(
       draft?.abort();
       return;
     }
+    identity = inspection.requestId;
     const controls = metadata.source ? controlsAt(snapshot.items, metadata.source) : [];
     suggestions = suggestedEndpoints(controls);
     if (metadata.source) live.update(element, controls, language, snapshot.requestId);
@@ -487,23 +570,71 @@ export function createTestsPanel(
       if (changed) render();
       return;
     }
-    draft?.abort();
     key = snapshot.requestId;
-    loadTargets(request);
+    loadTargets(request, !draft?.signal.aborted);
   }
-  function loadTargets(fetch: NonNullable<typeof request>) {
+  /**
+   * Editing any file starts a new analysis. Keep the target, its cases and an approved run on
+   * screen until that analysis shows whether their source changed.
+   */
+  function hold(error: string | undefined) {
+    live.reset();
+    key = '';
+    epoch++;
+    failure = error;
+    if (error) return settle();
+    if (refresh) return;
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    refresh = { done, finish };
+  }
+  /** Continue with a new analysis of the same source. Otherwise the screen is built again. */
+  function renew(report: TestReport) {
+    const target = report.targets.find((item) => isTestable(item) && identityOf(item) === selected);
+    if (!shown || !target || graph !== report.graph) return false;
+    if (shown.locale !== locale && !approvalRunning(host)) return false;
+    Object.assign(shown.report, report);
+    Object.assign(shown.target, target);
+    result = shown.report;
+    shown.renew?.();
+    return true;
+  }
+  /** A list can be refused while an earlier request ends. Nothing else would ask for it again. */
+  async function readTargets(fetch: NonNullable<typeof request>, run: number) {
+    for (const delay of [200, 400, 800]) {
+      const report = await fetch(key, identity);
+      if (report || run !== epoch) return report;
+      await new Promise((done) => window.setTimeout(done, delay));
+      if (run !== epoch) return;
+    }
+    return fetch(key, identity);
+  }
+  /** `keep` leaves the target on screen while the list is read. */
+  function loadTargets(fetch: NonNullable<typeof request>, keep = false) {
     const run = ++epoch;
-    loading = true;
-    result = undefined;
-    render();
-    void fetch(key, identity).then((report) => {
+    const kept = keep && !!shown;
+    if (!kept) {
+      loading = true;
+      result = undefined;
+      render();
+    }
+    void readTargets(fetch, run).then((report) => {
       if (run !== epoch) return;
       loading = false;
-      if (!report || graph !== report.graph) {
+      failure = undefined;
+      if (kept && report && renew(report)) return settle();
+      if (!report) {
+        // An approved action checks its files itself. Otherwise nothing shows that the cases on
+        // screen still match their source, so they wait for the next list.
+        if (approvalRunning(host)) return settle();
+        close();
+      } else if (graph !== report.graph) {
         close();
         reviews.clear();
       }
-      graph = report?.graph;
+      graph = report?.graph ?? graph;
       result = report;
       render();
     });

@@ -9,6 +9,7 @@ import { words } from './qa-cases.js';
 import { apiFixturesPanel, type suggestedEndpoints } from './api-fixtures-panel.js';
 import type { LocalSetup } from './api-fixtures.js';
 import {
+  approvalRunning,
   approvalUnavailable,
   connectionMessage,
   draftCode,
@@ -32,6 +33,7 @@ export function draftPanel(
   signal: AbortSignal,
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
+  onRenew: (renew: () => void) => void,
   ask?: (question: string) => void,
   suggestions: ReturnType<typeof suggestedEndpoints> = [],
   open?: (source: SourceReference, revision?: string) => Promise<void>,
@@ -611,6 +613,11 @@ export function draftPanel(
     if (focused) reveal(box);
   }
   start();
+  // The setup and the cases stay. A draft of the earlier analysis can no longer be approved.
+  onRenew(() => {
+    const outdated = box.dataset['stage'] !== 'idle' || box.querySelector('[role=alert]');
+    if (outdated && !work && !approvalRunning(box)) start();
+  });
   return () => {
     if (last !== review.locked) {
       last = review.locked;

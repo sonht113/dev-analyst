@@ -166,7 +166,11 @@ export function createScreenService(options: {
   const drafting = new Map<string, AbortController>();
   const previews = new Map<string, { next?: Request }>();
   const draftsStarted = new Map<string, number[]>();
-  const testing = new Map<string, { controller: AbortController; requestId: string }>();
+  /** `signal` also ends with the selection, so a request for an earlier one blocks nothing. */
+  const testing = new Map<
+    string,
+    { controller: AbortController; signal: AbortSignal; requestId: string }
+  >();
   function clearView(client: string) {
     options.testActions?.revoke(client);
     testing.get(client)?.controller.abort();
@@ -272,7 +276,7 @@ export function createScreenService(options: {
       if (previous?.requestId === draft.requestId) previous.controller.abort();
       return;
     }
-    if (previous && !previous.controller.signal.aborted) return reply(undefined, 'ANALYSIS_BUSY');
+    if (previous && !previous.signal.aborted) return reply(undefined, 'ANALYSIS_BUSY');
     if (draft && !(draft.action === 'preview' && draft.local) && (!ai.enabled || !ai.generateTests))
       return reply(undefined, 'AI_DISABLED');
     if (draft?.action === 'generate') {
@@ -290,8 +294,8 @@ export function createScreenService(options: {
       if (draft?.action !== 'generate') delete view.testGrant;
     }
     const task = new AbortController();
-    testing.set(client, { controller: task, requestId });
     const signal = AbortSignal.any([selection.signal, task.signal]);
+    testing.set(client, { controller: task, signal, requestId });
     try {
       // Discovery also reads type dependencies and test manifests outside the screen graph.
       if (
@@ -340,13 +344,16 @@ export function createScreenService(options: {
           )?.edge.scope;
         if (!target || !range || !report?.review || !report.graph) return reply();
         const validate = sourceValidator(options.workspaceRoot, options.access);
-        const current = async (output?: string, savedHash?: string) =>
+        const selected = () =>
           !signal.aborted &&
           views.get(client) === view &&
           runs.includes(view.run) &&
           runs.includes(scope.run) &&
           options.fileSelection?.(client, intent.inspection, request.route)?.signal ===
-            selection.signal &&
+            selection.signal;
+        /** An approved action outlives this selection, but not a change of its source. */
+        const current = async (output?: string, savedHash?: string, started = false) =>
+          (started || selected()) &&
           (await validate(result.hashes, result.missing, result.sourceAliases)) &&
           !!view.testDependencies &&
           (await view.testDependencies(

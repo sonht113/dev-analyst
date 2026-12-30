@@ -3,6 +3,8 @@ import type { createComponentClient } from './component-client.js';
 import { inlineCode, paintBlock } from './code-view.js';
 import { comparisonPanel } from './comparison-panel.js';
 import {
+  analysisOf,
+  approvalRunning,
   approvalUnavailable,
   connectionMessage,
   draftCode,
@@ -45,7 +47,8 @@ export interface UnitSession {
     /** Result of the fault detection, if it was used. */
     faults: string;
     draft: ReadyDraft;
-    report: TestReport;
+    /** The analysis that the approval belongs to. A later analysis needs a new approval. */
+    analysis: string;
     /** When the approval was prepared. The bridge forgets it after five minutes. */
     since: number;
   };
@@ -193,6 +196,10 @@ export function unitPanel(options: {
   ask: ((question: string) => void) | undefined;
   /** Read the target list again. Cases stay when the source is unchanged. */
   reload: () => void;
+  /** False while the element is analysed again. Requests then wait for the new analysis. */
+  settled: () => boolean;
+  /** Receives what to do once the same source was analysed again. */
+  onRenew: (renew: () => void) => void;
 }) {
   const { host, locale, target, review, session, report, request, signal, open, ask } = options;
   const { plan, rows } = review;
@@ -245,6 +252,8 @@ export function unitPanel(options: {
   let stage: 'edit' | 'work' | 'payload' | 'retry' | 'ready' = 'edit';
   let work: AbortController | undefined;
   let closeApproval: (() => void) | undefined;
+  /** The approval in progress belongs to an earlier analysis and cannot be used again. */
+  let expired = false;
   let seen = session.last?.run.observedAt;
 
   function link(parent: HTMLElement, source: SourceReference): HTMLElement {
@@ -842,7 +851,8 @@ export function unitPanel(options: {
   function begin() {
     if (work) return;
     const last = current();
-    if (last && last.report === report && performance.now() - last.since < 270000)
+    const usable = options.settled() && last?.analysis === analysisOf(report);
+    if (last && usable && performance.now() - last.since < 270000)
       return approve(last.draft, last.since);
     preview(!session.naming || !report.generation || !!last);
   }
@@ -1074,6 +1084,8 @@ export function unitPanel(options: {
   function approve(draft: ReadyDraft, since: number) {
     const locked = review.locked;
     if (!locked || !draft.actions || closeApproval || signal.aborted) return;
+    const analysis = analysisOf(report);
+    expired = false;
     closeApproval = openApproval({
       parent: host,
       locale,
@@ -1084,6 +1096,7 @@ export function unitPanel(options: {
       current: () => !signal.aborted && review.locked === locked,
       closed(failure) {
         closeApproval = undefined;
+        if (expired) edit();
         if (failure) say(approvalUnavailable(locale), 'error');
       },
       message({ status: text, saved, duplicate, run, others, faults }) {
@@ -1093,7 +1106,7 @@ export function unitPanel(options: {
         if (run) seen = run.observedAt;
         coverage.update(run, !run && duplicate);
         comparison.ran(run);
-        if (run) session.last = { cases: locked, run, others, faults, draft, report, since };
+        if (run) session.last = { cases: locked, run, others, faults, draft, analysis, since };
         else delete session.last;
         if (run && !known) {
           // The rows show the new result, so the approval page is no longer needed.
@@ -1108,6 +1121,11 @@ export function unitPanel(options: {
     });
   }
 
+  options.onRenew(() => {
+    if (closeApproval && approvalRunning(host)) expired = true;
+    else if (closeApproval || (stage !== 'edit' && stage !== 'work')) edit();
+    else if (stage === 'edit') refresh();
+  });
   host.dataset['stage'] = 'edit';
   draw();
   const last = current();

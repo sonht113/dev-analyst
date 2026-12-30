@@ -154,6 +154,92 @@ it('saves and runs with one approval, then updates and runs the changed case the
   }
 }, 60000);
 
+it('finishes an approved action after a new analysis, but not after a source change or a stop', async () => {
+  const root = await mkdtemp(resolve('tests/fixtures/.test-approval-'));
+  const source = { include: ['*.ts'], exclude: [], writeTests: true, runTests: true };
+  const parent = 'http://localhost:5173';
+  let port = 0;
+  const actions = createTestActions(root, createWorkspaceAccess(root, source), source, () => port);
+  const bridge = await startLocalBridge({
+    testActions: actions,
+    settings: bridgeOptionsSchema.parse({ port: 0 }),
+    origins: () => [parent],
+    onEvent: () => undefined,
+    onError: (e) => {
+      throw e;
+    },
+  });
+  port = bridge.port;
+  const post = poster(port, parent);
+  const target = {
+    id: randomUUID(),
+    name: 'fee',
+    kind: 'unit' as const,
+    reason: 'standalone' as const,
+    revision: '1'.repeat(64),
+    via: [],
+    manifests: [],
+    tests: [],
+    source: { file: 'fee.ts', start: { line: 1, column: 17 }, end: null },
+  };
+  /** Opens the approval page. `check` answers whether the reviewed source still matches. */
+  async function open(check: (savedHash?: string, started?: boolean) => boolean) {
+    const cases = [{ id: 'R1', input: '[50]', expected: '20' }];
+    const names = { suite: 'fee', cases: [{ id: 'R1', title: 'fee(50) → 20' }] };
+    const draft: ReadyDraft = {
+      stage: 'ready',
+      target: target.id,
+      grant: randomUUID(),
+      destination: null,
+      ...buildVitestDraft(target, cases, names),
+    };
+    await rm(join(root, draft.file), { force: true });
+    actions.register('user', draft, async (hash, started) => check(hash, started));
+    const key = /name="key" value="([^"]+)"/.exec(await post(true, draft.grant))?.[1];
+    if (!key) throw Error('Missing approval');
+    return { key, file: join(root, draft.file) };
+  }
+  try {
+    await writeFile(join(root, 'package.json'), '{"type":"module"}');
+    await writeFile(
+      join(root, 'fee.ts'),
+      'export function fee(total: number) {\n  return 20;\n}\n',
+    );
+    // The selection ends right after the click: before the save, and again before the run.
+    let live = true;
+    const kept = await open((_hash, started) => {
+      if (started) {
+        live = false;
+        actions.revoke('user');
+      }
+      return !!started || live;
+    });
+    const finished = await post(false, kept.key);
+    expect(finished).toContain('1/1 passed');
+    // Its keys are gone, so the page offers nothing that could be refused.
+    expect(finished).not.toContain('name="key"');
+    expect(actions.saved('user')).toBeUndefined();
+
+    const early = await open(() => true);
+    actions.revoke('user');
+    expect(await post(false, early.key)).toBe('403');
+    await expect(readFile(early.file)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const changed = await open((_hash, started) => !started);
+    expect(await post(false, changed.key)).toContain('Source changed');
+    await expect(readFile(changed.file)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const stopped = await open((hash) => {
+      if (hash) actions.stop();
+      return true;
+    });
+    expect(await post(false, stopped.key)).not.toContain('1/1 passed');
+  } finally {
+    await bridge.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 60000);
+
 it.each([false, true])(
   'requires isolated one-use approval and rechecks the exact original with merge permission %s',
   async (mergeTests) => {

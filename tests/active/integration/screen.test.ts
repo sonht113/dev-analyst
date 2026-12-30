@@ -939,6 +939,65 @@ export function App(){return <main><Editor onSave={()=>{}}/></main>}`,
   expect(answer()?.tests?.targets[0]).not.toHaveProperty('possibleForm');
 });
 
+it('lists targets for a new inspection while the list of the previous one is still ending', async () => {
+  const f = await project();
+  const code = `import {price} from './price';
+export function App(){return <main><b>{price(2)}</b></main>}`;
+  await f.edit('src/price.ts', 'export function price(n:number){return n+1}');
+  await f.edit(file, code);
+  const start = { line: 2, column: 1 };
+  const selections = new Map<string, AbortController>();
+  const current = session(f, { enabled: false }, 16384, undefined, (_client, id) => {
+    const signal = selections.get(id)?.signal;
+    return (
+      signal && {
+        source: {
+          file,
+          start: { line: 2, column: code.split('\n')[1]!.indexOf('<b>') + 1 },
+          end: null,
+        },
+        revision: sha(code),
+        signal,
+        component: { file, start, end: null },
+        placement: { ancestors: [], instance: null },
+      }
+    );
+  });
+  const { last } = await current.describe('App', file, 2, 1, undefined, 'controls');
+  function list() {
+    const inspection = randomUUID();
+    const requestId = randomUUID();
+    const selection = new AbortController();
+    selections.set(inspection, selection);
+    current.service.request('browser', {
+      ...componentRequestSchema.parse({
+        requestId,
+        component: { name: 'App', file, start },
+        revision: sha(code),
+        ancestors: [],
+        instance: null,
+        explore: 'controls',
+        tests: { inspection, snapshot: last?.requestId },
+      }),
+      route: { pathname: '/', hashPath: null },
+    });
+    return {
+      selection,
+      answer: () => current.components.find((item) => item.requestId === requestId),
+    };
+  }
+  // Without a page index the first list keeps waiting, so the others arrive while it is open.
+  const first = list();
+  const second = list();
+  await expect.poll(second.answer).toMatchObject({ state: 'FAILED', error: 'ANALYSIS_BUSY' });
+  first.selection.abort();
+  const third = list();
+  current.open();
+  await expect.poll(third.answer, { timeout: 12000 }).toMatchObject({ state: 'READY' });
+  expect(third.answer()?.tests?.targets.map(({ name }) => name)).toContain('price');
+  await expect.poll(first.answer).toMatchObject({ state: 'FAILED', error: 'SOURCE_CHANGED' });
+});
+
 it('returns the enclosing component only to the live selection and narrows blocked blocks', async () => {
   const f = await project();
   const filler = '  // 注文🍀' + 'x'.repeat(60) + '\n';

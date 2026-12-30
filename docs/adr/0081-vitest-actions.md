@@ -20,3 +20,5 @@ Both permissions default off. Use only with trusted local dependencies and appli
 ## Update · 2026-12-29 · One approval
 
 [ADR 0098](0098-one-approval-to-save-and-run.md) replaces the separate approval for running a file that was just saved. With `source.runTests`, approving the file saves and runs it. Running a file again and checking fault detection still need their own approval. The permissions and all checks above are unchanged.
+
+Under [ADR 0099](0099-keep-target-during-new-analysis.md), an action that the user approved no longer ends when the browser analyses the element again. It still ends when its page closes or when the source, a dependency or the test file changes.
