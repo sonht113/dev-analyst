@@ -22,4 +22,4 @@ Suggestions describe inferred behavior and cannot establish correctness, runtime
 
 ## Update · 2026-12-29 · Several functions in one session
 
-[ADR 0098](0098-one-approval-to-save-and-run.md) changes two points for functions. The main button confirms the cases, so there is no separate confirmation. Switching to another function keeps the cases and results of the first one until its source changes or the Inspector closes.
+[ADR 0098](0098-one-approval-to-save-and-run.md) changes two points for functions. The main button confirms the cases, so there is no separate confirmation. Switching to another function keeps the cases and results of the first one until its source changes or the Inspector closes. [ADR 0099](0099-keep-target-during-new-analysis.md) also keeps them when an unrelated file changes.

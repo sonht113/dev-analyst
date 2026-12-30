@@ -1,5 +1,17 @@
 # DevAnalyst progress
 
+## Unit Test keeps its screen · 2026-12-29
+
+Full verification on `6ffaa40` passed all 30 jobs, but two of them only after a rerun. In one, the function screen disappeared while an approved test was being saved and run. The cause was reproduced locally: any new analysis of the selected element, for example after saving an unrelated file, dropped the open function, its cases and the run. They now stay while the source of the function is unchanged, and an approved action finishes ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). Which event started the new analysis on the runner is still unknown. Failed browser tests now record bridge event names, so the next occurrence should show it.
+
+That record already helped once. The first complete browser run of this fix had one failure: outdated cases stayed on screen after their source had changed. The bridge had refused the new target list as busy because of a request that was already cancelled, and nothing asked again. Both sides are fixed. A second complete run showed that a function could be typed into while its reopened tab was still loading, and the text was lost. It now stays hidden until it is ready. The same refusal could leave the function list empty before this work, which may explain the list that once did not appear within 20 seconds. That is not confirmed, so C2 still watches for it.
+
+The other failed job edited a file with hot reload, and the page kept the old content. It is not related to this change, passed on the rerun and has not been diagnosed.
+
+On macOS with Node 26.13.1, 1,095 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, the package checks and the website build passed. The last complete browser run passed 163 of 164 tests. The other one opens a Next.js route for the first time and allows five seconds, but webpack needed about that long to compile it. It does not use the Unit Test tab, and it passed five of five repeats alone.
+
+Two earlier unit runs shared the machine with other suites and failed. One had two timeouts at a load of about 50 on eight cores. In the other, two processes migrated the same old cache at once, and one fell back to memory. SQLite waits at most 500 ms for a lock, so a loaded machine can cause this, and [ADR 0010](adr/0010-persistent-analysis-cache.md) allows the fallback. That test passed alone six times and in the three later complete runs. Windows, Vite 7 and the independent builds were not run locally.
+
 ## Simpler Unit Test tab · 2026-12-29
 
 The owner found the tab too complicated after trying it, and approved a mockup. Testing a function now takes one screen and one approval, which saves and runs the file. Changing an expected result updates the generated test in place, and tests written by hand are never edited. See [ADR 0098](adr/0098-one-approval-to-save-and-run.md) and [the guide](inspector-ui.md#test-một-hàm).

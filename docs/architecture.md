@@ -1,6 +1,6 @@
 # DevAnalyst architecture
 
-[ADR 0098](adr/0098-one-approval-to-save-and-run.md) saves and runs a reviewed test with one approval and updates generated expectations in place. The page still receives only the outcome, and tests written by hand are never edited.
+[ADR 0098](adr/0098-one-approval-to-save-and-run.md) saves and runs a reviewed test with one approval and updates generated expectations in place. The page still receives only the outcome, and tests written by hand are never edited. [ADR 0099](adr/0099-keep-target-during-new-analysis.md) keeps the open target and an approved run when the element is analysed again and the reviewed source is the same.
 
 [ADR 0097](adr/0097-request-trace-evidence.md) gives each traced request a status and the source position behind every assumption about its address. The analyzer decides the status, and the browser only displays it.
 

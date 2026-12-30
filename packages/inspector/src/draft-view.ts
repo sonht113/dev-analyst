@@ -73,6 +73,9 @@ export function connectionMessage(error: string, locale: DisplayLanguage, provid
   }
 }
 
+/** Selecting the same element again changes the inspection, but can keep the component snapshot. */
+export const analysisOf = (report: TestReport) => report.snapshot + '@' + report.inspection;
+
 /** Ask the bridge for a draft. Accept only an answer to exactly this review and request. */
 export async function requestDraft(options: {
   request: ReturnType<typeof createComponentClient>['testTargets'];
@@ -183,6 +186,7 @@ export function openApproval(options: {
     )
       return;
     window.clearTimeout(timeout);
+    dialog.toggleAttribute('data-running', 'running' in data && data.running === true);
     const saved = 'saved' in data && data.saved === true;
     const duplicate = 'duplicate' in data && data.duplicate === true;
     options.message({
@@ -204,6 +208,10 @@ export function openApproval(options: {
           : '',
     });
   }
+  // Every page of the bridge reports its state while it loads. A refused approval does not.
+  frame.onload = () => {
+    if (dialog.hasAttribute('data-running')) dispose(true);
+  };
   const timeout = window.setTimeout(() => dispose(true), 10000);
   close.onclick = () => dispose();
   dialog.oncancel = () => dispose();
@@ -220,6 +228,9 @@ export function openApproval(options: {
   }
   return open ? () => dispose() : undefined;
 }
+
+/** An action the user approved is in progress, so closing its page would end it. */
+export const approvalRunning = (host: HTMLElement) => !!host.querySelector('dialog[data-running]');
 
 export function approvalUnavailable(locale: DisplayLanguage) {
   return words(locale).t(

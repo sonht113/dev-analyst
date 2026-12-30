@@ -81,10 +81,10 @@ export async function testDraft(options: {
   plan: TestPlan;
   graph: string;
   signal: AbortSignal;
-  current: (output?: string, savedHash?: string) => Promise<boolean>;
+  current: (output?: string, savedHash?: string, started?: boolean) => Promise<boolean>;
   register?: (
     draft: Extract<TestDraft, { stage: 'ready' }>,
-    validate: (savedHash?: string) => Promise<boolean>,
+    validate: (savedHash?: string, started?: boolean) => Promise<boolean>,
     plan: (original: string) => VitestMerge,
     mutants?: (source: string) => MutationPlan,
   ) => void;
@@ -130,12 +130,12 @@ export async function testDraft(options: {
   // proposed relative import ambiguous in a real runner.
   const siblings = [range.file.replace(/\.tsx?$/, '.js')];
   if (range.file.endsWith('.tsx')) siblings.push(range.file.slice(0, -1));
-  async function current(output?: string, savedHash?: string) {
+  async function current(output?: string, savedHash?: string, started?: boolean) {
     const access = await options.access;
     for (const path of siblings) {
       if (await access.sourcePath(resolve(options.workspaceRoot, path))) return false;
     }
-    return options.current(output, savedHash);
+    return options.current(output, savedHash, started);
   }
   const rows = request.action === 'preview' ? request.cases : prior?.input.cases;
   const language = request.action === 'preview' ? request.language : prior?.input.language;
@@ -175,7 +175,7 @@ export async function testDraft(options: {
     };
     options.register?.(
       ready,
-      (hash) => current(file, hash),
+      (hash, started) => current(file, hash, started),
       (original) => planVitestMerge(original, file, target, input.cases, names),
       // Only standalone functions qualify. Changed effects could reach real systems.
       target.kind === 'unit' && target.reason === 'standalone' && !target.async

@@ -21,7 +21,8 @@ type State = 'conflict' | 'denied' | 'stale' | 'absent' | 'saved' | VitestMerge[
 const digest = (code: string) => createHash('sha256').update(code).digest('hex');
 interface Session {
   draft: ReadyDraft & { subject?: string };
-  check: (savedHash?: string) => Promise<boolean>;
+  /** Once the user approved an action, only the source it was approved for has to match. */
+  check: (savedHash?: string, started?: boolean) => Promise<boolean>;
   plan: ((original: string) => VitestMerge) | undefined;
   preview?: { original: string; change: VitestMerge };
   savedHash?: string;
@@ -33,6 +34,8 @@ interface Session {
   mutants: ((source: string) => MutationPlan) | undefined;
   mutation?: MutationReport;
   writing?: { hash: string; until: number };
+  /** The user approved an action of this session and it has not finished. */
+  started?: boolean;
 }
 
 /** The file on disk is the reviewed one: just saved, or it already had every approved case. */
@@ -49,11 +52,17 @@ export function createTestActions(
 ) {
   const sessions = new Map<string, Session>();
   let busy = false;
+  let running: Session | undefined;
+  /**
+   * Withdraw the approval of a client. The browser analyses its element again whenever any source
+   * file changes, so an action in progress continues. It still ends when its page closes or its
+   * own source changes, and it offers no further action.
+   */
   function revoke(client: string) {
     const session = sessions.get(client);
     if (session) {
       clearTimeout(session.timer);
-      session.controller.abort();
+      if (!session.started) session.controller.abort();
     }
     sessions.delete(client);
   }
@@ -102,9 +111,9 @@ export function createTestActions(
     const policy = await access;
     const path = resolve(root, draft.file);
     if (
-      !(await check(session.savedHash)) ||
+      !(await check(session.savedHash, session.started)) ||
       controller.signal.aborted ||
-      session.expires <= Date.now()
+      (!session.started && session.expires <= Date.now())
     )
       return 'stale';
     if (
@@ -172,8 +181,8 @@ export function createTestActions(
     const render = (state: State | 'error' | 'busy', action?: Action) => {
       const result = runnable(state) ? session.result : undefined;
       // A fault is only informative when every test passed on the original source.
-      const actions: Action[] = action ? [action] : [];
-      if (action === 'run' && session.mutants && passed(result)) actions.push('mutate');
+      const actions: Action[] = action && [...sessions.values()].includes(session) ? [action] : [];
+      if (actions.includes('run') && session.mutants && passed(result)) actions.push('mutate');
       const decisions = actions.map((action) => ({ key: randomUUID(), origin, action }));
       session.decisions = decisions;
       renderTestReview(response, {
@@ -195,6 +204,11 @@ export function createTestActions(
     response.once('close', () => disconnected.abort());
     const signal = AbortSignal.any([controller.signal, disconnected.signal]);
     try {
+      if (!review) {
+        // The user approved exactly this source and file, so both must still match from here on.
+        session.started = true;
+        running = session;
+      }
       let state = await inspect(session);
       if (!review && decision && !signal.aborted) {
         const preview = session.preview;
@@ -249,7 +263,7 @@ export function createTestActions(
                 after: change.addition,
                 references: new Map(),
                 signal,
-                validateSnapshot: session.check,
+                validateSnapshot: () => session.check(undefined, true),
               },
               false,
               signal,
@@ -294,6 +308,8 @@ export function createTestActions(
       render('error');
     } finally {
       busy = false;
+      running = undefined;
+      delete session.started;
     }
   }
   return {
@@ -320,6 +336,7 @@ export function createTestActions(
     handle,
     stop() {
       for (const client of sessions.keys()) revoke(client);
+      running?.controller.abort();
     },
   };
 }

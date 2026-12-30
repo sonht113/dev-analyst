@@ -349,14 +349,14 @@ export function renderTestReview(
       : ''
   }
   <script nonce="${nonce}">
-  function notify(status,saved=false,run=null,duplicate=false,others=0,faults=''){
-    parent.postMessage({type:'devanalyst.test',saved,run,duplicate,others,faults,status},${JSON.stringify(origin)});
+  function notify(status,saved=false,run=null,duplicate=false,others=0,faults='',running=false){
+    parent.postMessage({type:'devanalyst.test',saved,run,duplicate,others,faults,status,running},${JSON.stringify(origin)});
   }
   notify(${JSON.stringify(message)},${state === 'saved'},${JSON.stringify(run)},${state === 'duplicate'},${old?.failed ?? 0},${JSON.stringify(mutationSummary)});
   ${approvalScript}
   for(const form of document.querySelectorAll('form')){
     const b=form.querySelector('button');
-    guardApproval(form,b,null,()=>{for(const other of document.querySelectorAll('button'))other.disabled=true;b.textContent=form.dataset.progress;notify(form.dataset.progress);});
+    guardApproval(form,b,null,()=>{for(const other of document.querySelectorAll('button'))other.disabled=true;b.textContent=form.dataset.progress;notify(form.dataset.progress,false,null,false,0,'',true);});
   }
   </script></body></html>`);
 }

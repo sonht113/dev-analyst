@@ -145,7 +145,7 @@ Mục **Tùy chọn** có các phần ít dùng hơn:
 | **Nguồn và test liên quan**          | Cần xem khai báo, đường dẫn từ JSX tới hàm và các file test cạnh module.                       |
 | **So đáp án với source**             | Muốn biết [điều kiện nào gây lệch](#so-đáp-án-với-source). Khi có ca sai, nút nằm dưới các ca. |
 
-Khi chuyển sang hàm khác hoặc tab khác, các ca và kết quả vẫn được giữ. Chúng nằm trong bộ nhớ trình duyệt và mất khi đóng Inspector hoặc khi mã nguồn thay đổi.
+Khi chuyển sang hàm khác hoặc tab khác, các ca và kết quả vẫn được giữ. Bạn cũng có thể lưu file khác trong lúc nhập ca hoặc chờ test chạy. Các ca nằm trong bộ nhớ trình duyệt và mất khi đóng Inspector, khi chọn phần tử khác hoặc khi mã nguồn của hàm thay đổi.
 
 Đọc ghi chú cạnh tên hàm nếu có. Import file có thể chạy thêm mã khởi tạo, hoặc kết quả có thể đổi theo múi giờ của máy.
 
@@ -300,7 +300,7 @@ Hộp duyệt hiện đường dẫn, mã sẽ ghi và một nút. Tên nút cho
 | **Cập nhật file và chạy** | Kết quả mong đợi của ca đã ghi trước đó thay đổi. Hộp duyệt hiện dòng cũ và mới. |
 | **Chạy Vitest**           | File đã có đủ các ca. Không ghi thêm gì.                                         |
 
-Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết hạn sau 5 phút, khi đó hãy tạo lại. Bấm **Đóng** để giữ nguyên dự án.
+Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết hạn sau 5 phút, khi đó hãy tạo lại. Hộp chưa bấm duyệt cũng tự đóng nếu có file nguồn vừa được lưu, vì nội dung có thể đã cũ. Bấm **Đóng** để giữ nguyên dự án.
 
 **Chỉ chạy trong dự án tin cậy**, vì mã dự án chạy với quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Dưới các ca có thể kèm độ phủ của file nguồn trong lượt chạy.
 
