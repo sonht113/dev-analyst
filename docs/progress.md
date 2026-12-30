@@ -8,7 +8,7 @@ That record already helped once. The first complete browser run of this fix had 
 
 The other failed job edited a file with hot reload, and the page kept the old content. It is not related to this change, passed on the rerun and has not been diagnosed.
 
-On macOS with Node 26.13.1, 1,095 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, the package checks and the website build passed. The last complete browser run passed 163 of 164 tests. The other one opens a Next.js route for the first time and allows five seconds, but webpack needed about that long to compile it. It does not use the Unit Test tab, and it passed five of five repeats alone.
+On macOS with Node 26.13.1, 1,095 unit and integration tests passed with 17 skips. Lint, type checks, both playground builds, the package checks and the website build passed. The last complete browser run passed 163 of 164 tests. The other one opens a Next.js route for the first time and allowed five seconds, but webpack needed about that long to compile it. It does not use the Unit Test tab, and it passed five of five repeats alone. It now waits up to 20 seconds, as for the first page.
 
 Two earlier unit runs shared the machine with other suites and failed. One had two timeouts at a load of about 50 on eight cores. In the other, two processes migrated the same old cache at once, and one fell back to memory. SQLite waits at most 500 ms for a lock, so a loaded machine can cause this, and [ADR 0010](adr/0010-persistent-analysis-cache.md) allows the fallback. That test passed alone six times and in the three later complete runs. Windows, Vite 7 and the independent builds were not run locally.
 

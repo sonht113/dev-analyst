@@ -680,7 +680,8 @@ for (const entry of [
       await page.keyboard.press('Escape');
       const navigationStarted = performance.now();
       await page.getByRole('link', { name: '注文42', exact: true }).click();
-      await expect(page.locator('#route-action')).toBeVisible();
+      // The development server compiles this route on its first visit.
+      await expect(page.locator('#route-action')).toBeVisible({ timeout: 20000 });
       await expect
         .poll(() =>
           page.evaluate(() => window.__DEVANALYST_BRIDGE__?.getSnapshot().serverRoute?.pathname),
