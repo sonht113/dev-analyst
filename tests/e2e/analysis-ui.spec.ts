@@ -3312,11 +3312,13 @@ test('IDE opens a library select from its inner element and finds the caller rul
     await writeFile(
       join(library, 'index.js'),
       `import {createElement,forwardRef,useImperativeHandle,useRef} from 'react';
-      export const Select=forwardRef(({options=[],onChange,value},ref)=>{
+      export const Select=forwardRef(({options=[],onChange,value,showSearch},ref)=>{
         const root=useRef(null);
         useImperativeHandle(ref,()=>({focus(){},nativeElement:root.current}));
-        return createElement('div',{className:'select-root',ref:root},
-          createElement('span',{className:'inner',onClick:()=>onChange?.(options[0]?.value)},String(value)));
+        return createElement('div',{className:'select-root',ref:root,style:{position:'relative'}},
+          createElement('span',{className:'inner',onClick:()=>onChange?.(options[0]?.value)},String(value)),
+          // The search box of the real control covers its value.
+          showSearch&&createElement('input',{className:'search',style:{position:'absolute',inset:0}}));
       });`,
     );
     await writeFile(
@@ -3340,7 +3342,8 @@ test('IDE opens a library select from its inner element and finds the caller rul
       const days=[1,2,3];
       export default function App(){const [from,setFrom]=useState(1);const [to,setTo]=useState(2);
         return <main><Field value={from} onChange={setFrom} options={days.map(value=>({value,disabled:!isEven(value)}))}/>
-        <Field value={to} onChange={setTo} options={days.map(value=>({value,disabled:!isLater(from,value)}))}/></main>}`,
+        <Field value={to} onChange={setTo} showSearch options={days.map(value=>({value,disabled:!isLater(from,value)}))}/>
+        <div data-private><Field value={to} onChange={setTo} showSearch options={[]}/></div></main>}`,
     );
     await start('standard', undefined, 'ide', false, false, undefined, false);
     await page.goto(url);
@@ -3356,15 +3359,16 @@ test('IDE opens a library select from its inner element and finds the caller rul
         const data = window.__DEVANALYST_INSPECTOR__?.getSnapshot().metadata;
         return [data?.tag, data?.mapping.status];
       });
-    for (const [index, rule, other] of [
-      [0, 'isEven', 'isLater'],
-      [1, 'isLater', 'isEven'],
+    await page.locator('.search').first().fill('typed search');
+    for (const [inner, tag, rule, other] of [
+      ['.inner', 'span', 'isEven', 'isLater'],
+      ['.search', 'input', 'isLater', 'isEven'],
     ] as const) {
       await page
-        .locator('.inner')
-        .nth(index)
+        .locator(inner)
+        .first()
         .click({ modifiers: ['Alt'] });
-      await expect.poll(metadata).toEqual(['span', 'UNKNOWN']);
+      await expect.poll(metadata).toEqual([tag, 'UNKNOWN']);
       await card.locator('[data-inspect=select]').click();
       await expect.poll(metadata).toEqual(['div', 'VERIFIED']);
       await expect(card.locator('[data-inspect=select]')).toBeHidden();
@@ -3373,8 +3377,16 @@ test('IDE opens a library select from its inner element and finds the caller rul
       await expect(targets.first()).toHaveAttribute('aria-label', rule);
       await expect(targets.first()).toHaveAttribute('data-kind', 'unit');
       await expect(targets.filter({ hasText: other })).toHaveCount(0);
+      // What was typed into the search box stays out of the Inspector.
+      await expect(card).not.toContainText('typed search');
       await page.keyboard.press('Escape');
     }
+    await page
+      .locator('.search')
+      .last()
+      .click({ modifiers: ['Alt'] });
+    await expect.poll(metadata).toEqual(['input', 'UNKNOWN']);
+    await expect(card.locator('[data-inspect=select]')).toBeHidden();
   } finally {
     await server.close();
     await writeFile(file, original);

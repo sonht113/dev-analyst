@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function setup() {
+function setup(component = false) {
   let graph = 'c'.repeat(64);
   const target = (): TestTarget => ({
     id: crypto.randomUUID(),
@@ -47,7 +47,8 @@ function setup() {
     source,
     revision,
     via: [source],
-    kind: 'unit',
+    kind: component ? 'component' : 'unit',
+    ...(component ? { renderButton: true as const } : {}),
     reason: 'standalone',
     manifests: [{ file: 'package.json', runners: ['vitest'] }],
     tests: [],
@@ -301,6 +302,124 @@ it('finishes an approved run during a new analysis and then needs a new approval
   again();
   await vi.waitFor(() => expect(unit()?.querySelector('dialog')).toBeNull());
   expect(unit()?.dataset['stage']).toBe('edit');
+});
+
+it('says why an unconfirmed approval closed until the next action', async () => {
+  const { openUnit, unit, lose, again, approval, send, main, field } = setup();
+  const status = () => unit()?.querySelector('.test-actions [role=status]')?.textContent;
+  const closed = (button: string) =>
+    `The code was analyzed again, so the review closed. Choose “${button}” to review again.`;
+  await openUnit();
+  await approval();
+  // One save can start more than one analysis. A later one must not remove the reason.
+  for (let count = 0; count < 2; count++) {
+    lose();
+    again();
+    await vi.waitFor(() => expect(unit()?.querySelector('dialog')).toBeNull());
+    await settled();
+    expect(status()).toBe(closed('Create test'));
+  }
+  field().value = '26';
+  field().dispatchEvent(new Event('input', { bubbles: true }));
+  expect(status()).toBe('');
+
+  await approval();
+  expect(status()).toBe('');
+  send({ saved: true, run: passing });
+  lose();
+  again();
+  await settled();
+  // Nothing was waiting for a review, so the result stays.
+  expect(status()).toBe('2/2 cases passed · fee.test.ts');
+  await approval();
+  lose();
+  again();
+  await vi.waitFor(() => expect(status()).toBe(closed('Run again')));
+  expect(main().disabled).toBe(false);
+});
+
+it.each(['before', 'after'])(
+  'keeps the reason when the bridge refuses a confirmed approval %s the new analysis',
+  async (order) => {
+    const { openUnit, unit, lose, again, approval, send } = setup();
+    const renew = async () => {
+      lose();
+      again();
+      await settled();
+    };
+    await openUnit();
+    await approval();
+    // A file was saved just before the click, so the key of this approval is no longer valid.
+    send({ status: 'Saving and running…', running: true });
+    const refuse = () => unit()?.querySelector('iframe')?.dispatchEvent(new Event('load'));
+    if (order === 'before') refuse();
+    await renew();
+    if (order === 'after') refuse();
+    expect(unit()?.querySelector('dialog')).toBeNull();
+    for (let count = 0; count < 2; count++) {
+      expect(unit()?.querySelector('.test-actions [role=status]')?.textContent).toBe(
+        'The code was analyzed again, so the review closed. Choose “Create test” to review again.',
+      );
+      await renew();
+    }
+  },
+);
+
+it('does not ask for another review of a file that was already saved', async () => {
+  const { openUnit, unit, lose, again, approval, send } = setup();
+  await openUnit();
+  const status = () => unit()?.querySelector('.test-actions [role=status]')?.textContent;
+  const renew = async () => {
+    lose();
+    again();
+    await vi.waitFor(() => expect(unit()?.querySelector('dialog')).toBeNull());
+    await settled();
+  };
+  await approval();
+  send({ status: 'Saving…', running: true });
+  send({ saved: true });
+  await renew();
+  expect(status()).toBe('');
+  // This page only reports, when it opens, that the file already has the code.
+  await approval();
+  send({ saved: true });
+  await renew();
+  expect(status()).toBe(
+    'The code was analyzed again, so the review closed. Choose “Run test” to review again.',
+  );
+});
+
+it('says why the draft of a component closed, also after a later analysis', async () => {
+  const { body, unit, update, lose, again } = setup(true);
+  const press = (name: string) => {
+    const button = [...body.querySelectorAll('button')].find((node) => node.textContent === name);
+    if (!button || button.disabled) throw Error('Cannot press ' + name);
+    button.click();
+  };
+  const draft = () => body.querySelector<HTMLElement>('.test-draft');
+  again();
+  update();
+  await vi.waitFor(() => expect(body.querySelector('.test-pick')).not.toBeNull());
+  body.querySelector<HTMLButtonElement>('.test-pick')?.click();
+  await vi.waitFor(() => expect(draft()).not.toBeNull());
+  expect(unit()).toBeNull();
+  press('Confirm cases');
+  press('Generate without AI');
+  await vi.waitFor(() => expect(draft()?.dataset['stage']).toBe('ready'));
+  press('Write file / Run Vitest');
+  expect(draft()?.querySelector('dialog')).not.toBeNull();
+  for (let count = 0; count < 2; count++) {
+    lose();
+    again();
+    await vi.waitFor(() => expect(draft()?.querySelector('dialog')).toBeNull());
+    await settled();
+    expect(draft()?.querySelector('[role=alert]')?.textContent).toBe(
+      'The code was analyzed again, so the draft closed. Create the draft again.',
+    );
+  }
+  press('Generate without AI');
+  await vi.waitFor(() => expect(draft()?.dataset['stage']).toBe('ready'));
+  expect(draft()?.querySelector('[role=alert]')).toBeNull();
 });
 
 it('repeats a dropped local request once the analysis is ready, but never an AI request', async () => {

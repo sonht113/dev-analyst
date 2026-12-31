@@ -254,6 +254,10 @@ export function unitPanel(options: {
   let closeApproval: (() => void) | undefined;
   /** The approval in progress belongs to an earlier analysis and cannot be used again. */
   let expired = false;
+  /** The user confirmed the open approval, so it no longer waits for a review. */
+  let confirmed = false;
+  /** A new analysis closed a review. Its reason stays on screen until the next action. */
+  let interrupted = false;
   let seen = session.last?.run.observedAt;
 
   function link(parent: HTMLElement, source: SourceReference): HTMLElement {
@@ -706,6 +710,7 @@ export function unitPanel(options: {
   /** Any change of a case ends the draft and the results that belong to the earlier cases. */
   function edited() {
     stop();
+    interrupted = false;
     if (stage !== 'edit') view('edit');
     if (session.last && session.last.cases !== review.locked) delete session.last;
     coverage.update();
@@ -785,8 +790,16 @@ export function unitPanel(options: {
       begin,
       !ready,
     );
+    offerAnswer(last);
+    if (interrupted)
+      return say(
+        t(
+          `Mã nguồn vừa được phân tích lại nên phần duyệt đã đóng. Bấm “${main.textContent}” để duyệt lại.`,
+          `The code was analyzed again, so the review closed. Choose “${main.textContent}” to review again.`,
+          `コードが再解析されたため、確認画面を閉じました。「${main.textContent}」でもう一度確認してください。`,
+        ),
+      );
     if (last) return result(last);
-    setExtra();
     const blank = rows.filter((row) => !row.expected.trim()).length;
     if (ready)
       return say(
@@ -836,7 +849,9 @@ export function unitPanel(options: {
         (last.faults ? ' · ' + last.faults : ''),
       failed.length || others ? 'failed' : 'passed',
     );
-    const wrong = cases.cases.filter(({ id }) => failed.includes(id));
+  }
+  function offerAnswer(last: UnitSession['last']) {
+    const wrong = last?.cases.cases.filter(({ id }) => last.run.failed.includes(id)) ?? [];
     setExtra(
       ask && wrong.length
         ? [
@@ -850,6 +865,7 @@ export function unitPanel(options: {
   /** The main button: reopen a recent approval, or prepare a new one. */
   function begin() {
     if (work) return;
+    interrupted = confirmed = false;
     const last = current();
     const usable = options.settled() && last?.analysis === analysisOf(report);
     if (last && usable && performance.now() - last.since < 270000)
@@ -1085,7 +1101,7 @@ export function unitPanel(options: {
     const locked = review.locked;
     if (!locked || !draft.actions || closeApproval || signal.aborted) return;
     const analysis = analysisOf(report);
-    expired = false;
+    expired = confirmed = false;
     closeApproval = openApproval({
       parent: host,
       locale,
@@ -1096,10 +1112,16 @@ export function unitPanel(options: {
       current: () => !signal.aborted && review.locked === locked,
       closed(failure) {
         closeApproval = undefined;
-        if (expired) edit();
-        if (failure) say(approvalUnavailable(locale), 'error');
+        // The bridge refused this approval, so its action still needs a review.
+        if (failure) confirmed = false;
+        if (expired) {
+          interrupted = !confirmed;
+          edit();
+        } else if (failure) say(approvalUnavailable(locale), 'error');
       },
       message({ status: text, saved, duplicate, run, others, faults }) {
+        // The page also reports a saved file when it opens, if the file already has this code.
+        if (approvalRunning(host)) confirmed = true;
         if (saved) session.saved = true;
         // Reopening the page or checking faults reports the same run again.
         const known = run?.observedAt === seen;
@@ -1123,8 +1145,10 @@ export function unitPanel(options: {
 
   options.onRenew(() => {
     if (closeApproval && approvalRunning(host)) expired = true;
-    else if (closeApproval || (stage !== 'edit' && stage !== 'work')) edit();
-    else if (stage === 'edit') refresh();
+    else if (closeApproval || (stage !== 'edit' && stage !== 'work')) {
+      interrupted = !confirmed;
+      edit();
+    } else if (stage === 'edit') refresh();
   });
   host.dataset['stage'] = 'edit';
   draw();

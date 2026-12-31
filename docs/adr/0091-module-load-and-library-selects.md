@@ -39,3 +39,7 @@ In the same trial, the original classifier accepted 2 of 677 exported helpers, A
 ## Limits
 
 Eligibility is inferred from source. It does not show that a helper terminates for every input, so the runner keeps its time limit. Other Ant Design controls, selects wrapped by another package and handles without `nativeElement` remain unmapped. Spread edges cover static JSX only.
+
+## Update · 2026-12-31 · Searchable selects
+
+The search box of a searchable select covers its value when nothing is selected, so a click reaches an `input`. Inputs are private, and **Inspect select** was not offered. It now accepts that box when it is an ordinary field: passwords, files, marked private content and anything inside it are still refused. The box stays redacted, and the select it belongs to must pass the same checks as before.

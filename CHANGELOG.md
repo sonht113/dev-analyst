@@ -27,6 +27,8 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 - Dự án có hơn 512 file JSX vẫn chọn được phần tử trong mọi file đã mở. Giới hạn mới là 8.192 file và 65.536 vị trí JSX.
 - Phần giải thích và Chat AI đọc được nơi gọi của nút dùng chung khi nút nhận hàm xử lý qua `{...props}`. Trước đây AI trả lời không rõ nút làm gì, dù panel đã hiện đúng.
 - **Hỏi AI vì sao sai** gửi kèm mã nguồn của hàm được test và phần mã mà hàm dùng, nên AI chỉ ra được nguyên nhân. Dòng dưới ô nhập ghi rõ hàm nào được gửi. Kết quả chạy thực tế vẫn ở trên máy.
+- Bấm vào ô tìm kiếm của `Select` Ant Design cũng hiện **Xem ô chọn**. Trước đây Inspector dừng ở ô nhập bên trong và báo chưa xác định nguồn. Nội dung đang gõ vẫn được ẩn.
+- Khi một file vừa lưu làm đóng phần duyệt test, tab Unit Test ghi rõ lý do và nút cần bấm. Thông báo giữ nguyên tới thao tác tiếp theo.
 
 ## [0.1.0-beta.12] - 2026-12-29
 

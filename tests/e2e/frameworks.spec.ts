@@ -2253,6 +2253,10 @@ test('Unit Test keeps the cases and an approved run when another file changes', 
     await expect(review.locator('iframe')).toHaveCount(1, { timeout: 20000 });
     await touch('third-note.ts');
     await expect(review.locator('iframe')).toHaveCount(0, { timeout: 15000 });
+    await touch('fourth-note.ts');
+    await expect(status).toHaveText(
+      'The code was analyzed again, so the review closed. Choose “Run test” to review again.',
+    );
     await expect(field('R3')).toHaveValue('250');
     // A change of the function itself ends its cases.
     const source = join(app.root, 'src/entities/order/selectors.ts');

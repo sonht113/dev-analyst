@@ -15,6 +15,13 @@ With AI enabled and the installed Claude Code, translation, test names, a source
 
 Asked again in the same copy, Claude described the postal code search with its warnings and results. It also traced the failed case to the value the source returns, and noticed that the expectation contradicts the label.
 
+Two smaller findings from the same trial are also fixed, and both were checked again in that copy with Ant Design 6.2.2:
+
+- **Alt + Click** on a searchable select stopped at its search box, which has no mapping. **Inspect select** is now offered there too ([ADR 0091](adr/0091-module-load-and-library-selects.md)).
+- Saving any file just before approving a test still cancels the approval, as decided, but the tab now says why and keeps the reason on screen ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)).
+
+On macOS with Node 26.13.1, 1,118 unit and integration tests passed with 17 skips, and all 164 browser tests passed. Lint, type checks, both playground builds and the package checks passed. An earlier unit run on a heavily loaded machine had two timeouts that did not return in the two later complete runs. The Vite 7 version check, the independent builds and Windows were not run.
+
 ## Unit Test keeps its screen · 2026-12-29
 
 Full verification on `6ffaa40` passed all 30 jobs, but two of them only after a rerun. In one, the function screen disappeared while an approved test was being saved and run. The cause was reproduced locally: any new analysis of the selected element, for example after saving an unrelated file, dropped the open function, its cases and the run. They now stay while the source of the function is unchanged, and an approved action finishes ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). Which event started the new analysis on the runner is still unknown. Failed browser tests now record bridge event names, so the next occurrence should show it.
