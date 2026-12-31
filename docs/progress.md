@@ -1,5 +1,15 @@
 # DevAnalyst progress
 
+## Beta.13 preparation · 2026-12-31
+
+The nine packages are at `0.1.0-beta.13` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website, package documentation and React example already name beta.13. The [release notes](releasing.md#010-beta13) list what changes on upgrade. The privacy text on the website and in the Claude guide did not mention the source that **Ask AI why it fails** sends since the trial fixes, and now does.
+
+The owner agreed to stop adding features until v0.1.0 and to move the rest of group B to v0.2. The [release plan](p0-release-plan.md) lists the remaining steps.
+
+A clean Next.js application built from the packed archives showed a fault that beta.12 has too. After the development server restarts, webpack serves unchanged modules from its cache, and their analysis fails with `SOURCE_MAPPING_UNAVAILABLE`. A clean start works, removing the webpack cache brings the analysis back, and Turbopack is not affected in three starts in a row. The browser tests always start from an empty folder, so they did not see it. It is not fixed in this release.
+
+On macOS with Node 26.13.1, 1,118 unit and integration tests passed with 17 skips. Three earlier runs had 41, one and three failures while another project used up to four of the eight cores for its own browser tests. No runtime source changed between the runs, most failures were timeouts, and the complete run with two workers, as in Full verification, had none. Lint, type checks, both playground builds, package checks, independent builds, the website build and a publication dry run passed. The React example passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check on Vite 8.4.6 with the packed archives. The Next.js 16.5.3 application opened the clicked buttons, one of them in a component with type arguments, and showed its inferred request under Turbopack and, after a clean start, webpack. Its production JavaScript contained no inspector code or local paths. The browser suite was not rerun, because no runtime source changed after `c41e537`, where all 164 tests passed.
+
 ## Trial on a real application · 2026-12-31
 
 DevAnalyst ran on a copy of an administration application with 1,067 TSX files, on Vite 7.3.1 and Ant Design. Three faults appeared and are fixed with regression tests:

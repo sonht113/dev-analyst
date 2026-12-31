@@ -2,7 +2,7 @@
 
 Node.js source analysis for the supported React JSX integrations (React + Vite and Next.js), with guarded workspace access and original source evidence.
 
-This documentation covers `0.1.0-beta.12`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
+This documentation covers `0.1.0-beta.13`. APIs and supported environments may change during beta. Requires ESM and Node.js `^22.13.0 || >=24.0.0`.
 
 This package is a shared dependency of the DevAnalyst integrations. For application setup, install the matching `@devanalyst/vite-plugin` or `@devanalyst/next-plugin` integration. Use public exports only; private source imports are unsupported.
 

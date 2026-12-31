@@ -4,6 +4,19 @@
 
 **M0 và A1 đã triển khai, chủ dự án đã duyệt đáp án M0. A2 đã triển khai** theo [ADR 0096](adr/0096-approved-rule-comparison.md) và [ADR 0097](adr/0097-request-trace-evidence.md). **Phần đầu của B đã xong**, gồm form gọi callback theo [ADR 0094](adr/0094-callback-form-tests.md). C1 đã triển khai theo [ADR 0095](adr/0095-slow-analysis-recovery.md). Các ngưỡng, thời lượng và cỡ mẫu bên dưới là đề xuất. Xem [tiến độ](progress.md) để biết kết quả thực tế. Triển khai tiếp, dùng dự án ngoài repo, gửi dữ liệu tới AI và phát hành từng phiên bản cần đúng phạm vi được chủ dự án cho phép.
 
+## Phạm vi đã chốt ngày 31/12/2026
+
+Chủ dự án đồng ý ngừng thêm tính năng cho tới v0.1.0 và chuyển phần còn lại của nhóm B sang v0.2. Phần này gồm form tự gọi API (B5), dữ liệu có sẵn cho Redux và React Query (B2), chọn đúng hàng trong Table và mở lại sau khi hủy (B4). Các mục này không nằm trong [F01–F18](implementation-plan.md#required-feature-coverage). Ngưỡng 9/12 tương tác của nhóm B vì vậy không còn là điều kiện của v0.1.0, và tài liệu của bản chính thức phải nêu rõ giới hạn này.
+
+Các bước còn lại:
+
+1. Phát hành beta.13 với các lỗi đã sửa sau [lần thử trên ứng dụng thật](progress.md).
+2. Đo lại C2 và đưa lần mở đầu tiên về dưới 1 giây ở p95. Mốc gần nhất là 1.262,5 ms trên [bộ đối chứng M0](p0-baseline.md).
+3. Chạy bài chịu tải ba worker của C1, hoàn thành C3 và thêm Windows vào Full verification.
+4. Sửa lỗi mất phân tích sau khi khởi động lại dev server Next.js dùng webpack, xem [ghi chú beta.13](releasing.md#010-beta13). Thử thêm một dự án Next.js và một dự án nhiều form, chạy bốn quy tắc giữ riêng.
+5. Phát hành bản ứng viên cho 3–5 người dùng một tuần trong việc thật và chỉ sửa lỗi. Chưa chốt người tham gia.
+6. Phát hành v0.1.0 nếu không còn lỗi thuộc nhóm **Tạm dừng** ở [D3](#d3--quyết-định).
+
 ## Thứ tự thực hiện
 
 | Mốc | Công việc                                                        | Phụ thuộc                          | Ước lượng | Bằng chứng để chuyển bước                                             |

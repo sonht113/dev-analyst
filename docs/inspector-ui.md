@@ -1,6 +1,6 @@
 # Translation and AI inspector
 
-Hướng dẫn này mô tả [0.1.0-beta.12](releasing.md#010-beta12). Inspector mở thẳng giao diện lập trình viên. Beta.10 trở về trước có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
+Hướng dẫn này mô tả [0.1.0-beta.13](releasing.md#010-beta13). Inspector mở thẳng giao diện lập trình viên. Beta.10 trở về trước có bộ chuyển vai trò và nút nổi cũ. Xem [cấu hình, quyền gửi dữ liệu và giới hạn](configuration.md#ai-providers).
 
 **Beta.11** bổ sung **Cài đặt → Model theo tác vụ**. Alt+Click một phần tử rồi bấm biểu tượng cài đặt. Chọn Claude Code hoặc Codex để chỉnh từng nhóm và bấm **Áp dụng**. Chọn **Mặc định dự án** rồi **Áp dụng** để khôi phục cả hai nhóm. Mọi tab dùng chung dev server nhận thay đổi. Xem [cách giữ lựa chọn khi khởi động lại](configuration.md#models-by-task).
 
@@ -113,11 +113,11 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
 
-Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Cách này cũng dùng được với ô có tìm kiếm. Nội dung bạn gõ vào ô vẫn được ẩn. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
+Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Từ beta.13, cách này cũng dùng được với ô có tìm kiếm. Nội dung bạn gõ vào ô vẫn được ẩn. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
 
 Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Unit Test**. Tab liệt kê các hàm và component liên quan tới phần tử, kèm trạng thái như **Chưa có test** hoặc **Đã có test**. Chọn một mục để mở màn hình riêng của nó. Bấm **‹ Danh sách** để quay lại.
 
-> Phần này mô tả bản sau `0.1.0-beta.12`. Trong beta.12, tab tên là **Kiểm thử** và mỗi hàm cần nhiều nút hơn: **Xác nhận bộ ca**, **Tạo test không dùng AI**, **Ghi file / Chạy Vitest**, **Ghi file mới** rồi **Chạy Vitest**.
+> Phần này mô tả giao diện từ beta.13. Trong beta.12, tab tên là **Kiểm thử** và mỗi hàm cần nhiều nút hơn: **Xác nhận bộ ca**, **Tạo test không dùng AI**, **Ghi file / Chạy Vitest**, **Ghi file mới** rồi **Chạy Vitest**.
 
 ### Test một hàm
 
@@ -304,7 +304,7 @@ Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết h�
 
 **Chỉ chạy trong dự án tin cậy**, vì mã dự án chạy với quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Dưới các ca có thể kèm độ phủ của file nguồn trong lượt chạy.
 
-Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Khi gửi, Inspector kèm mã nguồn của hàm được test cùng các hàm phụ và hằng số mà nó dùng, trong phạm vi `ai.permittedPaths`. Dòng dưới ô nhập ghi tên hàm được gửi. Xóa hết câu hỏi để bỏ phần kèm này. Kết quả chạy thực tế, lỗi và log không được gửi. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
+Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Từ beta.13, khi gửi, Inspector kèm mã nguồn của hàm được test cùng các hàm phụ và hằng số mà nó dùng, trong phạm vi `ai.permittedPaths`. Dòng dưới ô nhập ghi tên hàm được gửi. Xóa hết câu hỏi để bỏ phần kèm này. Kết quả chạy thực tế, lỗi và log không được gửi. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
 
 ### Đọc khoảng trống theo quy tắc và nhánh
 

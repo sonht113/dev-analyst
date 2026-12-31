@@ -40,7 +40,7 @@ export const guides = [
       {
         id: 'yeu-cau',
         title: 'Yêu cầu',
-        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản <code>0.1.0-beta.12</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
+        body: `<p>Dùng Node.js <code>^22.13.0 || &gt;=24.0.0</code>, React, React DOM và <code>@vitejs/plugin-react</code>. Bản <code>0.1.0-beta.13</code> khai báo Vite <code>^7.1.0 || ^8.3.5</code>. Đối chiếu <a href="{{base}}guide/compatibility/">các phiên bản đã kiểm thử</a> trước khi nâng cấp.</p>
         ${callout('Dùng Vite độc lập qua HTTP local', 'HTTPS, Vite middleware mode và truy cập qua proxy hoặc máy từ xa nằm ngoài phạm vi đã xác minh.')}`,
       },
       {
@@ -195,7 +195,7 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.12</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.13</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
@@ -472,7 +472,7 @@ ${snippet('Terminal', 'DEVANALYST_WRITE_TESTS=1 DEVANALYST_MERGE_TESTS=1 DEVANAL
           <li>Xem kết quả ngay trên từng ca. Sửa ca rồi bấm <strong>Chạy test</strong> để cập nhật file và chạy lại.</li>
         </ol>
         <p>Nếu module đã có file test, Inspector thêm ca mới vào cuối file và bỏ qua ca trùng. Test bạn tự viết không bao giờ bị sửa. Khi test đó có cùng đầu vào nhưng khác kết quả, Inspector dừng lại để bạn kiểm tra.</p>
-        ${callout('Đang dùng 0.1.0-beta.12?', 'Các bước trên thuộc bản kế tiếp. Trong beta.12, sau khi sửa ca, bấm lần lượt <strong>Xác nhận bộ ca</strong>, <strong>Tạo test không dùng AI</strong>, <strong>Ghi file / Chạy Vitest</strong>, <strong>Ghi file mới</strong> rồi <strong>Chạy Vitest</strong>. Kết quả là chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.')}`,
+        ${callout('Đang dùng 0.1.0-beta.12?', 'Các bước trên cần beta.13. Trong beta.12, sau khi sửa ca, bấm lần lượt <strong>Xác nhận bộ ca</strong>, <strong>Tạo test không dùng AI</strong>, <strong>Ghi file / Chạy Vitest</strong>, <strong>Ghi file mới</strong> rồi <strong>Chạy Vitest</strong>. Kết quả là chữ cần dấu ngoặc kép, ví dụ <code>"￥1"</code>.')}`,
       },
       {
         id: 'component-test',
@@ -672,7 +672,7 @@ DEVANALYST_RUNTIME_TEXT=0`,
         body: `<ul>
           <li><strong>Hover.</strong> Tự nó không khởi chạy inference mới.</li>
           <li><strong>Mở màn hình.</strong> Khi AI bật, mặc định <code>autoTranslate</code> gửi các chuỗi tiếng Nhật trong source được phép, kèm ngữ cảnh tên component, để dịch. Đặt <code>ai.autoTranslate: false</code> để tắt luồng này như ví dụ trên.</li>
-          <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn.</li>
+          <li><strong>Chọn và hỏi.</strong> Phân tích mở rộng có thể gửi bằng chứng nguồn được cấp quyền. <strong>Ask about this element</strong> gửi câu hỏi cùng bằng chứng nguồn của phần tử được chọn. Từ beta.13, <strong>Hỏi AI vì sao sai</strong> trong tab Unit Test gửi thêm mã nguồn của hàm được test và phần mã mà hàm dùng, không gửi kết quả chạy.</li>
           <li><strong>Viết lại ca kiểm thử (beta.10 trở về trước).</strong> Chỉ khi bấm nút viết lại trong <a href="{{base}}guide/qa/#ca-kiem-thu">Ca kiểm thử</a>, Claude mới nhận nhãn, sự kiện, tình huống, điều kiện và tác động từ nguồn được phép của ca đó. Ghi chú, trạng thái kiểm thử, đường dẫn và nội dung DOM không được gửi. Ngôn ngữ theo giao diện inspector.</li>
           <li><strong><a href="{{base}}guide/inspector/#sua-voi-ai">Sửa với AI</a> (từ beta.8).</strong> Bật riêng <code>ai.editSource</code> cùng quyền AI và đường dẫn được phép. Xem ngữ cảnh diễn ra cục bộ. Khi nhấn <strong>Xem diff</strong>, CLI đã chọn nhận chỉ dẫn, đoạn cần sửa và các đoạn tham khảo được đánh dấu. Khi chỉnh tiếp, CLI nhận chỉ dẫn mới, bản nháp gần nhất, vùng gốc và các tham khảo đã chọn. CLI chỉ đọc. Server cục bộ ghi một vùng trong một file sau khi bạn duyệt.</li>
           <li><strong>Text runtime.</strong> <code>ai.translateRuntimeText: true</code> cho phép gửi tối đa 200 ký tự tiếng Nhật hiển thị khi bạn nhấn <strong>Dịch đoạn này</strong> trên phần tử đã chọn. Tùy chọn này mặc định tắt.</li>
