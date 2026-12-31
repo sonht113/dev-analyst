@@ -231,6 +231,23 @@ it('asks again in the chosen language and keeps finished answers about the same 
   client.stop();
 });
 
+it('names the test target of a question and nothing else about it', () => {
+  const { client, send } = fixture();
+  send.mockClear();
+  const target = crypto.randomUUID();
+  expect(client.ask('Why does R1 fail?', target)).toBe('SENT');
+  const turn = client.getSnapshot()?.followups[0];
+  expect(send).toHaveBeenCalledExactlyOnceWith('inspector.ask', {
+    requestId: client.getSnapshot()?.requestId,
+    questionId: turn?.id,
+    elementId: client.getSnapshot()?.elementId,
+    revision: client.getSnapshot()?.revision,
+    route: { pathname: '/orders' },
+    question: 'Why does R1 fail?',
+    target,
+  });
+});
+
 it('sends explicit follow-up questions only for the current expanded selection', () => {
   const { client, send, update } = fixture();
   send.mockClear();

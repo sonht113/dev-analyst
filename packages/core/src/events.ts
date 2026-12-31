@@ -219,6 +219,8 @@ export const clientEventSchema = z.discriminatedUnion('type', [
       revision: z.string().regex(/^[a-f0-9]{64}$/),
       route: routePayloadSchema,
       question: inspectorQuestionSchema,
+      /** A test target from the list of this client. The server chooses the source it stands for. */
+      target: z.uuid().optional(),
     }),
   }),
   z.strictObject({

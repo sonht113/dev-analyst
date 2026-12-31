@@ -173,17 +173,10 @@ export function createIdePanel(
     }
   });
   const reader = createSourcePanel(content, previewStep, notice);
-  const tests = createTestsPanel(body, testTargets, content.openEvidence, (question) => {
+  const tests = createTestsPanel(body, testTargets, content.openEvidence, (question, target) => {
     elements.openChat();
     show('chat');
-    const input = content.followup.querySelector('textarea');
-    if (!input) return;
-    const next = (input.value ? input.value + '\n' : '') + question;
-    if (next.length <= input.maxLength) {
-      input.value = next;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    input.focus({ preventScroll: true });
+    content.prepareQuestion(question, target);
   });
   content.onReadFinding(reader.readFinding);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));

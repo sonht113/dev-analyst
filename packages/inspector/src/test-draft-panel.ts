@@ -34,7 +34,7 @@ export function draftPanel(
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
   onRenew: (renew: () => void) => void,
-  ask?: (question: string) => void,
+  ask?: (question: string, target: TestTarget) => void,
   suggestions: ReturnType<typeof suggestedEndpoints> = [],
   open?: (source: SourceReference, revision?: string) => Promise<void>,
 ) {
@@ -105,7 +105,7 @@ export function draftPanel(
               'Review failure question for AI',
               'AI への失敗分析の質問を確認',
             ),
-            () => ask(failureQuestion(locale, target.name, rows)),
+            () => ask(failureQuestion(locale, target.name, rows), target),
           );
           diagnose.className = 'test-diagnose';
           status.after(diagnose);

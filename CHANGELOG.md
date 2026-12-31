@@ -25,6 +25,8 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 - File có component kèm tham số kiểu, ví dụ `<Select<string> />`, không còn bị lỗi 500 khi mở trang trên dev server.
 - Unit test của một hàm chạy được khi hàm đó import qua alias trong `tsconfig.json`, ví dụ `@/utils`. Trước đây chỉ test của component nhận alias. Jest cũng nhận các alias này.
 - Dự án có hơn 512 file JSX vẫn chọn được phần tử trong mọi file đã mở. Giới hạn mới là 8.192 file và 65.536 vị trí JSX.
+- Phần giải thích và Chat AI đọc được nơi gọi của nút dùng chung khi nút nhận hàm xử lý qua `{...props}`. Trước đây AI trả lời không rõ nút làm gì, dù panel đã hiện đúng.
+- **Hỏi AI vì sao sai** gửi kèm mã nguồn của hàm được test và phần mã mà hàm dùng, nên AI chỉ ra được nguyên nhân. Dòng dưới ô nhập ghi rõ hàm nào được gửi. Kết quả chạy thực tế vẫn ở trên máy.
 
 ## [0.1.0-beta.12] - 2026-12-29
 

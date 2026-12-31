@@ -224,7 +224,7 @@ it('approves once, marks each case with its result and clears the marks after an
     (b) => b.textContent === 'Ask AI why it fails',
   );
   question?.click();
-  expect(ask).toHaveBeenCalledWith(expect.stringContaining('R1 [100] → 25'));
+  expect(ask).toHaveBeenCalledWith(expect.stringContaining('R1 [100] → 25'), target);
 
   // The recent approval opens again without a new draft. The same run does not close it.
   main().click();

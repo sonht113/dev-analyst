@@ -193,7 +193,7 @@ export function unitPanel(options: {
   request: ReturnType<typeof createComponentClient>['testTargets'];
   signal: AbortSignal;
   open: ((source: SourceReference, revision?: string) => Promise<void>) | undefined;
-  ask: ((question: string) => void) | undefined;
+  ask: ((question: string, target: TestTarget) => void) | undefined;
   /** Read the target list again. Cases stay when the source is unchanged. */
   reload: () => void;
   /** False while the element is analysed again. Requests then wait for the new analysis. */
@@ -841,7 +841,7 @@ export function unitPanel(options: {
       ask && wrong.length
         ? [
             t('Hỏi AI vì sao sai', 'Ask AI why it fails', '失敗の原因を AI に質問'),
-            () => ask(failureQuestion(locale, target.name, wrong)),
+            () => ask(failureQuestion(locale, target.name, wrong), target),
           ]
         : undefined,
     );

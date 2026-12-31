@@ -1,4 +1,7 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeScreen, screenLimits } from '@devanalyst/analyzer';
 import { selectedSourceEvidence } from '@devanalyst/ai';
@@ -6,8 +9,24 @@ import { configSchema, type ComponentUsage } from '@devanalyst/core';
 import { indexComponents } from './screen-view.js';
 import { actionSources } from './action-sources.js';
 
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+async function temporary(files: Readonly<Record<string, string>>) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'devanalyst-action-')));
+  roots.push(root);
+  for (const [file, code] of Object.entries(files)) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), code);
+  }
+  return root;
+}
+
 async function project(root: string, entries: string[]) {
-  const workspaceRoot = fileURLToPath(new URL('../../../' + root + '/', import.meta.url));
+  const workspaceRoot = isAbsolute(root)
+    ? root
+    : fileURLToPath(new URL('../../../' + root + '/', import.meta.url));
   const { source, ai } = configSchema.parse({
     source: { include: ['src/**'] },
     ai: { enabled: true, permittedPaths: ['src/**'] },
@@ -139,4 +158,37 @@ it('enforces file grants, revision checks and cancellation independently of sour
   await expect(selectedSourceEvidence(policy, sources, AbortSignal.abort())).rejects.toMatchObject({
     code: 'CANCELLED',
   });
+});
+
+it('follows a handler that a shared button receives through a spread to its own caller', async () => {
+  const root = await temporary({
+    'src/BaseButton.tsx': `import {Button} from 'antd';
+export function BaseButton({children,buttonType,...props}){
+  return <Button className={buttonType} {...props}>{children}</Button>;
+}`,
+    'src/AddressSearch.tsx': `import {BaseButton} from './BaseButton';
+export function AddressSearch({code}){
+  const search = async () => { await fetch('/api/postal/' + code); };
+  return <section><BaseButton buttonType="outline" onClick={() => search()}>住所検索</BaseButton></section>;
+}`,
+    'src/DraftActions.tsx': `import {BaseButton} from './BaseButton';
+export function DraftActions({id}){
+  const discard = async () => { await fetch('/api/drafts/' + id, {method:'DELETE'}); };
+  return <section><BaseButton onClick={() => discard()}>下書き削除</BaseButton></section>;
+}`,
+    'src/App.tsx': `import {AddressSearch} from './AddressSearch';import {DraftActions} from './DraftActions';
+export function App(){return <main><AddressSearch code="1"/><DraftActions id="2"/></main>}`,
+  });
+  const select = await project(root, ['App']);
+  const search = select('BaseButton', 'AddressSearch', 'search()');
+  const excerpts = await search.read();
+  expect(excerpts[0]?.evidence?.source.file).toBe('src/BaseButton.tsx');
+  expect(excerpts[1]?.evidence?.source.file).toBe('src/AddressSearch.tsx');
+  expect(excerpts[1]?.evidence?.code).toContain('buttonType="outline"');
+  const code = await search.code();
+  expect(code).toContain("fetch('/api/postal/' + code)");
+  expect(code).not.toContain('/api/drafts/');
+  expect(await select('BaseButton', 'DraftActions', 'discard()').code()).toContain('/api/drafts/');
+  // Two callers and no position on the page: neither handler can be claimed.
+  expect(search.locate()).toBeUndefined();
 });

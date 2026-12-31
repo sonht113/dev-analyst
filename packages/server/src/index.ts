@@ -700,6 +700,7 @@ export function createDevelopmentIntegration(
   try {
     inspection = createInspectionService({
       selectedAction: async (client, request) => screen?.selectedAction(client, request),
+      testedSource: async (client, ask) => screen?.testedSource(client, ask),
       glossary,
       workspaceRoot: resolve(server.root, configuration.data.workspaceRoot),
       config: configuration.data,

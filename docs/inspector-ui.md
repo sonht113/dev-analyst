@@ -304,7 +304,7 @@ Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết h�
 
 **Chỉ chạy trong dự án tin cậy**, vì mã dự án chạy với quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Dưới các ca có thể kèm độ phủ của file nguồn trong lượt chạy.
 
-Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
+Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Khi gửi, Inspector kèm mã nguồn của hàm được test cùng các hàm phụ và hằng số mà nó dùng, trong phạm vi `ai.permittedPaths`. Dòng dưới ô nhập ghi tên hàm được gửi. Xóa hết câu hỏi để bỏ phần kèm này. Kết quả chạy thực tế, lỗi và log không được gửi. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
 
 ### Đọc khoảng trống theo quy tắc và nhánh
 

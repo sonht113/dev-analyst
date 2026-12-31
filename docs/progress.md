@@ -8,6 +8,13 @@ DevAnalyst ran on a copy of an administration application with 1,067 TSX files, 
 - A unit test of a function failed when the function imported through a tsconfig alias. Only component tests received the aliases ([ADR 0081](adr/0081-vitest-actions.md)).
 - Elements had no mapping after 512 JSX files. The limits on the server and in the browser are higher ([ADR 0006](adr/0006-react-source-mapping.md)).
 
+With AI enabled and the installed Claude Code, translation, test names, a source edit, a local text edit and Undo worked in that copy. So did generating and running tests for a function and a form. Two AI answers were of no use, and both are fixed at the owner's request ([ADR 0022](adr/0022-conversational-follow-ups.md)):
+
+- The explanation and the chat did not receive the caller of a shared button that passes its handler through `{...props}`. They called the action unknown while the panel showed it.
+- **Ask AI why it fails** did not send the source of the tested function. It now sends that function and the code it uses. The result of the run stays on the machine.
+
+Asked again in the same copy, Claude described the postal code search with its warnings and results. It also traced the failed case to the value the source returns, and noticed that the expectation contradicts the label.
+
 ## Unit Test keeps its screen · 2026-12-29
 
 Full verification on `6ffaa40` passed all 30 jobs, but two of them only after a rerun. In one, the function screen disappeared while an approved test was being saved and run. The cause was reproduced locally: any new analysis of the selected element, for example after saving an unrelated file, dropped the open function, its cases and the run. They now stay while the source of the function is unchanged, and an approved action finishes ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). Which event started the new analysis on the runner is still unknown. Failed browser tests now record bridge event names, so the next occurrence should show it.

@@ -33,6 +33,7 @@ import {
   type DevAnalystConfig,
   type InspectorItem,
   type MappingSite,
+  type ScreenAnalysisResult,
   type StaticAnalysisResult,
   type SourceReference,
   type InspectorUpdate,
@@ -130,6 +131,11 @@ const EDIT_ATTEMPTS = 16;
 const FOLLOWUP_HISTORY = 2;
 const FOLLOWUP_INSTRUCTION =
   'Answer the developer follow-up question about the selected element in concise Vietnamese. Use only the supplied deterministic evidence and cite it. If the evidence does not answer the question, say so and mark it UNKNOWN. Never claim runtime execution or invent endpoints, destinations or behavior.';
+/** Runtime results stay on the machine (ADR 0081), so the model works from the source alone. */
+const TESTED_INSTRUCTION =
+  'The question is about failed test cases. The first excerpt starts the tested source, the others continue it or are code it uses. Trace each failing input through this source with exact code names, say what it returns and why that differs from the expectation, then propose the smallest source change. If an expectation contradicts a rule in the source, ask the developer to confirm it. The actual test output is not supplied. Cite 1-3 supplied IDs per finding, uiTextId null. ';
+const UNTESTED_INSTRUCTION =
+  'The question is about failed test cases, but the tested source could not be supplied because of its size, content or permissions. Say so first. ';
 function followUpQuestion(
   instruction: string,
   question: string,
@@ -152,10 +158,18 @@ function followUpQuestion(
     turns.shift();
   }
 }
+interface Context {
+  readonly evidence: readonly Finding[];
+  readonly hashes: Readonly<Record<string, string>>;
+  readonly missing: readonly string[];
+  readonly aliases: Readonly<Record<string, string>>;
+  readonly instruction: string;
+}
 export function createInspectionService(options: {
   workspaceRoot: string;
   config: DevAnalystConfig;
   selectedAction?: ReturnType<typeof createScreenService>['selectedAction'];
+  testedSource?: ReturnType<typeof createScreenService>['testedSource'];
   analyzer?: Pick<
     StaticAnalyzerOptions,
     'aliases' | 'tsconfig' | 'compilerOptions' | 'limits' | 'framework'
@@ -631,7 +645,7 @@ export function createInspectionService(options: {
     site: MappingSite,
     local: readonly Finding[],
     signal: AbortSignal,
-  ) {
+  ): Promise<Context | null> {
     const original = [
       ...local,
       ...containerEvidence(result, site, options.mapping.publicSites(request.element)),
@@ -648,30 +662,9 @@ export function createInspectionService(options: {
     if (!original.length || !request.placement || signal.aborted) return base;
     const action = await options.selectedAction?.(client, request);
     if (!action || signal.aborted) return base;
-    const screen = action.result;
-    const hashes = { ...base.hashes, ...screen.hashes };
-    if (Object.entries(base.hashes).some(([file, hash]) => hashes[file] !== hash)) return null;
-    const missing = [...new Set([...base.missing, ...screen.missing])];
-    const aliases = { ...base.aliases, ...screen.sourceAliases };
-    if (
-      Object.entries(base.aliases).some(([file, target]) => aliases[file] !== target) ||
-      !(await validate(hashes, missing, aliases))
-    )
-      return null;
-    let evidence: Finding[];
-    try {
-      evidence = await selectedSourceEvidence(
-        policyForEdits,
-        action.ranges.flatMap((source) => {
-          const revision = hashes[source.file];
-          return revision ? [{ source, revision }] : [];
-        }),
-        signal,
-      );
-    } catch (error) {
-      if (error instanceof DevAnalystError && error.code === 'SOURCE_CHANGED') return null;
-      throw error;
-    }
+    const selected = await screenContext(base, action.result, action.ranges, signal);
+    if (!selected) return null;
+    const { evidence } = selected;
     if (evidence.length < 2) return base;
     const mounted =
       action.mount &&
@@ -684,7 +677,38 @@ export function createInspectionService(options: {
         ? 'Second is the matching JSX usage. Distinguish any alternative layout from it. '
         : '') +
       'Trace this action across callbacks, guards, hooks and services with exact code names. Context providers are candidates only. Keep separate user actions separate. Do not infer server permissions. Cite 1-3 distinct supplied IDs per finding, uiTextId null. Use at most 5 findings, 240 words total. ';
-    return { evidence, hashes, missing, aliases, instruction };
+    return { ...selected, instruction };
+  }
+  /** Excerpts for ranges that a screen analysis selected, read again under the AI policy. */
+  async function screenContext(
+    base: Pick<Context, 'hashes' | 'missing' | 'aliases'>,
+    screen: Pick<ScreenAnalysisResult, 'hashes' | 'missing' | 'sourceAliases'>,
+    ranges: readonly SourceReference[],
+    signal: AbortSignal,
+  ): Promise<Omit<Context, 'instruction'> | null> {
+    const hashes = { ...base.hashes, ...screen.hashes };
+    if (Object.entries(base.hashes).some(([file, hash]) => hashes[file] !== hash)) return null;
+    const missing = [...new Set([...base.missing, ...screen.missing])];
+    const aliases = { ...base.aliases, ...screen.sourceAliases };
+    if (
+      Object.entries(base.aliases).some(([file, target]) => aliases[file] !== target) ||
+      !(await validate(hashes, missing, aliases))
+    )
+      return null;
+    try {
+      const evidence = await selectedSourceEvidence(
+        policyForEdits,
+        ranges.flatMap((source) => {
+          const revision = hashes[source.file];
+          return revision ? [{ source, revision }] : [];
+        }),
+        signal,
+      );
+      return { evidence, hashes, missing, aliases };
+    } catch (error) {
+      if (error instanceof DevAnalystError && error.code === 'SOURCE_CHANGED') return null;
+      throw error;
+    }
   }
   async function analysis(client: string, session: Session): Promise<void> {
     const request = session.request,
@@ -986,14 +1010,23 @@ export function createInspectionService(options: {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;
     }
-    const context = await explanationContext(
+    const { signal } = turn.controller;
+    let context = await explanationContext(
       client,
       request,
       result,
       site,
       selectInspection(result, site).findings,
-      turn.controller.signal,
+      signal,
     );
+    if (context && ask.target) {
+      // The selected element only calls the tested code, so its evidence cannot explain a failure.
+      const tested = await options.testedSource?.(client, ask);
+      const source = tested && (await screenContext(context, tested.result, tested.ranges, signal));
+      if (!source) context = null;
+      else if (source.evidence.length) context = { ...source, instruction: TESTED_INSTRUCTION };
+      else context = { ...context, instruction: context.instruction + UNTESTED_INSTRUCTION };
+    }
     if (!context) {
       reply('STALE', [], { cache: 'stale', error: 'SOURCE_CHANGED' });
       return;

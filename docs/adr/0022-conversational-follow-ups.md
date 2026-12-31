@@ -20,3 +20,15 @@ F16 requires developers to ask AI follow-up questions about a selected element. 
 - The developer's typed question is the only new user text that leaves the page. Rendered DOM text still travels only as a digest. The E2E suite checks that page text is absent from WebSocket frames.
 - Answers are not reused across selections. Asking the same question again calls Claude again.
 - Live authenticated answer quality remains unverified. Tests use the repository's owned Claude CLI fixture.
+
+## Update · 2026-12-31 · Questions about failed test cases
+
+**Ask AI why it fails** prepares a question about a tested function, but the selected element only calls that function. The model received the element and asked for the code of the function. On request of the owner, such a question now carries the source of the tested code.
+
+- `inspector.ask` has an optional `target`, the id of an entry in the list of test targets that the server sent to this client. The page cannot name a file, a range or code. An unknown id, another selection or changed source answers `STALE`, and nothing is sent.
+- The server takes the declaration of the target and follows its static definitions to helpers and constants, nearest first, at most 16 ranges. It does not follow props to a caller. A long declaration is split at line ends. The excerpts replace the evidence of the element and pass the same path, secret, size and hash checks as any other excerpt.
+- When the tested source is too large or its content is refused, the evidence of the element is sent as before and the model is told what is missing. When its file lies outside `ai.permittedPaths`, the existing check rejects the whole request.
+- The notice below the question names the function whose source is sent. Clearing the question, sending it or selecting another element removes the target.
+- The actual result, errors and logs of the run are not sent. [ADR 0081](0081-vitest-actions.md) keeps them on the machine, so the model derives the returned value from the source and marks it INFERRED.
+
+The evidence of a selected shared component was also incomplete. When it passes its handler on through `{...props}` and has several callers, the handler is recorded only for each usage. The lookup now reads the usages too, so the explanation and the chat receive the matching caller ([ADR 0077](0077-project-aliases-and-shared-components.md)).

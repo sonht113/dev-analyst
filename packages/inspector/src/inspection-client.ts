@@ -572,8 +572,11 @@ export function createInspectionClient(options: {
         options.changed();
       }
     },
-    /** Sends a developer-typed follow-up about the current expanded selection. */
-    ask(text: string): AskResult {
+    /**
+     * Sends a developer-typed follow-up about the current expanded selection. `target` names a
+     * listed test target, so that the server can add the source of the tested code.
+     */
+    ask(text: string, target?: string): AskResult {
       const selection = current;
       if (stopped || !selection || !accepting) return 'NO_SELECTION';
       if (!expandedSelection) return 'EXPAND_TO_ASK';
@@ -594,6 +597,7 @@ export function createInspectionClient(options: {
         revision: selection.revision,
         route: options.route(),
         question,
+        ...(target ? { target } : {}),
       });
       current = {
         ...selection,
