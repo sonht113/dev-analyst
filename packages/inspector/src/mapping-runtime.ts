@@ -180,6 +180,10 @@ export interface ComponentBoundary {
   readonly component: ComponentIdentity;
 }
 
+/** Keep in step with the limits of the development server in `packages/server/src/mapping.ts`. */
+const MAX_MODULES = 8192;
+const MAX_SITES = 65536;
+
 /** Public ref callbacks establish provenance; no attributes, selectors, values or Fiber access. */
 export function createMappingRegistry() {
   const modules = new Map<string, ModuleRecord>();
@@ -200,8 +204,8 @@ export function createMappingRegistry() {
     const sites = [...accepted.sites];
     if (
       sites.length > 2048 ||
-      (!previous && modules.size >= 512) ||
-      totalSites - (previous?.manifest.sites.length ?? 0) + sites.length > 10000
+      (!previous && modules.size >= MAX_MODULES) ||
+      totalSites - (previous?.manifest.sites.length ?? 0) + sites.length > MAX_SITES
     )
       return reject();
     const module: ModuleRecord = { manifest: { ...accepted, sites }, active: true };

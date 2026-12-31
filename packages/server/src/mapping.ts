@@ -8,6 +8,14 @@ import {
 import { createNavigationSync, fileStamp } from './navigation-sync.js';
 import type { WorkspaceAccess } from './workspace.js';
 
+/**
+ * Tracked modules and JSX sites of one development session. A module above the limit cannot be
+ * inspected until the server restarts, so both exceed what a large application loads. The browser
+ * registry in `@devanalyst/inspector` has the same limits.
+ */
+export const MAX_MAPPED_MODULES = 8192;
+export const MAX_MAPPED_SITES = 65536;
+
 export interface SourceMappingDiagnostic {
   readonly file: string;
   readonly status: 'instrumented' | 'unavailable';
@@ -50,7 +58,7 @@ export function createSourceMapping(
     if (current && !stopped) onInvalidate({ ...current });
   }
   function save(value: SourceMappingDiagnostic): void {
-    if (diagnostics.size >= 512 && !diagnostics.has(value.file))
+    if (diagnostics.size >= MAX_MAPPED_MODULES && !diagnostics.has(value.file))
       diagnostics.delete(diagnostics.keys().next().value ?? '');
     diagnostics.set(value.file, value);
   }
@@ -152,7 +160,8 @@ export function createSourceMapping(
         return fail('SOURCE_READ_FAILED');
       }
       if (original !== code) return fail('TRANSFORMED_INPUT');
-      if (!revisions.has(file) && revisions.size >= 512) return fail('REGISTRY_LIMIT');
+      if (!revisions.has(file) && revisions.size >= MAX_MAPPED_MODULES)
+        return fail('REGISTRY_LIMIT');
       try {
         const result = adapter.instrument(code, file, runtimeUrl);
         if (stopped) return null;
@@ -168,7 +177,7 @@ export function createSourceMapping(
           (sum, manifest) => sum + manifest.sites.length,
           0,
         );
-        while (count + result.manifest.sites.length > 16384 && manifests.size) {
+        while (count + result.manifest.sites.length > MAX_MAPPED_SITES && manifests.size) {
           const oldest = manifests.keys().next().value;
           if (!oldest) break;
           count -= manifests.get(oldest)?.sites.length ?? 0;
@@ -176,7 +185,7 @@ export function createSourceMapping(
           routers.delete(oldest);
           inspectionOrigins.delete(oldest);
         }
-        if (result.manifest.sites.length <= 16384) manifests.set(file, result.manifest);
+        manifests.set(file, result.manifest);
         inspectionOrigins.set(file, result.inspections);
         revisions.set(file, {
           moduleId: result.manifest.moduleId,

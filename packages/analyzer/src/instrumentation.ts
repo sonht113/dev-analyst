@@ -303,7 +303,10 @@ export function instrumentReactSource(
               node.attributes.end,
               ` ref={${binding}.ref(${index}, ${binding}.take())}`,
             );
-          } else editor.appendLeft(node.tagName.end, ` ref={${binding}.ref(${index})}`);
+          } else {
+            // `<Select<string> />`: type arguments belong to the tag, so attributes start after them.
+            editor.appendLeft(node.attributes.pos, ` ref={${binding}.ref(${index})}`);
+          }
         }
       }
     }

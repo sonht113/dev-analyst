@@ -1,5 +1,13 @@
 # DevAnalyst progress
 
+## Trial on a real application · 2026-12-31
+
+DevAnalyst ran on a copy of an administration application with 1,067 TSX files, on Vite 7.3.1 and Ant Design. Three faults appeared and are fixed with regression tests:
+
+- A component with type arguments, such as `<Select<string> />`, produced invalid code. Six files failed to load, and one page could not open.
+- A unit test of a function failed when the function imported through a tsconfig alias. Only component tests received the aliases ([ADR 0081](adr/0081-vitest-actions.md)).
+- Elements had no mapping after 512 JSX files. The limits on the server and in the browser are higher ([ADR 0006](adr/0006-react-source-mapping.md)).
+
 ## Unit Test keeps its screen · 2026-12-29
 
 Full verification on `6ffaa40` passed all 30 jobs, but two of them only after a rerun. In one, the function screen disappeared while an approved test was being saved and run. The cause was reproduced locally: any new analysis of the selected element, for example after saving an unrelated file, dropped the open function, its cases and the run. They now stay while the source of the function is unchanged, and an approved action finishes ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). Which event started the new analysis on the runner is still unknown. Failed browser tests now record bridge event names, so the next occurrence should show it.

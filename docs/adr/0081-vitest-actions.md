@@ -15,10 +15,16 @@ Approval uses the [source review visibility guard](0047-in-page-source-review.md
 
 ## Consequences
 
-Both permissions default off. Use only with trusted local dependencies and application code. Running Vitest executes imports with developer privileges and can have side effects. No sandbox or type-check guarantee is implied. Project-specific aliases, setup files, DOM environments and custom Vitest configurations may require manual execution. Copy remains available for merging into existing tests. See [configuration](../configuration.md#vitest-drafts) and [testing](../testing.md#ide-test-targets).
+Both permissions default off. Use only with trusted local dependencies and application code. Running Vitest executes imports with developer privileges and can have side effects. No sandbox or type-check guarantee is implied. Aliases declared outside tsconfig, setup files, DOM environments and custom Vitest configurations may require manual execution. Copy remains available for merging into existing tests. See [configuration](../configuration.md#vitest-drafts) and [testing](../testing.md#ide-test-targets).
 
 ## Update · 2026-12-29 · One approval
 
 [ADR 0098](0098-one-approval-to-save-and-run.md) replaces the separate approval for running a file that was just saved. With `source.runTests`, approving the file saves and runs it. Running a file again and checking fault detection still need their own approval. The permissions and all checks above are unchanged.
 
 Under [ADR 0099](0099-keep-target-during-new-analysis.md), an action that the user approved no longer ends when the browser analyses the element again. It still ends when its page closes or when the source, a dependency or the test file changes.
+
+## Update · 2026-12-31 · Project aliases in every run
+
+The temporary configuration now reads the `paths` and `baseUrl` of the project's tsconfig, including extended and directly referenced files, for function tests as well as component tests. Automatic JSX applies to both, because a function can import a file that contains JSX. The Jest configuration receives the same aliases as `moduleNameMapper` and `modulePaths`. Before this, a function with an alias import always ended with an incomplete result.
+
+Aliases declared only in the Vite or Vitest configuration, setup files and custom environments are still not read. Those tests may need a manual run.
