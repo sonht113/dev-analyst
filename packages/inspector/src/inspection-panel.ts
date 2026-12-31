@@ -182,7 +182,7 @@ export function createInspectionPanel(
     copy: (text: string) => void;
     /** Explicit, user-initiated follow-up; never called by hover or rendering. */
     explain?: () => void;
-    ask?: (question: string) => AskResult;
+    ask?: (question: string, target?: string) => AskResult;
     surface: HTMLElement;
     reviewEdit?: ReviewEdit;
     models?: ModelControls;
@@ -492,6 +492,8 @@ export function createInspectionPanel(
   followupStatus.className = 'source-notice';
   followupStatus.setAttribute('role', 'status');
   let followupMessage: Label | null = null;
+  /** The test target of a prepared question. Its source is sent until the question is cleared. */
+  let tested: { readonly id: string; readonly name: string } | null = null;
   const askMessages: Partial<Record<AskResult, Label>> = {
     NO_SELECTION: 'followupNoSelection',
     EXPAND_TO_ASK: 'followupExpand',
@@ -502,13 +504,21 @@ export function createInspectionPanel(
   };
   function submitFollowup(): void {
     if (!options.ask || followupSend.disabled) return;
-    const result = options.ask(followupInput.value);
+    const result = options.ask(followupInput.value, tested?.id);
     followupMessage = askMessages[result] ?? null;
-    if (result === 'SENT') followupInput.value = '';
+    if (result === 'SENT') {
+      followupInput.value = '';
+      tested = null;
+    }
     refresh();
     followupInput.focus({ preventScroll: true });
   }
   followupSend.addEventListener('click', submitFollowup);
+  followupInput.addEventListener('input', () => {
+    if (!tested || followupInput.value.trim()) return;
+    tested = null;
+    renderFollowups();
+  });
   followupInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -1120,7 +1130,13 @@ export function createInspectionPanel(
         .filter(Boolean)
         .join(' · '),
     );
-    set(followupNotice, label(language, 'followupNotice').replace('Claude Code', chat.text));
+    const name = tested?.name;
+    set(
+      followupNotice,
+      label(language, 'followupNotice').replace('Claude Code', chat.text) +
+        // A function name can contain `$`, which has a meaning in a replacement string.
+        (name ? ' ' + label(language, 'followupTested').replace('{name}', () => name) : ''),
+    );
     const blocked = followupState();
     followupInput.disabled = blocked === 'followupNoSelection' || blocked === 'aiDisabled';
     followupSend.disabled = !!pendingProvider || blocked !== null;
@@ -1819,6 +1835,7 @@ export function createInspectionPanel(
         confidence.value = 'all';
         followupInput.value = '';
         followupMessage = null;
+        tested = null;
         selectedElement = element;
       }
       if (snapshot?.requestId !== nextSnapshot?.requestId || !nextSnapshot?.canEdit) {
@@ -1907,6 +1924,16 @@ export function createInspectionPanel(
     },
     targetRow,
     followup,
+    /** Adds a question for the developer to review and send. */
+    prepareQuestion(question: string, target: typeof tested) {
+      const next = (followupInput.value ? followupInput.value + '\n' : '') + question;
+      if (next.length <= followupInput.maxLength) {
+        followupInput.value = next;
+        tested = target;
+        renderFollowups();
+      }
+      followupInput.focus({ preventScroll: true });
+    },
     component,
     placeComponent(showOverview: boolean): void {
       if (showOverview && component.parentElement !== details) overview.after(component);

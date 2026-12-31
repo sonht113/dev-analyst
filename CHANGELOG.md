@@ -22,6 +22,13 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 - Có thể chạy Vitest khi file test đã có đủ các ca đã duyệt. Trước đây hộp thoại chỉ báo không cần ghép và không có nút chạy.
 - Lưu một file khác hoặc mất kết nối trong chốc lát không còn làm mất hàm đang mở, các ca đã sửa và lần chạy đã duyệt trong tab Unit Test. Các ca chỉ bị xóa khi mã nguồn của hàm thay đổi hoặc khi chọn phần tử khác.
 - Dev server tắt nhanh hơn trên màn hình có nhiều phần tử. Trước đây, nhấn Ctrl+C có thể phải chờ vài giây để ghi hết chỉ mục cache.
+- File có component kèm tham số kiểu, ví dụ `<Select<string> />`, không còn bị lỗi 500 khi mở trang trên dev server.
+- Unit test của một hàm chạy được khi hàm đó import qua alias trong `tsconfig.json`, ví dụ `@/utils`. Trước đây chỉ test của component nhận alias. Jest cũng nhận các alias này.
+- Dự án có hơn 512 file JSX vẫn chọn được phần tử trong mọi file đã mở. Giới hạn mới là 8.192 file và 65.536 vị trí JSX.
+- Phần giải thích và Chat AI đọc được nơi gọi của nút dùng chung khi nút nhận hàm xử lý qua `{...props}`. Trước đây AI trả lời không rõ nút làm gì, dù panel đã hiện đúng.
+- **Hỏi AI vì sao sai** gửi kèm mã nguồn của hàm được test và phần mã mà hàm dùng, nên AI chỉ ra được nguyên nhân. Dòng dưới ô nhập ghi rõ hàm nào được gửi. Kết quả chạy thực tế vẫn ở trên máy.
+- Bấm vào ô tìm kiếm của `Select` Ant Design cũng hiện **Xem ô chọn**. Trước đây Inspector dừng ở ô nhập bên trong và báo chưa xác định nguồn. Nội dung đang gõ vẫn được ẩn.
+- Khi một file vừa lưu làm đóng phần duyệt test, tab Unit Test ghi rõ lý do và nút cần bấm. Thông báo giữ nguyên tới thao tác tiếp theo.
 
 ## [0.1.0-beta.12] - 2026-12-29
 

@@ -33,10 +33,13 @@ export function actionSources(
   placement: Placement,
   files?: ReadonlySet<string>,
 ) {
+  // A handler from `{...props}` belongs to a usage, so the definition can lack the control.
   const flows = result.components.filter(
     (flow) =>
       flow.reference.file === selected.file &&
-      flow.controls?.some((control) => sameStart(control.source, selected)),
+      [flow, ...flow.usages].some((site) =>
+        site.controls?.some((control) => sameStart(control.source, selected)),
+      ),
   );
   const flow = flows[0];
   if (!flow || flows.length !== 1) return;

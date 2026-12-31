@@ -168,9 +168,9 @@ async function usesEsbuild(vitest: string): Promise<boolean> {
     return false;
   }
 }
-/** Vite 7 has no `resolve.tsconfigPaths`. Like TypeScript, prefer an exact, then the longest, match. */
-function tsconfigPlugin(root: string): string {
-  const paths = Object.entries(readTsconfigPaths(root, root))
+/** The aliases of the project. Like TypeScript, prefer an exact, then the longest, match. */
+function tsconfigAliases(root: string) {
+  return Object.entries(readTsconfigPaths(root, root))
     .map(([pattern, targets]) => {
       const [prefix = '', suffix] = pattern.split('*');
       return { prefix, suffix, targets: targets.map((target) => resolve(root, target)) };
@@ -180,16 +180,35 @@ function tsconfigPlugin(root: string): string {
         Number(a.suffix !== undefined) - Number(b.suffix !== undefined) ||
         b.prefix.length - a.prefix.length,
     );
+}
+/** Vite 7 has no `resolve.tsconfigPaths`. */
+function tsconfigPlugin(root: string): string {
   return (
     '{name:"devanalyst-tsconfig-paths",enforce:"pre",async resolveId(id,importer,options){' +
     'if(!importer||importer.includes("/node_modules/")||id.startsWith(".")||id.startsWith("/"))return;' +
     'for(const {prefix,suffix,targets} of ' +
-    JSON.stringify(paths) +
+    JSON.stringify(tsconfigAliases(root)) +
     '){if(suffix===undefined?id!==prefix:id.length<prefix.length+suffix.length||!id.startsWith(prefix)||!id.endsWith(suffix))continue;' +
     'const part=suffix===undefined?"":id.slice(prefix.length,id.length-suffix.length);' +
     'for(const target of targets){const found=await this.resolve(target.replace("*",()=>part),importer,{...options,skipSelf:true});' +
     'if(found)return found;}return;}}}'
   );
+}
+
+/** Jest fails on a mapped name that does not exist, so `*` from `baseUrl` becomes a search folder. */
+function jestAliases(root: string) {
+  const moduleNameMapper: Record<string, string[]> = {};
+  const modulePaths: string[] = [];
+  const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+  for (const { prefix, suffix, targets } of tsconfigAliases(root)) {
+    if (!prefix && suffix === '') {
+      modulePaths.push(...targets.map((target) => target.replace(/\*$/, '')));
+      continue;
+    }
+    const pattern = literal(prefix) + (suffix === undefined ? '' : '(.*)' + literal(suffix));
+    moduleNameMapper['^' + pattern + '$'] = targets.map((target) => target.replace('*', '$1'));
+  }
+  return { moduleNameMapper, modulePaths };
 }
 
 async function coverageAvailable(req: NodeJS.Require) {
@@ -247,11 +266,10 @@ export async function runVitest(
   let entry: string;
   let compiler: string | undefined;
   let esbuild = false;
-  const component = !jest && draft.file.endsWith('.component.test.ts');
   try {
     const path = req.resolve(jest ? 'jest/package.json' : 'vitest/package.json');
     entry = join(dirname(path), jest ? 'bin/jest.js' : 'vitest.mjs');
-    if (component) esbuild = await usesEsbuild(path);
+    if (!jest) esbuild = await usesEsbuild(path);
     if (jest) compiler = req.resolve('typescript');
   } catch {
     return 'missing';
@@ -270,6 +288,7 @@ export async function runVitest(
           'module.exports={process(source,fileName){return {code:ts.transpileModule(source,{fileName,compilerOptions:{inlineSourceMap:true,inlineSources:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText}}};',
         { flag: 'wx', mode: 0o600 },
       );
+    const aliases = jest ? jestAliases(root) : undefined;
     const settings = jest
       ? {
           rootDir: root,
@@ -279,7 +298,8 @@ export async function runVitest(
           cacheDirectory: join(temp, 'cache'),
           testMatch: ['<rootDir>/' + literalGlob(draft.file)],
           transform: { '^.+\\.tsx?$': transform },
-          moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
+          modulePaths: aliases?.modulePaths,
+          moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1', ...aliases?.moduleNameMapper },
           ...(coverage
             ? {
                 collectCoverage: true,
@@ -292,11 +312,10 @@ export async function runVitest(
         }
       : {
           envDir: false,
-          ...(!component
-            ? {}
-            : esbuild
-              ? { esbuild: { jsx: 'automatic' } }
-              : { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }),
+          // A function can import an alias or JSX just like a component does.
+          ...(esbuild
+            ? { esbuild: { jsx: 'automatic' } }
+            : { resolve: { tsconfigPaths: true }, oxc: { jsx: { runtime: 'automatic' } } }),
           cacheDir: join(temp, 'cache'),
           test: {
             include: [literalGlob(draft.file)],

@@ -94,7 +94,7 @@ export interface ElementInspectorOptions {
   readonly coding?: EditControlsOptions;
   readonly models?: ModelControls;
   readonly onReviewEdit?: ReviewEdit;
-  readonly onAsk?: (question: string) => AskResult;
+  readonly onAsk?: (question: string, target?: string) => AskResult;
   readonly onClose?: () => void;
   readonly onPriority?: (element: Element, priority: 'hovered' | 'selected') => void;
 }

@@ -5,7 +5,7 @@ import { createBusinessFlow } from './business-flow.js';
 import { createSourcePanel } from './source-panel.js';
 import { createTestsPanel } from './tests-panel.js';
 import { createIdeWindow } from './ide-window.js';
-import { privateElement } from './metadata.js';
+import { privateElement, sourceField } from './metadata.js';
 import { resolveControl, resolveElementSource } from './mapping-runtime.js';
 import { ideStyles } from './ide-styles.js';
 
@@ -87,7 +87,10 @@ export function createIdePanel(
   // and recheck ownership and privacy when the user follows a shortcut.
   const related = make(panel, 'div', 'ide-related');
   function relatedTarget(kind: 'button' | 'form' | 'select') {
-    if (!active || !previous?.isConnected || privateElement(previous)) return null;
+    if (!active || !previous?.isConnected) return null;
+    // The search box of a library select covers its value. The box itself stays redacted.
+    const field = kind === 'select' && sourceField(previous);
+    if (!field && privateElement(previous)) return null;
     if (kind === 'select') {
       const root = resolveControl(previous);
       return root && !privateElement(root) ? root : null;
@@ -173,17 +176,10 @@ export function createIdePanel(
     }
   });
   const reader = createSourcePanel(content, previewStep, notice);
-  const tests = createTestsPanel(body, testTargets, content.openEvidence, (question) => {
+  const tests = createTestsPanel(body, testTargets, content.openEvidence, (question, target) => {
     elements.openChat();
     show('chat');
-    const input = content.followup.querySelector('textarea');
-    if (!input) return;
-    const next = (input.value ? input.value + '\n' : '') + question;
-    if (next.length <= input.maxLength) {
-      input.value = next;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    input.focus({ preventScroll: true });
+    content.prepareQuestion(question, target);
   });
   content.onReadFinding(reader.readFinding);
   const prefs = control(actions, () => show(current === 'settings' ? last : 'settings'));

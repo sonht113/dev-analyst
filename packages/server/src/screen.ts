@@ -1,5 +1,5 @@
 import { partialReason } from './partial-reason.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createAIRouter, type AIRouter, type ClaudeCodeOptions } from '@devanalyst/ai';
 import { componentKey, type ScreenAnalyzer } from '@devanalyst/analyzer';
 import type { WorkspaceAccess } from '@devanalyst/analyzer/workspace';
@@ -32,8 +32,10 @@ import {
   type ScreenAnalysisResult,
   type ScreenTranslation,
   type TranslationLanguage,
+  type SourceReference,
 } from '@devanalyst/core';
 import { actionSources } from './action-sources.js';
+import { excerptRanges, testedRanges } from './tested-source.js';
 import { qaCases } from '@devanalyst/inspector/qa-cases';
 import { glossaryTranslation } from '@devanalyst/inspector/glossary';
 import type { Lookup } from './glossary.js';
@@ -1350,6 +1352,46 @@ export function createScreenService(options: {
   }
 
   return {
+    /** Ranges behind a question about a test target. The client names only the target. */
+    async testedSource(
+      client: string,
+      ask: Extract<ClientEvent, { type: 'inspector.ask' }>['payload'],
+    ) {
+      const view = views.get(client);
+      const report = view?.testReport;
+      const target = report?.targets.find((item) => item.id === ask.target);
+      const selection = options.fileSelection?.(client, ask.requestId, ask.route);
+      if (
+        stopped ||
+        !options.access ||
+        !view ||
+        !target ||
+        !selection ||
+        selection.signal.aborted ||
+        report?.inspection !== ask.requestId
+      )
+        return;
+      const scope = view.testScope ?? { run: view.run, placement: view.navigation.placement };
+      const { result } = scope.run;
+      const tested = targetPaths(result, selection.source, scope.placement).paths.get(
+        JSON.stringify(target.source),
+      )?.edge.scope;
+      if (!tested || !runs.includes(scope.run) || result.hashes[tested.file] !== target.revision)
+        return;
+      const access = await options.access;
+      const files = new Map<string, string>();
+      const ranges: SourceReference[] = [];
+      for (const range of testedRanges(result, tested)) {
+        let text = files.get(range.file);
+        if (text === undefined) {
+          text = await access.readSource(range.file);
+          if (createHash('sha256').update(text).digest('hex') !== result.hashes[range.file]) return;
+          files.set(range.file, text);
+        }
+        ranges.push(...excerptRanges(text, range));
+      }
+      return { ranges, result };
+    },
     async selectedAction(
       client: string,
       request: Extract<ClientEvent, { type: 'inspector.request' }>['payload'],

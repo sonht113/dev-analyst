@@ -228,6 +228,22 @@ describe('committed DOM provenance registry', () => {
     expect(registry.resolve(a).status).toBe('UNKNOWN');
     expect(registry.resolve(b).status).toBe('UNKNOWN');
   });
+  it('keeps mapping new modules of an application with more than a thousand files', () => {
+    const registry = createMappingRegistry();
+    const [site] = fixture().sites;
+    if (!site) throw new Error('Missing site');
+    const hex = (value: number) => value.toString(16).padStart(64, '0');
+    const sites = Array.from({ length: 12 }, (_, index) => ({ ...site, id: hex(index) }));
+    const first = element(),
+      last = element();
+    for (let index = 0; index < 1200; index++) {
+      const module = registry.register({ ...fixture(), moduleId: hex(index), sites });
+      if (index === 0) module.ref(0)(first);
+      if (index === 1199) module.ref(0)(last);
+    }
+    expect(registry.resolve(last).status).toBe('VERIFIED');
+    expect(registry.resolve(first).status).toBe('VERIFIED');
+  });
   it('rejects detached nodes and tag mismatches', () => {
     const registry = createMappingRegistry(),
       module = registry.register(fixture()),

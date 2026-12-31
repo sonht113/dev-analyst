@@ -113,7 +113,7 @@ Chỉ hỗ trợ file JSX/TSX đã ánh xạ phía trình duyệt, tối đa 256
 
 Nếu Alt+Click trúng chữ hoặc biểu tượng trong một nút, chọn **Xem nút** để kiểm tra nút bao ngoài. Với nút gửi, chọn **Xem biểu mẫu** để tìm `onSubmit`. Inspector giữ tab hiện tại và chỉ hiện lối tắt khi xác minh được JSX của phần tử đích. Việc chuyển lựa chọn không bấm nút hay gửi biểu mẫu. Với `Button` import trực tiếp từ Ant Design và chuyển tiếp ref tới nút HTML, **Xem nút** dẫn đến JSX dùng `Button`. Nếu ứng dụng dùng chung một component bọc ngoài, nhiều nút có thể trỏ đến cùng một dòng. Cần xem thêm nơi truyền callback để phân biệt hành động. Nút dạng liên kết hoặc ref không trỏ tới nút HTML có thể thiếu ánh xạ.
 
-Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
+Khi bấm vào bên trong `Select` của Ant Design, chọn **Xem ô chọn** để đến JSX của ô đó. Cách này cũng dùng được với ô có tìm kiếm. Nội dung bạn gõ vào ô vẫn được ẩn. Tab Unit Test liệt kê cả các hàm được truyền qua props từ component cha.
 
 Trong giao diện IDE, **Alt+Click** một phần tử có mã nguồn client rồi mở **Unit Test**. Tab liệt kê các hàm và component liên quan tới phần tử, kèm trạng thái như **Chưa có test** hoặc **Đã có test**. Chọn một mục để mở màn hình riêng của nó. Bấm **‹ Danh sách** để quay lại.
 
@@ -300,11 +300,11 @@ Hộp duyệt hiện đường dẫn, mã sẽ ghi và một nút. Tên nút cho
 | **Cập nhật file và chạy** | Kết quả mong đợi của ca đã ghi trước đó thay đổi. Hộp duyệt hiện dòng cũ và mới. |
 | **Chạy Vitest**           | File đã có đủ các ca. Không ghi thêm gì.                                         |
 
-Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết hạn sau 5 phút, khi đó hãy tạo lại. Hộp chưa bấm duyệt cũng tự đóng nếu có file nguồn vừa được lưu, vì nội dung có thể đã cũ. Bấm **Đóng** để giữ nguyên dự án.
+Nếu chưa bật `source.runTests`, nút chỉ ghi file. Hộp duyệt hết hạn sau 5 phút, khi đó hãy tạo lại. Hộp chưa bấm duyệt cũng tự đóng nếu có file nguồn vừa được lưu, vì nội dung có thể đã cũ. Khi đó, tab Unit Test ghi lý do và nút cần bấm để duyệt lại. Bấm **Đóng** để giữ nguyên dự án.
 
 **Chỉ chạy trong dự án tin cậy**, vì mã dự án chạy với quyền của bạn trên máy. Inspector chạy riêng file đã duyệt trong môi trường Node, tối đa 30 giây. Component Test có thêm 10 giây cho mỗi ca. Dưới các ca có thể kèm độ phủ của file nguồn trong lượt chạy.
 
-Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
+Khi có ca sai, bấm **Hỏi AI vì sao sai**. Với component, nút tên là **Xem câu hỏi phân tích lỗi với AI**. Inspector chỉ soạn sẵn câu hỏi trong Chat để bạn kiểm tra và tự gửi. Muốn gửi thì cần bật AI. Khi gửi, Inspector kèm mã nguồn của hàm được test cùng các hàm phụ và hằng số mà nó dùng, trong phạm vi `ai.permittedPaths`. Dòng dưới ô nhập ghi tên hàm được gửi. Xóa hết câu hỏi để bỏ phần kèm này. Kết quả chạy thực tế, lỗi và log không được gửi. Dữ liệu giả dài có thể bị lược bớt. Kết quả mong đợi của bạn được giữ nguyên.
 
 ### Đọc khoảng trống theo quy tắc và nhánh
 

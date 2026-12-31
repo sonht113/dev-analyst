@@ -969,8 +969,8 @@ export function startBridgeRuntime(options: {
         if (!analysisEnabled || !key || socket?.readyState !== WebSocket.OPEN) return false;
         return { key, origin: 'http://' + new URL(socket.url).host };
       },
-      onAsk: (question) =>
-        analysisEnabled && inspection ? inspection.ask(question) : 'NO_SELECTION',
+      onAsk: (question, target) =>
+        analysisEnabled && inspection ? inspection.ask(question, target) : 'NO_SELECTION',
       onClose: () => inspection?.cancel(),
       onPriority: (element, priority) => {
         if (analysisEnabled) preanalysis?.prioritize(element, priority);

@@ -327,6 +327,7 @@ const en = {
   followupLoading: 'AI is preparing an answer…',
   followupNotice:
     "Sends your question and this element's source evidence to Claude Code. Answers are INFERRED.",
+  followupTested: 'It also sends the source of {name} and the code it uses.',
   followupYou: 'Question',
   followupAnswer: 'Answer',
   followupNoSelection: 'Select an element with verified source first.',
@@ -659,6 +660,7 @@ const vi: Record<Label, string> = {
   followupLoading: 'AI đang soạn câu trả lời…',
   followupNotice:
     'Câu hỏi và bằng chứng nguồn của phần tử này sẽ được gửi tới Claude Code. Câu trả lời là suy luận.',
+  followupTested: 'Mã nguồn của {name} và phần mã mà nó dùng cũng được gửi.',
   followupYou: 'Câu hỏi',
   followupAnswer: 'Trả lời',
   followupNoSelection: 'Hãy chọn một phần tử có nguồn đã xác minh trước.',
@@ -987,6 +989,7 @@ const ja: Record<Label, string> = {
   followupSend: '質問する',
   followupLoading: 'AI が回答を作成しています…',
   followupNotice: '質問とこの要素のソース証拠を Claude Code に送信します。回答は推定です。',
+  followupTested: '{name} とその参照先のソースも送信します。',
   followupYou: '質問',
   followupAnswer: '回答',
   followupNoSelection: '先にソースが確認済みの要素を選択してください。',

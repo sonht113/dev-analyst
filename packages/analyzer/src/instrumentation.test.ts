@@ -212,6 +212,28 @@ describe('Ant Design button provenance', () => {
     expect(result.code).toContain('.ref(2, (props.inner))');
   });
   it.each([
+    ['<Select<string> value="a"/>', '<Select<string> ref={__devanalystBinding.ref(0)} value="a"/>'],
+    ['<Select<string>/>', '<Select<string> ref={__devanalystBinding.ref(0)}/>'],
+    [
+      '<Select<Map<string, A | null>>\n  value={a}></Select>',
+      '<Select<Map<string, A | null>> ref={__devanalystBinding.ref(0)}\n  value={a}></Select>',
+    ],
+    ['<Select<string> {...props}/>', '<Select<string> {...__devanalystBinding.keep(props, true)}'],
+    ['<Select<string> ref={own}/>', '<Select<string> ref={__devanalystBinding.ref(0, (own))}/>'],
+  ])('keeps type arguments next to the tag: %s', (jsx, expected) => {
+    const result = instrument(`import { Select } from 'antd';export const App=(props)=> ${jsx};`);
+    expect(result.manifest.sites.map((site) => site.tag)).toEqual(['div']);
+    expect(result.code).toContain(expected);
+    // The next compiler in the pipeline must still be able to read the module.
+    expect(
+      ts.transpileModule(result.code, {
+        fileName: 'App.tsx',
+        reportDiagnostics: true,
+        compilerOptions: { jsx: ts.JsxEmit.Preserve },
+      }).diagnostics,
+    ).toEqual([]);
+  });
+  it.each([
     "import { Button } from 'other';const App=()=> <Button/>",
     "import type { Button } from 'antd';const App=()=> <Button/>",
     "import { Button } from 'antd';function Row({Button}){return <Button/>}",

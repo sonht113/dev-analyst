@@ -28,3 +28,9 @@ A developer can save other files while filling in cases or waiting for a run. Th
 Component and form targets keep their cases and Vitest setup too. A finished result on their screen is cleared, because it is shown with a draft that can no longer be approved.
 
 The cause of the original event remains open. If it happens again, the event list names the file or the error.
+
+## Update · 2026-12-31 · A closed approval gives its reason
+
+Decision 3 closed an unconfirmed approval without a word. In a trial, saving a file about 250 ms before the click also made the bridge refuse the confirmed approval, and the next analysis removed the message about it. The rule is unchanged, but the tab now says that the code was analyzed again and names the button that starts another review. The text stays through later analyses and ends with the next action or edit. Nothing is prepared or approved automatically: a page that changes under the pointer could be approved unread.
+
+The approval page reports a saved file as soon as it opens if the file already has the same code. Only the progress message that follows a click shows that the user confirmed it.

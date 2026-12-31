@@ -108,6 +108,9 @@ describe('event contracts', () => {
     };
     const event = { ...envelope, type: 'inspector.ask', payload };
     expect(clientEventSchema.safeParse(event).success).toBe(true);
+    // A test target is named by its id. The page cannot supply a file, a range or code.
+    const tested = { ...payload, target: '4f1b2c3d-2222-4a2b-8c3d-123456789abc' };
+    expect(clientEventSchema.safeParse({ ...event, payload: tested }).success).toBe(true);
     for (const invalid of [
       { ...payload, question: '' },
       { ...payload, question: 'x'.repeat(501) },
@@ -115,6 +118,9 @@ describe('event contracts', () => {
       { ...payload, route: { pathname: '/orders?token=secret' } },
       { ...payload, elementId: 'not-a-hash' },
       { ...payload, domText: 'PRIVATE' },
+      { ...payload, target: 'src/price.ts' },
+      { ...payload, target: { file: 'src/price.ts', start: { line: 1, column: 1 } } },
+      { ...tested, code: 'PRIVATE' },
     ])
       expect(clientEventSchema.safeParse({ ...event, payload: invalid }).success).toBe(false);
   });

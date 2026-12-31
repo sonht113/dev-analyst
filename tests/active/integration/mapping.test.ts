@@ -223,6 +223,28 @@ describe('real Vite JSX provenance transforms', () => {
       }
     },
   );
+  it('keeps mapping new modules of an application with more than 512 files', async () => {
+    const root = await directory();
+    const mapping = createSourceMapping(
+      createWorkspaceAccess(root, defineConfig({}).source),
+      '/__devanalyst/mapping-runtime.js',
+    );
+    const code = 'export const App=()=> <button/>';
+    const files = Array.from({ length: 600 }, (_, index) => `src/Part${index}.tsx`);
+    try {
+      for (const file of files) await writeFile(join(root, file), code);
+      for (const file of files)
+        expect(await mapping.transform(code, join(root, file)), file).not.toBeNull();
+      const revision = createHash('sha256').update(code).digest('hex');
+      // The first module is still on screen, so it must not make room for the last one.
+      for (const file of ['src/Part0.tsx', 'src/Part599.tsx']) {
+        expect(mapping.revision(file)).toBe(revision);
+        expect(mapping.publicModule(file, revision)).toBe(true);
+      }
+    } finally {
+      mapping.stop();
+    }
+  });
   it('does not instrument SSR modules', async () => {
     const { server, plugin } = await start();
     const result = await server.environments['ssr']?.transformRequest('/src/App.tsx');

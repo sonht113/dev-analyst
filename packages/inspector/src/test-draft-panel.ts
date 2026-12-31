@@ -34,7 +34,7 @@ export function draftPanel(
   guide: ReturnType<typeof testGuide>,
   refreshTargets: () => void,
   onRenew: (renew: () => void) => void,
-  ask?: (question: string) => void,
+  ask?: (question: string, target: TestTarget) => void,
   suggestions: ReturnType<typeof suggestedEndpoints> = [],
   open?: (source: SourceReference, revision?: string) => Promise<void>,
 ) {
@@ -105,7 +105,7 @@ export function draftPanel(
               'Review failure question for AI',
               'AI への失敗分析の質問を確認',
             ),
-            () => ask(failureQuestion(locale, target.name, rows)),
+            () => ask(failureQuestion(locale, target.name, rows), target),
           );
           diagnose.className = 'test-diagnose';
           status.after(diagnose);
@@ -615,8 +615,16 @@ export function draftPanel(
   start();
   // The setup and the cases stay. A draft of the earlier analysis can no longer be approved.
   onRenew(() => {
-    const outdated = box.dataset['stage'] !== 'idle' || box.querySelector('[role=alert]');
-    if (outdated && !work && !approvalRunning(box)) start();
+    if (work || approvalRunning(box)) return;
+    const closed = t(
+      'Mã nguồn vừa được phân tích lại nên bản nháp đã đóng. Hãy tạo lại bản nháp.',
+      'The code was analyzed again, so the draft closed. Create the draft again.',
+      'コードが再解析されたため、下書きを閉じました。もう一度作成してください。',
+    );
+    const notice = box.querySelector('[role=alert]')?.textContent;
+    if (box.dataset['stage'] !== 'idle') start(closed);
+    // A later analysis keeps this reason. Other messages belong to the earlier one.
+    else if (notice && notice !== closed) start();
   });
   return () => {
     if (last !== review.locked) {

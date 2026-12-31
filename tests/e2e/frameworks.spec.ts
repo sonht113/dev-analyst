@@ -2253,6 +2253,10 @@ test('Unit Test keeps the cases and an approved run when another file changes', 
     await expect(review.locator('iframe')).toHaveCount(1, { timeout: 20000 });
     await touch('third-note.ts');
     await expect(review.locator('iframe')).toHaveCount(0, { timeout: 15000 });
+    await touch('fourth-note.ts');
+    await expect(status).toHaveText(
+      'The code was analyzed again, so the review closed. Choose “Run test” to review again.',
+    );
     await expect(field('R3')).toHaveValue('250');
     // A change of the function itself ends its cases.
     const source = join(app.root, 'src/entities/order/selectors.ts');
@@ -2419,20 +2423,30 @@ for (const { expected, matcher, suffix, offline = false } of [
           await review.getByRole('button', { name: 'Back to cases' }).click();
         } else if (!merge) {
           await review.getByRole('button', { name: 'Ask AI why it fails' }).click();
-          await expect(page.getByRole('textbox', { name: 'Follow-up question' })).toHaveValue(
-            /Preserve expectations[\s\S]*R3 .*→ 50/,
-          );
+          const question = page.getByRole('textbox', { name: 'Follow-up question' });
+          const notice = panel.locator('.followup');
+          const disclosure = 'It also sends the source of activeRevenue and the code it uses.';
+          await expect(question).toHaveValue(/Preserve expectations[\s\S]*R3 .*→ 50/);
+          await expect(notice).toContainText(disclosure);
+          // Clearing the prepared question also drops the source that belonged to it.
+          await question.fill('');
+          await expect(notice).not.toContainText(disclosure);
+          await panel.locator('.ide-tabs [data-icon=tests]').click();
+          await review.getByRole('button', { name: 'Ask AI why it fails' }).click();
+          await expect(notice).toContainText(disclosure);
           expect(
             (await cli.calls()).some((c) => c.input?.includes('Diagnose the failed cases')),
           ).toBe(false);
-          await page.getByRole('textbox', { name: 'Follow-up question' }).press('Enter');
+          await question.press('Enter');
           await expect
             .poll(
               async () =>
-                (await cli.calls()).some((c) => c.input?.includes('Diagnose the failed cases')),
+                (await cli.calls()).find((c) => c.input?.includes('Diagnose the failed cases'))
+                  ?.input,
               { timeout: 15000 },
             )
-            .toBe(true);
+            .toContain('export function activeRevenue');
+          await expect(notice).not.toContainText(disclosure);
           // The cases and their results are still there after the chat.
           await panel.locator('.ide-tabs [data-icon=tests]').click();
           await expect(status).toContainText('7/8 cases passed', { timeout: 20000 });

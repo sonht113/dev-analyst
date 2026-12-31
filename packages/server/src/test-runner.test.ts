@@ -324,3 +324,62 @@ it('compiles component JSX and follows tsconfig paths with the installed Vite', 
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
 }, 40000);
+
+it.each(['vitest', 'jest'] as const)(
+  'follows project aliases of a function using %s',
+  async (runner) => {
+    const root = await mkdtemp(resolve('tests/fixtures/.alias-'));
+    try {
+      await mkdir(join(root, 'src/utils'), { recursive: true });
+      const files = {
+        'package.json': '{"type":"module"}',
+        // Vite templates keep the paths in a referenced file.
+        'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
+        'tsconfig.app.json': JSON.stringify({
+          compilerOptions: {
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            paths: { '@/*': ['./src/*'], '@role': ['./src/role.ts'] },
+          },
+        }),
+        'src/role.ts': "export enum Role {\n  Main = 'MAIN',\n}\n",
+        'src/labels.ts': "export const labels = { MAIN: 'Main contact' };\n",
+        'src/utils/contact.ts':
+          "import { labels } from '@/labels';\nimport { Role } from '@role';\n" +
+          'export const contact = (role: string) => (role === Role.Main ? labels.MAIN : null);\n',
+        'src/utils/contact.test.ts': [
+          `import { describe, expect, it } from '${runner === 'jest' ? '@jest/globals' : 'vitest'}';`,
+          "import { contact as subject } from './contact.js';",
+          "describe('contact', () => {",
+          "  it('R1 · case', () => { expect(subject('MAIN')).toBe('Main contact'); });",
+          "  it('R2 · case', () => { expect(subject('SUB')).toBe('Main contact'); });",
+          '});',
+          '',
+        ].join('\n'),
+      };
+      for (const [file, code] of Object.entries(files)) await writeFile(join(root, file), code);
+      const result = await runVitest(
+        root,
+        {
+          stage: 'ready',
+          target: randomUUID(),
+          grant: randomUUID(),
+          destination: null,
+          file: 'src/utils/contact.test.ts',
+          code: files['src/utils/contact.test.ts'],
+          lines: [
+            { id: 'R1', line: 4 },
+            { id: 'R2', line: 5 },
+          ],
+          ...(runner === 'jest' ? { runner } : {}),
+        },
+        new AbortController().signal,
+        () => Promise.resolve(true),
+      );
+      expect(result).toMatchObject({ failed: ['R2'] });
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  },
+  40000,
+);
