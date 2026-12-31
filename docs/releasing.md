@@ -8,6 +8,22 @@ Treat the new names as separate packages and check trusted publishing for each o
 
 Once the new packages are available, replace the old direct dependencies and all matching imports together, including `devanalyst.config.ts`, Vite or Next configuration, Next's dev server and the `/client` entry. Reinstall to update the lockfile. The CLI remains `devanalyst`. Existing applications can stay on the original packages until they migrate.
 
+## 0.1.0-beta.13
+
+All nine active packages move from `0.1.0-beta.12` to `0.1.0-beta.13`, prepared on 2026-12-31. The documentation, website and [`examples/react-ja`](../examples/react-ja/README.md) already name this version, so tag the release soon after merging them. Check the [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. This section does not confirm publication. Publication needs a passing Full verification on the commit to be tagged and the owner's approval of the tag.
+
+The [changelog](../CHANGELOG.md) lists the changes. A function is tested on one screen with one approval ([ADR 0098](adr/0098-one-approval-to-save-and-run.md)), and the open function stays while other files are saved ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). A trial on an application with 1,067 TSX files found seven faults, all fixed here. At least five of them exist in beta.12: JSX with type arguments that fails to load, elements without a mapping after 512 JSX files, function tests that import through a tsconfig alias, missing callers of shared buttons in AI answers, and searchable Ant Design selects that do not lead to their source.
+
+Package names, peer dependency ranges and permission names stay the same, so upgrading from beta.12 needs no configuration change. Three differences are visible after an upgrade:
+
+- With `source.runTests` on, one approval saves the test file and runs it. Earlier versions asked for each step. Turn `source.runTests` off to save only.
+- With `source.mergeTests` on, changing an expected result updates the test that DevAnalyst generated for that case. Tests written by hand are never edited.
+- **Ask AI why it fails** also sends the source of the tested function and the helpers and constants it uses, within `ai.permittedPaths`. Nothing is sent before the user sends the question, and the results, errors and logs of the run stay on the machine ([ADR 0022](adr/0022-conversational-follow-ups.md)).
+
+Known issue, also in beta.12: with Next.js on webpack, analysis fails with `SOURCE_MAPPING_UNAVAILABLE` after the development server restarts. Webpack takes unchanged modules from its cache, so the new server never receives their mapping. Source locations still open. Delete the `.next` folder before starting, or use Turbopack, which the setup guide selects and which is not affected.
+
+Other limits are in [remaining limitations](remaining-limitations.md).
+
 ## 0.1.0-beta.12
 
 **Published on 2026-12-29** from [commit 69e6f4d](https://github.com/sonht113/dev-analyst/commit/69e6f4d) (tag `v0.1.0-beta.12`), after all 30 Full verification jobs passed on that commit. All nine active packages move from `0.1.0-beta.11` to `0.1.0-beta.12`, and both `latest` and `beta` point to it.

@@ -22,13 +22,13 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/sonht113/dev-analyst/releases)
 
-### Điểm mới trong beta.12
+### Điểm mới trong beta.13
 
-- **[Biết địa chỉ API chắc chắn tới đâu](docs/inspector-ui.md#đọc-bằng-chứng-của-một-request)**. Mỗi request có nhãn Đã xác minh, Suy luận hoặc Chưa xác định, đường gọi từ nút và vị trí của từng giả định như `baseURL` hay interceptor.
-- **[So đáp án đã duyệt với source](docs/inspector-ui.md#so-đáp-án-với-source)** ngay trong tab Unit Test. Inspector chỉ ra ca lệch và điều kiện có thể gây lệch, ví dụ dùng `>` trong khi quy tắc cần `>=`.
-- **[Phục hồi khi phân tích chậm hoặc mất kết nối](docs/inspector-ui.md#khi-phân-tích-chậm-hoặc-mất-kết-nối)**. Kết quả tự hiện khi xong. Có nút Phân tích lại và Kết nối lại.
+- **[Test một hàm với một lần duyệt](docs/inspector-ui.md#test-một-hàm)**. Mỗi ca là một dòng gồm dữ liệu vào, kết quả mong đợi và kết quả chạy. Duyệt một lần là ghi file và chạy luôn.
+- **Dùng được trên dự án lớn**. Inspector theo dõi tới 8.192 file JSX, đọc được component có tham số kiểu như `<Select<string> />` và chạy được test của hàm import qua alias.
+- **[Hỏi AI vì sao test sai](docs/inspector-ui.md#ghi-file-và-chạy-vitest)** kèm mã nguồn của hàm được test, trong phạm vi thư mục bạn cho phép.
 
-Từ beta.11, Inspector có tab **[Unit Test](docs/inspector-ui.md#kiểm-thử)** (tên cũ: Kiểm thử) để tạo và chạy Vitest hoặc Jest mà không cần AI. Bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md).
+Tab **[Unit Test](docs/inspector-ui.md#kiểm-thử)** (tên trong beta.11 và beta.12: Kiểm thử) tạo và chạy Vitest hoặc Jest mà không cần AI. Bật bằng `inspector: { layout: 'ide' }`. Quyền ghi và chạy test mặc định tắt. Xem [toàn bộ thay đổi](CHANGELOG.md).
 
 ### Trong Inspector
 

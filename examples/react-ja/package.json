@@ -23,8 +23,8 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
-    "@devanalyst/cli": "0.1.0-beta.12",
-    "@devanalyst/vite-plugin": "0.1.0-beta.12",
+    "@devanalyst/cli": "0.1.0-beta.13",
+    "@devanalyst/vite-plugin": "0.1.0-beta.13",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

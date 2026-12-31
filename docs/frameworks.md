@@ -46,7 +46,7 @@ Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configurat
 
 Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
-Từ [beta.10](releasing.md#010-beta10), các lệnh cài đặt bên dưới dùng `@devanalyst/*`. Để cố định phiên bản, thêm `@0.1.0-beta.12` vào tên từng package. Nếu ứng dụng vẫn dùng scope cũ, xem [hướng dẫn cho beta.9](https://github.com/sonht113/dev-analyst/blob/v0.1.0-beta.9/docs/frameworks.md).
+Từ [beta.10](releasing.md#010-beta10), các lệnh cài đặt bên dưới dùng `@devanalyst/*`. Để cố định phiên bản, thêm `@0.1.0-beta.13` vào tên từng package. Nếu ứng dụng vẫn dùng scope cũ, xem [hướng dẫn cho beta.9](https://github.com/sonht113/dev-analyst/blob/v0.1.0-beta.9/docs/frameworks.md).
 
 Dùng các lệnh sau để kiểm tra tag hiện tại.
 
@@ -215,6 +215,8 @@ export default defineConfig({
 ```
 
 Mọi `.tsx`/`.jsx` trong workspace mà Next biên dịch cho trình duyệt đều được map, kể cả component con không có **`'use client'`** ([ADR 0026](adr/0026-next-browser-module-graph.md)). Không cần thêm directive chỉ để loại bỏ UNKNOWN: điều đó có thể thay đổi server/client boundary của app. DOM từ Server Component vẫn UNKNOWN; server actions, `server-only` và server execution không được suy ra từ phần tử browser.
+
+Với Webpack, sau khi khởi động lại dev server, Inspector có thể báo `SOURCE_MAPPING_UNAVAILABLE` ở những file chưa sửa. Hãy xóa thư mục `.next` rồi chạy lại, hoặc dùng Turbopack. Xem [lỗi đã biết](releasing.md#010-beta13).
 
 Đã kiểm thử Webpack và Turbopack với Next 15.5 và 16. Riêng trên Windows, bản `0.1.0-beta.7` đã qua E2E Chromium với Vite 8.3.5 và Next 16.4.6 (Webpack và Turbopack) trên Node.js 24.22.1. Pages Router, Edge runtime, custom `basePath`/`assetPrefix`/`distDir`, standalone/static export và các compiler pipeline khác chưa được xác minh. Turbopack giữ các quy tắc `*.tsx`/`*.jsx` xung đột, cảnh báo và tắt mapping. Xem [giới hạn Next](#nextjs).
 
