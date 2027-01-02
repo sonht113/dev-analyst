@@ -195,7 +195,8 @@ ${verifyInspector}
       {
         id: 'phien-ban',
         title: 'Phiên bản framework',
-        body: `<p>DevAnalyst đang ở giai đoạn beta và cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Các khoảng dưới đây là peer dependency của bản <code>0.1.0-beta.13</code>. Kết quả kiểm thử được ghi riêng trong tài liệu repository.</p>
+        body: `<p>DevAnalyst <a href="{{base}}changelog/#v0.1.0-beta.13"><code>0.1.0-beta.13</code></a> đã phát hành trên npm ngày <time datetime="2027-01-03">03/01/2027</time> (UTC+7). Cả <code>latest</code> và <code>beta</code> đều trỏ tới bản này cho 9 package <code>@devanalyst/*</code>.</p>
+        <p>DevAnalyst cần Node.js <code>^22.13.0 || &gt;=24.0.0</code>. Bảng dưới đây ghi phạm vi peer dependency của beta.13 và các phiên bản framework đã kiểm thử trong repository.</p>
         <table><thead><tr><th scope="col">Nền tảng</th><th scope="col">Peer trên npm</th><th scope="col">Đã kiểm thử trong repo</th></tr></thead><tbody>
           <tr><th scope="row">React + Vite</th><td><code>^7.1.0 || ^8.3.5</code> cho Vite</td><td>Vite 7.1.0, 7.3.8, 8.3.5, 8.4.2 với React 19.3.1</td></tr>
           <tr><th scope="row">Next.js App Router</th><td><code>^15.5.0 || ^16.4.6</code> cho Next, <code>^19.0.0</code> cho React</td><td>Next 15.5.0, 15.5.29, 16.4.6, 16.5.1 với React 19, Webpack và Turbopack</td></tr>
@@ -207,7 +208,7 @@ ${snippet(
   `npm view @devanalyst/vite-plugin dist-tags
 npm view @devanalyst/next-plugin dist-tags`,
 )}
-        <p>Xem <a href="${upstream('docs/releasing.md')}">lịch sử phát hành</a> và <a href="${upstream('docs/phase-11-validation.md')}">báo cáo kiểm thử framework</a>.</p>`,
+        <p>Xem <a href="${upstream('docs/releasing.md#010-beta13')}">ghi nhận phát hành beta.13</a> và <a href="${upstream('docs/phase-11-validation.md')}">báo cáo kiểm thử framework</a>.</p>`,
       },
       {
         id: 'he-dieu-hanh',

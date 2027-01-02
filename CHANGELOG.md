@@ -4,7 +4,7 @@ Các thay đổi đáng chú ý của DevAnalyst được ghi theo từng phiên
 
 Định dạng dựa trên [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.0-beta.13] - 2026-12-31
+## [0.1.0-beta.13] - 2027-01-03
 
 ### Changed
 

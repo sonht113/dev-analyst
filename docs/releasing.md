@@ -10,7 +10,11 @@ Once the new packages are available, replace the old direct dependencies and all
 
 ## 0.1.0-beta.13
 
-All nine active packages move from `0.1.0-beta.12` to `0.1.0-beta.13`, prepared on 2026-12-31. The documentation, website and [`examples/react-ja`](../examples/react-ja/README.md) already name this version, so tag the release soon after merging them. Check the [npm tags](frameworks.md#phiên-bản-trên-npm) before installing. This section does not confirm publication. Publication needs a passing Full verification on the commit to be tagged and the owner's approval of the tag.
+**Published on 2027-01-03 (UTC+7)** from [commit `c23accf`](https://github.com/sonht113/dev-analyst/commit/c23accf8b595992e48793e5e236e8c25989d9640) after all 30 [Full verification jobs](https://github.com/sonht113/dev-analyst/actions/runs/52992630341) passed. All nine `@devanalyst/*` packages are on npm, with both `latest` and `beta` pointing to `0.1.0-beta.13`. See the [GitHub prerelease](https://github.com/sonht113/dev-analyst/releases/tag/v0.1.0-beta.13) and [npm version checks](frameworks.md#phiên-bản-trên-npm).
+
+The [Release workflow](https://github.com/sonht113/dev-analyst/actions/runs/53335885259) published the packages with npm trusted publishing and set `latest`. npm refused the workflow's `beta` tag updates with `E403`. The maintainer authenticated with the npm CLI and moved `beta` for all nine packages. Public registry checks confirmed both tags, all nine archive digests and provenance referencing the release tag and commit.
+
+An isolated copy of [`examples/react-ja`](../examples/react-ja/README.md) installed from npm with strict peer checks on Windows, using Node 24.22.1 and Vite 8.4.6. The CLI printed `0.1.0-beta.13`. Type checking, 20 unit tests, nine Chromium tests and the production exclusion check passed.
 
 The [changelog](../CHANGELOG.md) lists the changes. A function is tested on one screen with one approval ([ADR 0098](adr/0098-one-approval-to-save-and-run.md)), and the open function stays while other files are saved ([ADR 0099](adr/0099-keep-target-during-new-analysis.md)). A trial on an application with 1,067 TSX files found seven faults, all fixed here. At least five of them exist in beta.12: JSX with type arguments that fails to load, elements without a mapping after 512 JSX files, function tests that import through a tsconfig alias, missing callers of shared buttons in AI answers, and searchable Ant Design selects that do not lead to their source.
 
