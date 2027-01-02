@@ -1,8 +1,12 @@
 # DevAnalyst progress
 
+## Beta.13 published · 2027-01-03 (UTC+7)
+
+All nine `@devanalyst/*` packages are on npm at `0.1.0-beta.13`, with both `latest` and `beta` verified on the public registry. All 30 Full verification jobs passed on `c23accf`. The Release workflow published the packages with provenance and created the GitHub prerelease. The maintainer updated `beta` through the npm CLI. On Windows, the React example installed from npm and passed type checking, 20 unit tests, nine Chromium tests and the production exclusion check. See the [publication record](releasing.md#010-beta13) and the [remaining work before v0.1.0](p0-release-plan.md).
+
 ## Beta.13 preparation · 2026-12-31
 
-The nine packages are at `0.1.0-beta.13` with a dated changelog entry. At the time of writing nothing is tagged or published. The README, website, package documentation and React example already name beta.13. The [release notes](releasing.md#010-beta13) list what changes on upgrade. The privacy text on the website and in the Claude guide did not mention the source that **Ask AI why it fails** sends since the trial fixes, and now does.
+The preparation commit set all nine packages to `0.1.0-beta.13` and updated the changelog, README, website, package documentation and React example. The [release notes](releasing.md#010-beta13) list what changes on upgrade. The website and Claude guide explain which source **Ask AI why it fails** sends after the trial fixes.
 
 The owner agreed to stop adding features until v0.1.0 and to move the rest of group B to v0.2. The [release plan](p0-release-plan.md) lists the remaining steps.
 

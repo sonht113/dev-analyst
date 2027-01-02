@@ -24,6 +24,8 @@ DevAnalyst dùng giấy phép **MIT**. Từ [`0.1.0-beta.10`](docs/releasing.md#
 
 ### Điểm mới trong beta.13
 
+`0.1.0-beta.13` đã phát hành trên npm cho cả 9 package `@devanalyst/*`. Cả `latest` và `beta` đều trỏ tới bản này. [Ghi nhận phát hành](docs/releasing.md#010-beta13)
+
 - **[Test một hàm với một lần duyệt](docs/inspector-ui.md#test-một-hàm)**. Mỗi ca là một dòng gồm dữ liệu vào, kết quả mong đợi và kết quả chạy. Duyệt một lần là ghi file và chạy luôn.
 - **Dùng được trên dự án lớn**. Inspector theo dõi tới 8.192 file JSX, đọc được component có tham số kiểu như `<Select<string> />` và chạy được test của hàm import qua alias.
 - **[Hỏi AI vì sao test sai](docs/inspector-ui.md#ghi-file-và-chạy-vitest)** kèm mã nguồn của hàm được test, trong phạm vi thư mục bạn cho phép.

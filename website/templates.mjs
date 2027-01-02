@@ -281,7 +281,7 @@ export function renderHome() {
     </section>
     <section class="frame changes" aria-label="Phiên bản">
       <h2>Cập nhật gần đây</h2>
-      <a href="{{base}}guide/tests/#test-dau-tien"><strong>beta.13</strong> Test một hàm với một lần duyệt ${icon('arrow')}</a>
+      <a href="{{base}}changelog/#v0.1.0-beta.13"><strong>beta.13</strong> Đã phát hành trên npm · Test một hàm với một lần duyệt ${icon('arrow')}</a>
       <a href="{{base}}guide/qa/#bang-chung-request"><strong>beta.12</strong> Biết địa chỉ API chắc chắn tới đâu ${icon('arrow')}</a>
       <a href="{{base}}guide/tests/"><strong>beta.11</strong> Tạo và chạy test trong Inspector ${icon('arrow')}</a>
       <a href="{{base}}changelog/"><strong>Changelog</strong> Xem lịch sử phát hành ${icon('arrow')}</a>

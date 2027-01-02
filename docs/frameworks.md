@@ -44,6 +44,8 @@ Nếu dùng AI, cài và đăng nhập [Claude Code hoặc Codex CLI](configurat
 
 ### Phiên bản trên npm
 
+[`0.1.0-beta.13`](releasing.md#010-beta13) đã phát hành ngày 03/01/2027 (UTC+7). Cả `latest` và `beta` đã được xác minh trên npm cho 9 package `@devanalyst/*`.
+
 Từ [beta.8](releasing.md#010-beta8), bạn có thể chọn Claude Code hoặc Codex và bật riêng **Sửa với AI**. Xem [ví dụ trên playground](playgrounds.md#review-a-source-edit).
 
 Từ [beta.10](releasing.md#010-beta10), các lệnh cài đặt bên dưới dùng `@devanalyst/*`. Để cố định phiên bản, thêm `@0.1.0-beta.13` vào tên từng package. Nếu ứng dụng vẫn dùng scope cũ, xem [hướng dẫn cho beta.9](https://github.com/sonht113/dev-analyst/blob/v0.1.0-beta.9/docs/frameworks.md).
